@@ -13,6 +13,7 @@ import { ListaUI, Pezzo } from './ListaUI';
 import { Focus } from './Focus';
 import { SuMisura } from './SuMisura';
 import { ProvaIcone } from './iconeConcetto';
+import { ProvaCaratteri } from './ProvaCaratteri';
 import { ProvaFont } from './presentazione/ProvaFont';
 import { ProvaScene } from './presentazione/ProvaScene';
 import { Presentazione, PropsPresentazione } from './presentazione/Presentazione';
@@ -47,6 +48,8 @@ export const Root: React.FC = () => (
   <>
     <Composition id="IconeProva" component={ProvaIcone} fps={30} width={1080} height={1920} durationInFrames={54} />
     <Still id="PresentazioneFont" component={ProvaFont} width={2160} height={3840} />
+    {/* caratteri BlackDen (30/11): tre coppie titoli + sottotitoli da scegliere */}
+    <Still id="ProvaCaratteri" component={ProvaCaratteri} width={1080} height={1920} defaultProps={{ coppia: 'officina' as const }} />
     <Composition id="PresentazioneProva" component={ProvaScene} fps={30} width={2160} height={3840} durationInFrames={480} />
     {/* stile Presentazione del flusso locale: livello trasparente sopra il video vero (pc/locale/presentazione.mjs) */}
     <Composition id="Presentazione" component={Presentazione} fps={30} width={2160} height={3840} durationInFrames={300}
