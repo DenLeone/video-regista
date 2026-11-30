@@ -42,7 +42,7 @@ function aggiungiIcone(piano, durata, occupati) {
 // `enfasi` si legge nell'ordine del parlato (come src/Motion.tsx, segnaGrandi): la lista si rifà in ordine di tempo e una parola entra solo
 // se non è già stata detta tra la precedente e lei (altrimenti il render la metterebbe sulla prima volta).
 const RACCORDI = new Set(['quindi', 'perche', 'perché', 'allora', 'comunque', 'dunque', 'tuttavia', 'sempre', 'ancora', 'questo', 'questa', 'questi', 'queste', 'quello', 'quella', 'quelli', 'quelle', 'cosa', 'cose', 'molto', 'anche', 'dentro', 'invece', 'durante', 'quando', 'siamo', 'stato', 'stata', 'hanno', 'fatto', 'essere', 'veramente', 'diciamo', 'praticamente', 'proprio', 'adesso', 'quasi', 'tutto', 'tutti', 'tutte', 'nostro', 'nostra', 'vostro', 'quanto', 'prima', 'dopo', 'sotto', 'sopra', 'vedere', 'vediamo', 'faccio', 'faccia']);
-export const MIN_DISTANZA_GIGANTI = 2.6;
+export const MIN_DISTANZA_GIGANTI = 5;
 // una parola da fare gigante: cifre, nomi propri (maiuscola a metà frase), parole scelte dall'AI come medie, oppure lunghe e non verbi né avverbi
 // (Irsalel, 30/11: «QUALCOSA», «SOLTANTO», «ARRIVARE» erano parole vuote)
 const VERBALE = /(are|ere|ire|ato|ata|ati|ate|ito|ita|iti|ite|uto|uta|uti|ute|ando|endo|ano|ono|isce|iamo|ete|ava|eva|iva|ebbe|ebbero|erò|irà|arlo|arla|arli|erlo|erla)$/;
@@ -52,7 +52,8 @@ const candidataGigante = (w, i, parole, medie) => {
   if (/\d/.test(n)) return true;
   if (RACCORDI.has(n) || RACCORDI.has(String(w.w).toLowerCase()) || VUOTE.has(n) || /mente$/.test(n)) return false;
   const maiuscola = /^\p{Lu}/u.test(String(w.w)) && i > 0 && !/[.!?]$/.test(String(parole[i - 1].w)) && n.length >= 4;
-  return maiuscola || medie.has(n) || (n.length >= 7 && !VERBALE.test(n));
+  // niente più «parole lunghe e basta» (Irsalel, 30/11: «SOTTO», «MOMENTO», «PRENDERTI»): solo cifre, nomi propri e parole scelte dall'AI
+  return maiuscola || medie.has(n);
 };
 function aggiungiGiganti(piano, occupati, durata) {
   const parole = piano.parole || [];

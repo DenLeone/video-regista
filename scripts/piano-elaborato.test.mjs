@@ -69,14 +69,14 @@ test('Elaborato: schede immagine, b-roll e senza il flag non si dividono', () =>
 });
 
 test('Elaborato: parole giganti in più, lontane dalle altre e dalle schede, in ordine di parlato', () => {
-  const nomi = ['sinceramente', 'telefono', 'lavorare', 'moltissimo', 'ciao', 'regalo', 'creatore', 'strategia', 'mattina', 'quarantacinque'];
-  const parole = nomi.map((w, i) => ({ w, at: 2 + i * 3, dur: 0.5 }));
-  const p = { clips: [{ file: 'a', start: 0, end: 20, inserto: { file: 'x.jpg', tipo: 'immagine' } }, { file: 'a', start: 20, end: 40 }], parole, enfasi: ['strategia'], grafica: { sulPetto: true, dietro: true } };
+  const nomi = ['sinceramente', 'telefono', 'lavorare', '1948', 'ciao', '300', '12', 'strategia', 'mattina', '45'];
+  const parole = nomi.map((w, i) => ({ w, at: 2 + i * 6, dur: 0.5 }));
+  const p = { clips: [{ file: 'a', start: 0, end: 30, inserto: { file: 'x.jpg', tipo: 'immagine' } }, { file: 'a', start: 30, end: 70 }], parole, enfasi: ['strategia'], grafica: { sulPetto: true, dietro: true } };
   const riga = completaPianoElaborato(p);
   assert.ok(p.enfasi.length >= 3, 'più giganti');
-  assert.ok(!p.enfasi.includes('sinceramente') && !p.enfasi.includes('telefono'), 'niente sotto la scheda (0–20 s)');
+  assert.ok(!p.enfasi.includes('sinceramente') && !p.enfasi.includes('telefono') && !p.enfasi.includes('1948'), 'niente sotto la scheda (0–30 s)');
   const tempi = p.enfasi.map((e) => parole.find((w) => w.w === e).at).sort((a, b) => a - b);
-  for (let i = 1; i < tempi.length; i++) assert.ok(tempi[i] - tempi[i - 1] >= 2.6, 'distanza minima');
+  for (let i = 1; i < tempi.length; i++) assert.ok(tempi[i] - tempi[i - 1] >= 5, 'distanza minima');
   assert.deepEqual(p.enfasi.map((e) => parole.findIndex((w) => w.w === e)), p.enfasi.map((e) => parole.findIndex((w) => w.w === e)).sort((a, b) => a - b), 'ordine del parlato');
   assert.match(riga, /aggiunte/);
 });
@@ -129,5 +129,6 @@ test('icone: «palestinese» non prende la palestra; giganti: niente parole vuot
   completaPianoElaborato(p);
   assert.ok(!p.iconeConcetto.some((i) => i.nome === 'palestra'), 'niente palestra');
   assert.ok(!p.enfasi.some((e) => ['Comunque', 'qualcosa', 'soltanto', 'arrivare', 'parlare'].includes(e)), 'parole vuote o verbi');
-  assert.ok(p.enfasi.includes('Israele') && p.enfasi.includes('propaganda') && p.enfasi.includes('influencer'));
+  assert.ok(p.enfasi.includes('Israele') && p.enfasi.includes('influencer'));
+  assert.ok(!p.enfasi.includes('propaganda'), 'parola lunga ma non scelta dall\'AI: non diventa gigante');
 });

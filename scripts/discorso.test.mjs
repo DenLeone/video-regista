@@ -156,3 +156,11 @@ test('la durata per tipo di video: brief > stile > formula dello stile > numeri 
   assert.doesNotMatch(briefPerAI(brief), /40 secondi/);
   assert.match(briefPerAI(brief), /Taglia i respiri/);
 });
+
+test('«solo silenzi» (Denis, 30/11): conta come «senza tagli» e tiene tutte le frasi', async () => {
+  const { senzaTagli, soloSilenzi, modoDiscorso } = await import('./regista.mjs');
+  assert.equal(soloSilenzi('Stile: Elaborato. Solo silenzi.'), true);
+  assert.equal(senzaTagli('Stile: Elaborato. Solo silenzi.'), true);
+  assert.equal(modoDiscorso(3, 'Solo silenzi'), true);
+  assert.equal(soloSilenzi('Stile: Elaborato. Senza tagli.'), false);
+});

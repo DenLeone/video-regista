@@ -18,7 +18,7 @@ Ti do il materiale: le frasi di Denis con il loro numero (F001, F002…) e i tem
   - \`primadopo\`: un confronto «da X a Y» → \`voci\`: [prima, dopo] con numeri detti da Denis.
   - \`parola\`: la frase più forte del momento in 1–3 parole (max 22 caratteri), \`testo\` con la parola chiave tra asterischi.
   - \`lineatempo\`: Denis ripercorre date o tappe (2–4) → \`voci\`: ["1920 inizio", "1948 …", "oggi"] (anno detto da Denis + 1–2 parole, oppure «oggi»).
-  - \`versus\`: Denis mette a confronto due cose o due posizioni → \`voci\`: ["A", "B"] (max 20 caratteri l'una, parole sue).
+  - \`versus\`: SOLO se Denis contrappone esplicitamente due cose (due posizioni, due parti, un prima e un dopo) con le sue parole; mai due frasi qualunque → \`voci\`: ["A", "B"] (max 20 caratteri l'una, parole sue).
   - \`chat\` / \`terminale\`: solo se Denis parla di scrivere a un'AI o di un comando.
 - Varia i tipi: almeno 4 diversi, mai lo stesso tipo due volte di fila. Mai nei primi 3 secondi. Una schermata ogni 15–20 s circa su tutto il video, solo dove c'è un dato, un nome, un elenco, una cronologia o un confronto che Denis dice davvero; mai per ripetere una frase. NON usare \`parola\` (le parole giganti ci sono già), escluse l'ultima frase e queste già presenti: ${presenti.length ? presenti.map((s) => `${s.tipo}@${s.frase || s.at}`).join(', ') : 'nessuna'}.
 - REGOLE: solo informazioni dette da Denis o certe e non controverse; MAI numeri, date o nomi che Denis non ha detto (salvo la didascalia sicura del \`titolo\`); mai giudizi, accuse o insulti scritti come fatti: se Denis dà un'opinione forte, usa \`parola\` con le sue parole. Se la trascrizione ha sbagliato un nome, scrivilo giusto. Se in un punto non c'è niente di informativo da mostrare, salta.
