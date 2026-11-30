@@ -29,6 +29,12 @@ export function dentro(testo: string, ft: FontStile, fs: number, max = SICURA.la
 export const pulisci = (w: string) => w.replace(/^[«"“(]+|[»"”).,;:…]+$/g, '');
 export const norm = (w: string) => pulisci(w).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
+// parole «deboli» (articoli, preposizioni, congiunzioni): una riga di sottotitoli non finisce mai con una di queste quando si va
+// a capo solo per lunghezza; passa alla riga dopo, come farebbe un montatore («che uso tutti i | …» → «che uso tutti | i …»).
+// Nata per le frasi brevi di SuMisura, dal 30/11 vale anche per Kal e per gli strati (Ultra, Elaborato…)
+export const DEBOLI = new Set(('il lo la i gli le l un uno una di a da in con su per tra fra e ed o ma che del dello della dei degli delle ' +
+  'al allo alla ai agli alle dal dallo dalla dai nel nello nella nei sul sulla col coi mio mia tuo tua suo sua non').split(' '));
+
 // parole di raccordo italiane: restano piccole se l'AI non ha indicato le parole da ingrandire
 export const RACCORDO = new Set(('il lo la i gli le l un uno una un\' di a da in con su per tra fra e ed o ma che chi cui non mi ti si ci vi ne ' +
   'del dello della dei degli delle al allo alla ai agli alle dal dallo dalla dai dagli dalle nel nello nella nei negli nelle sul sullo ' +

@@ -7,7 +7,7 @@ import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
 import { SchermateSopra } from './SchermateSopra';
 import { gruppiParole } from './Cinematico';
 import { durataTotale, FontStile, GraficaStile, Keyword, Piano, Posizione, W } from './piano';
-import { clamp, dentro, norm, OMBRA, pulisci, RACCORDO, SICURA, stileFont, larghezzaTesto } from './testo';
+import { clamp, DEBOLI, dentro, norm, OMBRA, pulisci, RACCORDO, SICURA, stileFont, larghezzaTesto } from './testo';
 import { BlocchiMotion, blocchiParlato, Cartello, CornicePellicola, Firma, Fumi, Pellicole, tagliFumo } from './Motion';
 import { BlocchiUltra, quotaGlobale, Sfocature } from './Ultra';
 import { InsertiReazione, SchedeInfo } from './Reazione';
@@ -76,9 +76,7 @@ type Pezzo = { at: number; fine: number; testo: string };
 
 // sottotitoli a frasi brevi: 2–5 parole, si va a capo su pause e punteggiatura. Quando si va a
 // capo solo per lunghezza, una parola "debole" in fondo (articolo, preposizione, congiunzione) passa
-// alla riga dopo: "una tastiera 100% quindi col | pad numerico" → "…quindi | col pad numerico"
-const DEBOLI = new Set(('il lo la i gli le l un uno una di a da in con su per tra fra e ed o ma che del dello della dei degli delle ' +
-  'al allo alla ai agli alle dal dallo dalla dai nel nello nella nei sul sulla col coi mio mia tuo tua suo sua non').split(' '));
+// alla riga dopo: "una tastiera 100% quindi col | pad numerico" → "…quindi | col pad numerico" (DEBOLI in testo.ts)
 function frasiBrevi(parole: Piano['parole'] = [], maxParole = 5, maxCar = 28): Pezzo[] {
   type P = { w: string; at: number; fine: number };
   const out: Pezzo[] = [];

@@ -162,7 +162,7 @@ const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: 
               {x.r.parole.map((p, j) => (
                 <React.Fragment key={j}>
                   <Parola testo={scritto(p.w, x.grande)} da={f(p.da)}
-                    stile={!x.grande && eMedia(p.w) ? { ...stile, fontSize: Math.round(Number(stile.fontSize) * 1.55), fontWeight: 900, letterSpacing: '-0.02em', textShadow: '0 0 22px rgba(255,255,255,0.55), 0 0 6px rgba(255,255,255,0.35)' } : x.grande ? { ...stile, textShadow: '0 0 34px rgba(255,255,255,0.45)' } : stile}
+                    stile={!x.grande && eMedia(p.w) ? { ...stile, fontSize: Math.round(Number(stile.fontSize) * 1.55), fontWeight: 900, letterSpacing: '-0.02em' } : stile}
                     grande={x.grande} pop={pop} dolce={g.entrataPiccole === 'dolce'} />
                   {j < x.r.parole.length - 1 ? <span style={stile}> </span> : null}
                 </React.Fragment>
