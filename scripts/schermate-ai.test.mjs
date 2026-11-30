@@ -30,3 +30,7 @@ test('il prompt porta le regole (solo cose dette, niente giudizi) e il materiale
   assert.match(p, /F002 \[4-9s\]/);
   assert.match(p, /titolo@F001/);
 });
+
+test('il prompt vieta le etichette di giudizio nella riga piccola', () => {
+  assert.match(PROMPT_SCHERMATE(materiale), /NEUTRA: mai etichette di giudizio/);
+});

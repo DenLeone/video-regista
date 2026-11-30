@@ -12,7 +12,7 @@ Ti do il materiale: le frasi di Denis con il loro numero (F001, F002…) e i tem
 {"frase": "F012", "ritardo": 0.3, "dur": 3, "tipo": "titolo", "titolo": "…", "testo": "…", "voci": ["…"]}
 - \`frase\`: la frase in cui Denis dice quella cosa; \`ritardo\`: secondi dopo l'inizio della frase (0–3); \`dur\`: 2,5–4.
 - Tipi (SOLO questi):
-  - \`titolo\`: un nome (persona, luogo, organizzazione, legge, prodotto, concetto) → \`testo\` = il nome in maiuscolo con la parola chiave tra asterischi (es. "LA *NAKBA*", max 26 caratteri), \`titolo\` = 2–4 parole che dicono cos'è (es. "esodo palestinese del 1948") SOLO se sei sicuro al 100% e non è controverso; altrimenti \`titolo\` vuoto.
+  - \`titolo\`: un nome (persona, luogo, organizzazione, legge, prodotto, concetto) → \`testo\` = il nome in maiuscolo con la parola chiave tra asterischi (es. "LA *NAKBA*", max 26 caratteri), \`titolo\` = 2–4 parole che dicono cos'è (es. "esodo palestinese del 1948", "disegno di legge", "definizione", "dichiarazione") SOLO se sei sicuro al 100% e non è controverso; la riga piccola è NEUTRA: mai etichette di giudizio come "propaganda", "disinformazione", "fake", "crimine" (se è un'opinione di Denis, scrivi "dichiarazione" o niente); altrimenti \`titolo\` vuoto.
   - \`numeri\`: dati detti da Denis → \`voci\`: 2–3 elementi «numero + parola» ("1920", "oggi").
   - \`lista\`: Denis elenca 2–4 cose → \`voci\` brevi (max 24 caratteri l'una).
   - \`primadopo\`: un confronto «da X a Y» → \`voci\`: [prima, dopo] con numeri detti da Denis.
