@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, Img, interpolate, Sequence, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Easing, Img, interpolate, Sequence, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/Montserrat';
 import { loadFont as loadMono } from '@remotion/google-fonts/JetBrainsMono';
 import { f, Sfx } from './comune';
@@ -16,7 +16,7 @@ const { fontFamily: SANS } = loadFont('normal', { weights: ['600', '700', '800',
 const { fontFamily: MONO } = loadMono('normal', { weights: ['500', '700'], subsets: ['latin'] });
 
 export type SchermataSopra = NonNullable<Piano['schermate']>[number];
-export const TIPI_SOPRA = new Set(['chat', 'terminale', 'numeri', 'titolo', 'repo', 'immagine', 'lista', 'primadopo', 'logo', 'parola', 'chatlunga', 'documento']);
+export const TIPI_SOPRA = new Set(['chat', 'terminale', 'numeri', 'titolo', 'repo', 'immagine', 'lista', 'primadopo', 'logo', 'parola', 'chatlunga', 'documento', 'lineatempo', 'versus']);
 // ✨ Ultron 2 (18/11): «animazione» = spazio lasciato vuoto nel render; dopo, Ultron ci mette l'animazione scritta da Claude
 // fascia delle schermate: da 240 px (zone.json, Denis 19/11: sopra è fuori dalla zona sicura) fino a ~1/3 dell'altezza, larghe 940 px
 const AREA = { top: 240, bottom: 640, left: 70, larghezza: 940 };
@@ -376,6 +376,9 @@ const Strisce: React.FC<{ s: SchermataSopra; len: number; numeri?: boolean }> = 
   const voci = (s.voci?.length ? s.voci : [s.testo || '']).filter(Boolean).slice(0, 4);
   const passo = Math.max(5, Math.min(10, (len * 0.4) / Math.max(1, voci.length)));
   const esce = interpolate(frame, [len - 7, len], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  // corpo del testo: il più grande che sta in 880 px con la riga più lunga (prima fisso a 54: troppo piccolo da telefono)
+  const piuLunga = Math.max(...voci.map((v) => v.length), 4) + (!numeri && voci.length > 1 ? 3 : 0);
+  const corpo = numeri ? 96 : Math.max(50, Math.min(84, Math.floor(880 / (piuLunga * 0.7))));
   return (
     <div style={{ position: 'absolute', left: AREA.left, top: AREA.top, width: AREA.larghezza, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, fontFamily: SANS, opacity: esce, transform: `translateY(${(1 - esce) * -24}px)` }}>
       {voci.map((v, i) => {
@@ -385,9 +388,9 @@ const Strisce: React.FC<{ s: SchermataSopra; len: number; numeri?: boolean }> = 
         return (
           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 16, background: '#0A0A0A', borderRadius: 14, padding: numeri ? '8px 26px 10px' : '10px 24px 12px',
             transform: `translateX(${(1 - a) * (i % 2 ? 160 : -160)}px) rotate(${(i % 2 ? 1 : -1.6) * a}deg)`, opacity: Math.min(1, a * 2), boxShadow: '0 8px 0 rgba(0,0,0,0.18)' }}>
-            {!numeri && voci.length > 1 ? <div style={{ width: 46, height: 46, borderRadius: 23, background: ARANCIO, color: '#0A0A0A', fontSize: 30, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>{i + 1}</div> : null}
-            <div style={{ fontSize: numeri ? 96 : 54, fontWeight: 900, color: '#FFFFFF', lineHeight: 1.05, textTransform: 'uppercase', letterSpacing: -1, whiteSpace: 'nowrap' }}>
-              {num ? <>{num.prima}<span style={{ color: ARANCIO }}>{conta(num.n, frame, da, da + passo * 1.6)}</span><span style={{ fontSize: numeri ? 54 : 40, color: '#FFFFFF' }}>{num.dopo}</span></> : v}
+            {!numeri && voci.length > 1 ? <div style={{ width: Math.round(corpo * 0.8), height: Math.round(corpo * 0.8), borderRadius: Math.round(corpo * 0.4), background: ARANCIO, color: '#0A0A0A', fontSize: Math.round(corpo * 0.55), fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>{i + 1}</div> : null}
+            <div style={{ fontSize: corpo, fontWeight: 900, color: '#FFFFFF', lineHeight: 1.05, textTransform: 'uppercase', letterSpacing: -1, whiteSpace: 'nowrap' }}>
+              {num ? <>{num.prima}<span style={{ color: ARANCIO }}>{conta(num.n, frame, da, da + passo * 1.6)}</span><span style={{ fontSize: Math.round(corpo * 0.58), color: '#FFFFFF' }}>{num.dopo}</span></> : v}
             </div>
           </div>
         );
@@ -428,6 +431,61 @@ const TitoloStrisce: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len })
           </div>
         );
       })}
+    </div>
+  );
+};
+
+// linea del tempo: la linea si disegna, i punti scattano uno dopo l'altro con l'anno sopra e la scritta sotto («1920 Nakba», «1948 …», «oggi»)
+const LineaTempo: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const punti = (s.voci?.length ? s.voci : [s.testo || '']).filter(Boolean).slice(0, 4).map((v) => {
+    const m = /^(\d{3,4}|oggi|ieri|domani|ora)\s*(.*)$/i.exec(v.trim());
+    return { anno: m ? m[1].toUpperCase() : v.toUpperCase(), nota: m ? m[2] : '' };
+  });
+  const n = Math.max(2, punti.length);
+  const linea = interpolate(frame, [2, len * 0.45], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic) });
+  const esce = interpolate(frame, [len - 7, len], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const L = 760, x0 = 60;
+  return (
+    <div style={{ position: 'absolute', left: AREA.left + 30, top: AREA.top, width: AREA.larghezza - 60, height: 300, background: '#0A0A0A', borderRadius: 18, fontFamily: SANS, opacity: esce, transform: `translateY(${(1 - esce) * -24}px) rotate(-1deg)`, boxShadow: '0 8px 0 rgba(0,0,0,0.18)' }}>
+      <div style={{ position: 'absolute', left: x0, top: 150, width: L * linea, height: 8, borderRadius: 4, background: ARANCIO }} />
+      {punti.map((p, i) => {
+        const x = x0 + (L * i) / (n - 1);
+        const da = 2 + (len * 0.45 * i) / (n - 1);
+        const a = spring({ frame: frame - da, fps, config: { damping: 11, stiffness: 230 } });
+        return (
+          <div key={i} style={{ position: 'absolute', left: x, top: 0, width: 0, height: 300 }}>
+            <div style={{ position: 'absolute', left: -22, top: 132, width: 44, height: 44, borderRadius: 22, background: '#FFFFFF', border: `10px solid ${ARANCIO}`, boxSizing: 'border-box', transform: `scale(${a})` }} />
+            <div style={{ position: 'absolute', left: -110, width: 220, top: 40, textAlign: 'center', fontSize: 62, fontWeight: 900, color: ARANCIO, opacity: Math.min(1, a * 1.5), transform: `translateY(${(1 - a) * 20}px)` }}>{p.anno}</div>
+            {p.nota ? <div style={{ position: 'absolute', left: -120, width: 240, top: 196, textAlign: 'center', fontSize: 36, fontWeight: 800, color: '#FFFFFF', lineHeight: 1.1, textTransform: 'uppercase', opacity: Math.min(1, a * 1.5) }}>{p.nota}</div> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// A contro B: due strisce che arrivano dai lati e un «VS» arancio che scatta in mezzo, con un piccolo scossone
+const Versus: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const [a1, b1] = (s.voci?.length ? s.voci : [s.testo || '']).filter(Boolean).slice(0, 2);
+  const esce = interpolate(frame, [len - 7, len], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const A = spring({ frame: frame - 2, fps, config: { damping: 12, stiffness: 200 } });
+  const B = spring({ frame: frame - 8, fps, config: { damping: 12, stiffness: 200 } });
+  const V = spring({ frame: frame - 14, fps, config: { damping: 7, stiffness: 260 } });
+  const scossa = frame > 14 && frame < 24 ? Math.sin(frame * 2.6) * (24 - frame) * 0.7 : 0;
+  const corpo = (t: string) => Math.max(46, Math.min(78, Math.floor(820 / (Math.max(String(t).length, 4) * 0.7))));
+  const striscia = (t: string, k: number, lato: number) => (
+    <div style={{ background: '#0A0A0A', borderRadius: 14, padding: '10px 28px 14px', fontSize: corpo(t), fontWeight: 900, color: '#FFFFFF', textTransform: 'uppercase', whiteSpace: 'nowrap', letterSpacing: -1, boxShadow: '0 8px 0 rgba(0,0,0,0.18)',
+      transform: `translateX(${(1 - k) * lato * 220}px) rotate(${lato * -1.4 * k}deg)`, opacity: Math.min(1, k * 2) }}>{t}</div>
+  );
+  return (
+    <div style={{ position: 'absolute', left: AREA.left, top: AREA.top, width: AREA.larghezza, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, fontFamily: SANS, opacity: esce, transform: `translateY(${(1 - esce) * -24}px) translateX(${scossa}px)` }}>
+      {striscia(a1 || '', A, -1)}
+      <div style={{ width: 86, height: 86, borderRadius: 43, background: ARANCIO, color: '#0A0A0A', fontSize: 40, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '-6px 0', zIndex: 2, transform: `scale(${V}) rotate(${(1 - V) * 40}deg)`, boxShadow: '0 6px 0 rgba(0,0,0,0.25)' }}>VS</div>
+      {striscia(b1 || '', B, 1)}
     </div>
   );
 };
@@ -522,6 +580,8 @@ const Parola: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
 };
 
 const Una: React.FC<{ s: SchermataSopra; len: number; creator?: boolean }> = ({ s, len, creator }) => {
+  if (s.tipo === 'lineatempo') return <LineaTempo s={s} len={len} />;
+  if (s.tipo === 'versus') return <Versus s={s} len={len} />;
   if (creator && s.tipo === 'lista') return <Strisce s={s} len={len} />;
   if (creator && s.tipo === 'numeri') return <Strisce s={s} len={len} numeri />;
   if (creator && (s.tipo === 'titolo' || s.tipo === 'parola')) return <TitoloStrisce s={s} len={len} />;

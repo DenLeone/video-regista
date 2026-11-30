@@ -493,7 +493,7 @@ export function risolviRegia(regia, analisi) {
   // media = immagini della cartella (id o nome del file), si mostrano come miniature
   // + documentario verticale (16/11, src/SchermateSopra.tsx): terminale, numeri, titolo, repo, immagine; la chat con `risposta`
   // ✨ Ultron 2 (18/11): lista, primadopo, logo, parola (src/SchermateSopra.tsx) e «animazione» (spazio per Ultron, scripts/ultron.mjs)
-  const TIPI_SCHERMATA = new Set(['capitolo', 'chat', 'finestra', 'griglia', 'app', 'pillola', 'terminale', 'numeri', 'titolo', 'repo', 'immagine', 'lista', 'primadopo', 'logo', 'parola', 'animazione']);
+  const TIPI_SCHERMATA = new Set(['capitolo', 'chat', 'finestra', 'griglia', 'app', 'pillola', 'terminale', 'numeri', 'titolo', 'repo', 'immagine', 'lista', 'primadopo', 'logo', 'parola', 'animazione', 'lineatempo', 'versus']);
   const schermate = [];
   for (const k of Array.isArray(regia.schermate) ? regia.schermate : []) {
     const tipo = String(k?.tipo || '').toLowerCase();
