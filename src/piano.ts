@@ -43,6 +43,7 @@ export type Keyword = {
   tag?: string;    // A-01, N°1, MAT., ESITO
   filled?: boolean; // box pieno verde (sponsor, verdetto)
   top?: number;    // y del box, default 1330
+  gancio?: boolean; // la prima scritta, a schermo dal fotogramma 0 (scripts/regia.mjs, gancioAlZero)
 };
 
 export type Flicker = {
@@ -83,7 +84,7 @@ export type Piano = {
   // + quelle del documentario verticale (src/SchermateSopra.tsx): chat con `risposta`, terminale, numeri, titolo, repo, immagine
   schermate?: { at: number; dur: number; tipo: 'capitolo' | 'chat' | 'finestra' | 'griglia' | 'app' | 'pillola' | 'terminale' | 'numeri' | 'titolo' | 'repo' | 'immagine'
       | 'lista' | 'primadopo' | 'logo' | 'parola' | 'animazione' | 'chatlunga' | 'documento' | 'lineatempo' | 'versus';
-    titolo?: string; testo?: string; risposta?: string; numero?: number; voci?: string[]; media?: string[]; prompt?: string }[];
+    titolo?: string; testo?: string; risposta?: string; numero?: number; voci?: string[]; media?: string[]; prompt?: string; gancio?: boolean }[];
   sponsor?: { material: string; test: string } | null;
   sponsorAt?: number;       // da quando mostrare il cartiglio
   note?: string;            // dubbi/scelte di Claude, finiscono in NOTE.txt

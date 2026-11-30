@@ -119,3 +119,35 @@ test('3 ganci: un giro «render» con «Gancio:» nel brief è una variante', as
   assert.equal(leggi({ AZIONE: 'render', BRIEF_EXTRA: 'Stile: Ultron\nGancio: F015, F016\nVariante: 2\nGanci dopo: [["F020"]]' }), '{"gancio":"F015, F016","n":2,"dopo":[["F020"]]}');
   assert.equal(leggi({ AZIONE: 'monta', BRIEF_EXTRA: 'Gancio: F015' }), 'null');
 });
+
+// 🎣 gancio a schermo dal fotogramma 0 (30/11): la prima scritta a 0 s, già entrata
+test('la scritta del gancio va a 0 s e finisce dove finiva', async () => {
+  const { gancioAlZero } = await import('./regia.mjs');
+  const { keywords } = gancioAlZero({ keywords: [{ at: 1.4, dur: 2.2, word: '35 €' }, { at: 9, dur: 2, word: 'ANC' }] });
+  assert.deepEqual(keywords.map((k) => [k.at, k.dur, k.word, Boolean(k.gancio)]), [[0, 3.5, '35 €', true], [9, 2, 'ANC', false]]);
+});
+
+test('il gancio segnato più avanti resta lì e a 0 s ne va una copia; senza scritte, il prodotto', async () => {
+  const { gancioAlZero } = await import('./regia.mjs');
+  const { keywords } = gancioAlZero({ keywords: [{ at: 12, dur: 2.4, word: '35 €', gancio: true }] });
+  assert.deepEqual(keywords.map((k) => [k.at, k.word, Boolean(k.gancio)]), [[0, '35 €', true], [12, '35 €', false]]);
+  assert.deepEqual(gancioAlZero({ keywords: [], soggetto: 'ANKER P30I' }).keywords, [{ at: 0, dur: 2.2, word: 'ANKER P30I', gancio: true }]);
+  assert.deepEqual(gancioAlZero({ keywords: [] }).keywords, []);
+});
+
+test('con le schermate sopra la testa il gancio è la prima schermata; le altre aspettano il gancio', async () => {
+  const { gancioAlZero } = await import('./regia.mjs');
+  const r = gancioAlZero({ keywords: [], schermate: [{ at: 0.3, dur: 2.5, tipo: 'titolo' }, { at: 4, dur: 3, tipo: 'numeri' }] });
+  assert.deepEqual(r.schermate.map((s) => [s.at, s.dur, Boolean(s.gancio)]), [[0, 2.8, true], [4, 3, false]]);
+  const tardi = gancioAlZero({ keywords: [{ at: 0.5, dur: 2, word: 'X5' }], schermate: [{ at: 1.8, dur: 3, tipo: 'chat' }], titoloProdotto: { at: 1, dur: 2.6 } });
+  assert.equal(tardi.keywords[0].at, 0);
+  assert.ok(tardi.schermate[0].at >= tardi.keywords[0].dur && tardi.titoloProdotto.at >= tardi.keywords[0].dur);
+});
+
+test('una scritta subito dopo: il gancio resta almeno 1,5 s', async () => {
+  const { gancioAlZero } = await import('./regia.mjs');
+  const presto = gancioAlZero({ keywords: [{ at: 0.2, dur: 2.5, word: '35 €' }, { at: 1, dur: 2, word: 'ANKER' }] }).keywords;
+  assert.ok(presto[1].at >= presto[0].dur);
+  const dopo = gancioAlZero({ keywords: [{ at: 0.2, dur: 2.5, word: '35 €' }, { at: 2, dur: 2, word: 'ANKER' }] }).keywords;
+  assert.ok(Math.abs(dopo[0].dur - 1.95) < 0.04 && dopo[1].at === 2); // allineato ai fotogrammi
+});

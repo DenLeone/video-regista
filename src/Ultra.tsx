@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
-import { f } from './comune';
+import { f, tempiScritta } from './comune';
 import { BloccoM, tagliFumo } from './Motion';
 import { GraficaStile, Piano } from './piano';
 import { clamp, dentro, SICURA, stileFont } from './testo';
@@ -186,11 +186,12 @@ export const BlocchiUltra: React.FC<{ blocchi: BloccoM[]; g: GraficaStile; solo?
   return (
     <>
       {blocchi.map((b, i) => {
-        const len = Math.max(2, f(b.fine) - f(b.at));
+        // il gancio (30/11) è già entrato al fotogramma 0
+        const { from, len } = tempiScritta({ at: b.at, dur: b.fine - b.at, gancio: b.gancio }, 2);
         // le parole giganti non stanno dietro una scheda immagine (non si leggerebbero): quel blocco, solo per le giganti, salta
         if (solo === 'grandi' && evita.some((e) => f(b.at) < e.from + e.len && e.from < f(b.fine))) return null;
         return (
-          <Sequence key={`u${i}`} from={f(b.at)} durationInFrames={len}>
+          <Sequence key={`u${i}`} from={from} durationInFrames={len}>
             <BloccoUltra b={b} len={len} g={g} solo={solo} medie={setMedie} m={quotaMento(mento, b.at)} largo={largo} colore={(k) => palette[(primo[i] + k) % palette.length]} />
           </Sequence>
         );

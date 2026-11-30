@@ -13,7 +13,7 @@ import { clamp, DEBOLI, dentro, norm, pulisci, RACCORDO, SICURA, stileFont } fro
 // - logo Instagram e nome fissi in basso a sinistra
 
 type RigaM = { tipo: 'piccolo' | 'grande'; parole: { w: string; da: number }[] };
-export type BloccoM = { at: number; fine: number; righe: RigaM[]; colpo: number[] };
+export type BloccoM = { at: number; fine: number; righe: RigaM[]; colpo: number[]; gancio?: boolean };
 
 const MAX_PICCOLA = 20; // caratteri di una riga piccola (corsivo a 58 px su 1080)
 const MAX_GRANDE = 13;  // caratteri della riga grande

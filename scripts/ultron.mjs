@@ -45,13 +45,13 @@ async function trascrivi(video, dir) {
     parole: (j.words || []).map((w) => ({ w: String(w.word).trim(), a: +w.start.toFixed(2), b: +w.end.toFixed(2) })) };
 }
 
-export const PROMPT = (frasi, durata, brief) => `Sei il motion designer di un creator tech italiano (@itsblackden). Questo è il suo video verticale già montato
+export const PROMPT = (frasi, durata, brief, libero = 0) => `Sei il motion designer di un creator tech italiano (@itsblackden). Questo è il suo video verticale già montato
 (${durata.toFixed(1)} s), con i tempi delle frasi:
 ${frasi.map((f) => `[${f.a}–${f.b}] ${f.t}`).join('\n')}
 ${brief ? `\nIndicazioni: ${brief}\n` : ''}
 Scegli da 3 a 5 MOMENTI in cui una motion graphic sopra il video (in alto, sopra la testa) alza il livello dell'edit.
 Tipi:
-- "titolo": il GANCIO all'inizio (entro i primi 1,5 s) e le frasi chiave. "testo" = 2–6 parole forti prese da quello che dice (non riassunti inventati),
+- "titolo": ${libero ? `le frasi chiave (il gancio è già a schermo fino a ${libero.toFixed(1)} s: nessun momento prima)` : "il GANCIO all'inizio (entro i primi 1,5 s) e le frasi chiave"}. "testo" = 2–6 parole forti prese da quello che dice (non riassunti inventati),
   "sotto" = facoltativo, 2–5 parole.
 - "numero": SOLO quando dice un numero o un dato (prezzo, ore, percentuale, quantità). "testo" = il numero con l'unità come lo dice («40 ore», «29 €», «3 trucchi»),
   "sotto" = cosa misura in 1–4 parole («di autonomia»).
@@ -62,10 +62,11 @@ Non inventare dati che non dice. Testi in italiano, maiuscola solo all'inizio.
 Rispondi SOLO con JSON: {"momenti":[{"at":0.4,"tipo":"titolo","testo":"…","sotto":"…"},{"at":7.2,"tipo":"numero","testo":"…","sotto":"…"},{"at":15.1,"tipo":"idea","prompt":"…"}]}`;
 
 // tiene i momenti sensati: tempi dentro il video, distanza minima, un solo «idea», testi corti
-export function pulisciMomenti(momenti, durata) {
+// `libero`: fine del gancio del render (30/11), che sta in alto come le grafiche: prima di lì niente
+export function pulisciMomenti(momenti, durata, libero = 0) {
   const ok = [];
   let idee = 0;
-  for (const m of [...(momenti || [])].filter((x) => x && Number.isFinite(+x.at)).sort((a, b) => a.at - b.at)) {
+  for (const m of [...(momenti || [])].filter((x) => x && Number.isFinite(+x.at) && +x.at >= libero).sort((a, b) => a.at - b.at)) {
     const tipo = ['titolo', 'numero', 'idea'].includes(m.tipo) ? m.tipo : null;
     if (!tipo) continue;
     const at = Math.max(0.2, +(+m.at).toFixed(2)), dur = DURATE[tipo];
@@ -208,7 +209,7 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
   return fatti.map(({ clip, wav, fascia, ...m }) => m);
 }
 
-export async function ultron({ video, uscita, brief = '', spazi = null, scrittore }) {
+export async function ultron({ video, uscita, brief = '', spazi = null, scrittore, libero = 0 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultron-'));
   const t0 = Date.now();
   try {
@@ -217,8 +218,8 @@ export async function ultron({ video, uscita, brief = '', spazi = null, scrittor
     if (Array.isArray(spazi)) return await riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore });
     const { frasi } = await trascrivi(video, dir);
     if (!frasi.length) { log('nessun parlato: niente grafiche'); return null; }
-    const { testo } = await gemini([{ text: PROMPT(frasi, durata, brief) }], 'Rispondi solo con JSON valido.', true);
-    const momenti = pulisciMomenti(JSON.parse(testo.replace(/^```(?:json)?|```$/g, '')).momenti, durata);
+    const { testo } = await gemini([{ text: PROMPT(frasi, durata, brief, libero) }], 'Rispondi solo con JSON valido.', true);
+    const momenti = pulisciMomenti(JSON.parse(testo.replace(/^```(?:json)?|```$/g, '')).momenti, durata, libero);
     log(`${momenti.length} momenti (${momenti.map((m) => m.tipo).join(', ')})`);
     if (!momenti.length) return null;
     const fatti = [];

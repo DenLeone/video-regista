@@ -59,6 +59,7 @@ Prima delle inquadrature costruisci il TESTO. Chi guarda deve capire di cosa par
 - Un breve B-roll senza voce è ammesso anche in un video parlato (stacco visivo), ma con parsimonia.
 
 ## Le scritte a schermo
+- **Gancio a schermo dal fotogramma 0** (Denis, 30/11: col prezzo subito a schermo il salto nei primi 3 s è sceso dal 59,9% al 45,8%): la PRIMA scritta di `keywords` ha `"gancio": true`, sta sulla prima frase del montaggio con `ritardo` 0 e dice la cifra più forte del video (il prezzo «35 €», una durata «2 SETTIMANE», un dato) o, se Denis non dà cifre, il nome del prodotto (o il tema). Lo script la mette a schermo già dal primo fotogramma, per 2–3 s. Vale in OGNI stile: in quelli senza titoli `keywords` contiene solo il gancio. Negli stili con le schermate sopra la testa il gancio è invece la prima schermata (vedi sotto).
 - Sempre in italiano: il pubblico è italiano (Key air, 18/10: "GRID HONEYCOMB", "APP CONTROL"). Restano come sono solo i nomi dei prodotti, le marche e le sigle (Wi-Fi, USB-C, ANC, Hz).
 - A parlare è Denis: mai il suo nome nelle scritte né frasi in terza persona su di lui (Giacca autunnale, 18/10: "la preferita di Denis"). Scritte neutre o in prima persona ("la mia preferita").
 
@@ -88,7 +89,7 @@ Prima delle inquadrature costruisci il TESTO. Chi guarda deve capire di cosa par
     { "broll": "C0930", "da": 40.0, "dur": 1.8 }
   ],
   "keywords": [
-    { "frase": "F014", "ritardo": 0.2, "dur": 2.4, "word": "ANC A 35€", "note": "// sì, davvero", "tag": "A-01", "filled": false, "top": 1330 }
+    { "frase": "F014", "ritardo": 0, "dur": 2.4, "word": "ANC A 35€", "note": "// sì, davvero", "tag": "A-01", "filled": false, "top": 1330, "gancio": true }
   ],
   "icone": [ { "icona": "IMG_9458", "frase": "F021", "dette": "app Anker" } ],
   "flickers": [ { "prima_di": 3, "seed": 3, "tear": false } ],

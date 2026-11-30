@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, Img, interpolate, Sequence, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/Montserrat';
 import { loadFont as loadMono } from '@remotion/google-fonts/JetBrainsMono';
-import { f, Sfx } from './comune';
+import { f, Sfx, tempiScritta } from './comune';
 import { Piano } from './piano';
 
 // 📱 Documentario verticale (16/11): Denis parla nella metà bassa, nella fascia alta (sopra la testa: dal
@@ -607,9 +607,10 @@ export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { 
   return (
     <AbsoluteFill style={{ pointerEvents: 'none' }}>
       {schermate.map((s, i) => {
-        const len = Math.max(12, f(s.dur));
+        // il gancio (30/11) è già entrato al fotogramma 0
+        const { from, len } = tempiScritta(s, 12);
         return (
-          <Sequence key={`ss${i}`} from={f(s.at)} durationInFrames={len}>
+          <Sequence key={`ss${i}`} from={from} durationInFrames={len}>
             {cp ? <div style={{ position: 'absolute', inset: 0, transform: `translateY(${cp.dy}px) scale(${cp.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} creator /></div> : <Una s={s} len={len} />}
           </Sequence>
         );

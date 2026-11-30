@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { leggiStile } from './stile-su-misura.mjs';
 import { regolaStile } from './regolatore.mjs';
+import { gancioAlZero } from './regia.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MEDIA = path.join(ROOT, 'public', 'media');
@@ -53,27 +54,30 @@ const base = { titolo: 'Banco di prova', tavola: '', soggetto: 'BANCO', flickers
 const volto = (start, end, extra = {}) => ({ file: 'banco_volto.mp4', start, end, ...extra });
 const broll = (start, end) => ({ file: 'banco_broll.mp4', start, end, broll: true, muto: true });
 const img = (file, ar) => ({ file, tipo: 'immagine', ar });
+// 🎣 le scritte come le dà l'AI, passate dal gancio della regia (30/11): il primo fotogramma di ogni stile è a 0 s
+const conGancio = (keywords) => gancioAlZero({ keywords, soggetto: 'PRODOTTO X' }).keywords;
 
 export const CASI = {
   Cinematico: {
     id: 'Cinematico',
     piano: () => ({ ...base, clips: [volto(0, 3), broll(0, 3), volto(3, 6), broll(3, 5)],
-      keywords: [{ at: 0.5, dur: 2.5, word: 'PRODOTTO X', tag: 'Marca', note: 'il mio preferito' }, { at: 3.6, dur: 2.5, word: '40 €', tag: 'Prezzo' },
-        { at: 8.6, dur: 2.4, word: '2 settimane', tag: 'Batteria', note: 'con una carica' }] }),
-    secondi: [1.5, 2.6, 4.5, 7, 9.5],
+      keywords: conGancio([{ at: 0.5, dur: 2.5, word: 'PRODOTTO X', tag: 'Marca', note: 'il mio preferito' }, { at: 3.6, dur: 2.5, word: '40 €', tag: 'Prezzo' },
+        { at: 8.6, dur: 2.4, word: '2 settimane', tag: 'Batteria', note: 'con una carica' }]) }),
+    secondi: [0, 1.5, 2.6, 4.5, 7, 9.5],
   },
   Kal: {
     id: 'Kal',
     piano: () => ({ ...base, clips: [volto(0, 3.4), broll(0, 3), volto(3.4, 6.4, { inserto: img('banco_img_q.jpg', 1) }), volto(6.4, 10)],
-      keywords: [{ at: 0.4, dur: 2.4, word: 'PRODOTTO X', note: 'Pro' }, { at: 7, dur: 2.4, word: 'DUE SETTIMANE', note: 'davvero' }] }),
-    secondi: [1.4, 2.9, 4.8, 6.8, 8.2],
+      keywords: conGancio([{ at: 0.4, dur: 2.4, word: 'PRODOTTO X', note: 'Pro' }, { at: 7, dur: 2.4, word: 'DUE SETTIMANE', note: 'davvero' }]) }),
+    secondi: [0, 1.4, 2.9, 4.8, 6.8, 8.2],
   },
   Ultra: {
     id: 'SuMisura',
     piano: () => {
       const g = leggiStile(fs.readFileSync(path.join(ROOT, 'scripts', 'banco', 'Ultra.txt'), 'utf8'), 'Ultra');
       const grafica = g.grafica ?? g;
-      const p = { ...base, grafica, keywords: [], enfasi: ['prodotto', 'quaranta', 'settimane', 'microfono', 'promosso'],
+      // Ultra non ha titoli: l'AI dà solo il gancio, la cifra detta più avanti (40 € a 3,8 s), che va anche a 0 s
+      const p = { ...base, grafica, keywords: conGancio([{ at: 3.8, dur: 2.2, word: '40 €', tag: 'Prodotto X', gancio: true }]), enfasi: ['prodotto', 'quaranta', 'settimane', 'microfono', 'promosso'],
         clips: [volto(0, 3, { inserto: img('banco_img_q.jpg', 1) }), volto(3, 6, { inserto: img('banco_img_l.jpg', 16 / 9), bn: true }),
           broll(0, 4), volto(6, 9, { inserto: img('banco_img_l.jpg', 16 / 9), bn: true })] };
       const tolti = regolaStile(p, grafica);
@@ -81,7 +85,7 @@ export const CASI = {
       if (tolti.inserti !== 1 || tolti.bn !== 1) throw new Error('regolatore di Ultra: risultato diverso dal previsto');
       return p;
     },
-    secondi: [1.4, 4.2, 7.5, 11, 12.6],
+    secondi: [0, 1.4, 4.2, 7.5, 11, 12.6],
   },
 };
 
@@ -104,7 +108,7 @@ function main() {
   }
   if (fogli.length) {
     const tutti = path.join(OUT, 'banco.jpg');
-    // uno sotto l'altro, nello stesso ordine (Cinematico, Kal, Ultra): stessa larghezza, 5 fotogrammi ciascuno
+    // uno sotto l'altro, nello stesso ordine (Cinematico, Kal, Ultra): stessa larghezza, 6 fotogrammi ciascuno
     if (fogli.length === 1) fs.copyFileSync(fogli[0], tutti);
     else ff(...fogli.flatMap((f) => ['-i', f]), '-filter_complex', `${fogli.map((_, i) => `[${i}:v]`).join('')}vstack=inputs=${fogli.length}`, '-q:v', '3', tutti);
     console.log(`[banco] foglio: ${tutti}`);

@@ -10,6 +10,15 @@ let fpsVideo = fpsDi({});
 export const usaFps = (piano: Pick<Piano, 'fps'>) => { fpsVideo = fpsDi(piano); };
 export const f = (s: number) => Math.round(s * fpsVideo);
 
+// 🎣 gancio (30/11): la prima scritta è già tutta a schermo al fotogramma 0. La sua Sequence parte 0,7 s prima del video,
+// così l'entrata dello stile è finita quando il video comincia (scripts/regia.mjs, gancioAlZero)
+export const ANTICIPO_GANCIO = 0.7;
+export const tempiScritta = (k: { at: number; dur: number; gancio?: boolean }, minimo = 1) => {
+  const prima = k.gancio ? f(ANTICIPO_GANCIO) : 0;
+  const len = Math.max(minimo, f(k.dur)) + prima;
+  return { from: f(k.at) - prima, len };
+};
+
 // micro dissolvenza (2 fotogrammi) a inizio e fine: niente "click" sui tagli
 export const sfuma = (len: number, base = 1) => (fr: number) => base * Math.max(0, Math.min(1, (fr + 1) / 2, (len - fr) / 2));
 

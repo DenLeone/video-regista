@@ -416,7 +416,7 @@ export function risolviRegia(regia, analisi) {
     const dur = dette ? Math.min(6, Math.max(0.5, dette.fine - dette.at + 0.12))
       : k.fino_alla_fine ? totale - at : Math.min(4, Math.max(0.8, Number(k.dur) || 2));
     const word = correggiParole(String(k.word || k.dette || ''), parole.filter((w) => w.at > at - 3 && w.at < at + dur + 4));
-    keywords.push({ at, dur: q(dur), word, note: k.note, tag: k.tag, filled: Boolean(k.filled), top: Number(k.top) || undefined }); // senza top: quello dello stile
+    keywords.push({ at, dur: q(dur), word, note: k.note, tag: k.tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}) }); // senza top: quello dello stile
   }
   keywords.sort((a, b) => a.at - b.at);
   for (let i = 1; i < keywords.length; i++) {
@@ -494,7 +494,7 @@ export function risolviRegia(regia, analisi) {
   // + documentario verticale (16/11, src/SchermateSopra.tsx): terminale, numeri, titolo, repo, immagine; la chat con `risposta`
   // ✨ Ultron 2 (18/11): lista, primadopo, logo, parola (src/SchermateSopra.tsx) e «animazione» (spazio per Ultron, scripts/ultron.mjs)
   const TIPI_SCHERMATA = new Set(['capitolo', 'chat', 'finestra', 'griglia', 'app', 'pillola', 'terminale', 'numeri', 'titolo', 'repo', 'immagine', 'lista', 'primadopo', 'logo', 'parola', 'animazione', 'lineatempo', 'versus']);
-  const schermate = [];
+  let schermate = [];
   for (const k of Array.isArray(regia.schermate) ? regia.schermate : []) {
     const tipo = String(k?.tipo || '').toLowerCase();
     const at = k?.frase ? inizioFrase(k.frase) : k?.elemento != null ? inizioElemento(k.elemento) : null;
@@ -521,6 +521,7 @@ export function risolviRegia(regia, analisi) {
     else titoloProdotto = { at: q(Math.max(0, Math.min(totale - 1.5, at + (Number(tp.ritardo) || 0)))), dur: q(Math.min(3.5, Math.max(1.5, Number(tp.dur) || 2.6))),
       marca: String(tp.marca).trim().slice(0, 20), modello: String(tp.modello).trim().slice(0, 24) };
   }
+  ({ keywords, schermate, titoloProdotto } = gancioAlZero({ keywords, schermate, titoloProdotto, soggetto: regia.soggetto }));
   const tra = (v, min, max, rip) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Number(v))) : rip);
   const etichette = [];
   for (const e of Array.isArray(regia.etichette) ? regia.etichette.slice(0, 8) : []) {
@@ -564,6 +565,43 @@ export function risolviRegia(regia, analisi) {
     avvisi,
     durata: totale,
   };
+}
+
+// 🎣 Gancio a schermo dal fotogramma 0 (Denis, 30/11; Analista: col prezzo subito il salto nei primi 3 s è sceso dal
+// 59,9% al 45,8%). Prima il primo titolo arrivava a ~1,5 s, quando Denis diceva la parola. Ora, nell'ordine:
+//   1. stili con le schermate sopra la testa: la prima schermata, se parte entro 1,5 s, è il gancio (da 0 s);
+//   2. la scritta che l'AI segna `gancio` (la cifra più forte o il prodotto), o la prima se parte entro 3 s, va a 0 s e
+//      finisce dove finiva (1,8–3,5 s); segnata ma più avanti nel video: resta lì e a 0 s ne va una copia;
+//   3. senza scritte, il nome del prodotto (`soggetto`).
+// Schermate e titolo del prodotto che partirebbero durante il gancio aspettano che finisca. Gli stili lo disegnano già
+// entrato al fotogramma 0 (`tempiScritta` in src/comune.tsx).
+const SCHERMATE_GANCIO = new Set(['titolo', 'numeri', 'parola', 'logo']);
+export function gancioAlZero({ keywords = [], schermate = [], titoloProdotto = null, soggetto = '' }) {
+  const s0 = schermate[0];
+  if (s0 && s0.at <= 1.5 && SCHERMATE_GANCIO.has(s0.tipo)) {
+    return { keywords: keywords.filter((k) => !k.gancio), schermate: [{ ...s0, at: 0, dur: q(s0.at + s0.dur), gancio: true }, ...schermate.slice(1)], titoloProdotto };
+  }
+  const fonte = keywords.find((k) => k.gancio) || (keywords[0]?.at <= 3 ? keywords[0] : null);
+  const vicina = fonte && fonte.at <= 3;
+  const nome = String(soggetto || '').trim();
+  const g = fonte ? { ...fonte, at: 0, dur: q(Math.min(vicina ? 3.5 : 3, Math.max(1.8, vicina ? fonte.at + fonte.dur : fonte.dur))), gancio: true }
+    : nome ? { at: 0, dur: 2.2, word: nome, gancio: true } : null;
+  if (!g) return { keywords, schermate, titoloProdotto };
+  const resto = keywords.filter((k) => !(k === fonte && vicina)).map(({ gancio, ...k }) => k);
+  // la scritta dopo, se arriva presto: il gancio resta almeno 1,5 s, poi si accorcia; più presto ancora, è lei che aspetta
+  if (resto[0] && resto[0].at < g.dur + 0.05) {
+    if (resto[0].at >= 1.55) g.dur = q(resto[0].at - 0.05);
+    else resto[0] = { ...resto[0], at: q(g.dur + 0.05) };
+  }
+  const dopo = (x) => (x && x.at < g.dur ? { ...x, at: q(g.dur + 0.05) } : x);
+  const sch = [];
+  for (const s of schermate.map((x) => ({ ...dopo(x) }))) {
+    const p = sch[sch.length - 1];
+    if (p && s.at < p.at + 0.8) continue; // due spinte allo stesso istante: resta la prima
+    if (p && p.at + p.dur > s.at - 0.1) p.dur = q(Math.max(0.8, s.at - p.at - 0.1));
+    sch.push(s);
+  }
+  return { keywords: [g, ...resto], schermate: sch, titoloProdotto: dopo(titoloProdotto) };
 }
 
 // Segni per l'AI accanto alle frasi (Lark A2, 18/10: la regia apriva su una falsa partenza

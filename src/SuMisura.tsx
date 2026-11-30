@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Audio, continueRender, delayRender, Easing, interpolate, Sequence, staticFile, useCurrentFrame } from 'remotion';
-import { Clips, f, Inserti, Ritagli, schedeInserti, Sfx, usaFps, volumeSfx, Icone, MusicaSotto } from './comune';
+import { Clips, f, Inserti, Ritagli, schedeInserti, Sfx, tempiScritta, usaFps, volumeSfx, Icone, MusicaSotto } from './comune';
 import { IconeConcetto } from './iconeConcetto';
 import { PaginaProfiloFondo, ScalaVideo, SchedaEditorFondo } from './schedaEditor';
 import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
@@ -379,11 +379,18 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   useFont([g.fontApertura, g.fontSottotitoli, g.fontTitoli, g.fontCorsivo]);
   const totale = f(durataTotale(piano));
   const sfx = g.sfx ? volumeSfx(piano) : 0;
-  const aperture = g.apertura === 'grande' ? blocchiApertura(piano.parole, piano.enfasi) : [];
-  const fineApertura = aperture.length ? aperture[aperture.length - 1].fine : 0;
+  // 🎣 gancio dal fotogramma 0 (30/11, gancioAlZero in scripts/regia.mjs): la prima scritta, con la grafica dello stile, anche
+  // dove lo stile non ha titoli. I titoli che scrivono la parola dell'AI (titoli, frasi, cartelli) lo disegnano da soli; con
+  // l'apertura grande è lui la prima scritta a due livelli e l'apertura riprende dal blocco dopo
+  const gancio = (piano.keywords || []).find((k) => k.gancio) || null;
+  const gancioNeiTitoli = Boolean(gancio && g.titoli && g.tipoTitoli !== 'parole' && g.apertura !== 'grande');
+  const aperture = g.apertura === 'grande' ? blocchiApertura(piano.parole, piano.enfasi).filter((b) => !gancio || b.at >= gancio.at + gancio.dur - 0.05) : [];
+  // resta finché non parte il blocco dopo: niente buco tra gancio e apertura
+  const gancioVisto = gancio && !gancioNeiTitoli ? { ...gancio, dur: g.apertura === 'grande' && aperture.length ? aperture[0].at - gancio.at : gancio.dur } : null;
+  const fineApertura = Math.max(aperture.length ? aperture[aperture.length - 1].fine : 0, g.apertura === 'grande' && gancioVisto ? gancioVisto.at + gancioVisto.dur : 0);
   // durante l'apertura grande nessun'altra scritta: la frase forte dell'AI sulla stessa frase
   // usciva sopra il corsivo dell'apertura (Cinematic Talk su Manifestazioni, 25/10)
-  const scritte = (piano.keywords || []).filter((k) => k.at >= fineApertura - 0.05);
+  const scritte = (piano.keywords || []).filter((k) => k.at >= fineApertura - 0.05 && (!k.gancio || gancioNeiTitoli));
   const frasi = g.titoli && g.tipoTitoli === 'frasi' ? scritte : [];
   const titoli = g.titoli && g.tipoTitoli === 'titoli' ? scritte : [];
   const forti = g.titoli && g.tipoTitoli === 'parole' ? scritte : [];
@@ -401,10 +408,17 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   const scalaSchermate = Math.max(0.55, Math.min(0.82, (sopraCarte - altoCarte) / 440));
   const animate = carteAlte || g.schermate === 'sopra' ? (piano.schermate || []).map((x) => ({ from: f(x.at), len: f(x.dur || 3) })) : [];
   const reazione = g.cornice === 'reazione';
-  const blocchi = g.sottotitoli === 'blocchi' || strati ? blocchiParlato(piano.parole, piano.enfasi, cartelli, strati, Boolean(strati && g.enfasiCorsivo), strati && g.righe ? g.righe : 4) : [];
+  const parlato = g.sottotitoli === 'blocchi' || strati ? blocchiParlato(piano.parole, piano.enfasi, cartelli, strati, Boolean(strati && g.enfasiCorsivo), strati && g.righe ? g.righe : 4) : [];
+  // strati (Ultra): il gancio è il primo blocco, nella zona e con la grafica degli strati (lontano da viso e schede di lato);
+  // i blocchi detti sotto di lui saltano e lui resta fino al blocco dopo. L'Elaborato (giganti dietro la testa) è a parte
+  const gancioStrati = Boolean(gancioVisto && strati && g.apertura !== 'grande' && !carteAlte);
+  const dopoGancio = gancioStrati && gancioVisto ? parlato.filter((b) => b.at >= gancioVisto.at + gancioVisto.dur - 0.05) : parlato;
+  const blocchi = gancioStrati && gancioVisto ? [{ at: 0, fine: dopoGancio[0]?.at ?? gancioVisto.dur, colpo: [], gancio: true, righe: righeFrase(gancioVisto) }, ...dopoGancio] : parlato;
+  // senza titoli né strati il gancio sta dove stanno i sottotitoli (che intanto tacciono): la zona dello stile libera dal viso
+  const titoloGancio = gancioVisto && g.apertura !== 'grande' && !gancioStrati ? { ...gancioVisto, top: gancioVisto.top ?? Y[g.posizione] - 110 } : null;
   const grandi = paroleGrandi(piano.parole, forti);
   const dopoApertura = (piano.parole || []).filter((p) => p.at >= fineApertura - 0.01);
-  const occupato = [...titoli, ...frasi, ...forti];
+  const occupato = [...titoli, ...frasi, ...forti, ...(gancioVisto ? [gancioVisto] : [])];
   const pezzi = g.sottotitoli === 'nessuno' || g.sottotitoli === 'blocchi' || strati ? []
     : g.sottotitoli === 'parola' ? gruppiParole(dopoApertura, occupato, Boolean(g.minuscolo))
     : frasiBrevi(dopoApertura).filter((p) => !occupato.some((t) => p.at >= t.at - 0.05 && p.at < t.at + t.dur));
@@ -420,16 +434,23 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
         {g.vignetta > 0 ? <AbsoluteFill style={{ background: `radial-gradient(ellipse 100% 80% at 50% 50%, rgba(0,0,0,0) 60%, rgba(0,0,0,${g.vignetta.toFixed(2)}) 100%)` }} /> : null}
       {g.rivela ? <Sequence durationInFrames={RIVELA.fine + 1}><Rivela piano={piano} /></Sequence> : null}
 
+      {gancioVisto && g.apertura === 'grande' ? (() => {
+        const t = tempiScritta(gancioVisto, 2);
+        return <Sequence from={t.from} durationInFrames={t.len}><ScrittaDueLivelli righe={righeFrase(gancioVisto)} len={t.len} g={g} /></Sequence>;
+      })() : null}
       {aperture.map((b, i) => (
         <Sequence key={`a${i}`} from={f(b.at)} durationInFrames={len(b.at, b.fine)}>
           <ScrittaDueLivelli righe={b.righe} len={len(b.at, b.fine)} g={g} />
         </Sequence>
       ))}
-      {frasi.map((k, i) => (
-        <Sequence key={`f${i}`} from={f(k.at)} durationInFrames={Math.max(2, f(k.dur))}>
-          <ScrittaDueLivelli righe={righeFrase(k)} len={Math.max(2, f(k.dur))} g={g} top={k.top} />
-        </Sequence>
-      ))}
+      {frasi.map((k, i) => {
+        const t = tempiScritta(k, 2);
+        return (
+          <Sequence key={`f${i}`} from={t.from} durationInFrames={t.len}>
+            <ScrittaDueLivelli righe={righeFrase(k)} len={t.len} g={g} top={k.top} />
+          </Sequence>
+        );
+      })}
       {/* le parole grosse degli strati stanno sotto il ritaglio: i numeri passano dietro il busto */}
       {strati && g.dietro ? <BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} solo="grandi" evita={carteAlte ? [...schedeInserti(piano).filter((c) => c.from >= f(3)), ...animate] : undefined} /> : null}
       {/* stile reazione: le clip dell'altro dietro a Denis (la persona ritagliata va sopra) */}
@@ -448,11 +469,14 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       {g.tessere ? (g.dietro ? <MosaicoSagoma piano={piano} filtro={LOOK[g.look]} /> : <TessereVetro />) : null}
       {g.tessere ? <AloneEPuntini /> : null}
       {g.cornicePellicola ? <CornicePellicola file={g.cornicePellicola.file} durata={g.cornicePellicola.durata} totale={totale} /> : null}
-      {cartelli.map((k, i) => (
-        <Sequence key={`ca${i}`} from={f(k.at)} durationInFrames={Math.max(8, f(k.dur))}>
-          <Cartello k={k} len={Math.max(8, f(k.dur))} g={g} />
-        </Sequence>
-      ))}
+      {cartelli.map((k, i) => {
+        const t = tempiScritta(k, 8);
+        return (
+          <Sequence key={`ca${i}`} from={t.from} durationInFrames={t.len}>
+            <Cartello k={k} len={t.len} g={g} />
+          </Sequence>
+        );
+      })}
       {g.firma ? <Firma nome={g.firma} g={g} /> : null}
       {/* documentario verticale: schermate animate nella fascia alta, sopra la persona */}
       {animate.length ? <SchermateSopra piano={piano} sfx={sfx} compatta={carteAlte ? { scala: scalaSchermate, dy: altoCarte - 240 } : undefined} /> : null}
@@ -462,11 +486,14 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
           <Sottotitolo testo={p.testo} len={len(p.at, p.fine)} g={g} />
         </Sequence>
       ))}
-      {titoli.map((k, i) => (
-        <Sequence key={`t${i}`} from={f(k.at)} durationInFrames={Math.max(1, f(k.dur))}>
-          <Titolo k={k} len={Math.max(1, f(k.dur))} g={g} />
-        </Sequence>
-      ))}
+      {[...titoli, ...(titoloGancio ? [titoloGancio] : [])].map((k, i) => {
+        const t = tempiScritta(k);
+        return (
+          <Sequence key={`t${i}`} from={t.from} durationInFrames={t.len}>
+            <Titolo k={k} len={t.len} g={g} />
+          </Sequence>
+        );
+      })}
       {grandi.map((p, i) => (
         <Sequence key={`g${i}`} from={f(p.at)} durationInFrames={len(p.at, p.fine)}>
           <ParolaGrande testo={p.testo} len={len(p.at, p.fine)} ultima={p.ultima} g={g} />

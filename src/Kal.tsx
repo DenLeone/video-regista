@@ -3,7 +3,7 @@ import { AbsoluteFill, Easing, Img, interpolate, OffthreadVideo, Sequence, stati
 import { loadFont as loadAnton } from '@remotion/google-fonts/Anton';
 import { loadFont as loadMarker } from '@remotion/google-fonts/PermanentMarker';
 import { loadFont as loadMontserrat } from '@remotion/google-fonts/Montserrat';
-import { Clips, f, Icone, MusicaSotto, Sfx, usaFps, volumeSfx } from './comune';
+import { Clips, f, Icone, MusicaSotto, Sfx, tempiScritta, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { DEBOLI, dentro, norm, SICURA } from './testo';
 import { ZONA } from './zone';
@@ -181,11 +181,14 @@ export const Kal: React.FC<Piano> = (piano) => {
           <Sottotitolo testo={g.testo} len={Math.max(2, f(g.fine) - f(g.at))} />
         </Sequence>
       ))}
-      {titoli.map((k, i) => (
-        <Sequence key={`k${i}`} from={f(k.at)} durationInFrames={Math.max(1, f(k.dur))}>
-          <Parola k={k} len={Math.max(1, f(k.dur))} sopraRiquadro={riquadri.some(({ da, len }) => f(k.at) < da + len && f(k.at + k.dur) > da)} />
-        </Sequence>
-      ))}
+      {titoli.map((k, i) => {
+        const t = tempiScritta(k);
+        return (
+          <Sequence key={`k${i}`} from={t.from} durationInFrames={t.len}>
+            <Parola k={k} len={t.len} sopraRiquadro={riquadri.some(({ da, len }) => f(k.at) < da + len && f(k.at + k.dur) > da)} />
+          </Sequence>
+        );
+      })}
       {sfx > 0 ? titoli.map((k, i) => <Sfx key={`w${i}`} nome="whoosh" da={f(k.at) - 5} volume={0.45 * sfx} />) : null}
     </AbsoluteFill>
   );

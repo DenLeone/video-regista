@@ -298,7 +298,7 @@ export function promptSuMisura(g, testoAI, disponibili = {}) {
       '  - L\'ultima può chiudere il video sulla frase finale, con `"fino_alla_fine": true`.');
   } else if (g.titoli && g.tipoTitoli === 'parole') {
     righe.push('- `keywords` = le FRASI FORTI DETTE IN GRANDE: i pezzi del parlato che reggono il video, mostrati enormi al centro una parola alla volta mentre Denis li dice (il resto del parlato lo mette lo script, piccolo in basso).',
-      '  - La PRIMA è l\'aggancio, sulle primissime parole del video (es. "questa è la prima tastiera che…"). Poi i numeri e i dati, i momenti "wow", cosa cambia per chi la usa, la chiusura.',
+      '  - Il gancio (cifra o prodotto) è a parte, vedi «Gancio a schermo». Poi i numeri e i dati, i momenti "wow", cosa cambia per chi la usa, la chiusura.',
       '  - 5–10 in tutto, una ogni 4–8 s; ognuna 2–8 parole dette di fila (al massimo ~4 s di parlato); mai due attaccate: in mezzo almeno qualche parola in piccolo.',
       '  - Ognuna: `frase` (dove la dice) e `dette` = le parole ESATTE come le dice, copiate dalla trascrizione, di seguito e nello stesso ordine (es. `"dette": "una tastiera 100%"`); `word` = le stesse parole. Lo script le aggancia da solo all\'istante in cui le dice: niente `ritardo` né `dur`.',
       '  - Sui B-roll SENZA parlato puoi mettere un\'etichetta: `elemento` (numero da 1 dell\'elemento della sequenza), `word` = 1–3 parole su cosa si vede (es. "knob del volume"), `dur` 1,5–2,5 s; al massimo una per B-roll.');
@@ -309,7 +309,7 @@ export function promptSuMisura(g, testoAI, disponibili = {}) {
     righe.push('- `keywords` = i TITOLI: 3–5 in tutto, mai la trascrizione. Ognuno ancorato a una frase usata (`frase`, `ritardo` 0–1 s; senza parlato `elemento`), `dur` 2–3,5 s.',
       '  - `word`: nome del prodotto o un dato brevissimo (max ~16 caratteri); `tag`: etichetta piccola sopra (marca o categoria, facoltativa); `note`: sottotitolo sotto, 1–4 parole (senza "// ").',
       '  - Il primo titolo è il prodotto o il tema; poi i numeri e le specifiche che Denis dice; l\'esito solo se c\'è un giudizio (vedi "L\'esito"), con `"fino_alla_fine": true`.');
-  } else righe.push('- `keywords`: [] (questo stile non ha titoli; nemmeno l\'esito).');
+  } else righe.push('- `keywords`: solo il gancio (vedi «Gancio a schermo»), nient\'altro: questo stile non ha titoli, nemmeno l\'esito.');
   if (g.stacchi) {
     righe.push('- **Tagli anche dentro le frasi**: su una frase lunga puoi cambiare inquadratura a metà con `"stacco": {"dopo": "<parola>", "broll": "<id>", "da": <s>}` (oppure `"camera": "<id>"` al posto di `broll`/`da`): dopo quella parola, detta nella frase e copiata uguale, si passa a quell\'inquadratura per il resto della frase, con la voce che continua.',
       '  - Stacca sulla parola che nomina la cosa, per mostrarla in quell\'istante (es. frase sul volto "…e poi c\'è lo schermettino" → `"stacco": {"dopo": "schermettino", "broll": "<dettaglio dello schermo>", "da": 12.0}`). Il ritmo (quanto durano le inquadrature) lo dicono le indicazioni di Denis per questo stile qui sotto.',
@@ -361,7 +361,7 @@ export function promptSuMisura(g, testoAI, disponibili = {}) {
     '  - `logo`: un logo o una foto della cartella in 3D con riflesso, nome sotto. `{"tipo": "logo", "titolo": "<nome>", "testo": "<2–5 parole, facoltativo>", "media": ["logo-ecc"]}`. Quando nomina un prodotto, un marchio o un sito di cui c\'è il logo tra le immagini. `dur` 2–3.',
     '  - `parola`: la parola del gancio esplode al centro della fascia, con scintille. `{"tipo": "parola", "titolo": "<riga piccola, facoltativa>", "testo": "*GOD MODE*"}` (1–3 parole, quella forte tra asterischi). Solo nei primi 2 s o sulla frase più forte, al massimo 2 volte. `dur` 1,5–2,5.',
     '- Nelle schermate: parole di Denis e fatti veri, niente numeri o nomi inventati (i dati veri, se ci sono, sono nel brief e vincono). Se la trascrizione ha sbagliato un nome (es. «Cloud» per «Claude», «Digit Hub» per «GitHub»), scrivi il nome giusto.',
-    ...(g.sulPetto ? [] : ['- `keywords`: [] (le schermate prendono il posto delle scritte grandi).']));
+    ...(g.sulPetto ? [] : ['- `keywords`: [] (le schermate prendono il posto delle scritte grandi). Il gancio è la PRIMA schermata: sulla prima frase del montaggio, `ritardo` 0, `titolo` o `numeri` con la cifra più forte o il prodotto (lo script la mette a schermo dal primo fotogramma).']));
   // Elaborato (28/11, Denis: «informativo e intrattenente, meno statico», parla a ripresa unica): schermate informative sopra la testa, più piccole
   // e più rade di Ultron; le parole grandi dietro la testa (`enfasi`) restano
   if (g.schermate === 'sopra' && g.sulPetto) righe.push(

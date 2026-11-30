@@ -1,7 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/Montserrat';
-import { Clips, f, Inserti, Sfx, usaFps, volumeSfx, Icone, MusicaSotto } from './comune';
+import { Clips, f, Inserti, Sfx, tempiScritta, usaFps, volumeSfx, Icone, MusicaSotto } from './comune';
 import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
 import { topInZona } from './zone';
@@ -133,11 +133,14 @@ export const Cinematico: React.FC<Piano> = (piano) => {
         </Sequence>
       ))}
 
-      {titoli.map((k, i) => (
-        <Sequence key={`t${i}`} from={f(k.at)} durationInFrames={Math.max(1, f(k.dur))}>
-          <Titolo k={k} len={Math.max(1, f(k.dur))} />
-        </Sequence>
-      ))}
+      {titoli.map((k, i) => {
+        const t = tempiScritta(k);
+        return (
+          <Sequence key={`t${i}`} from={t.from} durationInFrames={t.len}>
+            <Titolo k={k} len={t.len} />
+          </Sequence>
+        );
+      })}
 
       {sfx > 0 ? (
         <>
