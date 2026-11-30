@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
-import { f, tempiScritta } from './comune';
+import { f, SLANCIO, slancio, tempiScritta } from './comune';
 import { BloccoM, tagliFumo } from './Motion';
 import { GraficaStile, Piano } from './piano';
 import { clamp, dentro, SICURA, stileFont } from './testo';
@@ -32,20 +32,21 @@ const Scia: React.FC<{ v: number; children: React.ReactNode }> = ({ v, children 
 
 const Parola: React.FC<{ testo: string; da: number; stile: React.CSSProperties; grande: boolean; pop?: boolean; dolce?: boolean }> = ({ testo, da, stile, grande, pop, dolce }) => {
   const fr = useCurrentFrame();
-  const v = interpolate(fr, [da, da + ENTRATA], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  // 30/11: curva con slancio (parte veloce, si posa piano); la scia resta, viene dai riferimenti di Ultra
+  const v = interpolate(fr, [da, da + ENTRATA], [0, 1], { ...clamp, easing: SLANCIO });
   if (fr < da) return <span style={{ ...stile, visibility: 'hidden' }}>{testo}</span>;
   if (dolce && !grande) {
-    const d = interpolate(fr, [da, da + 7], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+    const d = slancio(fr, da, 8); // prima sfocata di serie: ora sale e si posa
     return (
-      <span style={{ ...stile, display: 'inline-block', opacity: d, filter: `blur(${((1 - d) * 7).toFixed(1)}px)`, transform: `translateY(${((1 - d) * 14).toFixed(1)}px)` }}>
+      <span style={{ ...stile, display: 'inline-block', opacity: Math.min(1, d * 3), transform: `translateY(${((1 - d) * 18).toFixed(1)}px)` }}>
         {testo}
       </span>
     );
   }
   if (pop) {
-    const scala = 0.86 + v * 0.14;
+    const scala = 1.08 - v * 0.08; // prima cresceva da 0,86 (il «pop»): ora si posa stringendosi
     return (
-      <span style={{ ...stile, display: 'inline-block', opacity: Math.min(1, v * 1.8), transform: `scale(${scala})`, transformOrigin: '50% 60%' }}>
+      <span style={{ ...stile, display: 'inline-block', opacity: Math.min(1, v * 3), transform: `translateY(${((1 - v) * 16).toFixed(1)}px) scale(${scala})`, transformOrigin: '50% 60%' }}>
         {testo}
       </span>
     );

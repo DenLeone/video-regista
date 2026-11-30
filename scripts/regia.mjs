@@ -412,9 +412,13 @@ export function risolviRegia(regia, analisi) {
     const dette = k.dette ? trovaDette(k.dette, parole, at) : null;
     if (k.dette && !dette) avvisi.push(`frase forte "${String(k.dette).slice(0, 40)}": parole non trovate in ${k.frase || 'nessuna frase'}, messa a occhio`);
     // almeno un secondo prima della fine: una scritta sull'ultima parola durerebbe mezzo secondo
-    at = dette ? q(dette.at) : q(Math.max(0, Math.min(totale - 1, at + (Number(k.ritardo) || 0))));
-    const dur = dette ? Math.min(6, Math.max(0.5, dette.fine - dette.at + 0.12))
+    // 🎯 senza «dette» il titolo entra sull'accento della parola che nomina, non a un ritardo fisso (30/11)
+    const accento = dette || k.gancio || k.elemento != null ? null : accentoDelTitolo(String(k.word || ''), parole, at);
+    at = dette ? q(dette.at) : accento != null ? q(Math.max(0, Math.min(totale - 1, accento - ANTICIPO_ENTRATA)))
+      : q(Math.max(0, Math.min(totale - 1, at + (Number(k.ritardo) || 0))));
+    let dur = dette ? Math.min(6, Math.max(0.5, dette.fine - dette.at + 0.12))
       : k.fino_alla_fine ? totale - at : Math.min(4, Math.max(0.8, Number(k.dur) || 2));
+    if (!dette && !k.fino_alla_fine) dur = finisceSuPausa(at, dur, parole);
     const word = correggiParole(String(k.word || k.dette || ''), parole.filter((w) => w.at > at - 3 && w.at < at + dur + 4));
     keywords.push({ at, dur: q(dur), word, note: k.note, tag: k.tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}) }); // senza top: quello dello stile
   }
@@ -565,6 +569,54 @@ export function risolviRegia(regia, analisi) {
     avvisi,
     durata: totale,
   };
+}
+
+// 🎯 Scritte sull'accento (Denis, 30/11: «come montate a mano in DaVinci»). Un montatore fa arrivare il titolo sulla
+// sillaba forte della parola che nomina, non a un ritardo fisso dall'inizio della frase. Si cerca, nei 3 s dopo l'ancora
+// dell'AI, la parola detta che sta nel titolo (uguale, quasi uguale, o la cifra detta in lettere: «quaranta» per «40»).
+// Il titolo parte ANTICIPO_ENTRATA prima: l'entrata con slancio (src/comune.tsx) si chiude proprio sull'accento.
+export const ANTICIPO_ENTRATA = 0.12;
+const UNITA = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci', 'undici', 'dodici', 'tredici',
+  'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove'];
+const DECINE = { vent: 20, trent: 30, quarant: 40, cinquant: 50, sessant: 60, settant: 70, ottant: 80, novant: 90 };
+export function numeroDetto(w) {
+  if (/^\d+$/.test(w)) return Number(w);
+  if (UNITA.includes(w)) return UNITA.indexOf(w);
+  if (w === 'cento') return 100;
+  if (w === 'mille') return 1000;
+  const d = Object.keys(DECINE).find((r) => w.startsWith(r));
+  if (!d) return null;
+  const resto = w.slice(d.length).replace(/^[aei](?=[^aeiou]|$)/, '');
+  const u = UNITA.indexOf(resto);
+  return !resto ? DECINE[d] : u > 0 && u < 10 ? DECINE[d] + u : null;
+}
+// dove cade l'accento dentro la parola (0–1): penultima sillaba, l'ultima se finisce con la vocale accentata («città»)
+export function frazioneAccento(parola) {
+  const w = String(parola).toLowerCase().replace(/[^a-zà-ÿ]/g, '');
+  const vocali = [...w.matchAll(/[aeiouàèéìíòóù]+/g)].map((m) => m.index);
+  if (!w || !vocali.length) return 0.35;
+  const i = /[àèéìíòóù]$/.test(w) ? vocali.length - 1 : Math.max(0, vocali.length - 2);
+  const inizio = vocali[i] > 0 && !/[aeiouàèéìíòóù]/.test(w[vocali[i] - 1]) ? vocali[i] - 1 : vocali[i]; // la consonante prima della vocale
+  return inizio / w.length;
+}
+export function accentoDelTitolo(titolo, parole = [], da = 0) {
+  const cerca = paroleDi(titolo).filter((t) => t.length >= 3 || /\d/.test(t));
+  if (!cerca.length) return null;
+  const vicine = parole.filter((w) => w.at >= da - 0.1 && w.at <= da + 3);
+  const uguale = (w) => cerca.some((t) => {
+    const n = paroleDi(w.w).join('');
+    if (/^\d+$/.test(t)) return numeroDetto(n) === Number(t);
+    return n === t || (Math.min(n.length, t.length) >= 5 && distanza(n, t) <= 1);
+  });
+  const w = vicine.find(uguale);
+  return w ? +(w.at + w.dur * frazioneAccento(w.w)).toFixed(3) : null;
+}
+// ritmo non a orologio: il titolo esce alla fine di una parola seguita da una pausa (dove respira chi parla), tra 0,8 e
+// 1,4 volte la durata scelta; senza pause lì vicino resta com'era
+export function finisceSuPausa(at, dur, parole = []) {
+  const pause = parole.filter((w, i) => parole[i + 1] && parole[i + 1].at - (w.at + w.dur) >= 0.2).map((w) => w.at + w.dur + 0.08);
+  const fine = pause.filter((t) => t >= at + dur * 0.8 && t <= at + dur * 1.4).sort((a, b) => Math.abs(a - at - dur) - Math.abs(b - at - dur))[0];
+  return fine ? +(fine - at).toFixed(3) : dur;
 }
 
 // 🎣 Gancio a schermo dal fotogramma 0 (Denis, 30/11; Analista: col prezzo subito il salto nei primi 3 s è sceso dal

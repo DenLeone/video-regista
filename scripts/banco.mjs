@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { leggiStile } from './stile-su-misura.mjs';
 import { regolaStile } from './regolatore.mjs';
-import { gancioAlZero } from './regia.mjs';
+import { accentoDelTitolo, ANTICIPO_ENTRATA, finisceSuPausa, gancioAlZero } from './regia.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MEDIA = path.join(ROOT, 'public', 'media');
@@ -54,13 +54,31 @@ const base = { titolo: 'Banco di prova', tavola: '', soggetto: 'BANCO', flickers
 const volto = (start, end, extra = {}) => ({ file: 'banco_volto.mp4', start, end, ...extra });
 const broll = (start, end) => ({ file: 'banco_broll.mp4', start, end, broll: true, muto: true });
 const img = (file, ar) => ({ file, tipo: 'immagine', ar });
-// 🎣 le scritte come le dà l'AI, passate dal gancio della regia (30/11): il primo fotogramma di ogni stile è a 0 s
-const conGancio = (keywords) => gancioAlZero({ keywords, soggetto: 'PRODOTTO X' }).keywords;
+// 🎣 le scritte come le dà l'AI, passate dalla regia (30/11): sull'accento della parola detta, fuori su una pausa, poi il gancio
+// a 0 s (il primo fotogramma di ogni stile è a 0 s)
+const conGancio = (keywords) => gancioAlZero({ soggetto: 'PRODOTTO X', keywords: keywords.map((k) => {
+  const a = k.gancio ? null : accentoDelTitolo(k.word, parole, k.at);
+  const at = a != null ? +(a - ANTICIPO_ENTRATA).toFixed(3) : k.at;
+  return { ...k, at, dur: finisceSuPausa(at, k.dur, parole) };
+}) }).keywords;
+// 🙂 il viso della sagoma (testa 420–660 × 520–840) misurato ogni 0,5 s sotto le schede, come fa misuraViso nel Regista
+const visoBanco = (clips) => {
+  const punti = [];
+  let t0 = 0;
+  for (const c of clips) {
+    const d = c.end - c.start;
+    if (c.inserto && !c.broll) for (let t = 0; t <= d; t += 0.5) punti.push([+(t0 + t).toFixed(2), 0.5, 0.3646, 0.1389]);
+    t0 += d;
+  }
+  return punti;
+};
 
 export const CASI = {
   Cinematico: {
     id: 'Cinematico',
-    piano: () => ({ ...base, clips: [volto(0, 3), broll(0, 3), volto(3, 6), broll(3, 5)],
+    // la scheda sul volto (6–9 s) va accanto alla testa e aspetta che finisca il titolo «40 €» (punto 4, 30/11)
+    piano: () => ({ ...base, clips: [volto(0, 3), broll(0, 3), volto(3, 6, { inserto: img('banco_img_q.jpg', 1) }), broll(3, 5)],
+      viso: [[6, 0.5, 0.3646, 0.1389], [6.5, 0.5, 0.3646, 0.1389], [7, 0.5, 0.3646, 0.1389], [7.5, 0.5, 0.3646, 0.1389], [8, 0.5, 0.3646, 0.1389], [8.5, 0.5, 0.3646, 0.1389], [9, 0.5, 0.3646, 0.1389]],
       keywords: conGancio([{ at: 0.5, dur: 2.5, word: 'PRODOTTO X', tag: 'Marca', note: 'il mio preferito' }, { at: 3.6, dur: 2.5, word: '40 €', tag: 'Prezzo' },
         { at: 8.6, dur: 2.4, word: '2 settimane', tag: 'Batteria', note: 'con una carica' }]) }),
     secondi: [0, 1.5, 2.6, 4.5, 7, 9.5],
@@ -80,6 +98,7 @@ export const CASI = {
       const p = { ...base, grafica, keywords: conGancio([{ at: 3.8, dur: 2.2, word: '40 €', tag: 'Prodotto X', gancio: true }]), enfasi: ['prodotto', 'quaranta', 'settimane', 'microfono', 'promosso'],
         clips: [volto(0, 3, { inserto: img('banco_img_q.jpg', 1) }), volto(3, 6, { inserto: img('banco_img_l.jpg', 16 / 9), bn: true }),
           broll(0, 4), volto(6, 9, { inserto: img('banco_img_l.jpg', 16 / 9), bn: true })] };
+      p.viso = visoBanco(p.clips);
       const tolti = regolaStile(p, grafica);
       console.log(`[banco] Ultra: il regolatore ha tolto ${tolti.inserti} schede e ${tolti.bn} b/n (attesi 1 e 1)`);
       if (tolti.inserti !== 1 || tolti.bn !== 1) throw new Error('regolatore di Ultra: risultato diverso dal previsto');

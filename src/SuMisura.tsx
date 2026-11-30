@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Audio, continueRender, delayRender, Easing, interpolate, Sequence, staticFile, useCurrentFrame } from 'remotion';
-import { Clips, f, Inserti, Ritagli, schedeInserti, Sfx, tempiScritta, usaFps, volumeSfx, Icone, MusicaSotto } from './comune';
+import { Clips, f, Inserti, Ritagli, schedeInserti, Sfx, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { IconeConcetto } from './iconeConcetto';
 import { PaginaProfiloFondo, ScalaVideo, SchedaEditorFondo } from './schedaEditor';
 import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
@@ -103,7 +103,7 @@ const caratteri = (testo: string, g: GraficaStile) => (g.maiuscolo ? testo.toUpp
 
 const Sottotitolo: React.FC<{ testo: string; len: number; g: GraficaStile }> = ({ testo, len, g }) => {
   const fr = useCurrentFrame();
-  const entra = interpolate(fr, [0, 4], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  const entra = slancio(fr, 0, 5); // 30/11: curva con slancio
   const esce = interpolate(fr, [len - 2, len], [1, 0], clamp);
   const t = caratteri(testo, g);
   const fs = dentro(t, g.fontSottotitoli, Math.min(g.dimensione, SICURA.larghezza / Math.max(1, t.length * 0.52)));
@@ -112,7 +112,7 @@ const Sottotitolo: React.FC<{ testo: string; len: number; g: GraficaStile }> = (
       <div style={{
         position: 'absolute', top: Y[g.posizione] - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
         ...stileFont(g.fontSottotitoli), fontSize: fs, lineHeight: 1.2,
-        color: g.coloreSottotitoli, textShadow: OMBRA_SOTTO, opacity: Math.min(entra, esce), transform: `translateY(${(1 - entra) * 10}px)`,
+        color: g.coloreSottotitoli, textShadow: OMBRA_SOTTO, opacity: Math.min(1, entra * 3, esce), transform: `translateY(${(1 - entra) * 14}px)`,
       }}>
         {t}
       </div>
@@ -173,7 +173,7 @@ export function blocchiApertura(parole: Piano['parole'] = [], enfasi: string[] =
 const ScrittaDueLivelli: React.FC<{ righe: Riga[]; len: number; g: GraficaStile; top?: number }> = ({ righe, len, g, top }) => {
   top = topInZona(top ?? (g.dietro ? 420 : 240), 320);
   const fr = useCurrentFrame();
-  const esce = interpolate(fr, [len - 5, len], [0, 1], clamp);
+  const esce = via(fr, len, 5);
   const lungaGrande = Math.max(1, ...righe.filter((r) => r.tipo === 'grande').map((r) => r.parole.map((x) => x.w).join(' ').length));
   // stima a 0,5 em a lettera, poi la misura vera nel font: "SOUNDCORE" in Oswald 700 usciva dai
   // bordi (Space One, 25/10). Le righe grandi stanno sempre nella larghezza sicura di TikTok
@@ -187,7 +187,7 @@ const ScrittaDueLivelli: React.FC<{ righe: Riga[]; len: number; g: GraficaStile;
   const fsGrande = piu > SICURA.larghezza ? Math.floor(stima * SICURA.larghezza / piu) : stima;
   const vistaGrande = righe.findIndex((r) => r.tipo === 'grande');
   return (
-    <AbsoluteFill style={{ opacity: 1 - esce, filter: `blur(${esce * 10}px)` }}>
+    <AbsoluteFill style={{ opacity: 1 - esce, transform: `translateY(${-esce * 22}px)` }}>
       {/* il blocco è largo quanto le parole grandi: il corsivo parte dal loro bordo sinistro
           (o finisce sul destro, sotto), non dal bordo dello schermo (Giacca autunnale, 19/10) */}
       <div style={{ position: 'absolute', top, left: 0, right: 0, display: 'flex', justifyContent: 'center' }}>
@@ -200,10 +200,11 @@ const ScrittaDueLivelli: React.FC<{ righe: Riga[]; len: number; g: GraficaStile;
               textShadow: '0 2px 12px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.45)' }}>
             {r.parole.map((p, j) => {
               const da = f(p.da);
-              const v = interpolate(fr, [da, da + 6], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+              // slancio al posto della sfocatura (30/11): la parola sale veloce e si posa
+              const v = slancio(fr, da, r.tipo === 'grande' ? 10 : 8);
               return (
-                <span key={j} style={{ display: 'inline-block', marginRight: r.tipo === 'grande' ? '0.18em' : '0.28em', opacity: v,
-                  filter: `blur(${(1 - v) * (r.tipo === 'grande' ? 16 : 8)}px)`, transform: `translateY(${(1 - v) * 24}px) scale(${r.tipo === 'grande' ? 1.08 - 0.08 * v : 1})` }}>
+                <span key={j} style={{ display: 'inline-block', marginRight: r.tipo === 'grande' ? '0.18em' : '0.28em', opacity: Math.min(1, v * 3),
+                  transform: `translateY(${(1 - v) * (r.tipo === 'grande' ? 44 : 20)}px) scale(${r.tipo === 'grande' ? 1.05 - 0.05 * v : 1})` }}>
                   {p.w}
                 </span>
               );
@@ -217,28 +218,40 @@ const ScrittaDueLivelli: React.FC<{ righe: Riga[]; len: number; g: GraficaStile;
 };
 
 // frase forte dell'AI: tag = corsivo che introduce, word = parole enormi, note = coda in corsivo
-const righeFrase = (k: Keyword): Riga[] => [
-  ...(k.tag ? [{ tipo: 'piccolo' as const, parole: k.tag.split(/\s+/).map((w) => ({ w, da: 0 })) }] : []),
-  { tipo: 'grande', parole: k.word.split(/\s+/).map((w, i) => ({ w, da: 0.15 + i * 0.12 })) },
-  ...(k.note ? [{ tipo: 'piccolo' as const, parole: k.note.replace(/^\/\/\s*/, '').split(/\s+/).map((w) => ({ w, da: 0.45 })) }] : []),
-];
+// ritmo non a orologio (30/11, prima 0,15 + 0,12 s a parola e la coda sempre a 0,45): ogni parola arriva dopo la precedente
+// con un tempo che cresce con la lunghezza di quella, come se la si dicesse; la parola grande è sull'accento (subito)
+const inFila = (parole: string[], da: number) => {
+  let t = da;
+  return parole.map((w) => { const x = { w, da: +t.toFixed(3) }; t += 0.05 + 0.025 * w.length; return x; });
+};
+const righeFrase = (k: Keyword): Riga[] => {
+  const grandi = inFila(k.word.split(/\s+/), k.tag ? 0.06 : 0);
+  const ultima = grandi[grandi.length - 1];
+  return [
+    ...(k.tag ? [{ tipo: 'piccolo' as const, parole: inFila(k.tag.split(/\s+/), 0) }] : []),
+    { tipo: 'grande', parole: grandi },
+    ...(k.note ? [{ tipo: 'piccolo' as const, parole: inFila(k.note.replace(/^\/\/\s*/, '').split(/\s+/), ultima.da + 0.1 + 0.02 * ultima.w.length) }] : []),
+  ];
+};
 
 const Titolo: React.FC<{ k: Keyword; len: number; g: GraficaStile }> = ({ k, len, g }) => {
   const fr = useCurrentFrame();
-  const esce = interpolate(fr, [len - 7, len], [1, 0], clamp);
-  const pezzo = (da: number) => {
-    const v = interpolate(fr, [da, da + 9], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
-    return { opacity: v * esce, filter: `blur(${(1 - v) * 10 + (1 - esce) * 6}px)`, transform: `translateY(${(1 - v) * 26}px)` };
+  // come il Cinematico (30/11): la parola grande per prima, con slancio; etichetta e nota dopo, secondo la loro lunghezza
+  const esce = via(fr, len, 6);
+  const pezzo = (da: number, corsa: number) => {
+    const v = slancio(fr, da, 10);
+    return { opacity: Math.min(1, v * 3) * (1 - esce), transform: `translateY(${(1 - v) * corsa - esce * 16}px)` };
   };
+  const nota = (k.note || '').replace(/^\/\/\s*/, '');
   const fs = dentro(k.word, g.fontTitoli, Math.max(72, Math.min(124, SICURA.larghezza / Math.max(1, k.word.length * 0.66))));
   // zone.json (tassative): anche il «top» scelto dall'AI resta dentro la zona sicura (alto ~ etichetta + parola + nota)
   const top = topInZona(k.top ?? (g.posTitoli === 'alto' ? 380 : g.posTitoli === 'centro' ? 820 : 1250), fs * 1.15 + (k.tag ? 50 : 0) + 60);
   return (
     <AbsoluteFill>
       <div style={{ position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', color: g.coloreTitoli, textShadow: OMBRA }}>
-        {k.tag ? <div style={{ ...stileFont(g.fontSottotitoli), fontWeight: 500, fontSize: 40, ...pezzo(0) }}>{k.tag}</div> : null}
-        <div style={{ ...stileFont(g.fontTitoli), fontSize: fs, lineHeight: 0.98, letterSpacing: '-0.04em', ...pezzo(2) }}>{k.word}</div>
-        {k.note ? <div style={{ ...stileFont(g.fontSottotitoli), fontWeight: 600, fontSize: 48, color: g.accento, marginTop: 4, ...pezzo(5) }}>{k.note.replace(/^\/\/\s*/, '')}</div> : null}
+        {k.tag ? <div style={{ ...stileFont(g.fontSottotitoli), fontWeight: 500, fontSize: 40, ...pezzo(2 + Math.min(3, Math.round(k.tag.length / 6)), 16) }}>{k.tag}</div> : null}
+        <div style={{ ...stileFont(g.fontTitoli), fontSize: fs, lineHeight: 0.98, letterSpacing: '-0.04em', ...pezzo(0, 46) }}>{k.word}</div>
+        {nota ? <div style={{ ...stileFont(g.fontSottotitoli), fontWeight: 600, fontSize: 48, color: g.accento, marginTop: 4, ...pezzo(3 + Math.min(6, Math.round(nota.length / 4)), 24) }}>{nota}</div> : null}
       </div>
     </AbsoluteFill>
   );
@@ -261,7 +274,7 @@ function righeEtichetta(t: string, max = 12): string[] {
 }
 const ParolaGrande: React.FC<{ testo: string; len: number; ultima: boolean; g: GraficaStile }> = ({ testo, len, ultima, g }) => {
   const fr = useCurrentFrame();
-  const entra = interpolate(fr, [0, 3], [0, 1], { ...clamp, easing: Easing.out(Easing.back(1.7)) });
+  const entra = slancio(fr, 0, 6); // 30/11: si posa stringendosi, senza il rimbalzo del «pop»
   const esce = ultima ? interpolate(fr, [len - 3, len], [1, 0], clamp) : 1;
   const righe = righeEtichetta(caratteri(testo, g));
   // ~0,62 em a lettera nel Montserrat ExtraBold minuscolo: la riga non esce mai dai bordi
@@ -273,7 +286,7 @@ const ParolaGrande: React.FC<{ testo: string; len: number; ultima: boolean; g: G
         position: 'absolute', top: Y_GRANDE[g.posTitoli] - fs * (0.6 + 0.5 * (righe.length - 1)), left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
         ...stileFont(g.fontTitoli), fontSize: fs, lineHeight: 1.0, letterSpacing: '-0.02em', color: g.coloreTitoli,
         textShadow: '0 6px 24px rgba(0,0,0,0.42), 0 2px 5px rgba(0,0,0,0.35)',
-        opacity: Math.min(1, entra * 1.6) * esce, transform: `scale(${0.82 + 0.18 * entra})`,
+        opacity: Math.min(1, entra * 3) * esce, transform: `scale(${1.08 - 0.08 * entra})`,
       }}>
         {righe.map((r, i) => <div key={i} style={{ whiteSpace: 'nowrap' }}>{r}</div>)}
       </div>
@@ -460,7 +473,8 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
         // Ultron (zone.json, 19/11): le schede stanno sopra la testa come le schermate (y 240–640), mai sulla faccia,
         // e non quando c'è già una schermata
         sopra={g.sulPetto && g.dietro ? sopraCarte : g.schermate === 'sopra' ? 640 : strati && g.posizione === 'basso' && !g.dietro ? 920 : undefined}
-        alto={carteAlte ? altoCarte : undefined} evita={carteAlte ? [{ from: 0, len: f(3) }, ...animate] : g.schermate === 'sopra' ? animate : []} />}
+        alto={carteAlte ? altoCarte : undefined} evita={carteAlte ? [{ from: 0, len: f(3) }, ...animate] : g.schermate === 'sopra' ? animate : []}
+        titoli={[...titoli, ...frasi, ...(titoloGancio ? [titoloGancio] : []), ...(gancioVisto && g.apertura === 'grande' ? [gancioVisto] : [])].map((k) => ({ from: f(k.at), len: f(k.dur) }))} />}
       {g.fumo && g.transizione === 'pellicola' && g.pellicola ? <Pellicole piano={piano} file={g.pellicola.file} durata={g.pellicola.durata} /> : null}
       {g.fumo && g.transizione !== 'sfocata' && !(g.transizione === 'pellicola' && g.pellicola) ? <Fumi piano={piano} /> : null}
       {g.fumo && g.transizione === 'sfocata' ? <Sfocature piano={piano} /> : null}

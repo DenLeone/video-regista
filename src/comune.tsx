@@ -1,6 +1,8 @@
 import React from 'react';
 import { AbsoluteFill, Audio, Easing, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from 'remotion';
 import { Clip, durataClip, fpsDi, Piano } from './piano';
+import { Box, postoScheda, visoTra } from './viso';
+import { ZONA } from './zone';
 
 // Pezzi comuni a tutti gli stili: le clip con la voce, gli effetti sonori.
 
@@ -9,6 +11,15 @@ import { Clip, durataClip, fpsDi, Piano } from './piano';
 let fpsVideo = fpsDi({});
 export const usaFps = (piano: Pick<Piano, 'fps'>) => { fpsVideo = fpsDi(piano); };
 export const f = (s: number) => Math.round(s * fpsVideo);
+
+// 🎞️ movimento da montatore (30/11, Denis: «come montato a mano in DaVinci»): al posto della sfocata e del «pop» di serie
+// una curva con slancio, come una chiave di DaVinci con le maniglie tirate: parte veloce e si posa piano, senza rimbalzo.
+// `slancio(fr, da, durata)` va da 0 a 1; `via(fr, len, durata)` è l'uscita, che accelera e va (0 → 1 negli ultimi fotogrammi)
+export const SLANCIO = Easing.bezier(0.16, 1, 0.3, 1);
+export const slancio = (fr: number, da: number, durata: number) =>
+  interpolate(fr, [da, da + durata], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: SLANCIO });
+export const via = (fr: number, len: number, durata = 5) =>
+  interpolate(fr, [len - durata, len], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.in(Easing.cubic) });
 
 // 🎣 gancio (30/11): la prima scritta è già tutta a schermo al fotogramma 0. La sua Sequence parte 0,7 s prima del video,
 // così l'entrata dello stile è finita quando il video comincia (scripts/regia.mjs, gancioAlZero)
@@ -121,6 +132,25 @@ export const MusicaSotto: React.FC<{ piano: Piano }> = ({ piano }) => {
 export type PezzoInserto = { from: number; len: number; ins: NonNullable<Clip['inserto']> };
 export type Scheda = { from: number; len: number; pezzi: PezzoInserto[] };
 
+// 🧹 meno elementi (30/11, Denis: «meno elementi ma più curati»): una scheda e un titolo mai insieme. Della scheda resta il
+// pezzo libero più lungo fuori dai titoli (gancio compreso), se dura almeno 1,2 s; il video dentro resta a tempo
+export function fuoriDaiTitoli(schede: Scheda[], titoli: { from: number; len: number }[]): Scheda[] {
+  if (!titoli.length) return schede;
+  return schede.flatMap((s) => {
+    let liberi = [[s.from, s.from + s.len]];
+    for (const t of titoli) liberi = liberi.flatMap(([a, b]) => [[a, Math.min(b, t.from)], [Math.max(a, t.from + t.len), b]]).filter(([a, b]) => b > a);
+    const [a, b] = liberi.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0] || [0, 0];
+    if (b - a < f(1.2)) return [];
+    if (a === s.from && b === s.from + s.len) return [s];
+    const pezzi = s.pezzi.filter((p) => p.from < b && p.from + p.len > a).map((p) => {
+      const da = Math.max(a, p.from), fino = Math.min(b, p.from + p.len);
+      const avanti = (da - p.from) / f(1);
+      return { ...p, from: da, len: fino - da, ins: p.ins.tipo === 'immagine' || !avanti ? p.ins : { ...p.ins, start: (p.ins.start || 0) + avanti } };
+    });
+    return [{ from: a, len: b - a, pezzi }];
+  });
+}
+
 // `unisci` (stile reazione): clip diverse una dopo l'altra restano nella stessa scheda, cambia solo il
 // contenuto (come nell'edit di Blackden); telefono e copertina restano schede a sé
 export function schedeInserti(piano: Piano, unisci = false): Scheda[] {
@@ -200,11 +230,12 @@ const TvView: React.FC<{ s: Scheda; contenuto: React.ReactNode }> = ({ s, conten
   );
 };
 
-const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?: number; n?: number }> = ({ s, cornice, sopra, alto, n = 0 }) => {
+const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?: number; n?: number; viso?: Box | null }> = ({ s, cornice, sopra, alto, n = 0, viso }) => {
   const fr = useCurrentFrame();
-  const entra = interpolate(fr, [0, 12], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.back(1.4)) });
-  const esce = interpolate(fr, [s.len - 9, s.len], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.in(Easing.cubic) });
-  const vis = Math.min(1, fr / 6) * (1 - esce);
+  // slancio (30/11): arriva veloce e si posa, senza il rimbalzo di prima; esce accelerando
+  const entra = slancio(fr, 0, 14);
+  const esce = via(fr, s.len, 7);
+  const vis = Math.min(1, fr / 4) * (1 - esce);
   const primo = s.pezzi[0].ins;
   const orizz = primo.orient === 'h';
   // La scheda prende la forma dell'immagine (dentro 960×1138): prima era solo 9:16 o 16:9 e una foto
@@ -218,6 +249,10 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?
   const w = Math.round(Math.min(960, maxH * forma));
   const h = Math.round(w / forma);
   const top = sopra ? ALTO + Math.round((maxH - h) / 2) : 900 - h / 2;
+  // 🙂 viso misurato (30/11, Denis: «schede lontane dal viso»): la scheda va nel posto libero più grande intorno alla testa,
+  // sopra la riga dei sottotitoli; l'Elaborato (`alto`) ha già il suo posto dalle misure del mento
+  // senza `sopra` la riga dei sottotitoli in basso degli stili su misura (y 1320) è il fondo: la scheda finisce prima, a 1240
+  const posto = viso && alto == null ? postoScheda(viso, forma, ZONA, sopra ?? 1240) : null;
   const zoom = 1 + 0.05 * (fr / Math.max(1, s.len)); // le immagini si muovono piano
   const contenuto = s.pezzi.map((p, i) => (
     <Sequence key={i} from={p.from - s.from} durationInFrames={p.len} layout="none">
@@ -232,16 +267,18 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?
     // Ultra (riferimenti studiati il 10/11): scheda piccola (≤ 40% della larghezza), inclinata, accanto
     // alla persona all'altezza della testa, a sinistra e a destra a turno; niente velo scuro sul video
     const LW = 360, LH = 480; // 400 toccava il bordo della faccia (banco, 11/11)
-    const lw = Math.round(Math.min(LW, LH * forma));
+    // col viso misurato (30/11): dal lato con più spazio e mai più larga dello spazio tra il bordo e la testa
+    const spazio = viso ? { sx: viso.sx - 30 - ZONA.sicura.x0, dx: ZONA.sicura.x1 - viso.dx - 30 } : null;
+    const sinistra = spazio ? spazio.sx >= spazio.dx : n % 2 === 0;
+    const lw = Math.round(Math.min(LW, LH * forma, spazio ? Math.max(160, sinistra ? spazio.sx : spazio.dx) : LW));
     const lh = Math.round(lw / forma);
-    const sinistra = n % 2 === 0;
     const verso = sinistra ? -1 : 1;
     return (
       <AbsoluteFill>
         <div style={{
           position: 'absolute', left: sinistra ? 60 : 1080 - 60 - lw, top: 360 + (LH - lh) / 2, width: lw, height: lh, borderRadius: 26, overflow: 'hidden',
           border: '4px solid rgba(255,255,255,0.9)', boxShadow: '0 24px 60px rgba(0,0,0,0.5)', backgroundColor: '#111', opacity: vis,
-          transform: `translateX(${verso * ((1 - entra) * 120 + esce * 60)}px) scale(${0.9 + 0.1 * entra}) rotate(${verso * (4 - 2 * (1 - entra))}deg)`,
+          transform: `translateX(${verso * ((1 - entra) * 120 + esce * 60)}px) scale(${0.96 + 0.04 * entra}) rotate(${verso * (4 - 2 * (1 - entra))}deg)`,
         }}>
           {contenuto}
         </div>
@@ -250,11 +287,13 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?
   }
   return (
     <AbsoluteFill>
-      <AbsoluteFill style={{ backgroundColor: `rgba(0,0,0,${0.3 * vis})` }} />
+      {/* il velo scuro solo quando la scheda copre il centro: accanto al viso lo spegnerebbe */}
+      {posto ? null : <AbsoluteFill style={{ backgroundColor: `rgba(0,0,0,${0.3 * vis})` }} />}
       <div style={{
-        position: 'absolute', left: (1080 - w) / 2, top, width: w, height: h, borderRadius: h < 700 ? 30 : 46, overflow: 'hidden',
+        position: 'absolute', left: posto ? posto.left : (1080 - w) / 2, top: posto ? posto.top : top, width: posto ? posto.w : w, height: posto ? posto.h : h,
+        borderRadius: (posto ? posto.h : h) < 700 ? 30 : 46, overflow: 'hidden',
         border: '3px solid rgba(255,255,255,0.18)', boxShadow: '0 40px 90px rgba(0,0,0,0.55), 0 8px 24px rgba(0,0,0,0.35)', backgroundColor: '#111',
-        opacity: vis, transform: `translateY(${(1 - entra) * 160 - esce * 90}px) scale(${0.86 + 0.14 * entra - 0.08 * esce}) rotate(${(1 - entra) * -3}deg)`,
+        opacity: vis, transform: `translateY(${(1 - entra) * 120 - esce * 60}px) scale(${0.94 + 0.06 * entra - 0.04 * esce}) rotate(${(1 - entra) * -2}deg)`,
       }}>
         {contenuto}
       </div>
@@ -264,19 +303,19 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?
 
 type Cornice = 'scheda' | 'tv' | 'reazione' | 'laterale';
 // `evita` (fotogrammi): momenti in cui la fascia è già occupata (es. le schermate di Ultron): lì niente scheda
-export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; sopra?: number; alto?: number; evita?: { from: number; len: number }[] }> = ({ piano, sfx = 0, cornice, sopra, alto, evita = [] }) => {
-  const schede = schedeInserti(piano).filter((s) => !evita.some((e) => s.from < e.from + e.len && e.from < s.from + s.len));
+// `titoli` (fotogrammi): dove ci sono scritte grandi; lì la scheda non c'è (fuoriDaiTitoli)
+export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; sopra?: number; alto?: number; evita?: { from: number; len: number }[]; titoli?: { from: number; len: number }[] }> = ({ piano, sfx = 0, cornice, sopra, alto, evita = [], titoli = [] }) => {
+  const schede = fuoriDaiTitoli(schedeInserti(piano).filter((s) => !evita.some((e) => s.from < e.from + e.len && e.from < s.from + s.len)), titoli);
+  const sec = f(1);
   return (
   <>
     {schede.map((s, i) => (
       <Sequence key={`in${i}`} from={s.from} durationInFrames={Math.max(2, s.len)}>
-        <SchedaView s={s} cornice={cornice} sopra={sopra} alto={alto} n={i} />
+        <SchedaView s={s} cornice={cornice} sopra={sopra} alto={alto} n={i} viso={visoTra(piano.viso, s.from / sec, (s.from + s.len) / sec)} />
       </Sequence>
     ))}
-    {sfx > 0 ? schede.flatMap((s, i) => [
-      <Sfx key={`si${i}`} nome="whoosh" da={s.from - 7} volume={0.5 * sfx} />,
-      <Sfx key={`so${i}`} nome="whoosh" da={s.from + s.len - 12} volume={0.28 * sfx} />,
-    ]) : null}
+    {/* meno elementi (30/11): un soffio quando la scheda entra, non più anche quando esce */}
+    {sfx > 0 ? schede.map((s, i) => <Sfx key={`si${i}`} nome="whoosh" da={s.from - 7} volume={0.5 * sfx} />) : null}
   </>
   );
 };

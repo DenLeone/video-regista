@@ -1057,6 +1057,31 @@ async function risaltoPersona(piano, solo = null) {
 // la persona ritagliata nei momenti delle scritte grandi (stili su misura con "Scritte dietro di me"):
 // MediaPipe in scripts/ritaglio.py; se qualcosa non va le scritte restano davanti, il video esce lo stesso
 const RITAGLI_INSIEME = Math.max(1, Math.min(3, os.availableParallelism() - 1));
+// 🙂 dove sta il viso nei pezzi con una scheda sopra (30/11, Denis: «schede e inserti lontani dal viso»): YuNet ogni 0,5 s
+// (scripts/viso-zone.mjs, lo stesso di Ultron) sui pezzi già tagliati; in piano.viso [t, x, y, s] sulla linea del tempo finale.
+// Le schede vanno nel posto libero più grande intorno alla testa (src/viso.ts). Kal no: lì la scheda copre tutto col tappetino.
+// Se non riesce, le schede restano dove stavano.
+async function misuraViso(piano, solo = null) {
+  if (/^Kal/.test(stileCorrente) || !piano.clips.some((c) => c.inserto && !c.broll)) return;
+  try {
+    const { tracciaViso } = await import('./viso-zone.mjs');
+    const punti = [];
+    let t0 = 0;
+    for (const [i, c] of piano.clips.entries()) {
+      const dur = c.end - c.start;
+      if (c.inserto && !c.broll && c.orient !== 'h' && (!solo || solo.has(i))) {
+        const z = c.punch ? 1.18 : 1; // il punch-in del render ingrandisce dal centro
+        for (const p of tracciaViso(path.join(MEDIA, c.file), fs.mkdtempSync(path.join(os.tmpdir(), 'viso-'))) || []) {
+          if (p.y == null || p.t < c.start || p.t > c.end) continue;
+          punti.push([+(t0 + p.t - c.start).toFixed(2), +(0.5 + (p.x - 0.5) * z).toFixed(4), +(0.5 + (p.y - 0.5) * z).toFixed(4), +(p.s * z).toFixed(4)]);
+        }
+      }
+      t0 += dur;
+    }
+    if (punti.length) { piano.viso = punti; log(`viso sotto le schede: ${punti.length} misure`); }
+  } catch (e) { log('viso sotto le schede non misurato: schede al solito posto', String(e.message).split('\n')[0]); }
+}
+
 async function ritagliPersona(piano, solo = null) {
   const g = piano.grafica;
   const reazione = g?.cornice === 'reazione';
@@ -3178,6 +3203,7 @@ async function confrontaStili(nome, analisi, testoMateriale, fogliUsati) {
       await tagliaSegmenti(copia, analisi);
       await risaltoPersona(copia);
       await ritagliPersona(copia);
+      await misuraViso(copia);
       fs.writeFileSync(path.join(WORK, 'piano.json'), JSON.stringify(copia, null, 1));
       const sicuro = uno.nomeStile.replace(/[^\p{L}\p{N} ._-]+/gu, '').trim() || 'stile';
       const out = path.join(ROOT, 'out', `${nome} - PROVA 10s ${sicuro}.mp4`);
@@ -3614,6 +3640,7 @@ async function main() {
     if (!pezzi) await risaltoPersona(piano, solo);
     tappa('ritagli persona');
     if (!pezzi) await ritagliPersona(piano, solo);
+    if (!pezzi) await misuraViso(piano, solo);
     tappa('prima del render');
     voceStile(piano);
     // prima di cancellarli, gli originali devono essere su Drive; se la copia fallisce il video si consegna lo stesso

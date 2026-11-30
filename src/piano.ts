@@ -71,6 +71,8 @@ export type Piano = {
   enfasiMedia?: string[];
   // punta della testa e mento sulla timeline finale [t, cima, mento] in px (fotogramma 1080×1920), misurati sul ritaglio della persona
   mento?: [number, number, number][];
+  // il viso sotto le schede [t, x, y, s] (frazioni del fotogramma, s = altezza del viso): src/viso.ts, scripts/regista.mjs misuraViso
+  viso?: [number, number, number, number][];
   // immagini della cartella (nomi in public/media) usate come anteprime dei post nella pagina profilo
   miniatureProfilo?: string[];
   // musica sotto la voce, solo se Denis la chiede (scripts/musica.mjs): da = secondo del brano da cui

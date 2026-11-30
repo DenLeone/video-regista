@@ -3,7 +3,7 @@ import { AbsoluteFill, Easing, Img, interpolate, OffthreadVideo, Sequence, stati
 import { loadFont as loadAnton } from '@remotion/google-fonts/Anton';
 import { loadFont as loadMarker } from '@remotion/google-fonts/PermanentMarker';
 import { loadFont as loadMontserrat } from '@remotion/google-fonts/Montserrat';
-import { Clips, f, Icone, MusicaSotto, Sfx, tempiScritta, usaFps, volumeSfx } from './comune';
+import { Clips, f, Icone, MusicaSotto, Sfx, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { DEBOLI, dentro, norm, SICURA } from './testo';
 import { ZONA } from './zone';
@@ -75,7 +75,8 @@ const Sottotitolo: React.FC<{ testo: string; len: number }> = ({ testo, len }) =
 // ---------- parola grande, con la scritta a mano rossa ----------
 const Parola: React.FC<{ k: Keyword; len: number; sopraRiquadro: boolean }> = ({ k, len, sopraRiquadro }) => {
   const fr = useCurrentFrame();
-  const entra = interpolate(fr, [0, 6], [0, 1], { ...clamp, easing: Easing.out(Easing.back(1.6)) });
+  // slancio (30/11): arriva dal basso e si posa, poco più grande che si stringe; prima un «pop» con rimbalzo
+  const entra = slancio(fr, 0, 9);
   const esce = interpolate(fr, [len - 5, len], [1, 0], clamp);
   const parola = k.word.toUpperCase();
   // sopra il riquadro di un B-roll: una riga sola e più piccola, deve stare tra 250 e l'inizio del riquadro
@@ -83,15 +84,16 @@ const Parola: React.FC<{ k: Keyword; len: number; sopraRiquadro: boolean }> = ({
   const massimo = sopraRiquadro ? (k.tag ? 100 : 150) : 240;
   const fs = Math.min(massimo, ...righe.map((r) => dentro(r, { famiglia: ANTON, peso: 400 }, massimo)));
   const mano = (k.note || '').replace(/^\/\/\s*/, '').trim();
-  const scrive = interpolate(fr, [4, 14], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  // la scritta a mano parte quando la parola è arrivata, e una parola lunga si scrive più piano
+  const scrive = slancio(fr, 5, 8 + Math.min(4, Math.round(mano.length / 3)));
   const top = 250; // sempre in alto: l'AI a volte manda il top degli altri stili (in basso)
   return (
     <AbsoluteFill style={{ opacity: esce }}>
       <div style={{ position: 'absolute', top, left: SICURA.lato - 40, right: SICURA.lato - 40, textAlign: 'center' }}>
-        {k.tag ? <div style={{ fontFamily: ANTON, fontSize: 52, color: '#FFFFFF', letterSpacing: '0.02em', textShadow: OMBRA, opacity: entra }}>{k.tag.toUpperCase()}</div> : null}
+        {k.tag ? <div style={{ fontFamily: ANTON, fontSize: 52, color: '#FFFFFF', letterSpacing: '0.02em', textShadow: OMBRA, opacity: Math.min(1, entra * 3) }}>{k.tag.toUpperCase()}</div> : null}
         {righe.map((r, i) => (
           <div key={i} style={{ fontFamily: ANTON, fontSize: fs, lineHeight: 0.95, color: TIFFANY, letterSpacing: '0.01em', textShadow: OMBRA,
-            transform: `scale(${0.7 + 0.3 * entra})`, opacity: Math.min(1, entra * 1.5) }}>{r}</div>
+            transform: `translateY(${(1 - entra) * (40 + 14 * i)}px) scale(${1.06 - 0.06 * entra})`, opacity: Math.min(1, entra * 3) }}>{r}</div>
         ))}
         {mano ? (
           <div style={{ position: 'relative', marginTop: -fs * 0.42, fontFamily: MARKER, fontSize: Math.min(110, fs * 0.62), color: BLU, lineHeight: 1,
@@ -132,7 +134,7 @@ const R_W = ZONA.w - 2 * R_X;
 const R_H = ZONA.sicura.y1 - R_TOP;
 const Riquadro: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
   const fr = useCurrentFrame();
-  const entra = interpolate(fr, [0, 8], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  const entra = slancio(fr, 0, 12);
   const ins = clip.inserto;
   const immagine = ins?.tipo === 'immagine';
   // sotto la parola grande (in alto da 250): prima il riquadro partiva da 240 e la parola ci finiva sopra (banco, 11/11)
@@ -142,7 +144,7 @@ const Riquadro: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
       <Tappetino />
       <div style={{ position: 'absolute', left: R_X, top: R_TOP, width: R_W, height: R_H, borderRadius: 34, overflow: 'hidden',
         backgroundColor: '#0d0d0d', boxShadow: '0 30px 70px rgba(0,0,0,0.55), 0 6px 18px rgba(0,0,0,0.4)',
-        transform: `translateY(${(1 - entra) * 60}px) scale(${0.94 + 0.06 * entra})`, opacity: entra }}>
+        transform: `translateY(${(1 - entra) * 90}px) scale(${0.96 + 0.04 * entra})`, opacity: Math.min(1, entra * 2.5) }}>
         {immagine && ins
           ? <Img src={staticFile(`media/${ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'contain', backgroundColor: '#111' }} />
           : ins

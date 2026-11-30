@@ -1,0 +1,44 @@
+// 🙂 Schede lontane dal viso (Denis, 30/11). piano.viso = [t, x, y, s] sulla linea del tempo finale, misurato con YuNet sui
+// pezzi che hanno una scheda sopra (scripts/regista.mjs, misuraViso): x, y centro del viso e s altezza del viso, in frazioni
+// del fotogramma. Niente import della zona qui: la passa chi chiama (così le prove la usano senza Remotion).
+export type Punto = [number, number, number, number];
+export type Box = { alto: number; basso: number; sx: number; dx: number };
+type Zona = { sicura: { x0: number; x1: number; y0: number; y1: number }; tasti: { x0: number; y0: number } };
+
+// ingombro del viso tra da e a (secondi), in px di un fotogramma w×h: come visoNelTempo di scripts/viso-zone.mjs
+// (un quarto di viso sopra la fronte per i capelli, mento e collo corto sotto, larghezza 0,8 dell'altezza)
+export function visoTra(viso: Punto[] | undefined, da: number, a: number, w = 1080, h = 1920): Box | null {
+  const v = (viso || []).filter(([t]) => t >= da - 0.5 && t <= a + 0.5);
+  if (!v.length) return null;
+  return {
+    alto: Math.min(...v.map(([, , y, s]) => (y - 0.75 * s) * h)),
+    basso: Math.max(...v.map(([, , y, s]) => (y + 0.6 * s) * h)),
+    sx: Math.min(...v.map(([, x, , s]) => x * w - 0.5 * s * h)),
+    dx: Math.max(...v.map(([, x, , s]) => x * w + 0.5 * s * h)),
+  };
+}
+
+// la scheda (ar = larghezza / altezza) nel posto libero più grande intorno al viso: sopra la testa, a sinistra o a destra
+// della testa, sotto il mento; dentro la zona sicura, fuori dai tasti di Instagram e sopra `fondo` (dove cominciano i
+// sottotitoli). Come postoFascia di Ultron. null = nessun posto largo almeno `minimo` px.
+const MARGINE = 30;
+export function postoScheda(box: Box, ar: number, z: Zona, fondo = z.sicura.y1, max = { w: 960, h: 1138 }, minimo = 200) {
+  const s = z.sicura;
+  const giu = Math.min(fondo, s.y1);
+  // sotto la riga dei tasti (y0) a destra non si va oltre x0
+  const destra = (y1: number) => (y1 > z.tasti.y0 ? Math.min(s.x1, z.tasti.x0) : s.x1);
+  const posti = [
+    { nome: 'sopra', x0: s.x0, y0: s.y0, x1: s.x1, y1: Math.min(giu, box.alto - MARGINE) },
+    { nome: 'sinistra', x0: s.x0, y0: s.y0, x1: box.sx - MARGINE, y1: Math.min(giu, box.basso) },
+    { nome: 'destra', x0: box.dx + MARGINE, y0: s.y0, x1: destra(Math.min(giu, box.basso)), y1: Math.min(giu, box.basso) },
+    { nome: 'sotto', x0: s.x0, y0: box.basso + MARGINE, x1: destra(giu), y1: giu },
+  ].map((p) => {
+    const lw = p.x1 - p.x0, lh = p.y1 - p.y0;
+    if (lw <= 0 || lh <= 0) return null;
+    const w = Math.floor(Math.min(max.w, lw, lh * ar, max.h * ar));
+    const h = Math.floor(w / ar);
+    // sopra la testa la scheda sta in basso, vicina alla testa; altrove centrata nel suo spazio
+    return { posto: p.nome, w, h, left: Math.round(p.x0 + (lw - w) / 2), top: Math.round(p.nome === 'sopra' ? p.y1 - h : p.y0 + (lh - h) / 2) };
+  }).filter((p): p is NonNullable<typeof p> => Boolean(p && p.w >= minimo));
+  return posti.sort((a, b) => b.w * b.h - a.w * a.h)[0] || null;
+}

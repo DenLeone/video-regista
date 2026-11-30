@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { accentoDelTitolo, finisceSuPausa, frazioneAccento, numeroDetto } from './regia.mjs';
+import { postoScheda, visoTra } from '../src/viso.ts';
+import Z from '../zone.json' with { type: 'json' };
+
+// 🎞️ movimento da montatore (30/11): titoli sull'accento, uscite sulle pause, schede lontane dal viso
+const frase = 'questo è il prodotto che uso tutti i giorni costa quaranta euro la batteria dura due settimane'.split(' ')
+  .map((w, i) => ({ at: +(0.2 + i * 0.36).toFixed(2), dur: 0.34, w }));
+
+test('le cifre dette in lettere', () => {
+  assert.deepEqual(['quaranta', 'trentacinque', 'ventuno', 'ventitre', '45', 'cento', 'cane'].map(numeroDetto), [40, 35, 21, 23, 45, 100, null]);
+});
+
+test('l\'accento cade sulla penultima sillaba, sull\'ultima se è accentata', () => {
+  assert.ok(Math.abs(frazioneAccento('quaranta') - 3 / 8) < 0.01); // qua-RAN-ta
+  assert.ok(frazioneAccento('città') > 0.5);
+});
+
+test('il titolo cade sulla parola che nomina, anche quando è una cifra detta in lettere', () => {
+  const a = accentoDelTitolo('40 €', frase, 3.4);
+  assert.ok(a > 3.8 && a < 4.0, `${a}`); // «quaranta» detto a 3,80
+  assert.ok(Math.abs(accentoDelTitolo('PRODOTTO X', frase, 0.2) - 1.41) < 0.01);
+  assert.equal(accentoDelTitolo('ANC', frase, 0), null); // non detto: resta dove l'aveva messo l'AI
+});
+
+test('il titolo esce su una pausa vicina, altrimenti resta com\'era', () => {
+  const conPausa = [{ at: 1, dur: 0.4, w: 'a' }, { at: 1.5, dur: 0.4, w: 'b' }, { at: 2.6, dur: 0.3, w: 'c' }];
+  assert.equal(finisceSuPausa(0, 2, conPausa), 1.98); // fine di «b» (1,9) + 0,08
+  assert.equal(finisceSuPausa(0, 2, frase), 2); // nessuna pausa nel parlato fitto
+});
+
+test('la scheda va nel posto libero più grande intorno al viso, mai sopra la faccia', () => {
+  const viso = visoTra([[6, 0.5, 0.3646, 0.1389], [9, 0.5, 0.3646, 0.1389]], 6.5, 8.5);
+  const p = postoScheda(viso, 1, Z, 1020);
+  assert.ok(p);
+  const sopraLaFaccia = p.left < viso.dx && p.left + p.w > viso.sx && p.top < viso.basso && p.top + p.h > viso.alto;
+  assert.equal(sopraLaFaccia, false);
+  assert.ok(p.left >= Z.sicura.x0 && p.left + p.w <= Z.sicura.x1 && p.top >= Z.sicura.y0 && p.top + p.h <= 1020);
+  assert.equal(visoTra([[1, 0.5, 0.4, 0.1]], 5, 6), null); // senza misure lì vicino: la scheda resta dov'era
+});

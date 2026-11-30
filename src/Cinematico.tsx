@@ -1,7 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/Montserrat';
-import { Clips, f, Inserti, Sfx, tempiScritta, usaFps, volumeSfx, Icone, MusicaSotto } from './comune';
+import { Clips, f, Inserti, Sfx, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
 import { topInZona } from './zone';
@@ -65,7 +65,7 @@ export function gruppiParole(parole: Piano['parole'] = [], titoli: Keyword[] = [
 
 const Parola: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
   const fr = useCurrentFrame();
-  const entra = interpolate(fr, [0, 4], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  const entra = slancio(fr, 0, 5); // sale veloce e si posa (30/11: prima scalava da 0,9, il «pop» di serie)
   const esce = interpolate(fr, [len - 2, len], [1, 0], clamp);
   const fs = dentro(testo, { famiglia: MONTSERRAT, peso: 700 }, Math.min(70, SICURA.larghezza / Math.max(1, testo.length * 0.6)));
   return (
@@ -73,7 +73,7 @@ const Parola: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
       <div style={{
         position: 'absolute', top: CENTRO_PAROLE - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
         fontFamily: MONTSERRAT, fontWeight: 700, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', letterSpacing: '-0.01em',
-        textShadow: OMBRA_PAROLE, opacity: Math.min(entra, esce), transform: `translateY(${(1 - entra) * 12}px) scale(${0.9 + 0.1 * entra})`,
+        textShadow: OMBRA_PAROLE, opacity: Math.min(1, entra * 3, esce), transform: `translateY(${(1 - entra) * 14}px)`,
       }}>
         {testo}
       </div>
@@ -82,19 +82,23 @@ const Parola: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
 };
 
 // titolo: etichetta piccola (tag), nome o dato grande (word), sottotitolo giallo (note).
-// Entra a scalare dal basso con una sfocatura che si scioglie, esce sfumando.
+// Movimento da montatore (30/11, prima entrava sfocato tutto insieme a orologio): la parola grande arriva per prima, con
+// slancio, sull'accento della parola detta (scripts/regia.mjs); etichetta e nota la seguono con un ritardo che cresce con la
+// loro lunghezza, ognuna con la sua corsa. Esce accelerando, senza sfocatura.
 const Titolo: React.FC<{ k: Keyword; len: number }> = ({ k, len }) => {
   const fr = useCurrentFrame();
-  const esce = interpolate(fr, [len - 7, len], [1, 0], clamp);
-  const pezzo = (da: number) => {
-    const v = interpolate(fr, [da, da + 9], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
-    return { opacity: v * esce, filter: `blur(${(1 - v) * 10 + (1 - esce) * 6}px)`, transform: `translateY(${(1 - v) * 26}px)` };
+  const esce = via(fr, len, 6);
+  const pezzo = (da: number, corsa: number) => {
+    const v = slancio(fr, da, 10);
+    return { opacity: Math.min(1, v * 3) * (1 - esce), transform: `translateY(${(1 - v) * corsa - esce * 16}px)` };
   };
   // letterSpacing -0.045em: la misura del canvas non lo conta, il margine resta dalla parte sicura
   const fs = dentro(k.word, { famiglia: MONTSERRAT, peso: 900 }, Math.max(72, Math.min(128, SICURA.larghezza / Math.max(1, k.word.length * 0.66))));
   const note = (k.note || '').replace(/^\/\/\s*/, '');
   const top = topInZona(k.top ?? 380, fs * 1.15 + 80); // zone.json: dentro la zona sicura
-  const ombra = interpolate(fr, [0, 9], [0, 1], clamp) * esce;
+  const ombra = slancio(fr, 0, 10) * (1 - esce);
+  const dTag = 2 + Math.min(3, Math.round((k.tag || '').length / 6));
+  const dNota = 3 + Math.min(6, Math.round(note.length / 4));
   return (
     <AbsoluteFill>
       <AbsoluteFill style={{ opacity: ombra, background: `radial-gradient(ellipse 75% ${fs * 1.6}px at 50% ${top + fs * 0.8}px, rgba(0,0,0,0.38), rgba(0,0,0,0))` }} />
@@ -102,9 +106,9 @@ const Titolo: React.FC<{ k: Keyword; len: number }> = ({ k, len }) => {
         position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, display: 'flex', flexDirection: 'column', alignItems: 'center',
         textAlign: 'center', fontFamily: MONTSERRAT, color: '#FFFFFF', textShadow: OMBRA,
       }}>
-        {k.tag ? <div style={{ fontWeight: 500, fontSize: 40, lineHeight: 1.1, ...pezzo(0) }}>{k.tag}</div> : null}
-        <div style={{ fontWeight: 900, fontSize: fs, lineHeight: 0.98, letterSpacing: '-0.045em', ...pezzo(2) }}>{k.word}</div>
-        {note ? <div style={{ fontWeight: 600, fontSize: 50, lineHeight: 1.15, color: GIALLO, letterSpacing: '-0.01em', marginTop: 4, ...pezzo(5) }}>{note}</div> : null}
+        {k.tag ? <div style={{ fontWeight: 500, fontSize: 40, lineHeight: 1.1, ...pezzo(dTag, 16) }}>{k.tag}</div> : null}
+        <div style={{ fontWeight: 900, fontSize: fs, lineHeight: 0.98, letterSpacing: '-0.045em', ...pezzo(0, 46) }}>{k.word}</div>
+        {note ? <div style={{ fontWeight: 600, fontSize: 50, lineHeight: 1.15, color: GIALLO, letterSpacing: '-0.01em', marginTop: 4, ...pezzo(dNota, 24) }}>{note}</div> : null}
       </div>
     </AbsoluteFill>
   );
@@ -123,7 +127,7 @@ export const Cinematico: React.FC<Piano> = (piano) => {
       <AbsoluteFill style={{ backgroundColor: '#FF8A2A', mixBlendMode: 'soft-light', opacity: 0.1 }} />
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse 100% 80% at 50% 50%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.28) 100%)' }} />
 
-      <Inserti piano={piano} sfx={sfx} sopra={CENTRO_PAROLE - 80} />
+      <Inserti piano={piano} sfx={sfx} sopra={CENTRO_PAROLE - 80} titoli={titoli.map((k) => ({ from: f(k.at), len: f(k.dur) }))} />
       <Icone piano={piano} sfx={sfx} />
       <MusicaSotto piano={piano} />
 

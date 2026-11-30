@@ -3,7 +3,7 @@ import { AbsoluteFill, Easing, Img, interpolate, OffthreadVideo, Sequence, stati
 import { loadFont as loadAnton } from '@remotion/google-fonts/Anton';
 import { loadFont as loadMarker } from '@remotion/google-fonts/PermanentMarker';
 import { loadFont as loadMontserrat } from '@remotion/google-fonts/Montserrat';
-import { Clips, f, MusicaSotto, Sfx, tempiScritta, usaFps, volumeSfx } from './comune';
+import { Clips, f, MusicaSotto, Sfx, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { dentro } from './testo';
 import { gruppiKal, Tappetino } from './Kal';
@@ -45,19 +45,19 @@ const Sottotitolo: React.FC<{ testo: string; len: number }> = ({ testo, len }) =
 // una riga sola: nel 16:9 c'è spazio in larghezza, non in altezza (sopra un B-roll più piccola, deve stare sopra il riquadro)
 const Parola: React.FC<{ k: Keyword; len: number; sopraRiquadro: boolean }> = ({ k, len, sopraRiquadro }) => {
   const fr = useCurrentFrame();
-  const entra = interpolate(fr, [0, 6], [0, 1], { ...clamp, easing: Easing.out(Easing.back(1.6)) });
+  const entra = slancio(fr, 0, 9); // come Kal (30/11): slancio al posto del «pop»
   const esce = interpolate(fr, [len - 5, len], [1, 0], clamp);
   const parola = k.word.toUpperCase();
   const massimo = sopraRiquadro ? (k.tag ? 105 : 140) : 190;
   const fs = Math.min(massimo, dentro(parola, { famiglia: ANTON, peso: 400 }, massimo, LARGO_TESTO));
   const mano = (k.note || '').replace(/^\/\/\s*/, '').trim();
-  const scrive = interpolate(fr, [4, 14], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  const scrive = slancio(fr, 5, 8 + Math.min(4, Math.round(mano.length / 3)));
   return (
     <AbsoluteFill style={{ opacity: esce }}>
       <div style={{ position: 'absolute', top: TOP_PAROLA, left: MARGINE, right: MARGINE, textAlign: 'center' }}>
-        {k.tag ? <div style={{ fontFamily: ANTON, fontSize: 44, color: '#FFFFFF', letterSpacing: '0.02em', textShadow: OMBRA, opacity: entra }}>{k.tag.toUpperCase()}</div> : null}
+        {k.tag ? <div style={{ fontFamily: ANTON, fontSize: 44, color: '#FFFFFF', letterSpacing: '0.02em', textShadow: OMBRA, opacity: Math.min(1, entra * 3) }}>{k.tag.toUpperCase()}</div> : null}
         <div style={{ fontFamily: ANTON, fontSize: fs, lineHeight: 0.95, color: TIFFANY, letterSpacing: '0.01em', textShadow: OMBRA,
-          transform: `scale(${0.7 + 0.3 * entra})`, opacity: Math.min(1, entra * 1.5) }}>{parola}</div>
+          transform: `translateY(${(1 - entra) * 36}px) scale(${1.06 - 0.06 * entra})`, opacity: Math.min(1, entra * 3) }}>{parola}</div>
         {mano ? (
           <div style={{ position: 'relative', marginTop: -fs * 0.42, fontFamily: MARKER, fontSize: Math.min(96, fs * 0.62), color: BLU, lineHeight: 1,
             transform: 'rotate(-6deg)', textShadow: '0 3px 10px rgba(0,0,0,0.45)', clipPath: `inset(0 ${(1 - scrive) * 100}% 0 0)` }}>{mano}</div>
@@ -78,7 +78,7 @@ export function riquadroOrizzontale(clip: Clip): { left: number; top: number; wi
 
 const Riquadro: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
   const fr = useCurrentFrame();
-  const entra = interpolate(fr, [0, 8], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  const entra = slancio(fr, 0, 12);
   const ins = clip.inserto;
   const r = riquadroOrizzontale(clip);
   return (
@@ -86,7 +86,7 @@ const Riquadro: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
       <Tappetino larghezza={L} />
       <div style={{ position: 'absolute', ...r, borderRadius: 30, overflow: 'hidden',
         backgroundColor: '#0d0d0d', boxShadow: '0 30px 70px rgba(0,0,0,0.55), 0 6px 18px rgba(0,0,0,0.4)',
-        transform: `translateY(${(1 - entra) * 50}px) scale(${0.94 + 0.06 * entra})`, opacity: entra }}>
+        transform: `translateY(${(1 - entra) * 80}px) scale(${0.96 + 0.04 * entra})`, opacity: Math.min(1, entra * 2.5) }}>
         {ins?.tipo === 'immagine'
           ? <Img src={staticFile(`media/${ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'contain', backgroundColor: '#111' }} />
           : ins
