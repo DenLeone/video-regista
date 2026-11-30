@@ -123,3 +123,12 @@ test('Elaborato: la voce di un\'altra sorgente (discorso) segue i pezzi; scherma
   assert.ok(p.schermate[0].at < 41.0, '«slash clear»: la schermata parte da «slash»');
   assert.ok(p.schermate[1].at > 47, 'la chat lunga salta la scheda editor e sceglie «consuma»');
 });
+
+test('Elaborato: le schermate dell\'AI non stanno nei primi 2,4 s né sulla pagina profilo o sulla scheda editor', () => {
+  const p = {
+    clips: [{ file: 'a', start: 0, end: 60 }], parole: [], grafica: { sulPetto: true, dietro: true, paginaProfilo: true, schedaEditor: true },
+    schermate: [{ at: 1, dur: 3, tipo: 'titolo' }, { at: 3, dur: 3, tipo: 'numeri' }, { at: 5.5, dur: 3, tipo: 'lista' }, { at: 12, dur: 3, tipo: 'primadopo' }],
+  };
+  completaPianoElaborato(p);
+  assert.deepEqual(p.schermate.map((x) => x.tipo), ['primadopo'], 'solo quella libera: pagina profilo 2,5–4,9 s, scheda editor 6–8,8 s');
+});

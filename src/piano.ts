@@ -68,6 +68,8 @@ export type Piano = {
   paginaProfilo?: { at: number; dur: number }[];
   // parole medie in grassetto (Ultra/Elaborato): un po' più grosse delle piccole, non giganti
   enfasiMedia?: string[];
+  // punta della testa e mento sulla timeline finale [t, cima, mento] in px (fotogramma 1080×1920), misurati sul ritaglio della persona
+  mento?: [number, number, number][];
   // immagini della cartella (nomi in public/media) usate come anteprime dei post nella pagina profilo
   miniatureProfilo?: string[];
   // musica sotto la voce, solo se Denis la chiede (scripts/musica.mjs): da = secondo del brano da cui

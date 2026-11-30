@@ -358,7 +358,12 @@ export function promptSuMisura(g, testoAI, disponibili = {}) {
     '  - `logo`: un logo o una foto della cartella in 3D con riflesso, nome sotto. `{"tipo": "logo", "titolo": "<nome>", "testo": "<2–5 parole, facoltativo>", "media": ["logo-ecc"]}`. Quando nomina un prodotto, un marchio o un sito di cui c\'è il logo tra le immagini. `dur` 2–3.',
     '  - `parola`: la parola del gancio esplode al centro della fascia, con scintille. `{"tipo": "parola", "titolo": "<riga piccola, facoltativa>", "testo": "*GOD MODE*"}` (1–3 parole, quella forte tra asterischi). Solo nei primi 2 s o sulla frase più forte, al massimo 2 volte. `dur` 1,5–2,5.',
     '- Nelle schermate: parole di Denis e fatti veri, niente numeri o nomi inventati (i dati veri, se ci sono, sono nel brief e vincono). Se la trascrizione ha sbagliato un nome (es. «Cloud» per «Claude», «Digit Hub» per «GitHub»), scrivi il nome giusto.',
-    '- `keywords`: [] (le schermate prendono il posto delle scritte grandi).');
+    ...(g.sulPetto ? [] : ['- `keywords`: [] (le schermate prendono il posto delle scritte grandi).']));
+  // Elaborato (28/11, Denis: «informativo e intrattenente, meno statico», parla a ripresa unica): schermate informative sopra la testa, più piccole
+  // e più rade di Ultron; le parole grandi dietro la testa (`enfasi`) restano
+  if (g.schermate === 'sopra' && g.sulPetto) righe.push(
+    '- **Schermate informative (Elaborato)**: Denis parla in una ripresa unica e il video deve informare e intrattenere, mai statico. Una schermata ogni 6–9 s circa (la persona resta protagonista), mai due insieme, mai nei primi 2,5 s, mai sulla pagina profilo o sulla scheda editor, mai sulla chiusura. Scegli il tipo da QUELLO CHE DENIS DICE: un dato o un numero detto → `numeri` o `lista`; un confronto («da X a Y», «prima… ora…») → `primadopo`; un nome (persona, luogo, organizzazione, prodotto, legge) → `titolo` con il nome e `titolo` piccolo che dice cos\'è, usando SOLO quello che Denis dice; un\'idea da far ricordare → `parola`; un\'azione al computer → `chat` o `terminale`; una foto o un logo della cartella → `immagine` o `logo`. Almeno 4 tipi diversi, `dur` 2,5–4. Niente fatti, numeri o date che Denis non ha detto (se serve un\'informazione che non c\'è, non fare la schermata).',
+    '- Le parole grandi dietro la testa restano: continua a scegliere `enfasi` come da indicazioni (le schermate si aggiungono, non le sostituiscono).');
   // ✨ Ultron 2 (18/11, Denis: «scarno, mi aspettavo motion graphic migliori e più elaborate»): più fitte e varie,
   // più uno spazio «animazione» che dopo il render riempie l'animazione scritta da Claude (scripts/ultron.mjs)
   if (g.schermate === 'sopra' && /motion\s*graphics?\s*:\s*s[iì](?!\p{L})/iu.test(testoAI)) righe.push(

@@ -9,7 +9,7 @@ import { gruppiParole } from './Cinematico';
 import { durataTotale, FontStile, GraficaStile, Keyword, Piano, Posizione, W } from './piano';
 import { clamp, dentro, norm, OMBRA, pulisci, RACCORDO, SICURA, stileFont, larghezzaTesto } from './testo';
 import { BlocchiMotion, blocchiParlato, Cartello, CornicePellicola, Firma, Fumi, Pellicole, tagliFumo } from './Motion';
-import { BlocchiUltra, Sfocature } from './Ultra';
+import { BlocchiUltra, quotaGlobale, Sfocature } from './Ultra';
 import { InsertiReazione, SchedeInfo } from './Reazione';
 import { Beat } from './Beat';
 import { Mattoni } from './Mattoni';
@@ -395,7 +395,13 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   // stile Elaborato: le schede immagine stanno sopra la testa (mai sul viso), non nei primi 3 s; lì giganti e icone restano alla larga
   const carteAlte = Boolean(g.sulPetto && g.dietro);
   // Elaborato: schermate animate (chat lunga, documento nella chat, /clear) nello stesso posto delle schede immagine, più piccole
-  const animate = carteAlte ? (piano.schermate || []).map((x) => ({ from: f(x.at), len: f(x.dur || 3) })) : [];
+  // con le misure della persona (piano.mento) la fascia di schede e schermate segue la testa: sopra se c'è spazio, sotto il mento se la persona è in piano americano
+  const qg = carteAlte ? quotaGlobale(piano.mento) : null;
+  const largo = Boolean(qg?.largo);
+  const altoCarte = largo && qg ? Math.min(1000, qg.mento + 60) : 240;
+  const sopraCarte = largo ? altoCarte + 380 : qg ? Math.min(640, Math.max(460, qg.cima - 25)) : 600;
+  const scalaSchermate = Math.max(0.55, Math.min(0.82, (sopraCarte - altoCarte) / 440));
+  const animate = carteAlte || g.schermate === 'sopra' ? (piano.schermate || []).map((x) => ({ from: f(x.at), len: f(x.dur || 3) })) : [];
   const reazione = g.cornice === 'reazione';
   const blocchi = g.sottotitoli === 'blocchi' || strati ? blocchiParlato(piano.parole, piano.enfasi, cartelli, strati, Boolean(strati && g.enfasiCorsivo), strati && g.righe ? g.righe : 4) : [];
   const grandi = paroleGrandi(piano.parole, forti);
@@ -427,19 +433,19 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
         </Sequence>
       ))}
       {/* le parole grosse degli strati stanno sotto il ritaglio: i numeri passano dietro il busto */}
-      {strati && g.dietro ? <BlocchiUltra blocchi={blocchi} g={g} solo="grandi" evita={carteAlte ? [...schedeInserti(piano).filter((c) => c.from >= f(3)), ...animate] : undefined} /> : null}
+      {strati && g.dietro ? <BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} solo="grandi" evita={carteAlte ? [...schedeInserti(piano).filter((c) => c.from >= f(3)), ...animate] : undefined} /> : null}
       {/* stile reazione: le clip dell'altro dietro a Denis (la persona ritagliata va sopra) */}
       {reazione ? <InsertiReazione piano={piano} g={g} sfx={sfx} /> : null}
       {g.dietro || reazione ? <Ritagli piano={piano} filtro={LOOK[g.look]} /> : null}
       {reazione ? <SchedeInfo piano={piano} g={g} sfx={sfx} /> : <Inserti piano={piano} sfx={sfx} cornice={g.cornice}
         // Ultron (zone.json, 19/11): le schede stanno sopra la testa come le schermate (y 240–640), mai sulla faccia,
         // e non quando c'è già una schermata
-        sopra={g.schermate === 'sopra' ? 640 : g.sulPetto && g.dietro ? 600 : strati && g.posizione === 'basso' && !g.dietro ? 920 : undefined}
-        evita={g.schermate === 'sopra' ? (piano.schermate || []).map((x) => ({ from: f(x.at), len: f(x.dur || 3) })) : carteAlte ? [{ from: 0, len: f(3) }, ...animate] : []} />}
+        sopra={g.sulPetto && g.dietro ? sopraCarte : g.schermate === 'sopra' ? 640 : strati && g.posizione === 'basso' && !g.dietro ? 920 : undefined}
+        alto={carteAlte ? altoCarte : undefined} evita={carteAlte ? [{ from: 0, len: f(3) }, ...animate] : g.schermate === 'sopra' ? animate : []} />}
       {g.fumo && g.transizione === 'pellicola' && g.pellicola ? <Pellicole piano={piano} file={g.pellicola.file} durata={g.pellicola.durata} /> : null}
       {g.fumo && g.transizione !== 'sfocata' && !(g.transizione === 'pellicola' && g.pellicola) ? <Fumi piano={piano} /> : null}
       {g.fumo && g.transizione === 'sfocata' ? <Sfocature piano={piano} /> : null}
-      {strati ? <BlocchiUltra blocchi={blocchi} g={g} medie={piano.enfasiMedia} solo={g.dietro ? 'piccole' : 'tutte'} /> : <BlocchiMotion blocchi={blocchi} g={g} />}
+      {strati ? <BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} medie={piano.enfasiMedia} solo={g.dietro ? 'piccole' : 'tutte'} /> : <BlocchiMotion blocchi={blocchi} g={g} />}
       </ScalaVideo>
       {g.tessere ? (g.dietro ? <MosaicoSagoma piano={piano} filtro={LOOK[g.look]} /> : <TessereVetro />) : null}
       {g.tessere ? <AloneEPuntini /> : null}
@@ -451,7 +457,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       ))}
       {g.firma ? <Firma nome={g.firma} g={g} /> : null}
       {/* documentario verticale: schermate animate nella fascia alta, sopra la persona */}
-      {g.schermate === 'sopra' ? <SchermateSopra piano={piano} sfx={sfx} /> : animate.length ? <SchermateSopra piano={piano} sfx={sfx} compatta /> : null}
+      {animate.length ? <SchermateSopra piano={piano} sfx={sfx} compatta={carteAlte ? { scala: scalaSchermate, dy: altoCarte - 240 } : undefined} /> : null}
 
       {pezzi.map((p, i) => (
         <Sequence key={`s${i}`} from={f(p.at)} durationInFrames={len(p.at, p.fine)}>

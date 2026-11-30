@@ -59,6 +59,27 @@ const Parola: React.FC<{ testo: string; da: number; stile: React.CSSProperties; 
   );
 };
 
+// punta della testa e mento al secondo `t` (misurati sul ritaglio della persona, piano.mento): interpola tra le misure vicine; senza misure (buco > 1,5 s) null = quota fissa
+export const quotaMento = (serie: Piano['mento'], t: number): { cima: number; mento: number } | null => {
+  if (!serie?.length) return null;
+  let prima = serie[0], dopo = serie[serie.length - 1];
+  for (const m of serie) { if (m[0] <= t) prima = m; if (m[0] >= t) { dopo = m; break; } }
+  const vicino = Math.abs(prima[0] - t) <= Math.abs(dopo[0] - t) ? prima : dopo;
+  if (Math.abs(vicino[0] - t) > 1.5) return null;
+  if (prima === dopo || dopo[0] === prima[0]) return { cima: prima[1], mento: prima[2] };
+  const k = (t - prima[0]) / (dopo[0] - prima[0]);
+  return { cima: prima[1] + (dopo[1] - prima[1]) * k, mento: prima[2] + (dopo[2] - prima[2]) * k };
+};
+
+// misura di tutto il video: mediana di testa e mento. `largo` = poco spazio sopra la testa (persona in piano americano o intero: cima < 520 px):
+// schede e schermate non stanno più sopra la testa ma sotto il mento, e le parole piccole scendono in fondo
+export const quotaGlobale = (serie: Piano['mento']): { cima: number; mento: number; largo: boolean } | null => {
+  if (!serie?.length) return null;
+  const med = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
+  const cima = med(serie.map((m) => m[1])), mento = med(serie.map((m) => m[2]));
+  return { cima, mento, largo: cima < 520 };
+};
+
 // parole medie (grassetto, un po' più grosse): si confrontano senza maiuscole, accenti e punteggiatura
 const normMedia = (w: string) => w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 
@@ -69,7 +90,7 @@ const ANCORA_SPALLE = 1020;
 const ANCORA_PETTO = 470;
 const GRANDI_Y = 585; // con «Parole sul petto»: dove finisce (dall'alto) la riga più bassa delle parole giganti: sulla parte alta della testa, così si leggono ai lati
 
-const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: (k: number) => string; solo?: 'tutte' | 'grandi' | 'piccole'; medie?: Set<string> }> = ({ b, len, g, colore, solo = 'tutte', medie }) => {
+const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: (k: number) => string; solo?: 'tutte' | 'grandi' | 'piccole'; medie?: Set<string>; m?: { cima: number; mento: number } | null; largo?: boolean }> = ({ b, len, g, colore, solo = 'tutte', medie, m, largo }) => {
   const fr = useCurrentFrame();
   const esce = interpolate(fr, [len - 4, len], [0, 1], clamp);
   const testoRiga = (r: BloccoM['righe'][number]) => r.parole.map((x) => x.w).join(' ');
@@ -109,7 +130,11 @@ const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: 
   // «Parole sul petto»: le parole piccole scendono sotto il mento, ma le GIGANTI restano dietro la testa (la riga più bassa finisce a y 585: coperta solo dalla punta della testa):
   // più in basso il busto le copre e non si leggono (Denis, 27/11)
   const rifGrandi = Math.min(...righe.map((x, i) => (x.grande ? dalBasso[i] : Infinity)));
-  const ancora = g.sulPetto && g.dietro && solo === 'grandi' && Number.isFinite(rifGrandi) ? 1920 - GRANDI_Y - rifGrandi : ancoraBase;
+  // con le misure del volto (piano.mento) le parole seguono la persona: le piccole 70 px sotto il mento (mai oltre y 1500), le giganti con la riga più bassa
+  // 55 px sopra la punta della testa; senza misure restano le quote fisse
+  const petto = g.sulPetto && g.dietro;
+  const ancora = petto && solo === 'grandi' && Number.isFinite(rifGrandi) ? 1920 - (m ? Math.min(700, Math.max(270, m.cima - 55)) : GRANDI_Y) - rifGrandi
+    : petto && solo !== 'grandi' && m ? (largo ? 1920 - 1480 : 1920 - Math.min(1500, Math.max(m.mento + 70, 760) + acc)) : ancoraBase;
   const pop = g.entrata === 'pop';
   const scritto = (w: string, grande: boolean) => {
     if (grande && g.maiuscoloGrandi) return w.toUpperCase();
@@ -150,7 +175,8 @@ const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: 
   );
 };
 
-export const BlocchiUltra: React.FC<{ blocchi: BloccoM[]; g: GraficaStile; solo?: 'tutte' | 'grandi' | 'piccole'; medie?: string[]; evita?: { from: number; len: number }[] }> = ({ blocchi, g, solo = 'tutte', medie, evita = [] }) => {
+export const BlocchiUltra: React.FC<{ blocchi: BloccoM[]; g: GraficaStile; solo?: 'tutte' | 'grandi' | 'piccole'; medie?: string[]; evita?: { from: number; len: number }[]; mento?: Piano['mento'] }> = ({ blocchi, g, solo = 'tutte', medie, evita = [], mento }) => {
+  const largo = Boolean(quotaGlobale(mento)?.largo);
   const setMedie = new Set((medie || []).map(normMedia));
   const palette = g.palette && g.palette.length ? g.palette : PALETTE_ULTRA;
   // il colore gira su tutte le parole grandi del video, non riparte a ogni blocco
@@ -165,7 +191,7 @@ export const BlocchiUltra: React.FC<{ blocchi: BloccoM[]; g: GraficaStile; solo?
         if (solo === 'grandi' && evita.some((e) => f(b.at) < e.from + e.len && e.from < f(b.fine))) return null;
         return (
           <Sequence key={`u${i}`} from={f(b.at)} durationInFrames={len}>
-            <BloccoUltra b={b} len={len} g={g} solo={solo} medie={setMedie} colore={(k) => palette[(primo[i] + k) % palette.length]} />
+            <BloccoUltra b={b} len={len} g={g} solo={solo} medie={setMedie} m={quotaMento(mento, b.at)} largo={largo} colore={(k) => palette[(primo[i] + k) % palette.length]} />
           </Sequence>
         );
       })}

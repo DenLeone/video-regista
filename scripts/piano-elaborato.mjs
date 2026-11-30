@@ -157,6 +157,11 @@ export function completaPianoElaborato(piano) {
   const occupati = [...pagina, ...editor];
   // schede immagine: i pezzi con un inserto (immagine o video) stanno sopra la testa; le icone automatiche non ci vanno sotto
   { let t = 0; for (const c of piano.clips || []) { const d = Math.max(0, c.end - c.start); if (c.inserto) occupati.push({ at: t, dur: d }); t += d; } }
+  // schermate scritte dall'AI (campo `schermate`): niente nei primi 2,4 s né sopra la pagina profilo, la scheda editor o una scheda immagine
+  if (g.sulPetto && g.dietro && piano.schermate?.length) {
+    piano.schermate = piano.schermate.filter((x) => x.at >= 2.4 && !occupati.some((o) => x.at < o.at + o.dur + 0.3 && x.at + x.dur > o.at - 0.3));
+    if (!piano.schermate.length) delete piano.schermate;
+  }
   const schermateNuove = g.sulPetto && g.dietro ? aggiungiSchermate(piano, durata, occupati) : 0;
   occupati.push(...(piano.schermate || []).map((x) => ({ at: x.at, dur: x.dur })));
   if (piano.iconeConcetto?.length) piano.iconeConcetto = piano.iconeConcetto.filter((i) => !occupati.some((s) => i.at < s.at + s.dur + 0.3 && i.at + i.dur > s.at - 0.3));

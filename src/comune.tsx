@@ -191,7 +191,7 @@ const TvView: React.FC<{ s: Scheda; contenuto: React.ReactNode }> = ({ s, conten
   );
 };
 
-const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; n?: number }> = ({ s, cornice, sopra, n = 0 }) => {
+const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?: number; n?: number }> = ({ s, cornice, sopra, alto, n = 0 }) => {
   const fr = useCurrentFrame();
   const entra = interpolate(fr, [0, 12], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.back(1.4)) });
   const esce = interpolate(fr, [s.len - 9, s.len], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.in(Easing.cubic) });
@@ -203,7 +203,7 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; n?: n
   const ar = primo.tipo === 'immagine' && primo.ar && primo.ar > 0.3 && primo.ar < 3.4 ? primo.ar : null;
   // `sopra`: la scheda deve finire prima di questa riga (i sottotitoli stanno sotto). Senza, sta al
   // centro come sempre. Prima scheda e sottotitoli si sovrapponevano e non si leggeva né l'una né gli altri
-  const ALTO = 240;
+  const ALTO = alto ?? 240; // con poco spazio sopra la testa (Elaborato, persona in piano americano) la fascia comincia sotto il mento
   const maxH = sopra ? Math.max(300, sopra - ALTO) : 1138;
   const forma = ar ?? (orizz ? 16 / 9 : 9 / 16);
   const w = Math.round(Math.min(960, maxH * forma));
@@ -255,13 +255,13 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; n?: n
 
 type Cornice = 'scheda' | 'tv' | 'reazione' | 'laterale';
 // `evita` (fotogrammi): momenti in cui la fascia è già occupata (es. le schermate di Ultron): lì niente scheda
-export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; sopra?: number; evita?: { from: number; len: number }[] }> = ({ piano, sfx = 0, cornice, sopra, evita = [] }) => {
+export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; sopra?: number; alto?: number; evita?: { from: number; len: number }[] }> = ({ piano, sfx = 0, cornice, sopra, alto, evita = [] }) => {
   const schede = schedeInserti(piano).filter((s) => !evita.some((e) => s.from < e.from + e.len && e.from < s.from + s.len));
   return (
   <>
     {schede.map((s, i) => (
       <Sequence key={`in${i}`} from={s.from} durationInFrames={Math.max(2, s.len)}>
-        <SchedaView s={s} cornice={cornice} sopra={sopra} n={i} />
+        <SchedaView s={s} cornice={cornice} sopra={sopra} alto={alto} n={i} />
       </Sequence>
     ))}
     {sfx > 0 ? schede.flatMap((s, i) => [

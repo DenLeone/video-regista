@@ -44,6 +44,7 @@ import { filtroRampa, grigliaBattute, motoRipresa, pianoBeat, scegliTratto } fro
 import { analizzaBrano, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momentiParlati, richiestaMusica, scegliBrano } from './musica.mjs';
 import { AUDIO_EXT, IMAGE_EXT, NOMI_DISPOSITIVO, VIDEO_EXT, dispositivo, prioritaAudio, tagsPiatti } from './sorgenti.mjs';
 import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
+import { costruisciMento } from './persona-misure.mjs';
 import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
@@ -1100,6 +1101,8 @@ async function ritagliPersona(piano, solo = null) {
         lavori.push(async () => {
           await eseguiUno(py, [path.join(ROOT, 'scripts', 'ritaglio.py'), path.join(MEDIA, c.file), path.join(MEDIA, out), modello, (a - da).toFixed(3), da.toFixed(3)]);
           c.ritaglio = { file: out, da: +da.toFixed(3), dur: +(a - da).toFixed(3) };
+          // dove sono la testa e il mento: le parole dell'Elaborato si mettono sotto il mento (scripts/persona-misure.mjs)
+          try { const m = JSON.parse(fs.readFileSync(path.join(MEDIA, `${out}.mento.json`), 'utf8')); if (m.campioni?.length) c.ritaglio.misure = m.campioni; } catch { /* nessuna misura: quota fissa */ }
         });
       }
       t += dur;
@@ -1108,6 +1111,8 @@ async function ritagliPersona(piano, solo = null) {
     // erano 6 s di calcolo per ogni secondo di video, la fase più lunga dopo il render
     await pool(lavori, RITAGLI_INSIEME);
     log(`ritagli della persona: ${lavori.length}, ${Math.min(RITAGLI_INSIEME, lavori.length)} alla volta`);
+    const mento = costruisciMento(piano.clips);
+    if (mento.length) { piano.mento = mento; log(`misure di testa e mento: ${mento.length}, mento a ${Math.min(...mento.map((m) => m[2]))}–${Math.max(...mento.map((m) => m[2]))} px`); }
   } catch (e) {
     log('ritaglio della persona non riuscito: scritte davanti', e.message.split('\n')[0]);
     for (const c of piano.clips) delete c.ritaglio;

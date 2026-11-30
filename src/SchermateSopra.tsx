@@ -473,7 +473,8 @@ const Una: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
 };
 
 // `compatta` (Elaborato): le schermate più piccole (×0,82, ancorate in alto), così restano sopra il berretto
-export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: boolean }> = ({ piano, sfx, compatta }) => {
+export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { scala: number; dy: number } | boolean }> = ({ piano, sfx, compatta }) => {
+  const cp = compatta === true ? { scala: 0.82, dy: 0 } : compatta || null;
   const schermate = (piano.schermate || []).filter((s) => TIPI_SOPRA.has(s.tipo));
   return (
     <AbsoluteFill style={{ pointerEvents: 'none' }}>
@@ -481,7 +482,7 @@ export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: bo
         const len = Math.max(12, f(s.dur));
         return (
           <Sequence key={`ss${i}`} from={f(s.at)} durationInFrames={len}>
-            {compatta ? <div style={{ position: 'absolute', inset: 0, transform: 'scale(0.82)', transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} /></div> : <Una s={s} len={len} />}
+            {cp ? <div style={{ position: 'absolute', inset: 0, transform: `translateY(${cp.dy}px) scale(${cp.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} /></div> : <Una s={s} len={len} />}
           </Sequence>
         );
       })}

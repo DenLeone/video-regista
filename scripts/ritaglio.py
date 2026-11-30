@@ -5,6 +5,7 @@
 #
 # Uso: python3 ritaglio.py <clip.mp4> <uscita.webm> <modello.tflite> [durata_s] [inizio_s]
 
+import json
 import subprocess
 import sys
 
@@ -30,6 +31,8 @@ def main():
     opzioni = vision.ImageSegmenterOptions(base_options=BaseOptions(model_asset_path=modello),
                                            running_mode=vision.RunningMode.VIDEO, output_confidence_masks=True)
     n = 0
+    campioni = []  # [t, cima, mento] in frazioni dell'altezza: serve a mettere le parole sotto il mento e dietro la punta della testa
+    passo = max(1, round(eval(fps) / 3))
     with vision.ImageSegmenter.create_from_options(opzioni) as seg:
         while True:
             buf = leggi.stdout.read(w * h * 3)
@@ -40,13 +43,23 @@ def main():
             # maschera 0 = sfondo: la persona è 1 - sfondo; bordi morbidi ma netti
             sfondo = r.confidence_masks[0].numpy_view()
             alfa = np.clip((1.0 - sfondo - 0.35) / 0.3, 0, 1)
+            if n % passo == 0 and len(r.confidence_masks) > 3:
+                # classi del modello multiclasse: 0 sfondo, 1 capelli, 2 pelle del corpo, 3 pelle del viso, 4 vestiti, 5 altro
+                viso = (r.confidence_masks[3].numpy_view() > 0.5).sum(axis=1)
+                persona = (alfa > 0.5).sum(axis=1)
+                righe_viso = np.where(viso > max(4, w // 90))[0]
+                righe_persona = np.where(persona > max(4, w // 90))[0]
+                if len(righe_viso) and len(righe_persona):
+                    campioni.append([round(n / eval(fps), 2), round(float(righe_persona[0]) / h, 4), round(float(righe_viso[-1]) / h, 4)])
             rgba = np.dstack([img, (alfa * 255).astype(np.uint8)])
             scrivi.stdin.write(rgba.tobytes())
             n += 1
     scrivi.stdin.close()
     scrivi.wait()
     leggi.wait()
-    print(f'ritaglio: {n} fotogrammi {w}x{h}')
+    with open(out + '.mento.json', 'w') as f:
+        json.dump({'inizio': float(inizio or 0), 'campioni': campioni}, f)
+    print(f'ritaglio: {n} fotogrammi {w}x{h}, {len(campioni)} misure del viso')
 
 
 if __name__ == '__main__':
