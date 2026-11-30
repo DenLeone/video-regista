@@ -1,4 +1,35 @@
 {
   "model": "sonnet",
-  "advisorModel": "opus"
+  "advisorModel": "opus",
+  "permissions": {
+    "allow": [
+      "Bash(gh api:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(git fetch:*)",
+      "Bash(git merge:*)",
+      "Bash(git checkout:*)",
+      "Bash(node:*)",
+      "Bash(npm:*)",
+      "Bash(npx:*)",
+      "Bash(ffmpeg:*)",
+      "Bash(python3:*)",
+      "Bash(pip:*)",
+      "Bash(curl:*)",
+      "mcp__Google_Drive__search_files",
+      "mcp__Google_Drive__read_file_content",
+      "mcp__Google_Drive__download_file_content",
+      "mcp__Google_Drive__get_file_metadata",
+      "mcp__Google_Drive__get_file_permissions",
+      "mcp__Google_Drive__create_file",
+      "mcp__Google_Drive__copy_file",
+      "mcp__Google_Drive__update_file",
+      "mcp__Google_Drive__trash_file",
+      "mcp__Google_Drive__share_file",
+      "mcp__Claude_Code_Remote__send_later",
+      "WebSearch",
+      "WebFetch"
+    ]
+  }
 }
