@@ -410,8 +410,8 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   const reazione = g.cornice === 'reazione';
   const parlato = g.sottotitoli === 'blocchi' || strati ? blocchiParlato(piano.parole, piano.enfasi, cartelli, strati, Boolean(strati && g.enfasiCorsivo), strati && g.righe ? g.righe : 4) : [];
   // strati (Ultra): il gancio è il primo blocco, nella zona e con la grafica degli strati (lontano da viso e schede di lato);
-  // i blocchi detti sotto di lui saltano e lui resta fino al blocco dopo. L'Elaborato (giganti dietro la testa) è a parte
-  const gancioStrati = Boolean(gancioVisto && strati && g.apertura !== 'grande' && !carteAlte);
+  // i blocchi detti sotto di lui saltano e lui resta fino al blocco dopo. Elaborato: la cifra è la prima gigante dietro la testa, il resto sul petto
+  const gancioStrati = Boolean(gancioVisto && strati && g.apertura !== 'grande');
   const dopoGancio = gancioStrati && gancioVisto ? parlato.filter((b) => b.at >= gancioVisto.at + gancioVisto.dur - 0.05) : parlato;
   const blocchi = gancioStrati && gancioVisto ? [{ at: 0, fine: dopoGancio[0]?.at ?? gancioVisto.dur, colpo: [], gancio: true, righe: righeFrase(gancioVisto) }, ...dopoGancio] : parlato;
   // senza titoli né strati il gancio sta dove stanno i sottotitoli (che intanto tacciono): la zona dello stile libera dal viso
