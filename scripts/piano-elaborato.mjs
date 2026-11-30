@@ -157,6 +157,7 @@ function aggiungiSchermate(piano, durata, occupati) {
   return nuove.length;
 }
 
+export const GAP_SCHERMATE = 14;
 export function completaPianoElaborato(piano) {
   const g = piano?.grafica || {};
   const durata = (piano?.clips || []).reduce((s, c) => s + Math.max(0, c.end - c.start), 0);
@@ -173,13 +174,17 @@ export function completaPianoElaborato(piano) {
   // schermate scritte dall'AI (campo `schermate`): niente nei primi 2,4 s né sopra la pagina profilo, la scheda editor o una scheda immagine
   if (g.sulPetto && g.dietro && piano.schermate?.length) {
     piano.schermate = piano.schermate.filter((x) => x.at >= 2.4 && !occupati.some((o) => x.at < o.at + o.dur + 0.3 && x.at + x.dur > o.at - 0.3));
+    // Denis, 30/11 («siamo lontanissimi»): troppe grafiche, una ogni 3-4 s; qui una schermata ogni 14 s al massimo (la più vicina all'inizio resta)
+    let ultimo = -99;
+    piano.schermate = piano.schermate.sort((a, b) => a.at - b.at).filter((x) => (x.at - ultimo >= GAP_SCHERMATE ? (ultimo = x.at, true) : false));
     if (!piano.schermate.length) delete piano.schermate;
   }
   const schermateNuove = g.sulPetto && g.dietro ? aggiungiSchermate(piano, durata, occupati) : 0;
   occupati.push(...(piano.schermate || []).map((x) => ({ at: x.at, dur: x.dur })));
   if (piano.iconeConcetto?.length) piano.iconeConcetto = piano.iconeConcetto.filter((i) => !occupati.some((s) => i.at < s.at + s.dur + 0.3 && i.at + i.dur > s.at - 0.3));
   let nuove = 0;
-  if (g.iconeConcetto) nuove = aggiungiIcone(piano, durata, occupati);
+  // icone automatiche spente (Denis, 30/11: «buttate così no»): restano solo quelle scelte dall'AI con senso
+  if (g.iconeConcetto && false) nuove = aggiungiIcone(piano, durata, occupati);
   const tagliNuovi = g.sulPetto ? dividiPezzi(piano) : 0;
   const gigantiNuovi = g.sulPetto && g.dietro ? aggiungiGiganti(piano, occupati, durata) : 0;
   // numeri soltanto (il log è pubblico): cosa arriva davvero al render

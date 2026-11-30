@@ -31,27 +31,17 @@ test('video troppo corto: nessuna scheda', () => {
   assert.equal(p.schedeEditor, undefined);
 });
 
-test('icone automatiche dal parlato: sinonimi, distanza, niente sotto le schede', () => {
-  const parole = [['sponsor', 10], ['albero', 4.6], ['regali', 5.5], ['doni', 7.2], ['piace', 9.2], ['mondo', 12], ['storia', 14.5], ['ciao', 3], ['alberi', 18.5], ['telefoni', 22]].map(([w, at]) => ({ w, at, dur: 0.4 }));
-  const p = { clips, parole, grafica: { iconeConcetto: true, paginaProfilo: true, schedaEditor: true }, iconeConcetto: [] };
-  const riga = completaPianoElaborato(p);
-  const nomi = p.iconeConcetto.map((i) => i.nome);
-  assert.ok(nomi.includes('soldi'), 'sponsor → soldi');
-  assert.ok(!p.iconeConcetto.some((i) => i.at > 2.3 && i.at < 5.3), 'niente sotto la pagina profilo (2,5–4,9 s)');
-  assert.ok(nomi.includes('albero') && nomi.includes('telefono'), 'alberi → albero, telefoni → telefono');
-  assert.ok(!p.iconeConcetto.some((i) => i.at > 5.4 && i.at < 9), 'niente sotto la scheda editor (6–8,8 s)');
-  for (let i = 1; i < p.iconeConcetto.length; i++) assert.ok(p.iconeConcetto[i].at - p.iconeConcetto[i - 1].at >= 3, 'almeno 3 s tra due icone');
-  assert.match(riga, /automatiche/);
-});
-
-test('icone automatiche: mai sotto una scheda immagine (pezzo con inserto)', () => {
-  const p = {
-    clips: [{ start: 0, end: 10 }, { start: 10, end: 16, inserto: { file: 'x.jpg', tipo: 'immagine' } }, { start: 16, end: 40 }],
-    parole: [['mondo', 12], ['storia', 14], ['sponsor', 20]].map(([w, at]) => ({ w, at, dur: 0.4 })),
-    grafica: { iconeConcetto: true }, iconeConcetto: [],
-  };
+test('icone automatiche spente (Denis, 30/11): quelle scelte dall\'AI restano, le altre non si aggiungono', () => {
+  const parole = [['sponsor', 10], ['albero', 14.5], ['telefoni', 22]].map(([w, at]) => ({ w, at, dur: 0.4 }));
+  const p = { clips, parole, grafica: { iconeConcetto: true }, iconeConcetto: [{ nome: 'soldi', at: 30, dur: 1.8, lato: 'destra' }] };
   completaPianoElaborato(p);
   assert.deepEqual(p.iconeConcetto.map((i) => i.nome), ['soldi']);
+});
+
+test('schermate AI: una ogni 14 s al massimo', () => {
+  const p = { clips, parole: [], grafica: { sulPetto: true, dietro: true }, schermate: [4, 8, 12, 19, 21, 35].map((at) => ({ at, dur: 3, tipo: 'titolo', testo: 'X' })) };
+  completaPianoElaborato(p);
+  assert.deepEqual(p.schermate.map((x) => x.at), [4, 19, 35]);
 });
 
 test('Elaborato: pezzi lunghi divisi sulle pause con zoom alternato; l\'ultimo tiene lo zoom del pezzo intero', () => {

@@ -6,7 +6,7 @@ import { claude, claudePronto, gemini } from './motion-ai.mjs';
 
 export const TIPI_INFO = new Set(['titolo', 'numeri', 'lista', 'primadopo', 'parola', 'chat', 'terminale', 'lineatempo', 'versus']);
 
-export const PROMPT_SCHERMATE = (testoMateriale, presenti = []) => `Sei l'autore delle schermate informative di un video verticale di un creator italiano (@itsblackden). Denis parla a ripresa unica e il video deve INFORMARE e INTRATTENERE: ogni 7–9 secondi di parlato compare, sopra la sua testa, una schermata animata che mostra l'informazione che sta dicendo, così arriva anche a chi guarda senza audio.
+export const PROMPT_SCHERMATE = (testoMateriale, presenti = []) => `Sei l'autore delle schermate informative di un video verticale di un creator italiano (@itsblackden). Denis parla a ripresa unica e il video deve INFORMARE e INTRATTENERE: ogni 15–20 secondi di parlato (non di più: poche schermate, ma che aggiungono qualcosa) compare, sopra la sua testa, una schermata animata che mostra l'informazione che sta dicendo, così arriva anche a chi guarda senza audio.
 
 Ti do il materiale: le frasi di Denis con il loro numero (F001, F002…) e i tempi. Rispondi SOLO con un array JSON, niente altro. Ogni elemento:
 {"frase": "F012", "ritardo": 0.3, "dur": 3, "tipo": "titolo", "titolo": "…", "testo": "…", "voci": ["…"]}
@@ -20,7 +20,7 @@ Ti do il materiale: le frasi di Denis con il loro numero (F001, F002…) e i tem
   - \`lineatempo\`: Denis ripercorre date o tappe (2–4) → \`voci\`: ["1920 inizio", "1948 …", "oggi"] (anno detto da Denis + 1–2 parole, oppure «oggi»).
   - \`versus\`: Denis mette a confronto due cose o due posizioni → \`voci\`: ["A", "B"] (max 20 caratteri l'una, parole sue).
   - \`chat\` / \`terminale\`: solo se Denis parla di scrivere a un'AI o di un comando.
-- Varia i tipi: almeno 4 diversi, mai lo stesso tipo due volte di fila. Mai nei primi 3 secondi. Una schermata ogni 7–9 s circa su tutto il video, escluse l'ultima frase e queste già presenti: ${presenti.length ? presenti.map((s) => `${s.tipo}@${s.frase || s.at}`).join(', ') : 'nessuna'}.
+- Varia i tipi: almeno 4 diversi, mai lo stesso tipo due volte di fila. Mai nei primi 3 secondi. Una schermata ogni 15–20 s circa su tutto il video, solo dove c'è un dato, un nome, un elenco, una cronologia o un confronto che Denis dice davvero; mai per ripetere una frase. NON usare \`parola\` (le parole giganti ci sono già), escluse l'ultima frase e queste già presenti: ${presenti.length ? presenti.map((s) => `${s.tipo}@${s.frase || s.at}`).join(', ') : 'nessuna'}.
 - REGOLE: solo informazioni dette da Denis o certe e non controverse; MAI numeri, date o nomi che Denis non ha detto (salvo la didascalia sicura del \`titolo\`); mai giudizi, accuse o insulti scritti come fatti: se Denis dà un'opinione forte, usa \`parola\` con le sue parole. Se la trascrizione ha sbagliato un nome, scrivilo giusto. Se in un punto non c'è niente di informativo da mostrare, salta.
 
 MATERIALE:
