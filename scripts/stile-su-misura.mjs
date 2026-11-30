@@ -161,6 +161,9 @@ export function leggiStile(testo, nomeCartella) {
   g.coloreApertura = colore(campi['colore apertura'], g.coloreApertura);
   if (campi.sottotitoli) g.sottotitoli = /strat|ultra/.test(norm(campi.sottotitoli)) ? 'strati' : /blocc|motion/.test(norm(campi.sottotitoli)) ? 'blocchi' : /parol/.test(norm(campi.sottotitoli)) ? 'parola' : /^(no|nessun)/.test(norm(campi.sottotitoli)) ? 'nessuno' : 'frase';
   g.fontSottotitoli = font(campi['font sottotitoli'], g.fontSottotitoli);
+  // sottotitoli mai sotto il peso 500 (30/11): il 300 di Ultra sopra i B-roll chiari non si legge («dura due», «si ricarica»
+  // nel banco). Con un carattere da file vince il file della famiglia più vicino a 500 (scegliFont); se c'è solo il Light, resta quello
+  if (Number(g.fontSottotitoli.peso) < 500) g.fontSottotitoli = { ...g.fontSottotitoli, peso: 500 };
   g.coloreSottotitoli = colore(campi['colore sottotitoli'], g.coloreSottotitoli);
   if (campi['maiuscolo sottotitoli']) {
     g.minuscolo = /minusc/.test(norm(campi['maiuscolo sottotitoli']));

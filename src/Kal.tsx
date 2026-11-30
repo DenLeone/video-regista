@@ -5,7 +5,7 @@ import { loadFont as loadMarker } from '@remotion/google-fonts/PermanentMarker';
 import { loadFont as loadMontserrat } from '@remotion/google-fonts/Montserrat';
 import { Clips, f, Icone, MusicaSotto, Sfx, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
-import { dentro, SICURA } from './testo';
+import { DEBOLI, dentro, norm, SICURA } from './testo';
 import { ZONA } from './zone';
 
 // Stile "Kal" (dai 3 esempi in 12 · Risorse/Kal, 10/11): persona seduta, inquadratura fissa, pochi tagli.
@@ -29,20 +29,27 @@ const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 type Gruppo = { at: number; fine: number; testo: string };
 const pulisci = (w: string) => w.replace(/^[«"“(]+|[»"”).,;:!?…]+$/g, '');
 export function gruppiKal(parole: Piano['parole'] = [], titoli: Keyword[] = []): Gruppo[] {
+  type P = { w: string; at: number; fine: number };
   const out: Gruppo[] = [];
-  let cur: { at: number; fine: number; w: string[] } | null = null;
-  const chiudi = () => { if (cur?.w.length) out.push({ at: cur.at, fine: cur.fine, testo: cur.w.join(' ') }); cur = null; };
+  let cur: P[] = [];
+  const chiudi = (ws: P[]) => { if (ws.length) out.push({ at: ws[0].at, fine: ws[ws.length - 1].fine, testo: ws.map((x) => x.w).join(' ') }); };
   for (const p of parole) {
     const w = pulisci(String(p.w).trim());
     if (!w) continue;
-    // nuovo gruppo: pausa, gruppo pieno (4 parole o ~22 lettere), o fine frase prima
-    if (cur && (p.at - cur.fine > 0.45 || cur.w.length >= 4 || (cur.w.join(' ').length + w.length > 22))) chiudi();
-    if (!cur) cur = { at: p.at, fine: p.at + p.dur, w: [] };
-    cur.w.push(w);
-    cur.fine = p.at + p.dur;
-    if (/[.!?]$/.test(String(p.w).trim())) chiudi();
+    // nuovo gruppo: pausa, gruppo pieno (4 parole o ~22 lettere), o fine frase prima. A capo solo per lunghezza: una
+    // parola debole in fondo passa al gruppo dopo, come farebbe un montatore («che uso tutti i» → «che uso tutti», 30/11)
+    const pausa = cur.length > 0 && p.at - cur[cur.length - 1].fine > 0.45;
+    const pieno = cur.length >= 4 || (cur.map((x) => x.w).join(' ').length + w.length > 22);
+    if (cur.length && (pausa || pieno)) {
+      const resto: P[] = [];
+      while (!pausa && cur.length > 1 && DEBOLI.has(norm(cur[cur.length - 1].w))) resto.unshift(cur.pop() as P);
+      chiudi(cur);
+      cur = resto;
+    }
+    cur.push({ w, at: p.at, fine: p.at + p.dur });
+    if (/[.!?]$/.test(String(p.w).trim())) { chiudi(cur); cur = []; }
   }
-  chiudi();
+  chiudi(cur);
   out.forEach((g, k) => { const dopo = out[k + 1]; g.fine = dopo && dopo.at - g.fine < 0.5 ? dopo.at : g.fine + 0.2; });
   // durante una parola grande i sottotitoli tacciono: si legge quella
   // un gruppo cominciato sotto la parola grande ricompare appena lei esce (prima spariva tutto il gruppo:
@@ -55,7 +62,8 @@ export function gruppiKal(parole: Piano['parole'] = [], titoli: Keyword[] = []):
 const Sottotitolo: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
   const fr = useCurrentFrame();
   const v = Math.min(interpolate(fr, [0, 3], [0, 1], clamp), interpolate(fr, [len - 2, len], [1, 0], clamp));
-  const fs = dentro(testo, { famiglia: MONTSERRAT, peso: 600 }, 50);
+  // 58 (30/11, prima 50): a 50 sul telefono erano piccoli; i gruppi lunghi si stringono da soli per stare nella zona sicura
+  const fs = dentro(testo, { famiglia: MONTSERRAT, peso: 600 }, 58);
   return (
     <div style={{ position: 'absolute', top: Y_SOTTOTITOLI - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
       fontFamily: MONTSERRAT, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO, opacity: v }}>

@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, interpolate, OffthreadVideo, random, Sequence, staticFile, useCurrentFrame } from 'remotion';
 import { f } from './comune';
 import { durataClip, GraficaStile, Keyword, Piano } from './piano';
-import { clamp, dentro, norm, pulisci, RACCORDO, SICURA, stileFont } from './testo';
+import { clamp, DEBOLI, dentro, norm, pulisci, RACCORDO, SICURA, stileFont } from './testo';
 
 // Stile Motion (esempi in Stili/Motion, studiati fotogramma per fotogramma il 20/10), in verticale:
 // - tutto il parlato a blocchi davanti al petto: righe piccole in corsivo bianco che compaiono
@@ -69,8 +69,11 @@ export function blocchiParlato(parole: Piano['parole'] = [], enfasi: string[] = 
     const tipo: RigaM['tipo'] = grande[i] ? 'grande' : 'piccolo';
     const riga = cur?.righe[cur.righe.length - 1];
     const lungo = (r?: RigaM) => (r ? r.parole.map((x) => x.w).join(' ').length : 0);
-    const nuovo = !cur || !prima
-      || p.at - (prima.at + prima.dur) > 0.35 || /[.,;:!?…]$/.test(prima.w)
+    const stacco = !cur || !prima || p.at - (prima.at + prima.dur) > 0.35 || /[.,;:!?…]$/.test(prima.w);
+    // a capo solo per lunghezza (30/11): una parola debole in fondo alla riga piccola passa alla riga dopo, come farebbe un
+    // montatore («si ricarica in un | …» → «si ricarica in | un …»)
+    const debole = (r?: RigaM) => Boolean(r && r.tipo === 'piccolo' && r.parole.length > 1 && DEBOLI.has(norm(r.parole[r.parole.length - 1].w)));
+    const nuovo = stacco
       || (strati && cur.righe.length >= maxRighe)
       || (strati && cur.righe.filter((r) => r.tipo === 'grande').length >= 2 && tipo === 'grande' && riga?.tipo !== 'grande')
       || (!strati && riga?.tipo === 'grande' && tipo === 'piccolo')
@@ -78,13 +81,21 @@ export function blocchiParlato(parole: Piano['parole'] = [], enfasi: string[] = 
       || (tipo === 'piccolo' && riga?.tipo === 'piccolo' && lungo(riga) + w.length + 1 > MAX_PICCOLA && cur.righe.length >= 2)
       || (!strati && cur.righe.some((r) => r.tipo === 'grande') && tipo === 'grande' && riga?.tipo !== 'grande');
     if (nuovo) {
+      if (!stacco && tipo === 'piccolo' && debole(riga)) {
+        // la parola debole apre il blocco dopo, dal suo tempo: il blocco di prima finisce quando lei comincia
+        const x = riga!.parole.pop()!;
+        const at = cur!.at + x.da;
+        cur!.ultimo = at;
+        blocchi.push({ at, fine: p.at + p.dur, righe: [{ tipo, parole: [{ w: x.w, da: 0 }, { w, da: p.at - at }] }], colpo: [], ultimo: p.at + p.dur });
+        return;
+      }
       blocchi.push({ at: p.at, fine: p.at + p.dur, righe: [{ tipo, parole: [{ w, da: 0 }] }], colpo: tipo === 'grande' ? [0] : [], ultimo: p.at + p.dur });
       return;
     }
     const da = p.at - cur.at;
     if (riga && riga.tipo === tipo && (tipo === 'grande' || lungo(riga) + w.length + 1 <= MAX_PICCOLA)) riga.parole.push({ w, da });
     else {
-      cur.righe.push({ tipo, parole: [{ w, da }] });
+      cur.righe.push({ tipo, parole: tipo === 'piccolo' && debole(riga) ? [riga!.parole.pop()!, { w, da }] : [{ w, da }] });
       if (tipo === 'grande') cur.colpo.push(da);
     }
     cur.ultimo = p.at + p.dur;
