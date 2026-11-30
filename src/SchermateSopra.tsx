@@ -367,6 +367,71 @@ const Lista: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
   );
 };
 
+
+// ✂️ Elaborato (30/11, Denis: «gli artefatti sono molto AI»): niente schede scure lucide con puntini e scritte piccole sopra. Strisce piatte e nere, appena
+// inclinate, una per riga, che entrano a scatto una dopo l'altra come i sottotitoli dei creator; la cifra conta e il numero d'ordine è un cerchio arancio
+const Strisce: React.FC<{ s: SchermataSopra; len: number; numeri?: boolean }> = ({ s, len, numeri }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const voci = (s.voci?.length ? s.voci : [s.testo || '']).filter(Boolean).slice(0, 4);
+  const passo = Math.max(5, Math.min(10, (len * 0.4) / Math.max(1, voci.length)));
+  const esce = interpolate(frame, [len - 7, len], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  return (
+    <div style={{ position: 'absolute', left: AREA.left, top: AREA.top, width: AREA.larghezza, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, fontFamily: SANS, opacity: esce, transform: `translateY(${(1 - esce) * -24}px)` }}>
+      {voci.map((v, i) => {
+        const da = 2 + i * passo;
+        const a = spring({ frame: frame - da, fps, config: { damping: 12, stiffness: 210 } });
+        const num = numeroDi(v);
+        return (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 16, background: '#0A0A0A', borderRadius: 14, padding: numeri ? '8px 26px 10px' : '10px 24px 12px',
+            transform: `translateX(${(1 - a) * (i % 2 ? 160 : -160)}px) rotate(${(i % 2 ? 1 : -1.6) * a}deg)`, opacity: Math.min(1, a * 2), boxShadow: '0 8px 0 rgba(0,0,0,0.18)' }}>
+            {!numeri && voci.length > 1 ? <div style={{ width: 46, height: 46, borderRadius: 23, background: ARANCIO, color: '#0A0A0A', fontSize: 30, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>{i + 1}</div> : null}
+            <div style={{ fontSize: numeri ? 96 : 54, fontWeight: 900, color: '#FFFFFF', lineHeight: 1.05, textTransform: 'uppercase', letterSpacing: -1, whiteSpace: 'nowrap' }}>
+              {num ? <>{num.prima}<span style={{ color: ARANCIO }}>{conta(num.n, frame, da, da + passo * 1.6)}</span><span style={{ fontSize: numeri ? 54 : 40, color: '#FFFFFF' }}>{num.dopo}</span></> : v}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// titolo in strisce (Elaborato): righe di ~14 caratteri su fondo nero piatto, la parola chiave tra *asterischi* su arancio; leggibile anche su fondo chiaro
+const TitoloStrisce: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const parole = String(s.testo || '').toUpperCase().split(/\s+/).filter(Boolean);
+  const righe: string[][] = [[]];
+  let lung = 0;
+  for (const w of parole) {
+    const pulita = w.replace(/\*/g, '');
+    if (lung + pulita.length > 15 && righe[righe.length - 1].length) { righe.push([]); lung = 0; }
+    righe[righe.length - 1].push(w); lung += pulita.length + 1;
+  }
+  // l'asterisco può aprirsi su una parola e chiudersi su un'altra: si scorre il testo tenendo lo stato
+  let acceso = false;
+  const esce = interpolate(frame, [len - 7, len], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  return (
+    <div style={{ position: 'absolute', left: AREA.left, top: AREA.top, width: AREA.larghezza, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, fontFamily: SANS, opacity: esce, transform: `translateY(${(1 - esce) * -24}px)` }}>
+      {righe.slice(0, 3).map((riga, i) => {
+        const a = spring({ frame: frame - (2 + i * 5), fps, config: { damping: 12, stiffness: 210 } });
+        return (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 14, background: '#0A0A0A', borderRadius: 14, padding: '8px 24px 12px', fontSize: 84, fontWeight: 900, lineHeight: 1.05, letterSpacing: -1,
+            transform: `translateX(${(1 - a) * (i % 2 ? 160 : -160)}px) rotate(${(i % 2 ? 1 : -1.6) * a}deg)`, opacity: Math.min(1, a * 2), boxShadow: '0 8px 0 rgba(0,0,0,0.18)' }}>
+            {riga.map((w, k) => {
+              const inizia = w.startsWith('*'), finisce = w.endsWith('*') && w.length > 1;
+              if (inizia) acceso = true;
+              const evid = acceso;
+              if (finisce || (inizia && w.length > 1 && w.endsWith('*'))) acceso = false;
+              return <span key={k} style={evid ? { background: ARANCIO, color: '#0A0A0A', padding: '0 12px', borderRadius: 9 } : { color: '#FFFFFF' }}>{w.replace(/\*/g, '')}</span>;
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 // prima → dopo: la barra piccola resta grigia, quella del «dopo» cresce col contatore, poi lampo e badge ×N
 const PrimaDopo: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
   const frame = useCurrentFrame();
@@ -456,7 +521,10 @@ const Parola: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
   );
 };
 
-const Una: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
+const Una: React.FC<{ s: SchermataSopra; len: number; creator?: boolean }> = ({ s, len, creator }) => {
+  if (creator && s.tipo === 'lista') return <Strisce s={s} len={len} />;
+  if (creator && s.tipo === 'numeri') return <Strisce s={s} len={len} numeri />;
+  if (creator && (s.tipo === 'titolo' || s.tipo === 'parola')) return <TitoloStrisce s={s} len={len} />;
   if (s.tipo === 'chat') return <Chat s={s} len={len} />;
   if (s.tipo === 'terminale') return <Terminale s={s} len={len} />;
   if (s.tipo === 'numeri') return <Numeri s={s} len={len} />;
@@ -482,7 +550,7 @@ export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { 
         const len = Math.max(12, f(s.dur));
         return (
           <Sequence key={`ss${i}`} from={f(s.at)} durationInFrames={len}>
-            {cp ? <div style={{ position: 'absolute', inset: 0, transform: `translateY(${cp.dy}px) scale(${cp.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} /></div> : <Una s={s} len={len} />}
+            {cp ? <div style={{ position: 'absolute', inset: 0, transform: `translateY(${cp.dy}px) scale(${cp.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} creator /></div> : <Una s={s} len={len} />}
           </Sequence>
         );
       })}
