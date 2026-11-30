@@ -32,6 +32,22 @@ async function provaGemini(chiave) {
   return { stato: r?.status ?? 0, testo: r && !r.ok ? await r.text().catch(() => '') : '' };
 }
 
+// 30/11: una domanda piccolissima rifiutata con 429 anche dopo un minuto non è il limite al minuto (quello si azzera): è
+// la soglia di spesa o la quota del progetto. Dal 26 al 30/11 la chiave a pagamento è rimasta ferma per la soglia di
+// spesa e la spia diceva solo «limite o server occupato», senza avviso
+export const RIPROVA_MS = 65_000;
+export async function provaConCalma(prova, chiave, aspetta = (ms) => new Promise((ok) => setTimeout(ok, ms))) {
+  let r = await prova(chiave);
+  let g = giudicaGemini(r.stato, r.testo);
+  if (g.limite && r.stato === 429) {
+    await aspetta(RIPROVA_MS);
+    r = await prova(chiave);
+    g = giudicaGemini(r.stato, r.testo);
+    if (g.limite && r.stato === 429) g = { ok: false, ferma: true };
+  }
+  return { stato: r.stato, g };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const azioni = [];
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN) {
@@ -43,9 +59,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   } else azioni.push('🤖 Manca il segreto <code>CLAUDE_CODE_OAUTH_TOKEN</code> su video-regista.');
   for (const [nome, chiave] of [['gratuita', process.env.GEMINI_API_KEY_GRATIS], ['a pagamento', process.env.GEMINI_API_KEY]]) {
     if (!chiave) continue;
-    const { stato: s, testo } = await provaGemini(chiave), g = giudicaGemini(s, testo);
-    console.log(`Gemini ${nome}: ${g.ok ? 'ok' : g.credito ? `credito finito (${s})` : g.limite ? `limite o server occupato (${s})` : `rifiutata (${s})`}`);
+    const { stato: s, g } = await provaConCalma(provaGemini, chiave);
+    console.log(`Gemini ${nome}: ${g.ok ? 'ok' : g.credito ? `credito finito (${s})` : g.ferma ? `rifiuta anche dopo un minuto (${s}): soglia di spesa o quota finita` : g.limite ? `limite o server occupato (${s})` : `rifiutata (${s})`}`);
     if (g.credito) azioni.push(`💳 <b>Gemini ${nome}: credito finito</b>. Ricaricalo su Google AI Studio (Fatturazione). Intanto la regia dei montaggi la fa Claude e il riordino dell'archivio aspetta.`);
+    // solo la chiave a pagamento: la quota del giorno della gratuita si azzera da sola e Denis non può farci niente
+    if (g.ferma && nome === 'a pagamento') azioni.push('🚧 <b>Gemini a pagamento ferma</b>: rifiuta anche una domanda piccolissima da più di un minuto. Di solito è la <b>soglia di spesa</b> (o la quota) del progetto: alzala su Google AI Studio (Fatturazione). Intanto la regia passa alla chiave gratuita e poi a Claude, e il riordino dell\'archivio aspetta.');
     if (g.rifiutata) azioni.push(`🔑 <b>La chiave Gemini ${nome} è rifiutata</b> (${s}). Controlla su Google AI Studio e aggiorna il segreto ${nome === 'gratuita' ? '<code>GEMINI_API_KEY_GRATIS</code>' : '<code>GEMINI_API_KEY</code>'} su video-regista.`);
   }
   if (!azioni.length) { console.log('chiavi: tutto a posto'); process.exit(0); }
