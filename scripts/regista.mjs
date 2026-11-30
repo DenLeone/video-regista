@@ -45,6 +45,7 @@ import { analizzaBrano, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momenti
 import { AUDIO_EXT, IMAGE_EXT, NOMI_DISPOSITIVO, VIDEO_EXT, dispositivo, prioritaAudio, tagsPiatti } from './sorgenti.mjs';
 import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
 import { costruisciMento } from './persona-misure.mjs';
+import { generaSchermateAI } from './schermate-ai.mjs';
 import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
@@ -1694,7 +1695,19 @@ async function regiaConGemini(prompt, fogli, valida, chiave = process.env.GEMINI
 // 27/11: la chiave gratuita (stessi Flash, un altro progetto Google) serve alla regia solo se quella a pagamento si è
 // fermata per il credito o per il limite al minuto: con una regia sbagliata o Gemini lento rifarebbe lo stesso
 export const serveChiaveGratuita = (messaggio = '') => /credito|limite al minuto/i.test(messaggio);
+// Elaborato («Schermate: sì» + «Parole sul petto»): un secondo passaggio dedicato (Claude Opus, o Gemini) aggiunge le schermate informative alla regia,
+// che ne mette poche (4 in 230 s). Finiscono in regia.schermate, quindi in regia.json: tutte le macchine del render vedono le stesse.
 async function chiediRegia(testoMateriale, fogli, regiaPrecedente, valida = (r) => r) {
+  const out = await chiediRegiaBase(testoMateriale, fogli, regiaPrecedente, valida);
+  const g = stileSuMisura?.grafica;
+  if (!g || g.schermate !== 'sopra' || !g.sulPetto || regiaPrecedente || process.env.REGISTA_SCHERMATE_AI === '0' || !out?.regia) return out;
+  try {
+    out.regia.schermate = await generaSchermateAI({ testoMateriale, regia: out.regia, log });
+    out.risultato = valida(out.regia);
+  } catch (e) { log('schermate informative non aggiunte', String(e.message).split('\n')[0]); }
+  return out;
+}
+async function chiediRegiaBase(testoMateriale, fogli, regiaPrecedente, valida = (r) => r) {
   const scelta = (process.env.REGISTA_AI || 'gemini').toLowerCase();
   const haGemini = Boolean(process.env.GEMINI_API_KEY);
   const gratis = process.env.GEMINI_API_KEY_GRATIS !== process.env.GEMINI_API_KEY ? process.env.GEMINI_API_KEY_GRATIS || '' : '';

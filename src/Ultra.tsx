@@ -133,7 +133,7 @@ const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: 
   // con le misure del volto (piano.mento) le parole seguono la persona: le piccole 70 px sotto il mento (mai oltre y 1500), le giganti con la riga più bassa
   // 55 px sopra la punta della testa; senza misure restano le quote fisse
   const petto = g.sulPetto && g.dietro;
-  const ancora = petto && solo === 'grandi' && Number.isFinite(rifGrandi) ? 1920 - (m ? Math.min(700, Math.max(270, m.cima - 55)) : GRANDI_Y) - rifGrandi
+  const ancora = petto && solo === 'grandi' && Number.isFinite(rifGrandi) ? 1920 - (m ? Math.min(700, Math.max(350, m.cima - 55)) : GRANDI_Y) - rifGrandi
     : petto && solo !== 'grandi' && m ? (largo ? 1920 - 1480 : 1920 - Math.min(1500, Math.max(m.mento + 70, 760) + acc)) : ancoraBase;
   const pop = g.entrata === 'pop';
   const scritto = (w: string, grande: boolean) => {

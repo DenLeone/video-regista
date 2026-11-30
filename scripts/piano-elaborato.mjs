@@ -18,8 +18,9 @@ function nomeIcona(w) {
   if (n.length < 4) return null;
   if (SINONIMI[n]) return SINONIMI[n];
   if (ICONE_CONCETTO[n]) return n;
-  const radice = n.slice(0, Math.max(5, n.length - 2)); // «alberi» → «albero», «telefoni» → «telefono»
-  return Object.keys(ICONE_CONCETTO).find((k) => k.length >= 5 && k.startsWith(radice.slice(0, 5)) && radice.length >= 5) || null;
+  // flessioni («alberi» → «albero», «telefoni» → «telefono»): stessa lunghezza ±1 e stesse lettere tranne l'ultima. Prima bastavano le prime 5 lettere
+  // e «palestinese» prendeva l'icona della palestra (Irsalel, 30/11)
+  return Object.keys(ICONE_CONCETTO).find((k) => k.length >= 5 && Math.abs(k.length - n.length) <= 1 && k.slice(0, -1) === n.slice(0, -1)) || null;
 }
 function aggiungiIcone(piano, durata, occupati) {
   const esistenti = [...(piano.iconeConcetto || [])];
@@ -42,9 +43,21 @@ function aggiungiIcone(piano, durata, occupati) {
 // se non è già stata detta tra la precedente e lei (altrimenti il render la metterebbe sulla prima volta).
 const RACCORDI = new Set(['quindi', 'perche', 'perché', 'allora', 'comunque', 'dunque', 'tuttavia', 'sempre', 'ancora', 'questo', 'questa', 'questi', 'queste', 'quello', 'quella', 'quelli', 'quelle', 'cosa', 'cose', 'molto', 'anche', 'dentro', 'invece', 'durante', 'quando', 'siamo', 'stato', 'stata', 'hanno', 'fatto', 'essere', 'veramente', 'diciamo', 'praticamente', 'proprio', 'adesso', 'quasi', 'tutto', 'tutti', 'tutte', 'nostro', 'nostra', 'vostro', 'quanto', 'prima', 'dopo', 'sotto', 'sopra', 'vedere', 'vediamo', 'faccio', 'faccia']);
 export const MIN_DISTANZA_GIGANTI = 2.6;
+// una parola da fare gigante: cifre, nomi propri (maiuscola a metà frase), parole scelte dall'AI come medie, oppure lunghe e non verbi né avverbi
+// (Irsalel, 30/11: «QUALCOSA», «SOLTANTO», «ARRIVARE» erano parole vuote)
+const VERBALE = /(are|ere|ire|ato|ata|ati|ate|ito|ita|iti|ite|uto|uta|uti|ute|ando|endo|ano|ono|isce|iamo|ete|ava|eva|iva|ebbe|ebbero|erò|irà|arlo|arla|arli|erlo|erla)$/;
+const VUOTE = new Set(['qualcosa', 'soltanto', 'qualcuno', 'nessuno', 'ognuno', 'esattamente', 'sicuramente', 'ovviamente', 'assolutamente', 'praticamente', 'tantissimo', 'insomma', 'semplicemente', 'finalmente', 'normalmente', 'purtroppo', 'dappertutto', 'secondo', 'persone', 'sempre', 'invece']);
+const candidataGigante = (w, i, parole, medie) => {
+  const n = norm(w.w);
+  if (/\d/.test(n)) return true;
+  if (RACCORDI.has(n) || RACCORDI.has(String(w.w).toLowerCase()) || VUOTE.has(n) || /mente$/.test(n)) return false;
+  const maiuscola = /^\p{Lu}/u.test(String(w.w)) && i > 0 && !/[.!?]$/.test(String(parole[i - 1].w)) && n.length >= 4;
+  return maiuscola || medie.has(n) || (n.length >= 7 && !VERBALE.test(n));
+};
 function aggiungiGiganti(piano, occupati, durata) {
   const parole = piano.parole || [];
   const n = parole.map((p) => norm(p.w));
+  const medie = new Set((piano.enfasiMedia || []).map(norm));
   const items = [];
   let cursore = 0;
   const usate = new Set();
@@ -63,7 +76,7 @@ function aggiungiGiganti(piano, occupati, durata) {
   for (let i = 0; i < parole.length; i++) {
     const w = parole[i];
     if (usate.has(i) || w.at < 0.4 || w.at > durata - 1.2) continue;
-    if (!(n[i].length >= 6 || /\d/.test(n[i])) || RACCORDI.has(n[i]) || RACCORDI.has(String(w.w).toLowerCase())) continue;
+    if (!candidataGigante(w, i, parole, medie)) continue;
     if (occupati.some((s) => w.at < s.at + s.dur + 0.3 && w.at + 1.6 > s.at - 0.3)) continue;
     if (items.some((it) => Math.abs(parole[it.idx].at - w.at) < MIN_DISTANZA_GIGANTI)) continue;
     const prec = items.filter((it) => it.idx < i).sort((a, b) => b.idx - a.idx)[0];

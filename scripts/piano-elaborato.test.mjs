@@ -132,3 +132,12 @@ test('Elaborato: le schermate dell\'AI non stanno nei primi 2,4 s né sulla pagi
   completaPianoElaborato(p);
   assert.deepEqual(p.schermate.map((x) => x.tipo), ['primadopo'], 'solo quella libera: pagina profilo 2,5–4,9 s, scheda editor 6–8,8 s');
 });
+
+test('icone: «palestinese» non prende la palestra; giganti: niente parole vuote, sì nomi propri e parole dell\'AI', () => {
+  const parole = [['Comunque', 1], ['palestinese', 4], ['qualcosa', 9], ['soltanto', 13], ['arrivare', 17], ['Israele', 21], ['propaganda', 25], ['parlare', 29], ['influencer', 33]].map(([w, at]) => ({ w, at, dur: 0.4 }));
+  const p = { clips: [{ file: 'a', start: 0, end: 40 }], parole, enfasiMedia: ['influencer'], grafica: { sulPetto: true, dietro: true, iconeConcetto: true }, iconeConcetto: [] };
+  completaPianoElaborato(p);
+  assert.ok(!p.iconeConcetto.some((i) => i.nome === 'palestra'), 'niente palestra');
+  assert.ok(!p.enfasi.some((e) => ['Comunque', 'qualcosa', 'soltanto', 'arrivare', 'parlare'].includes(e)), 'parole vuote o verbi');
+  assert.ok(p.enfasi.includes('Israele') && p.enfasi.includes('propaganda') && p.enfasi.includes('influencer'));
+});
