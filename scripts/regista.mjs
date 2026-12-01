@@ -2400,7 +2400,7 @@ const PROMPT_LETTURA = `Sei il primo spettatore di un video verticale di Denis, 
 {{CONTESTO}}
 Leggilo come lo sentirà chi guarda e trova SOLO errori veri:
 1. "togli": i pezzi che rendono il discorso sconnesso: frasi lasciate a metà che non continuano nel pezzo dopo, pezzi che cominciano rimandando a qualcosa che non c'è subito prima («quindi…», «perché…»), lo stesso concetto detto due volte. Mai il primo pezzo, al massimo 3. Se il discorso fila, lista vuota.
-2. "parole": parole che il riconoscimento vocale ha scritto male e che in questo contesto non hanno senso (es. «mutuo» in un video su un microfono è «muto»; nomi di prodotti e marche storpiati). Solo errori evidenti di trascrizione, mai sinonimi o cambi di stile. "sbagliata" = UNA parola, scritta esattamente come nel testo.
+2. "parole": parole che il riconoscimento vocale ha scritto male e che in questo contesto non hanno senso (es. «mutuo» in un video su un microfono è «muto»; nomi di prodotti e marche storpiati). Solo errori evidenti di trascrizione, mai sinonimi o cambi di stile. "sbagliata" = UNA parola, scritta esattamente come nel testo; fino a 3 parole solo se l'errore ne prende più di una (es. «cloud md» → «Claude.md», «barra clear» → «/clear») o se una parola è ripetuta per un inciampo (es. «seguirmi seguimi» → «seguimi»).
 Rispondi SOLO con JSON: {"togli":["F009"],"parole":[{"sbagliata":"mutuo","giusta":"muto"}],"filo":"una frase: il discorso fila o no, e perché"}`;
 const normParola = (w) => String(w || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
 // le parole corrette: nei sottotitoli (piano.parole, stessa punteggiatura e maiuscola) e nei testi
@@ -2462,7 +2462,7 @@ export function applicaFrasi(piano, regia, sostituzioni) {
 // le correzioni salvate nella regia, di nuovo su un piano rifatto dalla regia
 export function riapplicaParole(piano, regia) {
   if (piano && regia?.parole_corrette?.length) applicaParole(piano, regia, regia.parole_corrette);
-  const frasi = sostituzioniDa(`${BRIEF_PIENO}\n${CORREZIONE || ''}`);
+  const frasi = [...(regia?.frasi_corrette || []), ...sostituzioniDa(`${BRIEF_PIENO}\n${CORREZIONE || ''}`)];
   if (piano && frasi.length) { const f = applicaFrasi(piano, regia, frasi); if (f.length) log(`sottotitoli corretti: ${f.join(', ')}`); }
 }
 // unione delle correzioni (l'ultima vince sulla stessa parola sbagliata)
@@ -2527,6 +2527,11 @@ async function provaDiLetturaInterna(regia, piano, avvisi, analisi, brief) {
   // una parola scritta da Denis nel brief è giusta per definizione (Luna Ultra, 19/11: «Luna» corretta in «Go»)
   const delBrief = new Set(String(brief || '').split(/\s+/).map(normParola).filter(Boolean));
   const parole = applicaParole(piano, regia, (esito.parole || []).filter((c) => !delBrief.has(normParola(c?.sbagliata))));
+  // errori su più parole (cloud md → Claude.md, inciampi «seguirmi seguimi»: AI TOKEN, 01/12): sostituzioni di frasi, tenute nella regia
+  const multi = (esito.parole || []).map((c) => ({ da: String(c?.sbagliata || '').trim(), a: String(c?.giusta || '').trim() }))
+    .filter((c) => /\s/.test(c.da) && c.da.split(/\s+/).length <= 3 && c.a.length <= 30 && c.a.toLowerCase() !== c.da.toLowerCase());
+  const frasiOk = applicaFrasi(piano, regia, multi);
+  if (frasiOk.length) { parole.push(...frasiOk); regia = { ...regia, frasi_corrette: [...(regia.frasi_corrette || []), ...multi].slice(-20) }; }
   if (parole.length) {
     note.push(`parole corrette: ${parole.join(', ')}`);
     regia = { ...regia, parole_corrette: unisciParole(regia.parole_corrette, esito.parole) };

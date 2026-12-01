@@ -404,7 +404,15 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   const blocchi = g.sottotitoli === 'blocchi' || strati ? blocchiParlato(piano.parole, piano.enfasi, cartelli, strati, Boolean(strati && g.enfasiCorsivo), strati && g.righe ? g.righe : 4) : [];
   const grandi = paroleGrandi(piano.parole, forti);
   const dopoApertura = (piano.parole || []).filter((p) => p.at >= fineApertura - 0.01);
-  const occupato = [...titoli, ...frasi, ...forti];
+  // niente sottotitoli sotto le guide tipografiche (AI TOKEN, 01/12: il parlato copriva TOKEN e CLEAR)
+  const occupato = [...titoli, ...frasi, ...forti, ...(g.guide ? piano.guide || [] : [])];
+  // le scritte dell'AI: con la persona ritagliata stanno SOPRA di lei (dietro, il busto e il microfono le tagliavano: «S.», «doc»);
+  // dietro resta solo l'apertura
+  const scritteFrasi = frasi.map((k, i) => (
+    <Sequence key={`f${i}`} from={f(k.at)} durationInFrames={Math.max(2, f(k.dur))}>
+      <ScrittaDueLivelli righe={righeFrase(k)} len={Math.max(2, f(k.dur))} g={g} top={k.top} />
+    </Sequence>
+  ));
   const pezzi = g.sottotitoli === 'nessuno' || g.sottotitoli === 'blocchi' || strati ? []
     : g.sottotitoli === 'parola' ? gruppiParole(dopoApertura, occupato, Boolean(g.minuscolo))
     : frasiBrevi(dopoApertura).filter((p) => !occupato.some((t) => p.at >= t.at - 0.05 && p.at < t.at + t.dur));
@@ -425,16 +433,13 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
           <ScrittaDueLivelli righe={b.righe} len={len(b.at, b.fine)} g={g} />
         </Sequence>
       ))}
-      {frasi.map((k, i) => (
-        <Sequence key={`f${i}`} from={f(k.at)} durationInFrames={Math.max(2, f(k.dur))}>
-          <ScrittaDueLivelli righe={righeFrase(k)} len={Math.max(2, f(k.dur))} g={g} top={k.top} />
-        </Sequence>
-      ))}
+      {g.dietro ? null : scritteFrasi}
       {/* le parole grosse degli strati stanno sotto il ritaglio: i numeri passano dietro il busto */}
       {strati && g.dietro ? <BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} solo="grandi" evita={carteAlte ? [...schedeInserti(piano).filter((c) => c.from >= f(3)), ...animate] : undefined} /> : null}
       {/* stile reazione: le clip dell'altro dietro a Denis (la persona ritagliata va sopra) */}
       {reazione ? <InsertiReazione piano={piano} g={g} sfx={sfx} /> : null}
       {g.dietro || reazione ? <Ritagli piano={piano} filtro={LOOK[g.look]} /> : null}
+      {g.dietro ? scritteFrasi : null}
       {reazione ? <SchedeInfo piano={piano} g={g} sfx={sfx} /> : <Inserti piano={piano} sfx={sfx} cornice={g.cornice}
         // Ultron (zone.json, 19/11): le schede stanno sopra la testa come le schermate (y 240–640), mai sulla faccia,
         // e non quando c'è già una schermata

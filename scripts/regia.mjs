@@ -541,7 +541,9 @@ export function risolviRegia(regia, analisi) {
   const primaDopo = schedeEditorDa(regia.prima_dopo, { ...tempi, dur: 3, max: 2, nome: 'prima e dopo',
     campi: (s) => ({ sinistra: corto(s.sinistra, 16, 'RAW').toUpperCase(), destra: corto(s.destra, 16, 'EDITED BY AI').toUpperCase() }) }).filter(libero);
   const guide = schedeEditorDa(regia.guide, { ...tempi, dur: 2.4, max: 3, distanza: 6, nome: 'guide tipografiche',
-    campi: (s) => ({ testo: corto(s.testo || s.dette, 12, ''), ...(s.scuro ? { scuro: true } : {}) }) }).filter((x) => x.testo && libero(x));
+    campi: (s) => ({ testo: corto(s.testo || s.dette, 12, ''), ...(s.scuro ? { scuro: true } : {}) }) }).filter((x) => x.testo && libero(x)
+      // mai una guida sopra una scritta dell'AI (AI TOKEN, 01/12: CLEAR sopra «/CLEAR»)
+      && !keywords.some((k) => x.at < k.at + k.dur + 0.3 && x.at + x.dur > k.at - 0.3));
   const commenti = schedeEditorDa(regia.commenti ? [regia.commenti] : [], { ...tempi, dur: 3.5, max: 1, nome: 'commenti',
     campi: (s) => ({ parola: corto(s.parola, 12, 'LINK').toUpperCase() }) }).filter(libero)[0] || null;
   const cursore = schedeEditorDa(regia.cursore, { ...tempi, dur: 1.6, max: 4, distanza: 1.8, nome: 'cursore',

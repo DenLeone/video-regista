@@ -34,7 +34,7 @@ const lettere = (w: string) => (w.match(/[a-zà-ÿ0-9]/gi) || []).length;
 // successiva (da sole lampeggerebbero per un decimo); ogni gruppo resta fino al successivo
 // se arriva presto. Durante un titolo i sottotitoli spariscono: si legge il titolo.
 // punteggiatura: le parole restano come dette, virgole e punti compresi (stile Esplicativo)
-export function gruppiParole(parole: Piano['parole'] = [], titoli: Keyword[] = [], punteggiatura = false): Gruppo[] {
+export function gruppiParole(parole: Piano['parole'] = [], titoli: { at: number; dur: number }[] = [], punteggiatura = false): Gruppo[] {
   const out: Gruppo[] = [];
   const pul = (w: string) => (punteggiatura ? w.trim() : pulisci(w));
   for (let i = 0; i < parole.length; i++) {

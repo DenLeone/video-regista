@@ -8,7 +8,9 @@ export function schedeEditorDa(lista, { inizio, trova = () => null, totale = Inf
     const base = s?.frase ? inizio(s.frase) : null;
     if (base == null) { avvisi.push(`${nome}: frase ${s?.frase || '?'} non usata nel montaggio, tolta`); continue; }
     const detta = s.dette ? trova(String(s.dette), base) : null;
-    const at = Math.round(Math.max(0, detta ? detta.at - 0.1 : base) * 100) / 100;
+    let at = Math.round(Math.max(0, detta ? detta.at - 0.1 : base) * 100) / 100;
+    // detta in fondo al video (commenti su «commentare», AI TOKEN 01/12): si anticipa fino a 6 s invece di sparire
+    if (at + dur > totale - 3 && at - (totale - 3 - dur) <= 6) at = Math.round((totale - 3 - dur) * 100) / 100;
     if (at < 2 || at + dur > totale - 3) continue;
     out.push({ at, dur, ...campi(s) });
   }
