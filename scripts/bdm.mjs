@@ -224,12 +224,18 @@ const copertura = (png, dir, i) => {
   const r = spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-vf', 'format=rgba,alphaextract,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8' });
   return Number((/YAVG=([\d.]+)/.exec(r.stdout || '') || [])[1] || 0) / 255;
 };
+// a schermo intero: quanto «disegno» c'è nella metà bassa (bordi, 0–255). Il contatore di AI TOKEN v5 (01/12) stava tutto in alto, sotto era vuoto
+const dettaglioBasso = (dir, i) => {
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(dir, `s${i}.png`), '-vf', 'crop=iw:ih*0.38:0:ih*0.42,format=gray,edgedetect,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8' });
+  return Number((/YAVG=([\d.]+)/.exec(r.stdout || '') || [])[1] || 0);
+};
 // regole misurate: errori, fascia vuota o piena, niente che si muove, testi fuori dalla fascia o uno sopra l'altro
-export function giudica({ errori, coperture, uguali, rettangoli, w, h, intero = false }) {
+export function giudica({ errori, coperture, uguali, rettangoli, w, h, intero = false, bassi = [] }) {
   if (errori.length) return `errore JavaScript: ${errori[0].slice(0, 300)}`;
   if (coperture.every((c) => c < 0.004)) return 'non si vede niente: la fascia è vuota in tutti i fotogrammi';
   if (!intero && coperture.some((c) => c > 0.85)) return 'un fotogramma copre quasi tutta la fascia con un colore pieno: lascia trasparente lo sfondo';
   if (uguali) return 'i fotogrammi sono tutti uguali: l\'animazione non si muove';
+  if (intero && bassi.length > 2 && bassi.slice(1, -1).every((b) => b < 0.05)) return 'la metà bassa del quadro è vuota: la scena a schermo intero deve riempire tutta l\'altezza (grafico, oggetti, barre, il processo che si svolge), non solo un numero in alto';
   // primo e ultimo fotogramma sono entrate/uscite (scale, scivolate): lì un testo può sbordare per un attimo.
   // Nei fotogrammi in mezzo, quando si legge, deve stare dentro (un testo in uscita può sbordare del 30% della sua altezza)
   for (const [i, rs] of rettangoli.entries()) {
@@ -260,7 +266,8 @@ export async function prova(codice, opz, media) {
       rettangoli.push(await s.testi(t).catch(() => []));
     }
     const uguali = png.every((p) => p.equals(png[0]));
-    const errore = giudica({ errori: s.errori, coperture, uguali, rettangoli, w: opz.w, h: opz.h, intero: !!opz.intero });
+    const bassi = opz.intero ? png.map((_, i) => dettaglioBasso(dir, i)) : [];
+    const errore = giudica({ errori: s.errori, coperture, uguali, rettangoli, w: opz.w, h: opz.h, intero: !!opz.intero, bassi });
     return { errore, fotogrammi: png, dir };
   } finally { await s.chiudi(); }
 }

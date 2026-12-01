@@ -31,6 +31,10 @@ test('bdm: le prove bocciano errori, fascia vuota o piena, scena ferma, testi fu
   assert.match(giudica({ ...base, coperture: [0, 0, 0, 0, 0, 0] }), /vuota/);
   assert.match(giudica({ ...base, coperture: [0.2, 0.95, 0.2, 0.2, 0.2, 0.2] }), /colore pieno/);
   assert.match(giudica({ ...base, uguali: true }), /non si muove/);
+  // schermo intero con la metà bassa vuota (AI TOKEN v5: solo il contatore in alto); entrata e uscita non contano
+  assert.match(giudica({ ...base, intero: true, bassi: [0.3, 0, 0.01, 0, 0.02, 0.4] }), /metà bassa del quadro è vuota/);
+  assert.equal(giudica({ ...base, intero: true, bassi: [0, 0, 0.3, 0, 0, 0] }), null);
+  assert.equal(giudica({ ...base, bassi: [0, 0, 0, 0, 0, 0] }), null);
   const ok = [{ x: 100, y: 100, w: 600, h: 90, n: 5 }];
   const fuori = (r) => ({ ...base, rettangoli: [ok, r, ok] });
   assert.match(giudica(fuori([{ x: 100, y: 640, w: 600, h: 90, n: 5 }])), /esce dalla fascia sotto di 30 px \(fotogramma 2 di 3\)/);

@@ -405,6 +405,8 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   const grandi = paroleGrandi(piano.parole, forti);
   const dopoApertura = (piano.parole || []).filter((p) => p.at >= fineApertura - 0.01);
   // niente sottotitoli sotto le guide tipografiche (AI TOKEN, 01/12: il parlato copriva TOKEN e CLEAR)
+  const co = g.commenti ? piano.commenti : undefined;
+  const sottoSchermata = (p: { at: number; fine: number }) => g.posizione === 'alto' && animate.some((a) => f(p.at) < a.from + a.len && f(p.fine) > a.from);
   const occupato = [...titoli, ...frasi, ...forti, ...(g.guide ? piano.guide || [] : [])];
   // le scritte dell'AI: con la persona ritagliata stanno SOPRA di lei (dietro, il busto e il microfono le tagliavano: «S.», «doc»);
   // dietro resta solo l'apertura
@@ -416,7 +418,9 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   const pezzi = g.sottotitoli === 'nessuno' || g.sottotitoli === 'blocchi' || strati ? []
     : g.sottotitoli === 'parola' ? gruppiParole(dopoApertura, occupato, Boolean(g.minuscolo))
     // basta che si tocchino: il sottotitolo partito prima finiva sotto OTTIMIZZA (AI TOKEN v4, 01/12)
-    : frasiBrevi(dopoApertura).filter((p) => !occupato.some((t) => p.at < t.at + t.dur && p.fine > t.at + 0.05));
+    : frasiBrevi(dopoApertura).filter((p) => !occupato.some((t) => p.at < t.at + t.dur && p.fine > t.at + 0.05))
+      // sottotitolo spinto in basso da una schermata mentre ci sono i commenti: finiva sopra la colonna dei commenti (AI TOKEN v5, 01/12)
+      .filter((p) => !(co && p.at < co.at + co.dur && p.fine > co.at && sottoSchermata(p)));
   const m = g.musica;
   const len = (a: number, b: number) => Math.max(2, f(b) - f(a));
 
@@ -467,7 +471,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
         <Sequence key={`s${i}`} from={f(p.at)} durationInFrames={len(p.at, p.fine)}>
           <Sottotitolo testo={p.testo} len={len(p.at, p.fine)} g={g}
             // sottotitoli in alto e schermata animata nella stessa fascia (AI TOKEN, 01/12): finché c'è la schermata vanno in basso
-            posizione={g.posizione === 'alto' && animate.some((a) => f(p.at) < a.from + a.len && f(p.fine) > a.from) ? 'basso' : undefined} />
+            posizione={sottoSchermata(p) ? 'basso' : undefined} />
         </Sequence>
       ))}
       {titoli.map((k, i) => (
