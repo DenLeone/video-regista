@@ -1021,6 +1021,9 @@ export function usaTuttoIlMateriale(regia, analisi) {
   const durata = (it) => { const f = frasi.get(normFrase(it.frase)); return f ? f.fine - f.inizio : Infinity; };
   const libero = (it, i) => it.frase && i > 0 && i < sequenza.length - 1 && !it.broll && !it.inserto && !it.stock && !it.stacco;
   mancanti.forEach((s, k) => {
+    // 1/12 (Denis: «uso selettivo dei file, senza forzare clip inutili»): un video che l'AI ha scartato non si rimette a caso;
+    // restano le clip dell'altro creator nello stile reazione e le immagini sulla frase che le nomina (qui sotto)
+    if (!s.immagine && !s.reazione) return;
     const obiettivo = Math.round(((k + 1) * sequenza.length) / (mancanti.length + 1));
     let adatti = sequenza.map((it, i) => i).filter((i) => libero(sequenza[i], i) && (s.immagine || durata(sequenza[i]) <= s.durata - 0.1));
     // Le immagini non si spargono più a caso (Ajazz AJ159 V2, 10/11: la scheda delle dimensioni mentre
