@@ -101,7 +101,7 @@ function frasiBrevi(parole: Piano['parole'] = [], maxParole = 5, maxCar = 28): P
 
 const caratteri = (testo: string, g: GraficaStile) => (g.maiuscolo ? testo.toUpperCase() : g.minuscolo ? testo.toLowerCase() : testo);
 
-const Sottotitolo: React.FC<{ testo: string; len: number; g: GraficaStile }> = ({ testo, len, g }) => {
+const Sottotitolo: React.FC<{ testo: string; len: number; g: GraficaStile; posizione?: Posizione }> = ({ testo, len, g, posizione }) => {
   const fr = useCurrentFrame();
   const entra = interpolate(fr, [0, 4], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
   const esce = interpolate(fr, [len - 2, len], [1, 0], clamp);
@@ -110,7 +110,7 @@ const Sottotitolo: React.FC<{ testo: string; len: number; g: GraficaStile }> = (
   return (
     <AbsoluteFill>
       <div style={{
-        position: 'absolute', top: Y[g.posizione] - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
+        position: 'absolute', top: Y[posizione || g.posizione] - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
         ...stileFont(g.fontSottotitoli), fontSize: fs, lineHeight: 1.2,
         color: g.coloreSottotitoli, textShadow: OMBRA_SOTTO, opacity: Math.min(entra, esce), transform: `translateY(${(1 - entra) * 10}px)`,
       }}>
@@ -464,7 +464,9 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
 
       {pezzi.map((p, i) => (
         <Sequence key={`s${i}`} from={f(p.at)} durationInFrames={len(p.at, p.fine)}>
-          <Sottotitolo testo={p.testo} len={len(p.at, p.fine)} g={g} />
+          <Sottotitolo testo={p.testo} len={len(p.at, p.fine)} g={g}
+            // sottotitoli in alto e schermata animata nella stessa fascia (AI TOKEN, 01/12): finché c'è la schermata vanno in basso
+            posizione={g.posizione === 'alto' && animate.some((a) => f(p.at) < a.from + a.len && f(p.fine) > a.from) ? 'basso' : undefined} />
         </Sequence>
       ))}
       {titoli.map((k, i) => (
