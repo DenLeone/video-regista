@@ -1453,6 +1453,10 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
       : fs.readFileSync(path.join(ROOT, 'scripts', 'stili', `${stileCorrente}.md`), 'utf8').trim());
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
   p += `\n\n## ${REGOLA_ZONE}\nNei video verticali scegli «top» e posizioni dentro queste zone, guardando nei fogli provino dove sta la faccia in quell'inquadratura.`;
+  // 📘 Style Guide di itsblackden (Denis, 1/12: «le regole voglio che le segua il Regista»): intera, in ogni montaggio. L'AI la segue
+  // per quello che sceglie lei (racconto, gancio, scritte, B-roll e prove visive, ritmo); colori, suono, export li fa lo script
+  const guida = (() => { try { return fs.readFileSync(path.join(ROOT, 'STYLE-GUIDE.md'), 'utf8'); } catch { return ''; } })();
+  if (guida) p += `\n\n## STYLE GUIDE DI DENIS (vale per ogni video)\nSeguila in tutto quello che decidi tu: struttura e hook (sulla prima frase, se c'è, una PROVA VISIVA come \`inserto\`: notizia, screenshot, grafico, foto del prodotto col prezzo), ritmo, B-roll che mostrano esattamente quello che Denis dice, testi con le sue parole e le cifre in numeri. Le parti su colore, audio, font ed export le applica lo script. Se una regola dello stile qui sopra dice altro sulla grafica, vince lo stile.\n\n${guida.replace(/^# .*\n/, '')}`;
   if (regiaPrecedente) {
     p += `\n\n## MODALITÀ CORREZIONE\nEsiste già un montaggio, questa è la sua regia:\n\`\`\`json\n${JSON.stringify(regiaPrecedente, null, 1)}\n\`\`\`\nDenis l'ha guardato e chiede queste modifiche:\n\n> ${CORREZIONE.replace(/\n/g, '\n> ')}\n\nParti da questa regia e applica SOLO quello che chiede, lasciando invariato il resto. I tempi li ricalcola lo script. Nella \`note\` elenca in breve cosa hai cambiato.`;
   }

@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/SofiaSans';
 import { loadFont as loadTitoli } from '@remotion/google-fonts/SofiaSansExtraCondensed';
-import { aMano, Clips, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { aMano, visoPerTitolo, Clips, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
 import { topInZona, ZONA } from './zone';
@@ -15,7 +15,7 @@ import { Box, topLontanoDalViso, visoTra } from './viso';
 // caratteri BlackDen (1/12, coppia «Impatto»): titoli Sofia Sans Extra Condensed, il resto Sofia Sans (prima tutto Montserrat)
 const { fontFamily: TESTO } = loadFont('normal', { weights: ['500', '600', '700'], subsets: ['latin'] });
 const { fontFamily: TITOLI } = loadTitoli('normal', { weights: ['900'], subsets: ['latin'] });
-const GIALLO = '#FFE62E';
+const GIALLO = '#F5B041'; // ambra della Style Guide (1/12), prima giallo #FFE62E
 const FONDO = '#0A0806';
 const OMBRA = '0 4px 24px rgba(0,0,0,0.45), 0 1px 3px rgba(0,0,0,0.6)';
 // sottotitoli: contorno scuro stretto in più, così restano leggibili anche sui B-roll chiari
@@ -150,7 +150,7 @@ export const Cinematico: React.FC<Piano> = (piano) => {
         const t = tempiScritta(k);
         return (
           <Sequence key={`t${i}`} from={t.from} durationInFrames={t.len}>
-            <Titolo k={k} len={t.len} viso={visoTra(piano.viso, k.at, k.at + k.dur)} />
+            <Titolo k={k} len={t.len} viso={visoPerTitolo(piano, k.at, k.at + k.dur)} />
           </Sequence>
         );
       })}

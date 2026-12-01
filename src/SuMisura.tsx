@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Audio, continueRender, delayRender, Easing, interpolate, Sequence, staticFile, useCurrentFrame } from 'remotion';
-import { aMano, Clips, f, Inserti, Ritagli, schedeInserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { aMano, visoPerTitolo, Clips, f, Inserti, Ritagli, schedeInserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { IconeConcetto } from './iconeConcetto';
 import { PaginaProfiloFondo, ScalaVideo, SchedaEditorFondo } from './schedaEditor';
 import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
@@ -25,7 +25,7 @@ const BASE: GraficaStile = {
   nome: 'Su misura', apertura: 'normale', fontApertura: { famiglia: 'Sofia Sans Extra Condensed', peso: 900 }, coloreApertura: '#FFD86B',
   sottotitoli: 'frase', fontSottotitoli: { famiglia: 'Sofia Sans', peso: 600 }, coloreSottotitoli: '#FFFFFF', maiuscolo: false,
   posizione: 'basso', dimensione: 56, titoli: true, fontTitoli: { famiglia: 'Sofia Sans Extra Condensed', peso: 900 }, coloreTitoli: '#FFFFFF',
-  accento: '#FFE62E', posTitoli: 'alto', tipoTitoli: 'titoli', fontCorsivo: { famiglia: 'Playfair Display', peso: 400, corsivo: true },
+  accento: '#F5B041', posTitoli: 'alto', tipoTitoli: 'titoli', fontCorsivo: { famiglia: 'Playfair Display', peso: 400, corsivo: true },
   dietro: false, look: 'naturale', biancoNero: 'no', vignetta: 0.2, sfx: true, musica: null,
 };
 const LOOK: Record<GraficaStile['look'], string | undefined> = {
@@ -511,7 +511,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
         const t = tempiScritta(k);
         return (
           <Sequence key={`t${i}`} from={t.from} durationInFrames={t.len}>
-            <Titolo k={k} len={t.len} g={g} viso={visoTra(piano.viso, k.at, k.at + k.dur)} />
+            <Titolo k={k} len={t.len} g={g} viso={visoPerTitolo(piano, k.at, k.at + k.dur)} />
           </Sequence>
         );
       })}
@@ -530,7 +530,8 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
         <Sequence from={totale - CHIUSURA} durationInFrames={CHIUSURA}><Chiusura nome={g.chiusura} g={g} /></Sequence>
       ) : null}
 
-      {m && !piano.musica ? <Audio src={staticFile(m.file)} loop volume={(fr) => m.volume * Math.min(1, fr / 15, (totale - fr) / 30)} /> : null}
+      {/* Style Guide 5.3 (1/12): taglio secco della musica 1,5 s prima della fine, voce nuda sulla frase finale */}
+      {m && !piano.musica ? <Audio src={staticFile(m.file)} loop volume={(fr) => (fr >= totale - f(1.5) ? 0 : m.volume * Math.min(1, fr / 5))} /> : null}
       {sfx > 0 ? (
         <>
           {/* 1/12: niente più soffio e colpo su ogni scritta (il suono da modello pronto): un colpo sul gancio e sulle cifre */}

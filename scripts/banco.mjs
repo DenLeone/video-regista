@@ -78,7 +78,8 @@ export const CASI = {
   Cinematico: {
     id: 'Cinematico',
     // la scheda sul volto (6–9 s) va accanto alla testa e aspetta che finisca il titolo «40 €» (punto 4, 30/11)
-    piano: () => conViso({ ...base, clips: [volto(0, 3), broll(0, 3), volto(3, 6, { inserto: img('banco_img_q.jpg', 1) }), broll(3, 5)],
+    // la prova visiva sulla prima frase (immagine 16:9, come uno screenshot di una notizia): split-screen dell'hook (Style Guide 2.2)
+    piano: () => conViso({ ...base, clips: [volto(0, 3, { inserto: img('banco_img_l.jpg', 16 / 9) }), broll(0, 3), volto(3, 6, { inserto: img('banco_img_q.jpg', 1) }), broll(3, 5)],
       keywords: conGancio([{ at: 0.5, dur: 2.5, word: 'PRODOTTO X', note: 'che uso tutti i giorni' }, { at: 3.6, dur: 2.5, word: '40 €', tag: 'costa' },
         { at: 8.6, dur: 2.4, word: '2 settimane', tag: 'la batteria dura' }]) }),
     secondi: [0, 1.5, 2.6, 4.5, 7, 9.5],

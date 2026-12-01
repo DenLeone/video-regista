@@ -36,7 +36,7 @@ Font corsivo: Playfair Display Italic 400   # la frase piccola delle scritte a d
 Enfasi corsivo: no            # sì, solo con Sottotitoli: strati. Parole chiave in Font corsivo, numeri e percentuali in Font titoli, sempre enormi
 Scritte dietro di me: no      # sì = le scritte grandi passano dietro alla persona. Con gli strati, le parole chiave e i numeri stanno dietro, le parole piccole davanti, il blocco sale alle spalle
 Colore titoli: #FFFFFF
-Colore accento: #FFE62E       # sottotitolo dei titoli
+Colore accento: #F5B041       # sottotitolo dei titoli (ambra della Style Guide)
 Colori parole grandi: #F4E41C, #F2231B, #C6E01F, #E4E4E4   # con Sottotitoli: strati, le parole chiave prendono questi colori a giro
 Posizione titoli: alto        # alto | centro | basso
 Titolo prodotto: no           # marca e modello = una volta, all'inizio: marca enorme nel colore d'accento e modello bianco largo sopra
@@ -118,7 +118,7 @@ export const BASE = {
   apertura: 'normale', fontApertura: { famiglia: 'Sofia Sans Extra Condensed', peso: 900 }, coloreApertura: '#FFD86B',
   sottotitoli: 'frase', fontSottotitoli: { famiglia: 'Sofia Sans', peso: 600 }, coloreSottotitoli: '#FFFFFF',
   maiuscolo: false, posizione: 'basso', dimensione: 56,
-  titoli: true, fontTitoli: { famiglia: 'Sofia Sans Extra Condensed', peso: 900 }, coloreTitoli: '#FFFFFF', accento: '#FFE62E', posTitoli: 'alto',
+  titoli: true, fontTitoli: { famiglia: 'Sofia Sans Extra Condensed', peso: 900 }, coloreTitoli: '#FFFFFF', accento: '#F5B041', posTitoli: 'alto',
   tipoTitoli: 'titoli', fontCorsivo: { famiglia: 'Playfair Display', peso: 400, corsivo: true }, dietro: false,
   look: 'naturale', biancoNero: 'no', vignetta: 0.2, sfx: true, musica: null, risalto: false, rivela: false,
 };

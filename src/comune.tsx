@@ -105,7 +105,29 @@ export const ClipView: React.FC<{ clip: Clip; len: number; fondo?: string; filtr
 };
 
 // tutte le clip una dopo l'altra sulla timeline
+// 📘 Style Guide 2.2 (1/12): l'hook. Se sulla prima frase c'è una prova visiva (foto, screenshot, notizia) i primi ≤3 s sono uno
+// split-screen: la prova nella metà alta, il volto spostato nella metà bassa. Non dove le schede hanno già un loro posto
+// (Kal ha il riquadro e qui l'inserto arriva tolto, l'Elaborato le mette sopra la testa, Ultra di lato) né con la persona ritagliata
+export const splitHook = (piano: Piano) => {
+  const c = piano.clips[0];
+  const g = piano.grafica as { sulPetto?: boolean; cornice?: string } | undefined;
+  if (!c || c.broll || !c.inserto || g?.sulPetto || (g?.cornice && g.cornice !== 'scheda') || piano.clips.some((x) => x.ritaglio)) return 0;
+  return Math.min(f(durataClip(c)), f(3));
+};
+const SPLIT_Y = 480; // il volto scende di un quarto: la sua metà alta finisce nella metà bassa dello schermo
+// il viso per i titoli: durante lo split è sceso di SPLIT_Y (senza misure: tutta la metà bassa), così il gancio sta sopra, sulla prova
+export const visoPerTitolo = (piano: Piano, da: number, a: number): Box | null => {
+  const v = visoTra(piano.viso, da, a);
+  if (!splitHook(piano) || f(da) >= splitHook(piano)) return v;
+  return v ? { ...v, alto: v.alto + SPLIT_Y, basso: Math.min(1920, v.basso + SPLIT_Y) } : { alto: 960, basso: 1530, sx: 0, dx: 1080 };
+};
+
 export const Clips: React.FC<{ piano: Piano; fondo?: string; filtro?: string; muto?: boolean }> = ({ piano, fondo, filtro, muto }) => {
+  const fr = useCurrentFrame();
+  // 📘 Style Guide 2.2: micro-zoom continuo 100% → 106% sul volto nei primi 3 s (poi resta lì fino al taglio). Non con la persona
+  // ritagliata: il ritaglio sopra non combacerebbe più
+  const zoomHook = piano.clips.some((x) => x.ritaglio) ? 1 : interpolate(fr, [0, f(3)], [1, 1.06], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const split = splitHook(piano);
   let cursor = 0;
   return (
     <>
@@ -123,7 +145,11 @@ export const Clips: React.FC<{ piano: Piano; fondo?: string; filtro?: string; mu
               </Sequence>
             ) : null}
             <Sequence from={from} durationInFrames={len}>
-              <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />
+              {from < f(3) && !c.broll ? (
+                <AbsoluteFill style={{ transform: `translateY(${i === 0 && fr < split ? SPLIT_Y : 0}px) scale(${zoomHook})`, transformOrigin: '50% 40%' }}>
+                  <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />
+                </AbsoluteFill>
+              ) : <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />}
             </Sequence>
           </React.Fragment>
         );
@@ -164,7 +190,8 @@ export const MusicaSotto: React.FC<{ piano: Piano }> = ({ piano }) => {
   };
   return (
     <Audio src={staticFile(m.file)} loop startFrom={f(m.da || 0)}
-      volume={(fr) => m.volume * (1 - (1 - SOTTO_VOCE) * quanto(fr)) * Math.min(1, fr / f(0.6), Math.max(0, totale - fr) / f(1.5))} />
+      // Style Guide 5.3 (1/12): entra già al suo livello e si TAGLIA secca 1,5 s prima della fine: la frase finale resta a voce nuda
+      volume={(fr) => (fr >= totale - f(1.5) ? 0 : m.volume * (1 - (1 - SOTTO_VOCE) * quanto(fr)) * Math.min(1, fr / f(0.2)))} />
   );
 };
 
@@ -273,6 +300,24 @@ const TvView: React.FC<{ s: Scheda; contenuto: React.ReactNode }> = ({ s, conten
   );
 };
 
+// metà alta dello split-screen (Style Guide 2.2): la prova visiva a tutta larghezza fino a y 960, già lì al fotogramma 0, si muove
+// piano (100% → 105%, Style Guide 4.4) ed esce col taglio: dopo il volto torna intero
+const MetaAlta: React.FC<{ s: Scheda; len: number }> = ({ s, len }) => {
+  const fr = useCurrentFrame();
+  const p = s.pezzi[0];
+  const zoom = 1 + 0.05 * (fr / Math.max(1, len));
+  return (
+    <AbsoluteFill>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 960, overflow: 'hidden', backgroundColor: '#0E0F12', boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }}>
+        {p.ins.tipo === 'immagine'
+          ? <Img src={staticFile(`media/${p.ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})` }} />
+          : <OffthreadVideo src={staticFile(`media/${p.ins.file}`)} startFrom={f(p.ins.start || 0)} endAt={f(p.ins.start || 0) + len} muted
+            style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})` }} />}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?: number; n?: number; viso?: Box | null }> = ({ s, cornice, sopra, alto, n = 0, viso }) => {
   const fr = useCurrentFrame();
   // slancio (30/11): arriva veloce e si posa, senza il rimbalzo di prima; esce accelerando
@@ -348,10 +393,15 @@ type Cornice = 'scheda' | 'tv' | 'reazione' | 'laterale';
 // `evita` (fotogrammi): momenti in cui la fascia è già occupata (es. le schermate di Ultron): lì niente scheda
 // `titoli` (fotogrammi): dove ci sono scritte grandi; lì la scheda non c'è (fuoriDaiTitoli)
 export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; sopra?: number; alto?: number; evita?: { from: number; len: number }[]; titoli?: { from: number; len: number }[] }> = ({ piano, sfx = 0, cornice, sopra, alto, evita = [], titoli = [] }) => {
-  const schede = fuoriDaiTitoli(schedeInserti(piano).filter((s) => !evita.some((e) => s.from < e.from + e.len && e.from < s.from + s.len)), titoli);
+  // la scheda della prima frase, con lo split-screen dell'hook, sta nella metà alta già dal fotogramma 0 (anche sotto il gancio)
+  const split = cornice && cornice !== 'scheda' ? 0 : splitHook(piano);
+  const tutte = schedeInserti(piano).filter((s) => !evita.some((e) => s.from < e.from + e.len && e.from < s.from + s.len));
+  const prima = split && tutte[0]?.from === 0 ? tutte[0] : null;
+  const schede = fuoriDaiTitoli(prima ? tutte.slice(1) : tutte, titoli);
   const sec = f(1);
   return (
   <>
+    {prima ? <Sequence from={0} durationInFrames={split}><MetaAlta s={prima} len={split} /></Sequence> : null}
     {schede.map((s, i) => (
       <Sequence key={`in${i}`} from={s.from} durationInFrames={Math.max(2, s.len)}>
         <SchedaView s={s} cornice={cornice} sopra={sopra} alto={alto} n={i} viso={visoTra(piano.viso, s.from / sec, (s.from + s.len) / sec)} />
