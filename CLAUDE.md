@@ -1,6 +1,6 @@
 # Regista (video-regista)
 
-Leggi prima `PASSAGGIO.md` (com'è fatto il progetto). Repo PUBBLICO: mai girato, voce, segreti o nomi dei video di
+Leggi prima `PASSAGGIO.md` (com'è fatto il progetto). **Prima di ogni montaggio, stile o modifica grafica leggi `STYLE-GUIDE.md`** (Style Guide di editing di itsblackden, Denis 1/12): vale per ogni video; se una regola del codice o di uno stile la contraddice, dillo a Denis prima di cambiare. Repo PUBBLICO: mai girato, voce, segreti o nomi dei video di
 Denis nel codice o nei log (nei log solo conteggi). Parla con Denis in italiano, frasi brevi (ha l'ADHD).
 
 ## Come scrivere codice qui (4 regole, dalle «Karpathy guidelines», multica-ai/andrej-karpathy-skills, MIT)
