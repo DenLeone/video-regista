@@ -420,7 +420,12 @@ export function risolviRegia(regia, analisi) {
       : k.fino_alla_fine ? totale - at : Math.min(4, Math.max(0.8, Number(k.dur) || 2));
     if (!dette && !k.fino_alla_fine) dur = finisceSuPausa(at, dur, parole);
     const word = correggiParole(String(k.word || k.dette || ''), parole.filter((w) => w.at > at - 3 && w.at < at + dur + 4));
-    keywords.push({ at, dur: q(dur), word, note: k.note, tag: k.tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}) }); // senza top: quello dello stile
+    // 🗣️ le parole di Denis (1/12): etichetta e nota che lui non dice lì vicino (né marca o modello) escono, il titolo resta con un avviso
+    const vicine = parole.filter((w) => w.at > at - 4 && w.at < at + dur + 4);
+    const nomi = [regia.soggetto, regia.titolo, regia.titolo_prodotto?.marca, regia.titolo_prodotto?.modello].filter(Boolean).join(' ');
+    const [tag, note] = [k.tag, k.note].map((t) => (t && !/^#\d+$/.test(String(t).trim()) && !detto(String(t).replace(/^\/\/\s*/, ''), vicine, nomi) ? (avvisi.push(`scritta «${word}»: «${t}» non è detto da Denis, tolto`), undefined) : t));
+    if (!k.gancio && !detto(word, vicine, nomi)) avvisi.push(`scritta «${word}»: non sono parole dette da Denis lì`);
+    keywords.push({ at, dur: q(dur), word, note, tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}) }); // senza top: quello dello stile
   }
   keywords.sort((a, b) => a.at - b.at);
   for (let i = 1; i < keywords.length; i++) {
@@ -611,6 +616,19 @@ export function accentoDelTitolo(titolo, parole = [], da = 0) {
   const w = vicine.find(uguale);
   return w ? +(w.at + w.dur * frazioneAccento(w.w)).toFixed(3) : null;
 }
+// 🗣️ «detto»: la scritta usa parole che Denis dice lì (uguali, flesse o quasi uguali; le cifre anche dette in lettere) o il
+// nome del prodotto. Basta che lo siano almeno 2 parole piene su 3 (le parole corte non contano)
+export function detto(testo, vicine = [], nomi = '') {
+  const piene = paroleDi(testo).filter((t) => t.length >= 3 || /\d/.test(t));
+  if (!piene.length) return true;
+  const dette = vicine.map((w) => paroleDi(w.w).join('')).filter(Boolean);
+  const nomiP = new Set(paroleDi(nomi));
+  const ok = piene.filter((t) => nomiP.has(t) || (/^\d+$/.test(t)
+    ? dette.some((d) => numeroDetto(d) === Number(t))
+    : dette.some((d) => d === t || (Math.min(d.length, t.length) >= 5 && (distanza(d, t) <= 1 || d.slice(0, 5) === t.slice(0, 5))))));
+  return ok.length / piene.length >= 0.66;
+}
+
 // ritmo non a orologio: il titolo esce alla fine di una parola seguita da una pausa (dove respira chi parla), tra 0,8 e
 // 1,4 volte la durata scelta; senza pause lì vicino resta com'era
 export function finisceSuPausa(at, dur, parole = []) {

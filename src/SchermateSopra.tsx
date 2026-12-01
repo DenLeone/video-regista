@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, Img, interpolate, Sequence, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/SofiaSans'; // caratteri BlackDen (1/12), prima Montserrat
 import { loadFont as loadMono } from '@remotion/google-fonts/JetBrainsMono';
-import { f, Sfx, tempiScritta } from './comune';
+import { f, Sfx, SuoniScritte, tempiScritta } from './comune';
 import { Piano } from './piano';
 
 // 📱 Documentario verticale (16/11): Denis parla nella metà bassa, nella fascia alta (sopra la testa: dal
@@ -615,7 +615,8 @@ export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { 
           </Sequence>
         );
       })}
-      {sfx > 0 ? schermate.map((s, i) => <Sfx key={`sx${i}`} nome="whoosh" da={f(s.at) - 4} volume={0.32 * sfx} />) : null}
+      {/* 1/12: suono solo sul gancio e sulle cifre, non su ogni schermata */}
+      <SuoniScritte scritte={schermate.map((s) => ({ at: s.at, testo: [s.testo, ...(s.voci || [])].join(' '), gancio: s.gancio }))} sfx={sfx} />
       {sfx > 0 ? schermate.filter((s) => s.tipo === 'chat' && s.risposta).map((s, i) => <Sfx key={`sr${i}`} nome="ui_conferma" da={f(s.at + s.dur * 0.4)} volume={0.3 * sfx} />) : null}
     </AbsoluteFill>
   );

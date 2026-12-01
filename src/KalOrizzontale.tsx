@@ -3,7 +3,7 @@ import { AbsoluteFill, Easing, Img, interpolate, OffthreadVideo, Sequence, stati
 import { loadFont as loadAnton } from '@remotion/google-fonts/Anton';
 import { loadFont as loadMarker } from '@remotion/google-fonts/PermanentMarker';
 import { loadFont as loadSofia } from '@remotion/google-fonts/SofiaSans';
-import { Clips, f, MusicaSotto, Sfx, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
+import { Clips, f, MusicaSotto, Sfx, SuoniScritte, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { dentro } from './testo';
 import { gruppiKal, Tappetino } from './Kal';
@@ -133,7 +133,7 @@ export const KalOrizzontale: React.FC<Piano> = (piano) => {
           </Sequence>
         );
       })}
-      {sfx > 0 ? titoli.map((k, i) => <Sfx key={`w${i}`} nome="whoosh" da={f(k.at) - 5} volume={0.45 * sfx} />) : null}
+      <SuoniScritte scritte={titoli} sfx={sfx} />
     </AbsoluteFill>
   );
 };

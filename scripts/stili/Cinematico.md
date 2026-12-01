@@ -2,8 +2,8 @@
 Look da spot di prodotto: immagini calde e pulite, sottotitoli bianchi parola per parola al centro (li mette lo script da solo, non scriverli), pochi titoli grandi con il nome del prodotto e i dati.
 - `keywords` = i TITOLI: 3–5 in tutto, MAI la trascrizione. Ognuno è ancorato a una frase usata nel montaggio (`frase`), con `ritardo` in secondi dall'inizio di quella frase (0–1) e `dur` 2–3,5 s.
   - `word`: il nome del prodotto o un dato in forma brevissima, come nei titoli degli spot: "ROG ALLY X", "120 Hz", "45 €", "IP55". Max ~16 caratteri. Nomi di prodotto in MAIUSCOLO; numeri e unità come si scrivono (Hz, mAh, €).
-  - `tag`: etichetta piccola sopra il titolo, la marca o la categoria ("ASUS", "Batteria", "Display"). Facoltativa.
-  - `note`: sottotitolo giallo sotto il titolo, 1–4 parole che danno il dato o il contesto ("20° anniversario", "fino a 14 ore", "metà prezzo"). Senza "// " e senza ironia forzata.
+  - `tag`: etichetta piccola sopra il titolo: la marca ("ASUS") o 1–3 parole che Denis dice lì. Mai una categoria da scheda tecnica ("Batteria", "Display", "Prezzo"). Facoltativa.
+  - `note`: sottotitolo giallo sotto il titolo, 1–4 parole DETTE da Denis in quella frase, la sua reazione o il suo dato ("fino a 14 giorni", "costa niente", "non me l'aspettavo"). Senza "// ".
   1. Il primo titolo è il gancio (vedi «Gancio a schermo»), sulla prima frase con `ritardo` 0: la cifra più forte (word = "45 €", tag = il prodotto) o il prodotto (tag = marca, word = nome, note = cosa lo rende speciale). Se il gancio è la cifra, il prodotto è il secondo titolo, su una frase dopo la prima.
   2–4. I numeri e le specifiche che Denis dice (prezzo, autonomia, misure, confronto), sulla frase in cui li dice.
   5. Esito (vedi "L'esito": solo se Denis dà un giudizio, con le sue parole, es. "8/10", "NON È MALE"): `"fino_alla_fine": true`. Senza giudizio, niente.

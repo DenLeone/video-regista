@@ -318,7 +318,7 @@ export function promptSuMisura(g, testoAI, disponibili = {}) {
       '  - `word`: 2–5 parole (max ~24 caratteri), prese da quello che dice o un riassunto fedele; `note`: seconda riga facoltativa, 1–2 parole (es. "DOPO…"). Niente `tag`, niente esito. Meglio su un B-roll (o repertorio) che sul volto.');
   } else if (g.titoli) {
     righe.push('- `keywords` = i TITOLI: 3–5 in tutto, mai la trascrizione. Ognuno ancorato a una frase usata (`frase`, `ritardo` 0–1 s; senza parlato `elemento`), `dur` 2–3,5 s.',
-      '  - `word`: nome del prodotto o un dato brevissimo (max ~16 caratteri); `tag`: etichetta piccola sopra (marca o categoria, facoltativa); `note`: sottotitolo sotto, 1–4 parole (senza "// ").',
+      '  - `word`: nome del prodotto o un dato brevissimo (max ~16 caratteri); `tag`: etichetta piccola sopra (la marca o parole che Denis dice lì, mai una categoria da scheda tecnica; facoltativa); `note`: sottotitolo sotto, 1–4 parole DETTE da Denis lì (senza "// ").',
       '  - Il primo titolo è il prodotto o il tema; poi i numeri e le specifiche che Denis dice; l\'esito solo se c\'è un giudizio (vedi "L\'esito"), con `"fino_alla_fine": true`.');
   } else righe.push('- `keywords`: solo il gancio (vedi «Gancio a schermo»), nient\'altro: questo stile non ha titoli, nemmeno l\'esito.');
   if (g.stacchi) {

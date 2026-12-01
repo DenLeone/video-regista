@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Audio, continueRender, delayRender, Easing, interpolate, Sequence, staticFile, useCurrentFrame } from 'remotion';
-import { Clips, f, Inserti, Ritagli, schedeInserti, Sfx, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { Clips, f, Inserti, Ritagli, schedeInserti, Sfx, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { IconeConcetto } from './iconeConcetto';
 import { PaginaProfiloFondo, ScalaVideo, SchedaEditorFondo } from './schedaEditor';
 import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
@@ -529,19 +529,13 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       {m && !piano.musica ? <Audio src={staticFile(m.file)} loop volume={(fr) => m.volume * Math.min(1, fr / 15, (totale - fr) / 30)} /> : null}
       {sfx > 0 ? (
         <>
-          {aperture.map((b, i) => <Sfx key={`sa${i}`} nome="whoosh" da={f(b.at) - 6} volume={(i ? 0.3 : 0.45) * sfx} />)}
-          {/* un colpo per parola grande, ma al massimo uno ogni 1,2 s: di fila coprivano la voce (13/11, Tech Macro) */}
-          {aperture.flatMap((b) => b.righe.filter((r) => r.tipo === 'grande').map((r) => b.at + r.parole[0].da))
-            .sort((x, y) => x - y)
-            .reduce<number[]>((tenuti, t) => (tenuti.length && t - tenuti[tenuti.length - 1] < 1.2 ? tenuti : [...tenuti, t]), [])
-            .map((t, i) => <Sfx key={`pa${i}`} nome="colpo" da={f(t)} volume={0.45 * sfx} />)}
-          {frasi.map((k, i) => <Sfx key={`sf${i}`} nome="whoosh" da={f(k.at) - 6} volume={0.45 * sfx} />)}
-          {frasi.map((k, i) => <Sfx key={`pf${i}`} nome="colpo" da={f(k.at + 0.15)} volume={0.5 * sfx} />)}
-          {titoli.map((k, i) => <Sfx key={`st${i}`} nome="whoosh" da={f(k.at) - 6} volume={0.55 * sfx} />)}
-          {forti.map((k, i) => <Sfx key={`sg${i}`} nome="whoosh" da={f(k.at) - 5} volume={0.3 * sfx} />)}
-          {blocchi.flatMap((b, i) => b.colpo.map((da, j) => <Sfx key={`mb${i}-${j}`} nome={strati ? 'whoosh' : 'glitch'} da={f(b.at + da) - (strati ? 3 : 0)} volume={(strati ? 0.16 : 0.22) * sfx} />))}
-          {g.fumo ? tagliFumo(piano).map((at, i) => <Sfx key={`fu${i}`} nome="whoosh" da={at - (g.transizione === 'sfocata' ? 6 : 10)} volume={0.5 * sfx} />) : null}
-          {cartelli.map((k, i) => <Sfx key={`sc${i}`} nome="whoosh" da={f(k.at) - 4} volume={0.35 * sfx} />)}
+          {/* 1/12: niente più soffio e colpo su ogni scritta (il suono da modello pronto): un colpo sul gancio e sulle cifre */}
+          <SuoniScritte scritte={piano.keywords || []} sfx={sfx} />
+          {blocchi.filter((b) => !b.gancio && b.righe.some((r) => r.tipo === 'grande' && r.parole.some((p) => /\d/.test(p.w))))
+            .map((b, i) => <Sfx key={`mb${i}`} nome="colpo" da={f(b.at + (b.colpo[0] || 0))} volume={0.3 * sfx} />)}
+          {/* 1/12: un soffio a ogni taglio era da modello pronto: al massimo uno ogni 4 s, più basso */}
+          {g.fumo ? tagliFumo(piano).reduce<number[]>((tenuti, at) => (tenuti.length && at - tenuti[tenuti.length - 1] < f(4) ? tenuti : [...tenuti, at]), [])
+            .map((at, i) => <Sfx key={`fu${i}`} nome="whoosh" da={at - (g.transizione === 'sfocata' ? 6 : 10)} volume={0.3 * sfx} />) : null}
           {g.rivela ? <Sfx nome="whoosh" da={RIVELA.inizio - 4} volume={0.4 * sfx} /> : null}
           {g.chiusura && totale > CHIUSURA * 2 ? <Sfx nome="whoosh" da={totale - CHIUSURA - 4} volume={0.35 * sfx} /> : null}
         </>

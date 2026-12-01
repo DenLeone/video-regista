@@ -79,14 +79,14 @@ export const CASI = {
     id: 'Cinematico',
     // la scheda sul volto (6–9 s) va accanto alla testa e aspetta che finisca il titolo «40 €» (punto 4, 30/11)
     piano: () => conViso({ ...base, clips: [volto(0, 3), broll(0, 3), volto(3, 6, { inserto: img('banco_img_q.jpg', 1) }), broll(3, 5)],
-      keywords: conGancio([{ at: 0.5, dur: 2.5, word: 'PRODOTTO X', tag: 'Marca', note: 'il mio preferito' }, { at: 3.6, dur: 2.5, word: '40 €', tag: 'Prezzo' },
-        { at: 8.6, dur: 2.4, word: '2 settimane', tag: 'Batteria', note: 'con una carica' }]) }),
+      keywords: conGancio([{ at: 0.5, dur: 2.5, word: 'PRODOTTO X', note: 'che uso tutti i giorni' }, { at: 3.6, dur: 2.5, word: '40 €', tag: 'costa' },
+        { at: 8.6, dur: 2.4, word: '2 settimane', tag: 'la batteria dura' }]) }),
     secondi: [0, 1.5, 2.6, 4.5, 7, 9.5],
   },
   Kal: {
     id: 'Kal',
     piano: () => ({ ...base, clips: [volto(0, 3.4), broll(0, 3), volto(3.4, 6.4, { inserto: img('banco_img_q.jpg', 1) }), volto(6.4, 10)],
-      keywords: conGancio([{ at: 0.4, dur: 2.4, word: 'PRODOTTO X', note: 'Pro' }, { at: 7, dur: 2.4, word: 'DUE SETTIMANE', note: 'davvero' }]) }),
+      keywords: conGancio([{ at: 0.4, dur: 2.4, word: 'PRODOTTO X', note: 'Pro' }, { at: 7, dur: 2.4, word: 'DUE SETTIMANE', note: 'dura' }]) }),
     secondi: [0, 1.4, 2.9, 4.8, 6.8, 8.2],
   },
   Ultra: {

@@ -21,6 +21,14 @@ export const slancio = (fr: number, da: number, durata: number) =>
 export const via = (fr: number, len: number, durata = 5) =>
   interpolate(fr, [len - durata, len], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.in(Easing.cubic) });
 
+// 🔈 suono delle scritte (Denis, 1/12: «sembra fatto da un'AI»): prima un whoosh su ogni titolo e ogni scheda, il suono da
+// modello pronto. Ora solo dove pesa: un colpo deciso sul gancio a 0 s, un colpo leggero sulle cifre; il resto lo fa la voce
+export const suonoScritta = (k: { word?: string; testo?: string; gancio?: boolean }): { nome: string; volume: number } | null =>
+  k.gancio ? { nome: 'impatto', volume: 0.6 } : /\d/.test(k.word ?? k.testo ?? '') ? { nome: 'colpo', volume: 0.35 } : null;
+export const SuoniScritte: React.FC<{ scritte: { at: number; word?: string; testo?: string; gancio?: boolean }[]; sfx: number }> = ({ scritte, sfx }) => (
+  <>{sfx > 0 ? scritte.map((k, i) => { const s = suonoScritta(k); return s ? <Sfx key={`ss${i}`} nome={s.nome} da={f(k.gancio ? 0 : k.at + 0.1)} volume={s.volume * sfx} /> : null; }) : null}</>
+);
+
 // 🎣 gancio (30/11): la prima scritta è già tutta a schermo al fotogramma 0. La sua Sequence parte 0,7 s prima del video,
 // così l'entrata dello stile è finita quando il video comincia (scripts/regia.mjs, gancioAlZero)
 export const ANTICIPO_GANCIO = 0.7;
@@ -314,8 +322,7 @@ export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; 
         <SchedaView s={s} cornice={cornice} sopra={sopra} alto={alto} n={i} viso={visoTra(piano.viso, s.from / sec, (s.from + s.len) / sec)} />
       </Sequence>
     ))}
-    {/* meno elementi (30/11): un soffio quando la scheda entra, non più anche quando esce */}
-    {sfx > 0 ? schede.map((s, i) => <Sfx key={`si${i}`} nome="whoosh" da={s.from - 7} volume={0.5 * sfx} />) : null}
+    {/* 1/12: le schede entrano senza soffio (prima uno a ogni scheda, il suono da modello pronto) */}
   </>
   );
 };

@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/SofiaSans';
 import { loadFont as loadTitoli } from '@remotion/google-fonts/SofiaSansExtraCondensed';
-import { Clips, f, Inserti, Sfx, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { Clips, f, Inserti, Sfx, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
 import { topInZona, ZONA } from './zone';
@@ -25,7 +25,6 @@ const OMBRA_PAROLE = '0 0 2px rgba(0,0,0,0.7), 0 2px 8px rgba(0,0,0,0.55), 0 4px
 // scurire (Giacca autunnale, 18/10: con l'I-Log convertito il volto quasi non si vedeva)
 // colori sempre naturali (Denis, 25/10): nessun filtro sul girato
 const LOOK: string | undefined = undefined;
-const SFX = { whoosh: 0.55, impatto: 0.7 } as const;
 const CENTRO_PAROLE = 1100; // y del centro dei sottotitoli
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
@@ -153,13 +152,8 @@ export const Cinematico: React.FC<Piano> = (piano) => {
         );
       })}
 
-      {sfx > 0 ? (
-        <>
-          {titoli[0] ? <Sfx nome="impatto" da={f(titoli[0].at)} volume={SFX.impatto * sfx} /> : null}
-          {/* il soffio arriva al picco quando il titolo è entrato (~0,1 s dopo l'inizio) */}
-          {titoli.map((k, i) => <Sfx key={`sw${i}`} nome="whoosh" da={f(k.at) - 6} volume={SFX.whoosh * sfx} />)}
-        </>
-      ) : null}
+      {/* 1/12: un colpo sul gancio e sulle cifre, non più impatto + soffio su ogni titolo */}
+      <SuoniScritte scritte={titoli} sfx={sfx} />
     </AbsoluteFill>
   );
 };

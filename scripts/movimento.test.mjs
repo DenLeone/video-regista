@@ -47,3 +47,13 @@ test('il titolo che coprirebbe il viso va sopra la testa, o sotto il mento se so
   assert.equal(topLontanoDalViso(viso, 1250, 200, Z), 1250); // non copre: resta
   assert.equal(topLontanoDalViso(null, 380, 200, Z), 380); // senza misure: resta
 });
+
+test('le scritte sono parole dette da Denis (o il prodotto); le etichette da scheda tecnica no', async () => {
+  const { detto } = await import('./regia.mjs');
+  assert.equal(detto('40 €', frase), true); // «quaranta euro»
+  assert.equal(detto('due settimane', frase), true);
+  assert.equal(detto('Prezzo', frase), false);
+  assert.equal(detto('davvero', frase), false);
+  assert.equal(detto('HONOR WATCH', frase, 'HONOR WATCH X5I'), true);
+  assert.equal(detto('batterie', frase), true); // flessa
+});
