@@ -537,11 +537,13 @@ export function risolviRegia(regia, analisi) {
   // mattoni del 01/12 (stile «Claude Studio»): stessi tempi della scheda editor (frase + parola detta), mai sopra scheda o pagina profilo
   const tempi = { inizio: inizioFrase, trova: (d, b) => trovaDette(d, parole, b), totale, avvisi };
   const libero = (x) => !occupati.some((s) => x.at < s.at + s.dur + 0.3 && x.at + x.dur > s.at - 0.3);
+  // guide e prima/dopo mai insieme a una schermata o a una scheda (AI TOKEN v4, 01/12: CLEAR sopra il terminale, tendina sopra il pannello)
+  const liberoPieno = (x) => libero(x) && ![...schermate, ...schede].some((s) => x.at < s.at + s.dur + 0.3 && x.at + x.dur > s.at - 0.3);
   const corto = (v, n, rip) => String(v || rip).trim().slice(0, n);
   const primaDopo = schedeEditorDa(regia.prima_dopo, { ...tempi, dur: 3, max: 2, nome: 'prima e dopo',
-    campi: (s) => ({ sinistra: corto(s.sinistra, 16, 'RAW').toUpperCase(), destra: corto(s.destra, 16, 'EDITED BY AI').toUpperCase() }) }).filter(libero);
+    campi: (s) => ({ sinistra: corto(s.sinistra, 16, 'RAW').toUpperCase(), destra: corto(s.destra, 16, 'EDITED BY AI').toUpperCase() }) }).filter(liberoPieno);
   const guide = schedeEditorDa(regia.guide, { ...tempi, dur: 2.4, max: 3, distanza: 6, nome: 'guide tipografiche',
-    campi: (s) => ({ testo: corto(s.testo || s.dette, 12, ''), ...(s.scuro ? { scuro: true } : {}) }) }).filter((x) => x.testo && libero(x)
+    campi: (s) => ({ testo: corto(s.testo || s.dette, 12, ''), ...(s.scuro ? { scuro: true } : {}) }) }).filter((x) => x.testo && liberoPieno(x)
       // mai una guida sopra una scritta dell'AI (AI TOKEN, 01/12: CLEAR sopra «/CLEAR»)
       && !keywords.some((k) => x.at < k.at + k.dur + 0.3 && x.at + x.dur > k.at - 0.3));
   const commenti = schedeEditorDa(regia.commenti ? [regia.commenti] : [], { ...tempi, dur: 3.5, max: 1, nome: 'commenti',

@@ -415,7 +415,8 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   ));
   const pezzi = g.sottotitoli === 'nessuno' || g.sottotitoli === 'blocchi' || strati ? []
     : g.sottotitoli === 'parola' ? gruppiParole(dopoApertura, occupato, Boolean(g.minuscolo))
-    : frasiBrevi(dopoApertura).filter((p) => !occupato.some((t) => p.at >= t.at - 0.05 && p.at < t.at + t.dur));
+    // basta che si tocchino: il sottotitolo partito prima finiva sotto OTTIMIZZA (AI TOKEN v4, 01/12)
+    : frasiBrevi(dopoApertura).filter((p) => !occupato.some((t) => p.at < t.at + t.dur && p.fine > t.at + 0.05));
   const m = g.musica;
   const len = (a: number, b: number) => Math.max(2, f(b) - f(a));
 
