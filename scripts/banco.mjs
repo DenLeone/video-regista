@@ -61,13 +61,14 @@ const conGancio = (keywords) => gancioAlZero({ soggetto: 'PRODOTTO X', keywords:
   const at = a != null ? +(a - ANTICIPO_ENTRATA).toFixed(3) : k.at;
   return { ...k, at, dur: finisceSuPausa(at, k.dur, parole) };
 }) }).keywords;
-// 🙂 il viso della sagoma (testa 420–660 × 520–840) misurato ogni 0,5 s sotto le schede, come fa misuraViso nel Regista
+// 🙂 il viso della sagoma (testa 420–660 × 520–840) misurato ogni 0,5 s sulle inquadrature col volto, come fa misuraViso nel Regista
+const conViso = (p) => ({ ...p, viso: visoBanco(p.clips) });
 const visoBanco = (clips) => {
   const punti = [];
   let t0 = 0;
   for (const c of clips) {
     const d = c.end - c.start;
-    if (c.inserto && !c.broll) for (let t = 0; t <= d; t += 0.5) punti.push([+(t0 + t).toFixed(2), 0.5, 0.3646, 0.1389]);
+    if (!c.broll) for (let t = 0; t <= d; t += 0.5) punti.push([+(t0 + t).toFixed(2), 0.5, 0.3646, 0.1389]);
     t0 += d;
   }
   return punti;
@@ -77,8 +78,7 @@ export const CASI = {
   Cinematico: {
     id: 'Cinematico',
     // la scheda sul volto (6–9 s) va accanto alla testa e aspetta che finisca il titolo «40 €» (punto 4, 30/11)
-    piano: () => ({ ...base, clips: [volto(0, 3), broll(0, 3), volto(3, 6, { inserto: img('banco_img_q.jpg', 1) }), broll(3, 5)],
-      viso: [[6, 0.5, 0.3646, 0.1389], [6.5, 0.5, 0.3646, 0.1389], [7, 0.5, 0.3646, 0.1389], [7.5, 0.5, 0.3646, 0.1389], [8, 0.5, 0.3646, 0.1389], [8.5, 0.5, 0.3646, 0.1389], [9, 0.5, 0.3646, 0.1389]],
+    piano: () => conViso({ ...base, clips: [volto(0, 3), broll(0, 3), volto(3, 6, { inserto: img('banco_img_q.jpg', 1) }), broll(3, 5)],
       keywords: conGancio([{ at: 0.5, dur: 2.5, word: 'PRODOTTO X', tag: 'Marca', note: 'il mio preferito' }, { at: 3.6, dur: 2.5, word: '40 €', tag: 'Prezzo' },
         { at: 8.6, dur: 2.4, word: '2 settimane', tag: 'Batteria', note: 'con una carica' }]) }),
     secondi: [0, 1.5, 2.6, 4.5, 7, 9.5],

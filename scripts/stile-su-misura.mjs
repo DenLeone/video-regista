@@ -101,13 +101,24 @@ export function font(v, base) {
   return corsivo ? { famiglia: t, peso, corsivo } : { famiglia: t, peso };
 }
 
+// 🅱️ Caratteri BlackDen (Denis, 1/12: coppia «Impatto»): dove uno stile chiede Montserrat o Inter (anche negli stile.txt
+// su Drive, che restano com'erano) si usano Sofia Sans Extra Condensed per titoli e aperture, Sofia Sans per i sottotitoli
+export const TITOLI_BD = 'Sofia Sans Extra Condensed';
+export const TESTO_BD = 'Sofia Sans';
+const DI_SERIE = /^(montserrat|inter|inter tight)$/i;
+export function caratteriBlackDen(ft, ruolo) {
+  if (!ft || ft.file || !DI_SERIE.test(String(ft.famiglia).trim())) return ft;
+  return ruolo === 'testo' ? { famiglia: TESTO_BD, peso: Math.min(700, Math.max(500, Number(ft.peso) || 600)) }
+    : { famiglia: TITOLI_BD, peso: Math.max(800, Number(ft.peso) || 900) };
+}
+
 /** @type {GraficaStile} */
 export const BASE = {
   nome: 'Su misura',
-  apertura: 'normale', fontApertura: { famiglia: 'Inter Tight', peso: 800 }, coloreApertura: '#FFD86B',
-  sottotitoli: 'frase', fontSottotitoli: { famiglia: 'Montserrat', peso: 700 }, coloreSottotitoli: '#FFFFFF',
+  apertura: 'normale', fontApertura: { famiglia: 'Sofia Sans Extra Condensed', peso: 900 }, coloreApertura: '#FFD86B',
+  sottotitoli: 'frase', fontSottotitoli: { famiglia: 'Sofia Sans', peso: 600 }, coloreSottotitoli: '#FFFFFF',
   maiuscolo: false, posizione: 'basso', dimensione: 56,
-  titoli: true, fontTitoli: { famiglia: 'Montserrat', peso: 900 }, coloreTitoli: '#FFFFFF', accento: '#FFE62E', posTitoli: 'alto',
+  titoli: true, fontTitoli: { famiglia: 'Sofia Sans Extra Condensed', peso: 900 }, coloreTitoli: '#FFFFFF', accento: '#FFE62E', posTitoli: 'alto',
   tipoTitoli: 'titoli', fontCorsivo: { famiglia: 'Playfair Display', peso: 400, corsivo: true }, dietro: false,
   look: 'naturale', biancoNero: 'no', vignetta: 0.2, sfx: true, musica: null, risalto: false, rivela: false,
 };
@@ -157,10 +168,10 @@ export function leggiStile(testo, nomeCartella) {
   const g = structuredClone(BASE);
   g.nome = campi.nome || nomeCartella || BASE.nome;
   if (campi.apertura) g.apertura = /grand/.test(norm(campi.apertura)) ? 'grande' : 'normale';
-  g.fontApertura = font(campi['font apertura'], g.fontApertura);
+  g.fontApertura = caratteriBlackDen(font(campi['font apertura'], g.fontApertura), 'titoli');
   g.coloreApertura = colore(campi['colore apertura'], g.coloreApertura);
   if (campi.sottotitoli) g.sottotitoli = /strat|ultra/.test(norm(campi.sottotitoli)) ? 'strati' : /blocc|motion/.test(norm(campi.sottotitoli)) ? 'blocchi' : /parol/.test(norm(campi.sottotitoli)) ? 'parola' : /^(no|nessun)/.test(norm(campi.sottotitoli)) ? 'nessuno' : 'frase';
-  g.fontSottotitoli = font(campi['font sottotitoli'], g.fontSottotitoli);
+  g.fontSottotitoli = caratteriBlackDen(font(campi['font sottotitoli'], g.fontSottotitoli), 'testo');
   // sottotitoli mai sotto il peso 500 (30/11): il 300 di Ultra sopra i B-roll chiari non si legge («dura due», «si ricarica»
   // nel banco). Con un carattere da file vince il file della famiglia più vicino a 500 (scegliFont); se c'è solo il Light, resta quello
   if (Number(g.fontSottotitoli.peso) < 500) g.fontSottotitoli = { ...g.fontSottotitoli, peso: 500 };
@@ -179,7 +190,7 @@ export function leggiStile(testo, nomeCartella) {
   g.fontCorsivo = font(campi['font corsivo'], g.fontCorsivo);
   if (campi['enfasi corsivo']) g.enfasiCorsivo = si(campi['enfasi corsivo']);
   if (campi['scritte dietro di me']) g.dietro = si(campi['scritte dietro di me']);
-  g.fontTitoli = font(campi['font titoli'], g.fontTitoli);
+  g.fontTitoli = caratteriBlackDen(font(campi['font titoli'], g.fontTitoli), 'titoli');
   g.coloreTitoli = colore(campi['colore titoli'], g.coloreTitoli);
   g.accento = colore(campi['colore accento'], g.accento);
   g.posTitoli = posizione(campi['posizione titoli'], g.posTitoli);

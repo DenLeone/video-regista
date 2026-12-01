@@ -10,7 +10,7 @@ import { norm, stileFont } from './testo';
 // profilo Instagram (y 240–1680) e sopra la didascalia di TikTok e Reels (ultimi ~400 px).
 export type PropsCopertina = { sfondo: string; testo: string; evidenzia?: string[]; grafica?: GraficaStile | null };
 
-const FONT_BASE: FontStile = { famiglia: 'Montserrat', peso: 900 };
+const FONT_BASE: FontStile = { famiglia: 'Sofia Sans Extra Condensed', peso: 900 }; // caratteri BlackDen (1/12)
 
 // a capo su parole intere, righe di ~12 caratteri (al massimo 4: oltre, il titolo si rimpicciolisce)
 function righe(testo: string): string[] {

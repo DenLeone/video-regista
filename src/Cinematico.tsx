@@ -1,16 +1,20 @@
 import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
-import { loadFont } from '@remotion/google-fonts/Montserrat';
+import { loadFont } from '@remotion/google-fonts/SofiaSans';
+import { loadFont as loadTitoli } from '@remotion/google-fonts/SofiaSansExtraCondensed';
 import { Clips, f, Inserti, Sfx, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
-import { topInZona } from './zone';
+import { topInZona, ZONA } from './zone';
+import { Box, topLontanoDalViso, visoTra } from './viso';
 
 // Stile "Cinematico" (dai 3 esempi di Denis, 18/10): spot di prodotto, immagini calde con
 // vignettatura, sottotitoli bianchi una parola alla volta al centro, titoli Montserrat neri
 // e stretti con un'etichetta piccola sopra (marca) e un sottotitolo giallo sotto (il dato).
 
-const { fontFamily: MONTSERRAT } = loadFont('normal', { weights: ['500', '600', '700', '900'], subsets: ['latin'] });
+// caratteri BlackDen (1/12, coppia «Impatto»): titoli Sofia Sans Extra Condensed, il resto Sofia Sans (prima tutto Montserrat)
+const { fontFamily: TESTO } = loadFont('normal', { weights: ['500', '600', '700'], subsets: ['latin'] });
+const { fontFamily: TITOLI } = loadTitoli('normal', { weights: ['900'], subsets: ['latin'] });
 const GIALLO = '#FFE62E';
 const FONDO = '#0A0806';
 const OMBRA = '0 4px 24px rgba(0,0,0,0.45), 0 1px 3px rgba(0,0,0,0.6)';
@@ -67,12 +71,12 @@ const Parola: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
   const fr = useCurrentFrame();
   const entra = slancio(fr, 0, 5); // sale veloce e si posa (30/11: prima scalava da 0,9, il «pop» di serie)
   const esce = interpolate(fr, [len - 2, len], [1, 0], clamp);
-  const fs = dentro(testo, { famiglia: MONTSERRAT, peso: 700 }, Math.min(70, SICURA.larghezza / Math.max(1, testo.length * 0.6)));
+  const fs = dentro(testo, { famiglia: TESTO, peso: 700 }, Math.min(70, SICURA.larghezza / Math.max(1, testo.length * 0.6)));
   return (
     <AbsoluteFill>
       <div style={{
         position: 'absolute', top: CENTRO_PAROLE - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
-        fontFamily: MONTSERRAT, fontWeight: 700, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', letterSpacing: '-0.01em',
+        fontFamily: TESTO, fontWeight: 700, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', letterSpacing: '-0.01em',
         textShadow: OMBRA_PAROLE, opacity: Math.min(1, entra * 3, esce), transform: `translateY(${(1 - entra) * 14}px)`,
       }}>
         {testo}
@@ -85,7 +89,7 @@ const Parola: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
 // Movimento da montatore (30/11, prima entrava sfocato tutto insieme a orologio): la parola grande arriva per prima, con
 // slancio, sull'accento della parola detta (scripts/regia.mjs); etichetta e nota la seguono con un ritardo che cresce con la
 // loro lunghezza, ognuna con la sua corsa. Esce accelerando, senza sfocatura.
-const Titolo: React.FC<{ k: Keyword; len: number }> = ({ k, len }) => {
+const Titolo: React.FC<{ k: Keyword; len: number; viso?: Box | null }> = ({ k, len, viso }) => {
   const fr = useCurrentFrame();
   const esce = via(fr, len, 6);
   const pezzo = (da: number, corsa: number) => {
@@ -93,22 +97,25 @@ const Titolo: React.FC<{ k: Keyword; len: number }> = ({ k, len }) => {
     return { opacity: Math.min(1, v * 3) * (1 - esce), transform: `translateY(${(1 - v) * corsa - esce * 16}px)` };
   };
   // letterSpacing -0.045em: la misura del canvas non lo conta, il margine resta dalla parte sicura
-  const fs = dentro(k.word, { famiglia: MONTSERRAT, peso: 900 }, Math.max(72, Math.min(128, SICURA.larghezza / Math.max(1, k.word.length * 0.66))));
+  // stretto e alto: a pari larghezza il titolo può essere più grande di prima (128 col Montserrat)
+  const fs = dentro(k.word.toUpperCase(), { famiglia: TITOLI, peso: 900 }, Math.max(90, Math.min(170, SICURA.larghezza / Math.max(1, k.word.length * 0.48))));
   const note = (k.note || '').replace(/^\/\/\s*/, '');
-  const top = topInZona(k.top ?? 380, fs * 1.15 + 80); // zone.json: dentro la zona sicura
-  const ombra = slancio(fr, 0, 10) * (1 - esce);
+  // etichetta e nota più grandi (1/12: a 40 e 50 px sul telefono non si leggevano)
+  const alto = (k.tag ? 56 : 0) + fs * 0.92 + (note ? 68 : 0);
+  // zone.json: dentro la zona sicura; col viso misurato mai sopra la faccia (sopra la testa o sotto il mento)
+  const top = topLontanoDalViso(viso ?? null, topInZona(k.top ?? 380, alto), alto, ZONA);
   const dTag = 2 + Math.min(3, Math.round((k.tag || '').length / 6));
   const dNota = 3 + Math.min(6, Math.round(note.length / 4));
   return (
     <AbsoluteFill>
-      <AbsoluteFill style={{ opacity: ombra, background: `radial-gradient(ellipse 75% ${fs * 1.6}px at 50% ${top + fs * 0.8}px, rgba(0,0,0,0.38), rgba(0,0,0,0))` }} />
+      {/* 1/12: via l'alone scuro dietro il titolo (sui B-roll chiari era una macchia): basta l'ombra delle lettere */}
       <div style={{
         position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, display: 'flex', flexDirection: 'column', alignItems: 'center',
-        textAlign: 'center', fontFamily: MONTSERRAT, color: '#FFFFFF', textShadow: OMBRA,
+        textAlign: 'center', fontFamily: TESTO, color: '#FFFFFF', textShadow: OMBRA,
       }}>
-        {k.tag ? <div style={{ fontWeight: 500, fontSize: 40, lineHeight: 1.1, ...pezzo(dTag, 16) }}>{k.tag}</div> : null}
-        <div style={{ fontWeight: 900, fontSize: fs, lineHeight: 0.98, letterSpacing: '-0.045em', ...pezzo(0, 46) }}>{k.word}</div>
-        {note ? <div style={{ fontWeight: 600, fontSize: 50, lineHeight: 1.15, color: GIALLO, letterSpacing: '-0.01em', marginTop: 4, ...pezzo(dNota, 24) }}>{note}</div> : null}
+        {k.tag ? <div style={{ fontWeight: 600, fontSize: 50, lineHeight: 1.1, ...pezzo(dTag, 16) }}>{k.tag}</div> : null}
+        <div style={{ fontFamily: TITOLI, fontWeight: 900, fontSize: fs, lineHeight: 0.92, letterSpacing: '0', textTransform: 'uppercase', ...pezzo(0, 46) }}>{k.word}</div>
+        {note ? <div style={{ fontWeight: 600, fontSize: 56, lineHeight: 1.15, color: GIALLO, letterSpacing: '-0.01em', marginTop: 4, ...pezzo(dNota, 24) }}>{note}</div> : null}
       </div>
     </AbsoluteFill>
   );
@@ -141,7 +148,7 @@ export const Cinematico: React.FC<Piano> = (piano) => {
         const t = tempiScritta(k);
         return (
           <Sequence key={`t${i}`} from={t.from} durationInFrames={t.len}>
-            <Titolo k={k} len={t.len} />
+            <Titolo k={k} len={t.len} viso={visoTra(piano.viso, k.at, k.at + k.dur)} />
           </Sequence>
         );
       })}

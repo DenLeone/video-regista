@@ -13,7 +13,8 @@ import { BlocchiUltra, quotaGlobale, Sfocature } from './Ultra';
 import { InsertiReazione, SchedeInfo } from './Reazione';
 import { Beat } from './Beat';
 import { Mattoni } from './Mattoni';
-import { topInZona } from './zone';
+import { topInZona, ZONA } from './zone';
+import { Box, topLontanoDalViso, visoTra } from './viso';
 
 // Stile "su misura": tutta la grafica arriva da Drive (Stili/<nome>/stile.txt, letto da
 // scripts/stile-su-misura.mjs) dentro piano.grafica. Nessun codice per uno stile nuovo.
@@ -21,9 +22,9 @@ import { topInZona } from './zone';
 // inserti → sottotitoli e titoli.
 
 const BASE: GraficaStile = {
-  nome: 'Su misura', apertura: 'normale', fontApertura: { famiglia: 'Inter Tight', peso: 800 }, coloreApertura: '#FFD86B',
-  sottotitoli: 'frase', fontSottotitoli: { famiglia: 'Montserrat', peso: 700 }, coloreSottotitoli: '#FFFFFF', maiuscolo: false,
-  posizione: 'basso', dimensione: 56, titoli: true, fontTitoli: { famiglia: 'Montserrat', peso: 900 }, coloreTitoli: '#FFFFFF',
+  nome: 'Su misura', apertura: 'normale', fontApertura: { famiglia: 'Sofia Sans Extra Condensed', peso: 900 }, coloreApertura: '#FFD86B',
+  sottotitoli: 'frase', fontSottotitoli: { famiglia: 'Sofia Sans', peso: 600 }, coloreSottotitoli: '#FFFFFF', maiuscolo: false,
+  posizione: 'basso', dimensione: 56, titoli: true, fontTitoli: { famiglia: 'Sofia Sans Extra Condensed', peso: 900 }, coloreTitoli: '#FFFFFF',
   accento: '#FFE62E', posTitoli: 'alto', tipoTitoli: 'titoli', fontCorsivo: { famiglia: 'Playfair Display', peso: 400, corsivo: true },
   dietro: false, look: 'naturale', biancoNero: 'no', vignetta: 0.2, sfx: true, musica: null,
 };
@@ -234,7 +235,7 @@ const righeFrase = (k: Keyword): Riga[] => {
   ];
 };
 
-const Titolo: React.FC<{ k: Keyword; len: number; g: GraficaStile }> = ({ k, len, g }) => {
+const Titolo: React.FC<{ k: Keyword; len: number; g: GraficaStile; viso?: Box | null }> = ({ k, len, g, viso }) => {
   const fr = useCurrentFrame();
   // come il Cinematico (30/11): la parola grande per prima, con slancio; etichetta e nota dopo, secondo la loro lunghezza
   const esce = via(fr, len, 6);
@@ -245,7 +246,9 @@ const Titolo: React.FC<{ k: Keyword; len: number; g: GraficaStile }> = ({ k, len
   const nota = (k.note || '').replace(/^\/\/\s*/, '');
   const fs = dentro(k.word, g.fontTitoli, Math.max(72, Math.min(124, SICURA.larghezza / Math.max(1, k.word.length * 0.66))));
   // zone.json (tassative): anche il «top» scelto dall'AI resta dentro la zona sicura (alto ~ etichetta + parola + nota)
-  const top = topInZona(k.top ?? (g.posTitoli === 'alto' ? 380 : g.posTitoli === 'centro' ? 820 : 1250), fs * 1.15 + (k.tag ? 50 : 0) + 60);
+  const alto = fs * 1.15 + (k.tag ? 50 : 0) + 60;
+  // col viso misurato (1/12) mai sopra la faccia: sopra la testa o sotto il mento
+  const top = topLontanoDalViso(viso ?? null, topInZona(k.top ?? (g.posTitoli === 'alto' ? 380 : g.posTitoli === 'centro' ? 820 : 1250), alto), alto, ZONA);
   return (
     <AbsoluteFill>
       <div style={{ position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', color: g.coloreTitoli, textShadow: OMBRA }}>
@@ -504,7 +507,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
         const t = tempiScritta(k);
         return (
           <Sequence key={`t${i}`} from={t.from} durationInFrames={t.len}>
-            <Titolo k={k} len={t.len} g={g} />
+            <Titolo k={k} len={t.len} g={g} viso={visoTra(piano.viso, k.at, k.at + k.dur)} />
           </Sequence>
         );
       })}

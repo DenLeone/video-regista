@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { accentoDelTitolo, finisceSuPausa, frazioneAccento, numeroDetto } from './regia.mjs';
-import { postoScheda, visoTra } from '../src/viso.ts';
+import { postoScheda, topLontanoDalViso, visoTra } from '../src/viso.ts';
 import Z from '../zone.json' with { type: 'json' };
 
 // 🎞️ movimento da montatore (30/11): titoli sull'accento, uscite sulle pause, schede lontane dal viso
@@ -38,4 +38,12 @@ test('la scheda va nel posto libero più grande intorno al viso, mai sopra la fa
   assert.equal(sopraLaFaccia, false);
   assert.ok(p.left >= Z.sicura.x0 && p.left + p.w <= Z.sicura.x1 && p.top >= Z.sicura.y0 && p.top + p.h <= 1020);
   assert.equal(visoTra([[1, 0.5, 0.4, 0.1]], 5, 6), null); // senza misure lì vicino: la scheda resta dov'era
+});
+
+test('il titolo che coprirebbe il viso va sopra la testa, o sotto il mento se sopra non ci sta', () => {
+  const viso = { alto: 500, basso: 860, sx: 407, dx: 673 };
+  assert.equal(topLontanoDalViso(viso, 380, 200, Z), 270); // sopra: finisce 30 px prima dei capelli
+  assert.equal(topLontanoDalViso(viso, 380, 300, Z), 890); // troppo alto per stare sopra: sotto il mento
+  assert.equal(topLontanoDalViso(viso, 1250, 200, Z), 1250); // non copre: resta
+  assert.equal(topLontanoDalViso(null, 380, 200, Z), 380); // senza misure: resta
 });

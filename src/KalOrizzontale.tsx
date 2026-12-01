@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from 'remotion';
 import { loadFont as loadAnton } from '@remotion/google-fonts/Anton';
 import { loadFont as loadMarker } from '@remotion/google-fonts/PermanentMarker';
-import { loadFont as loadMontserrat } from '@remotion/google-fonts/Montserrat';
+import { loadFont as loadSofia } from '@remotion/google-fonts/SofiaSans';
 import { Clips, f, MusicaSotto, Sfx, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { dentro } from './testo';
@@ -15,7 +15,8 @@ import { gruppiKal, Tappetino } from './Kal';
 
 const { fontFamily: ANTON } = loadAnton('normal', { weights: ['400'], subsets: ['latin'] });
 const { fontFamily: MARKER } = loadMarker('normal', { weights: ['400'], subsets: ['latin'] });
-const { fontFamily: MONTSERRAT } = loadMontserrat('normal', { weights: ['600', '700'], subsets: ['latin'] });
+// sottotitoli nei caratteri BlackDen (1/12, prima Montserrat); la parola grande resta Anton, la firma di Kal
+const { fontFamily: SOFIA } = loadSofia('normal', { weights: ['600', '700'], subsets: ['latin'] });
 const TIFFANY = '#81D8D0';
 const BLU = '#1F4FE0';
 const OMBRA = '0 4px 18px rgba(0,0,0,0.5), 0 1px 3px rgba(0,0,0,0.6)';
@@ -33,10 +34,10 @@ const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 const Sottotitolo: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
   const fr = useCurrentFrame();
   const v = Math.min(interpolate(fr, [0, 3], [0, 1], clamp), interpolate(fr, [len - 2, len], [1, 0], clamp));
-  const fs = dentro(testo, { famiglia: MONTSERRAT, peso: 600 }, 50, 1300);
+  const fs = dentro(testo, { famiglia: SOFIA, peso: 600 }, 50, 1300);
   return (
     <div style={{ position: 'absolute', top: Y_SOTTOTITOLI - fs * 0.6, left: MARGINE, right: MARGINE, textAlign: 'center',
-      fontFamily: MONTSERRAT, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO, opacity: v }}>
+      fontFamily: SOFIA, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO, opacity: v }}>
       {testo}
     </div>
   );

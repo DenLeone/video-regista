@@ -42,3 +42,14 @@ export function postoScheda(box: Box, ar: number, z: Zona, fondo = z.sicura.y1, 
   }).filter((p): p is NonNullable<typeof p> => Boolean(p && p.w >= minimo));
   return posti.sort((a, b) => b.w * b.h - a.w * a.h)[0] || null;
 }
+
+// titoli lontani dal viso (1/12): il titolo alto `alto` px voluto a `top`; se copre il viso va sopra la testa, se lì non ci
+// sta sotto il mento (fino a `fondo`); se non ci sta da nessuna parte, dove copre meno. Senza viso misurato resta dov'è
+export function topLontanoDalViso(box: Box | null, top: number, alto: number, z: Zona, fondo = 1450): number {
+  if (!box || top + alto <= box.alto || top >= box.basso) return top;
+  const sopra = box.alto - MARGINE - alto, sotto = box.basso + MARGINE;
+  if (sopra >= z.sicura.y0) return sopra;
+  if (sotto + alto <= fondo) return sotto;
+  const copre = (t: number) => Math.max(0, Math.min(t + alto, box.basso) - Math.max(t, box.alto));
+  return copre(z.sicura.y0) <= copre(fondo - alto) ? z.sicura.y0 : fondo - alto;
+}

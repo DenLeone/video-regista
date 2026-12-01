@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from 'remotion';
 import { loadFont as loadAnton } from '@remotion/google-fonts/Anton';
 import { loadFont as loadMarker } from '@remotion/google-fonts/PermanentMarker';
-import { loadFont as loadMontserrat } from '@remotion/google-fonts/Montserrat';
+import { loadFont as loadSofia } from '@remotion/google-fonts/SofiaSans';
 import { Clips, f, Icone, MusicaSotto, Sfx, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { DEBOLI, dentro, norm, SICURA } from './testo';
@@ -16,7 +16,8 @@ import { ZONA } from './zone';
 
 const { fontFamily: ANTON } = loadAnton('normal', { weights: ['400'], subsets: ['latin'] });
 const { fontFamily: MARKER } = loadMarker('normal', { weights: ['400'], subsets: ['latin'] });
-const { fontFamily: MONTSERRAT } = loadMontserrat('normal', { weights: ['600', '700'], subsets: ['latin'] });
+// sottotitoli nei caratteri BlackDen (1/12, prima Montserrat); la parola grande resta Anton, la firma di Kal
+const { fontFamily: SOFIA } = loadSofia('normal', { weights: ['600', '700'], subsets: ['latin'] });
 const TIFFANY = '#81D8D0';
 const BLU = '#1F4FE0';
 const MAT = '#1F5A45';
@@ -63,10 +64,10 @@ const Sottotitolo: React.FC<{ testo: string; len: number }> = ({ testo, len }) =
   const fr = useCurrentFrame();
   const v = Math.min(interpolate(fr, [0, 3], [0, 1], clamp), interpolate(fr, [len - 2, len], [1, 0], clamp));
   // 58 (30/11, prima 50): a 50 sul telefono erano piccoli; i gruppi lunghi si stringono da soli per stare nella zona sicura
-  const fs = dentro(testo, { famiglia: MONTSERRAT, peso: 600 }, 58);
+  const fs = dentro(testo, { famiglia: SOFIA, peso: 600 }, 58);
   return (
     <div style={{ position: 'absolute', top: Y_SOTTOTITOLI - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
-      fontFamily: MONTSERRAT, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO, opacity: v }}>
+      fontFamily: SOFIA, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO, opacity: v }}>
       {testo}
     </div>
   );
@@ -119,7 +120,7 @@ export const Tappetino: React.FC<{ larghezza?: number }> = ({ larghezza = 1080 }
   }}>
     {/* righello in alto e a sinistra, come i tappetini veri */}
     {Array.from({ length: Math.ceil(larghezza / 150) }, (_, i) => (
-      <div key={`n${i}`} style={{ position: 'absolute', top: 10, left: 150 * i + 6, fontFamily: MONTSERRAT, fontWeight: 600, fontSize: 22, color: 'rgba(255,255,255,0.55)' }}>{i * 5}</div>
+      <div key={`n${i}`} style={{ position: 'absolute', top: 10, left: 150 * i + 6, fontFamily: SOFIA, fontWeight: 600, fontSize: 22, color: 'rgba(255,255,255,0.55)' }}>{i * 5}</div>
     ))}
     <AbsoluteFill style={{ background: 'radial-gradient(ellipse 90% 70% at 50% 50%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.35) 100%)' }} />
   </AbsoluteFill>
@@ -137,16 +138,21 @@ const Riquadro: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
   const entra = slancio(fr, 0, 12);
   const ins = clip.inserto;
   const immagine = ins?.tipo === 'immagine';
+  // 1/12: una foto prende la sua forma (la più grande che sta nello spazio del riquadro, al centro): prima un quadrato
+  // stava in un riquadro alto con due bande nere sopra e sotto
+  const ar = immagine && ins?.ar && ins.ar > 0.3 && ins.ar < 3.4 ? ins.ar : null;
+  const fw = ar ? Math.round(Math.min(R_W, R_H * ar)) : R_W, fh = ar ? Math.round(fw / ar) : R_H;
+  const forma = { left: R_X + (R_W - fw) / 2, top: R_TOP + (R_H - fh) / 2, width: fw, height: fh };
   // sotto la parola grande (in alto da 250): prima il riquadro partiva da 240 e la parola ci finiva sopra (banco, 11/11)
   // Il prodotto deve vedersi GRANDE (Denis, 13/11: «la finestra è piccola e in basso»)
   return (
     <AbsoluteFill>
       <Tappetino />
-      <div style={{ position: 'absolute', left: R_X, top: R_TOP, width: R_W, height: R_H, borderRadius: 34, overflow: 'hidden',
+      <div style={{ position: 'absolute', ...forma, borderRadius: 34, overflow: 'hidden',
         backgroundColor: '#0d0d0d', boxShadow: '0 30px 70px rgba(0,0,0,0.55), 0 6px 18px rgba(0,0,0,0.4)',
         transform: `translateY(${(1 - entra) * 90}px) scale(${0.96 + 0.04 * entra})`, opacity: Math.min(1, entra * 2.5) }}>
         {immagine && ins
-          ? <Img src={staticFile(`media/${ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'contain', backgroundColor: '#111' }} />
+          ? <Img src={staticFile(`media/${ins.file}`)} style={{ width: '100%', height: '100%', objectFit: ar ? 'cover' : 'contain', backgroundColor: '#111' }} />
           : ins
           ? <OffthreadVideo src={staticFile(`media/${ins.file}`)} startFrom={f(ins.start || 0)} endAt={f(ins.start || 0) + len} muted
             style={{ width: '100%', height: '100%', objectFit: 'cover' }} />

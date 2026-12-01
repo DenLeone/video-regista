@@ -3,7 +3,7 @@ import { FontStile } from './piano';
 // Pezzi di testo comuni agli stili su misura (SuMisura.tsx) e al Motion (Motion.tsx).
 export const OMBRA = '0 3px 14px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.7)';
 export const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
-export const famiglia = (ft: FontStile) => `"${ft.famiglia}", "Montserrat", sans-serif`;
+export const famiglia = (ft: FontStile) => `"${ft.famiglia}", "Sofia Sans", sans-serif`;
 export const stileFont = (ft: FontStile) => ({ fontFamily: famiglia(ft), fontWeight: ft.peso, fontStyle: ft.corsivo ? 'italic' : 'normal' });
 // larghezza vera di una riga nel font scelto (canvas del browser che fa il render); null fuori dal browser
 let tela: CanvasRenderingContext2D | null | undefined;

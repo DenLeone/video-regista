@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, Easing, Img, interpolate, Sequence, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
-import { loadFont } from '@remotion/google-fonts/Montserrat';
+import { loadFont } from '@remotion/google-fonts/SofiaSans'; // caratteri BlackDen (1/12), prima Montserrat
 import { loadFont as loadMono } from '@remotion/google-fonts/JetBrainsMono';
 import { f, Sfx, tempiScritta } from './comune';
 import { Piano } from './piano';

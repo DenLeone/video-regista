@@ -1062,14 +1062,18 @@ const RITAGLI_INSIEME = Math.max(1, Math.min(3, os.availableParallelism() - 1));
 // Le schede vanno nel posto libero più grande intorno alla testa (src/viso.ts). Kal no: lì la scheda copre tutto col tappetino.
 // Se non riesce, le schede restano dove stavano.
 async function misuraViso(piano, solo = null) {
-  if (/^Kal/.test(stileCorrente) || !piano.clips.some((c) => c.inserto && !c.broll)) return;
+  // 1/12: anche sotto i titoli (gancio compreso), che col viso misurato vanno sopra la testa o sotto il mento
+  const titoli = (piano.keywords || []).map((k) => [k.at, k.at + k.dur]);
+  let t1 = 0;
+  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
+  if (/^Kal/.test(stileCorrente) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
   try {
     const { tracciaViso } = await import('./viso-zone.mjs');
     const punti = [];
     let t0 = 0;
     for (const [i, c] of piano.clips.entries()) {
       const dur = c.end - c.start;
-      if (c.inserto && !c.broll && c.orient !== 'h' && (!solo || solo.has(i))) {
+      if (sotto[i] && !c.broll && c.orient !== 'h' && (!solo || solo.has(i))) {
         const z = c.punch ? 1.18 : 1; // il punch-in del render ingrandisce dal centro
         for (const p of tracciaViso(path.join(MEDIA, c.file), fs.mkdtempSync(path.join(os.tmpdir(), 'viso-'))) || []) {
           if (p.y == null || p.t < c.start || p.t > c.end) continue;
@@ -1078,7 +1082,7 @@ async function misuraViso(piano, solo = null) {
       }
       t0 += dur;
     }
-    if (punti.length) { piano.viso = punti; log(`viso sotto le schede: ${punti.length} misure`); }
+    if (punti.length) { piano.viso = punti; log(`viso sotto schede e titoli: ${punti.length} misure`); }
   } catch (e) { log('viso sotto le schede non misurato: schede al solito posto', String(e.message).split('\n')[0]); }
 }
 
