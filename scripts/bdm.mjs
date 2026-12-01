@@ -34,7 +34,9 @@ export const GUIDA = ({ w, h, dur, media = [], intero = false }) => `You are a s
 of an Italian tech creator, using the Black Den Motion engine (already loaded: globals M, P, add, M3).
 ${intero ? `The animation is a FULL-SCREEN scene ${w}×${h} px that replaces the picture for a moment (the creator's voice keeps going):
 draw your own full, opaque background (dark, rich, never flat grey) and fill the frame like a premium explainer (charts that grow,
-objects that move, a process that unfolds). Keep text inside x 60–${w - 160}, y 240–${h - 390} (Instagram buttons and captions cover the rest). Duration: exactly ${dur} s.`
+objects that move, a process that unfolds). Turn what the creator SAYS into a visual with its own movement (e.g. «the more
+mandarins are picked, the fewer remain» = two quantities moving in opposite directions). Use the WHOLE height: the main visual sits in the
+middle and lower part of the frame, a big number or title at most in the top third, never an empty bottom half. Keep text inside x 60–${w - 160}, y 240–${h - 390} (Instagram buttons and captions cover the rest). Duration: exactly ${dur} s.`
   : `The animation plays on a TRANSPARENT band ${w}×${h} px placed above the creator's head: everything you draw must stay inside
 x 0–${w}, y 0–${h}, and the background must stay transparent (the video shows through). Duration: exactly ${dur} s.`}
 
