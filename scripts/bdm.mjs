@@ -30,10 +30,13 @@ export const FASCIA = { verticale: { w: 1080, h: 700, y: 240 }, orizzontale: { w
 const SKILL = path.join(QUI, '..', '.claude', 'skills', 'blackden-motion');
 const REGIA = (() => { try { return fs.readFileSync(path.join(SKILL, 'references', 'regia.md'), 'utf8').slice(0, 4000); } catch { return ''; } })();
 const ESEMPI_CLAUDE = `\n\nYou may Read (only to learn, never to copy whole): .claude/skills/blackden-motion/SKILL.md, its references/ and esempi/, and the best hand-made scenes in this repo: motion/scene/skill-vinile.js (3D vinyl, one camera curve, transformations) and motion/scene/prodotto-3d.js (product card). In those files DATI, M3.R and THREE are available; here use only the API above.`;
-export const GUIDA = ({ w, h, dur, media = [] }) => `You are a senior motion designer. You write ONE short animation for a viral vertical video (TikTok/Reels)
+export const GUIDA = ({ w, h, dur, media = [], intero = false }) => `You are a senior motion designer. You write ONE short animation for a viral vertical video (TikTok/Reels)
 of an Italian tech creator, using the Black Den Motion engine (already loaded: globals M, P, add, M3).
-The animation plays on a TRANSPARENT band ${w}×${h} px placed above the creator's head: everything you draw must stay inside
-x 0–${w}, y 0–${h}, and the background must stay transparent (the video shows through). Duration: exactly ${dur} s.
+${intero ? `The animation is a FULL-SCREEN scene ${w}×${h} px that replaces the picture for a moment (the creator's voice keeps going):
+draw your own full, opaque background (dark, rich, never flat grey) and fill the frame like a premium explainer (charts that grow,
+objects that move, a process that unfolds). Keep text inside x 60–${w - 160}, y 240–${h - 390} (Instagram buttons and captions cover the rest). Duration: exactly ${dur} s.`
+  : `The animation plays on a TRANSPARENT band ${w}×${h} px placed above the creator's head: everything you draw must stay inside
+x 0–${w}, y 0–${h}, and the background must stay transparent (the video shows through). Duration: exactly ${dur} s.`}
 
 Return ONLY a JavaScript code block (\`\`\`js … \`\`\`), no HTML. The code runs inside an async module after M3.init
 (if you use 3D) and must end with nothing (the page calls M3.boot()/M.boot() itself). Set nothing in M.META.
@@ -218,14 +221,14 @@ export async function apriScena(dir, { w, h }) {
 const TEMPI = [0.12, 0.28, 0.45, 0.62, 0.8, 0.94];
 const copertura = (png, dir, i) => {
   const f = path.join(dir, `s${i}.png`); fs.writeFileSync(f, png);
-  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-vf', 'alphaextract,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8' });
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-vf', 'format=rgba,alphaextract,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8' });
   return Number((/YAVG=([\d.]+)/.exec(r.stdout || '') || [])[1] || 0) / 255;
 };
 // regole misurate: errori, fascia vuota o piena, niente che si muove, testi fuori dalla fascia o uno sopra l'altro
-export function giudica({ errori, coperture, uguali, rettangoli, w, h }) {
+export function giudica({ errori, coperture, uguali, rettangoli, w, h, intero = false }) {
   if (errori.length) return `errore JavaScript: ${errori[0].slice(0, 300)}`;
   if (coperture.every((c) => c < 0.004)) return 'non si vede niente: la fascia è vuota in tutti i fotogrammi';
-  if (coperture.some((c) => c > 0.85)) return 'un fotogramma copre quasi tutta la fascia con un colore pieno: lascia trasparente lo sfondo';
+  if (!intero && coperture.some((c) => c > 0.85)) return 'un fotogramma copre quasi tutta la fascia con un colore pieno: lascia trasparente lo sfondo';
   if (uguali) return 'i fotogrammi sono tutti uguali: l\'animazione non si muove';
   // primo e ultimo fotogramma sono entrate/uscite (scale, scivolate): lì un testo può sbordare per un attimo.
   // Nei fotogrammi in mezzo, quando si legge, deve stare dentro (un testo in uscita può sbordare del 30% della sua altezza)
@@ -257,7 +260,7 @@ export async function prova(codice, opz, media) {
       rettangoli.push(await s.testi(t).catch(() => []));
     }
     const uguali = png.every((p) => p.equals(png[0]));
-    const errore = giudica({ errori: s.errori, coperture, uguali, rettangoli, w: opz.w, h: opz.h });
+    const errore = giudica({ errori: s.errori, coperture, uguali, rettangoli, w: opz.w, h: opz.h, intero: !!opz.intero });
     return { errore, fotogrammi: png, dir };
   } finally { await s.chiudi(); }
 }
@@ -302,8 +305,9 @@ function griglia(fotogrammi, sfondi, dir, { w, h }) {
 let claudeGiu = false;
 
 // crea la scena: scrive (Claude, poi Gemini se Claude non c'è), prova e corregge (fino a 3 volte), poi una revisione visiva
-export async function creaScena({ prompt, dur, formato = 'verticale', media = [], sfondi = null, gemini = null }) {
-  const opz = { ...FASCIA[formato], dur };
+// intero (01/12, Denis: «una grafica creata da zero a schermo intero, quando dico qualcosa che si presta»): scena opaca a tutto schermo
+export async function creaScena({ prompt, dur, formato = 'verticale', media = [], sfondi = null, gemini = null, intero = false }) {
+  const opz = intero ? { ...(formato === 'orizzontale' ? { w: 1920, h: 1080 } : { w: 1080, h: 1920 }), y: 0, intero: true, dur } : { ...FASCIA[formato], dur };
   const sistema = GUIDA({ ...opz, media: media.map((m) => m.nome) });
   const conClaude = () => !claudeGiu && claudePronto();
   const scrivi = async (testo) => {
@@ -312,7 +316,7 @@ export async function creaScena({ prompt, dur, formato = 'verticale', media = []
     const r = await gemini([{ text: testo }], sistema);
     return { testo: r.testo, chi: r.modello };
   };
-  const richiesta = `Animation request (Italian, from the video's director): ${prompt}\nDuration: ${dur} s. Band: ${opz.w}×${opz.h}.`;
+  const richiesta = `Animation request (Italian, from the video's director): ${prompt}\nDuration: ${dur} s. ${intero ? 'Full screen' : 'Band'}: ${opz.w}×${opz.h}.`;
   let codice = null, ultimo = null, messaggio = richiesta;
   for (let n = 0; n < 3 && !codice; n++) {
     const { testo, chi } = await scrivi(messaggio);

@@ -109,8 +109,8 @@ export function filtroSuoni(suoni, primoIngresso, volume = 0.32) {
 // Se non riesce, al suo posto va la scritta di riserva (modello «titolo»): lo spazio non resta mai vuoto.
 export function spaziValidi(spazi, durata) {
   return (spazi || []).filter((x) => x && Number.isFinite(+x.at) && +x.at >= 0 && +x.at < durata - 1 && (x.prompt || x.testo || x.scena))
-    .map((x) => ({ at: +(+x.at).toFixed(2), dur: +Math.min(x.scena ? 8 : 4.5, Math.max(1.5, +x.dur || 3.5), durata - 0.2 - x.at).toFixed(2), prompt: String(x.prompt || '').slice(0, 600), testo: String(x.testo || '').slice(0, 40),
-      ...(x.scena ? { scena: String(x.scena), dati: x.dati || {} } : {}) }))
+    .map((x) => ({ at: +(+x.at).toFixed(2), dur: +Math.min(x.scena ? 8 : x.intero ? 6 : 4.5, Math.max(1.5, +x.dur || 3.5), durata - 0.2 - x.at).toFixed(2), prompt: String(x.prompt || '').slice(0, 600), testo: String(x.testo || '').slice(0, 40),
+      ...(x.scena ? { scena: String(x.scena), dati: x.dati || {} } : {}), ...(x.intero ? { intero: true } : {}) }))
     // le scene fatte a mano (anche le 10 voci di una classifica) restano tutte; le altre animazioni al massimo 3
     .filter((x, i, a) => x.scena || a.slice(0, i).filter((y) => !y.scena).length < 3);
 }
@@ -163,14 +163,15 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
       if (formato === 'verticale' && process.env.ULTRON_BDM !== '0') {
         try {
           const media = loghiDelVideo();
-          const scena = await creaScena({ prompt: m.prompt, dur: m.dur, formato, media, sfondi: sfondiFascia(video, m, dir, i, w), gemini: scrittore });
+          // a schermo intero: niente fascia (copre tutto il quadro, la voce continua)
+          const scena = await creaScena({ prompt: m.prompt, dur: m.dur, formato, media, sfondi: m.intero ? null : sfondiFascia(video, m, dir, i, w), gemini: scrittore, intero: !!m.intero });
           const r = await renderScena({ ...scena, media, uscita: clip });
-          fatti.push({ tipo: 'animazione', at: m.at, dur: m.dur, clip, fascia: scena.opz, wav: r.wav, motore: 'bdm' });
+          fatti.push({ tipo: 'animazione', at: m.at, dur: m.dur, clip, ...(m.intero ? {} : { fascia: scena.opz }), wav: r.wav, motore: 'bdm' });
           continue;
         } catch (e) { log(`animazione ${i + 1}: Black Den Motion non riuscito (${e.message.slice(0, 100)}), provo il motore di prima`); }
       }
       // 2) il motore di prima (HTML scritto da zero)
-      const idea = await creaIdea({ prompt: `${m.prompt} (durata ${m.dur} secondi, nella fascia alta sopra la testa)`, formato, trasparente: true, tentativi: 3, revisione: false, ai: 'claude' });
+      const idea = await creaIdea({ prompt: `${m.prompt} (durata ${m.dur} secondi, ${m.intero ? 'a schermo intero con uno sfondo tutto suo' : 'nella fascia alta sopra la testa'})`, formato, trasparente: !m.intero, tentativi: 3, revisione: false, ai: 'claude' });
       await renderMotion({ modello: 'idea', formato, uscita: clip, html: idea.html, alfa: true });
       fatti.push({ tipo: 'animazione', at: m.at, dur: m.dur, clip });
     } catch (e) {

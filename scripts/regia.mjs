@@ -504,7 +504,7 @@ export function risolviRegia(regia, analisi) {
     schermate.push({ at: q(Math.min(totale - 0.5, at + Math.max(0, Number(k.ritardo) || 0))), dur: q(Math.min(6, Math.max(1, Number(k.dur) || 2.5))), tipo,
       ...(k.titolo ? { titolo: String(k.titolo).slice(0, 40) } : {}), ...(k.testo ? { testo: String(k.testo).slice(0, 220) } : {}),
       ...(k.risposta ? { risposta: String(k.risposta).slice(0, 260) } : {}),
-      ...(tipo === 'animazione' && k.prompt ? { prompt: String(k.prompt).slice(0, 600) } : {}),
+      ...(tipo === 'animazione' && k.prompt ? { prompt: String(k.prompt).slice(0, 600), ...(k.intero ? { intero: true } : {}) } : {}),
       ...(Number.isInteger(Number(k.numero)) && k.numero != null ? { numero: Number(k.numero) } : {}),
       // i comandi del terminale sono più lunghi delle voci di una finestra
       ...(Array.isArray(k.voci) ? { voci: k.voci.slice(0, 8).map((v) => String(v).slice(0, tipo === 'terminale' ? 72 : 28)) } : {}), ...(media.length ? { media } : {}) });
