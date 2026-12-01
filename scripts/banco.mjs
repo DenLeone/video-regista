@@ -83,6 +83,24 @@ export const CASI = {
     },
     secondi: [1.4, 4.2, 7.5, 11, 12.6],
   },
+  // 01/12: i quattro mattoni di «Claude Studio» (prima e dopo, guide, commenti, cursore) sopra la scheda Ultra
+  Studio: {
+    id: 'SuMisura',
+    piano: () => {
+      const testo = fs.readFileSync(path.join(ROOT, 'scripts', 'banco', 'Ultra.txt'), 'utf8') +
+        '\nPrima e dopo affiancati: sì\nGuide tipografiche: sì\nCommenti a schermo: sì\nCursore: sì\n';
+      const g = leggiStile(testo, 'Studio');
+      const grafica = g.grafica ?? g;
+      if (!grafica.primaDopo || !grafica.guide || !grafica.commenti || !grafica.cursore) throw new Error('Studio: leggiStile non accende i 4 mattoni');
+      return { ...base, grafica, keywords: [], enfasi: [],
+        clips: [volto(0, 3, { bn: true }), volto(3, 6), broll(0, 4), volto(6, 10)],
+        primaDopo: [{ at: 1, dur: 3, sinistra: 'RAW', destra: 'EDITED BY AI' }],
+        guide: [{ at: 4.6, dur: 2.4, testo: 'Edit' }],
+        cursore: [{ at: 7.3, dur: 1.6, x: 0.62, y: 0.42 }],
+        commenti: { at: 9, dur: 3.5, parola: 'EDIT' } };
+    },
+    secondi: [1.5, 2.6, 5.6, 7.85, 11.6],
+  },
 };
 
 function main() {

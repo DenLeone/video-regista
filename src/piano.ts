@@ -100,6 +100,12 @@ export type Piano = {
   titoloProdotto?: { at: number; dur: number; marca: string; modello: string };
   etichette?: { at: number; dur: number; testo: string; sotto?: string; x: number; y: number }[];
   commenta?: { parola: string; riga: string; dur: number };
+  // mattoni del 01/12 (stile «Claude Studio», src/Mattoni.tsx): prima/dopo a tendina (girato grezzo | montato),
+  // guide tipografiche attorno a una parola, commenti che arrivano con il contatore di cuori, cursore che clicca
+  primaDopo?: { at: number; dur: number; sinistra: string; destra: string }[];
+  guide?: { at: number; dur: number; testo: string; scuro?: boolean }[];
+  commenti?: { at: number; dur: number; parola: string };
+  cursore?: { at: number; dur: number; x: number; y: number }[];
   // fotogrammi al secondo del video: quelli della camera principale (24 con la Sony a 23,98, 30
   // con l'iPhone). Senza, 30. A 30 fps il girato a 24p ripeteva un fotogramma ogni quattro (scatti)
   fps?: number;
@@ -149,6 +155,10 @@ export type GraficaStile = {
   titoloProdotto?: boolean;                  // «Titolo prodotto: marca e modello» (src/Mattoni.tsx)
   etichette?: boolean;                       // «Etichette tecniche: sì»
   commenta?: boolean;                        // «Invito a commentare: sì»
+  primaDopo?: boolean;                       // «Prima e dopo: sì» (tendina grezzo | montato)
+  guide?: boolean;                           // «Guide tipografiche: sì»
+  commenti?: boolean;                        // «Commenti a schermo: sì»
+  cursore?: boolean;                         // «Cursore: sì» (registrazioni dello schermo)
   beat?: boolean;                            // montaggio a tempo di musica (stile Beat)
   stock?: boolean;                           // l'AI può chiedere B-roll di repertorio (Pixabay o Pexels, se c'è la chiave)
   fontCorsivo: FontStile;                    // la frase piccola delle scritte a due livelli

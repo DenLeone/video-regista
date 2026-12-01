@@ -51,6 +51,10 @@ Vignettatura: 0               # sempre 0 (colori naturali)
 Inizio: normale               # sempre normale ("prima e dopo" disattivato: colori naturali)
 Tagli dentro le frasi: no     # sì = ritmo veloce: l'inquadratura può cambiare a metà frase, sulla parola che nomina la cosa
 Invito a commentare: no       # sì = finale «COMMENTA: PAROLA» + «CHE TI MANDO IL LINK» (la parola la sceglie l'AI)
+Prima e dopo affiancati: no   # sì = 1–2 volte una tendina divide il quadro: a sinistra il girato grezzo (senza scritte né grafiche) con «RAW», a destra il montato con «EDITED BY AI» (~3 s)
+Guide tipografiche: no        # sì = 1–3 parole chiave enormi nel Font corsivo con le linee di registro (riga di base, altezza della x) e i mirini agli angoli, sopra la testa o su fondo scuro
+Commenti a schermo: no        # sì = 1 volta arrivano commenti finti con la parola chiave (es. «EDIT») e un contatore di cuori che sale: invito a commentare a metà video
+Cursore: no                   # sì = sulle registrazioni dello schermo una freccia del mouse va sul tasto e clicca (cerchio che si allarga)
 Chiusura: no                  # no | il tuo nome Instagram (es. @itsblackden): finale scurito con logo e nome
 Firma: no                     # no | il tuo nome Instagram: logo e nome fissi in basso a sinistra per tutto il video
 Transizioni: no               # no | fumo (nuvola che copre il taglio nei cambi di scena scelti dall'AI) | sfocata (scia sfocata veloce sul taglio) | pellicola (bruciatura di pellicola, lampo caldo arancione sul taglio: film burn / light leak)
@@ -130,7 +134,7 @@ const GRAFICA = ['nome', 'apertura', 'font apertura', 'colore apertura', 'sottot
   'colore accento', 'posizione titoli', 'look', 'bianco e nero', 'vignettatura', 'effetti sonori', 'musica', 'volume musica',
   'font corsivo', 'enfasi corsivo', 'scritte dietro di me', 'soggetto in risalto', 'sfondo sfocato', 'inizio', 'chiusura', 'tagli dentro le frasi',
   'entrata parole grandi', 'firma', 'transizioni', 'cornice pellicola', 'inserti', 'b-roll stock', 'colori parole grandi', 'montaggio',
-  'maiuscolo parole grandi', 'righe', 'titolo prodotto', 'etichette tecniche', 'invito a commentare', 'colore su misura', 'voce', 'schermate', 'icone concetto', 'scheda editor', 'parole sul petto', 'entrata parole piccole', 'apertura tessere', 'pagina profilo', 'nome profilo', 'nome visibile', 'numeri profilo', 'parole medie'];
+  'maiuscolo parole grandi', 'righe', 'titolo prodotto', 'etichette tecniche', 'invito a commentare', 'colore su misura', 'voce', 'schermate', 'icone concetto', 'scheda editor', 'parole sul petto', 'entrata parole piccole', 'apertura tessere', 'pagina profilo', 'nome profilo', 'nome visibile', 'numeri profilo', 'parole medie', 'prima e dopo affiancati', 'guide tipografiche', 'commenti a schermo', 'cursore'];
 
 /** stile.txt → { grafica, testoAI, musica, campi } */
 export function leggiStile(testo, nomeCartella) {
@@ -227,6 +231,11 @@ export function leggiStile(testo, nomeCartella) {
   if (campi['titolo prodotto']) g.titoloProdotto = !/^no\b/.test(norm(campi['titolo prodotto']));
   if (campi['etichette tecniche']) g.etichette = si(campi['etichette tecniche']);
   if (campi['invito a commentare']) g.commenta = si(campi['invito a commentare']);
+  // mattoni del 01/12 (stile «Claude Studio»)
+  if (campi['prima e dopo affiancati']) g.primaDopo = si(campi['prima e dopo affiancati']);
+  if (campi['guide tipografiche']) g.guide = si(campi['guide tipografiche']);
+  if (campi['commenti a schermo']) g.commenti = si(campi['commenti a schermo']);
+  if (campi['cursore']) g.cursore = si(campi['cursore']);
   // Montaggio: beat = video a tempo di musica, senza voce né regia dell'AI (scripts/beat.mjs)
   if (/beat|tempo/.test(norm(campi.montaggio))) g.beat = true;
   // i blocchi fanno già le parole chiave enormi: "parole grandi" o "frasi" in più si sovrapporrebbero
@@ -292,6 +301,11 @@ export function promptSuMisura(g, testoAI, disponibili = {}) {
   if (g.titoloProdotto) righe.push('- **Titolo prodotto** (campo in cima alla regia): `"titolo_prodotto": {"marca": "INSTA360", "modello": "X5", "frase": "F003", "ritardo": 0.2}`: UNA volta, quando Denis nomina il prodotto per la prima volta (di solito nei primi secondi), su un\'inquadratura dove si vede bene il prodotto e NON c\'è un altro titolo. Marca e modello esatti, come scritti sul prodotto.');
   if (g.etichette) righe.push('- **Etichette tecniche** (campo in cima alla regia): `"etichette": [{"frase": "F010", "ritardo": 0.3, "testo": "8K 360°", "sotto": "risoluzione", "x": 0.55, "y": 0.40}]`: 2–4 in tutto, quando Denis dice un dato tecnico (numero, misura, funzione) MENTRE si vede il pezzo del prodotto a cui si riferisce (B-roll o macro). `testo` = il dato, cortissimo (max ~10 caratteri, es. "0,2 S", "1/1.5\"", "IP68"); `sotto` = 1–3 parole su cosa è (facoltativo); `x`, `y` = dove si trova quel pezzo nel video verticale finale (0–1 da sinistra e dall\'alto; guardalo nei fogli provino; il centro è 0.5, 0.45). Mai due etichette a meno di 4 s, mai sul volto di Denis. Solo dati che Denis dice davvero.');
   if (g.commenta) righe.push('- **Invito a commentare** (campo in cima alla regia): `"commenta": {"parola": "X5", "riga": "CHE TI MANDO IL LINK"}`: finale a tutto schermo negli ultimi 3 s. `parola` = una parola corta (max 10 lettere) legata al prodotto, che la gente scrive nei commenti per ricevere il link (di solito il nome o il modello). Lascia gli ultimi 3 s del video su un\'inquadratura tranquilla (prodotto o Denis), senza altre scritte.');
+  // mattoni del 01/12 (stile «Claude Studio», src/Mattoni.tsx). Tempi: `frase` + `dette` (la parola detta da cui parte), come la scheda editor
+  if (g.primaDopo) righe.push('- **Prima e dopo affiancati** (campo in cima alla regia): `"prima_dopo": [{"frase": "F006", "dette": "<parola detta>", "sinistra": "RAW", "destra": "EDITED BY AI"}]`: 1–2 volte, per ~3 s una tendina divide il quadro a metà: a sinistra lo stesso girato GREZZO (senza scritte né grafiche), a destra il montato. Mettila quando Denis parla del montaggio, del prima e dopo o del risultato, su un momento con scritte o grafiche a schermo (sennò le due metà sono uguali). `sinistra`/`destra` = due etichette corte (max 16 caratteri). Mai nei primi 2 s né negli ultimi 3 s, mai sulla scheda editor o sulla pagina profilo.');
+  if (g.guide) righe.push('- **Guide tipografiche** (campo in cima alla regia): `"guide": [{"frase": "F004", "dette": "<parola detta>", "testo": "EDIT", "scuro": false}]`: 1–3 volte, la parola chiave detta in quel momento esce enorme nel font corsivo con le linee di registro (riga di base, altezza della x) e i mirini agli angoli che si disegnano attorno. `testo` = 1 parola (max 12 lettere), quella che Denis dice. `scuro: true` = fondo scuro a tutto schermo (per le frasi-concetto), sennò sta sopra la testa. Mai insieme a un titolo, a una parola gigante o a una schermata; almeno 6 s tra una e l\'altra.');
+  if (g.commenti) righe.push('- **Commenti a schermo** (campo in cima alla regia): `"commenti": {"frase": "F012", "dette": "<parola detta>", "parola": "EDIT"}`: UNA volta, ~3,5 s: in basso a sinistra arrivano uno dopo l\'altro commenti finti che scrivono tutti la `parola` (max 12 lettere) e un contatore di cuori sale. Mettilo quando Denis invita a commentare o dice cosa scrivere nei commenti (di solito a metà o verso la fine). ' + (g.commenta ? 'Mai negli ultimi 3 s (lì c\'è il finale «COMMENTA»).' : 'Mai negli ultimi 3 s.'));
+  if (g.cursore) righe.push('- **Cursore** (campo in cima alla regia): `"cursore": [{"frase": "F008", "dette": "<parola detta>", "x": 0.62, "y": 0.48}]`: SOLO sulle registrazioni dello schermo e sugli screenshot: una freccia del mouse entra, va sul tasto o sulla voce di cui parla Denis e clicca (cerchio che si allarga). `x`, `y` = dove sta il tasto nel video verticale finale (0–1 da sinistra e dall\'alto; guardalo nei fogli provino). 1 clic per voce, al massimo 4 in tutto, mai sul volto di Denis.');
   if (g.titoli && g.tipoTitoli === 'frasi') {
     righe.push('- `keywords` = le FRASI FORTI: 3–5 momenti del video (dopo l\'apertura) in cui Denis dice qualcosa di forte (una promessa, un numero, una svolta del racconto, la chiusura). Ognuna ancorata alla frase in cui la dice (`frase`, `ritardo` 0–1 s), `dur` 2–3,5 s, a distanza di almeno 6 s una dall\'altra.',
       '  - Sono le SUE parole, prese dalla frase: `tag` = la parte piccola che introduce (in corsivo, 2–6 parole, es. "e la cosa che mi ha"), `word` = 1–3 parole chiave enormi (es. "STUPITO", "45 EURO"), `note` = coda piccola facoltativa (es. "più di tutto"). Mai inventare parole che non dice.',

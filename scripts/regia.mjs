@@ -534,6 +534,18 @@ export function risolviRegia(regia, analisi) {
   for (let i = 1; i < etichette.length; i++) if (etichette[i - 1].at + etichette[i - 1].dur > etichette[i].at - 0.1) etichette[i - 1].dur = q(Math.max(0.8, etichette[i].at - etichette[i - 1].at - 0.1));
   const commenta = regia.commenta?.parola ? { parola: String(regia.commenta.parola).trim().toUpperCase().slice(0, 16),
     riga: String(regia.commenta.riga || 'CHE TI MANDO IL LINK').trim().toUpperCase().slice(0, 32), dur: q(tra(regia.commenta.dur, 2, 4, 3)) } : null;
+  // mattoni del 01/12 (stile «Claude Studio»): stessi tempi della scheda editor (frase + parola detta), mai sopra scheda o pagina profilo
+  const tempi = { inizio: inizioFrase, trova: (d, b) => trovaDette(d, parole, b), totale, avvisi };
+  const libero = (x) => !occupati.some((s) => x.at < s.at + s.dur + 0.3 && x.at + x.dur > s.at - 0.3);
+  const corto = (v, n, rip) => String(v || rip).trim().slice(0, n);
+  const primaDopo = schedeEditorDa(regia.prima_dopo, { ...tempi, dur: 3, max: 2, nome: 'prima e dopo',
+    campi: (s) => ({ sinistra: corto(s.sinistra, 16, 'RAW').toUpperCase(), destra: corto(s.destra, 16, 'EDITED BY AI').toUpperCase() }) }).filter(libero);
+  const guide = schedeEditorDa(regia.guide, { ...tempi, dur: 2.4, max: 3, distanza: 6, nome: 'guide tipografiche',
+    campi: (s) => ({ testo: corto(s.testo || s.dette, 12, ''), ...(s.scuro ? { scuro: true } : {}) }) }).filter((x) => x.testo && libero(x));
+  const commenti = schedeEditorDa(regia.commenti ? [regia.commenti] : [], { ...tempi, dur: 3.5, max: 1, nome: 'commenti',
+    campi: (s) => ({ parola: corto(s.parola, 12, 'LINK').toUpperCase() }) }).filter(libero)[0] || null;
+  const cursore = schedeEditorDa(regia.cursore, { ...tempi, dur: 1.6, max: 4, distanza: 1.8, nome: 'cursore',
+    campi: (s) => ({ x: +tra(s.x, 0.06, 0.85, 0.5).toFixed(3), y: +tra(s.y, 0.13, 0.79, 0.45).toFixed(3) }) }).filter(libero);
 
   const sponsorAt = regia.sponsor && regia.sponsorFrase ? inizioFrase(regia.sponsorFrase) ?? 0 : 0;
 
@@ -552,6 +564,10 @@ export function risolviRegia(regia, analisi) {
       ...(titoloProdotto ? { titoloProdotto } : {}),
       ...(etichette.length ? { etichette } : {}),
       ...(commenta ? { commenta } : {}),
+      ...(primaDopo.length ? { primaDopo } : {}),
+      ...(guide.length ? { guide } : {}),
+      ...(commenti ? { commenti } : {}),
+      ...(cursore.length ? { cursore } : {}),
       sponsor: regia.sponsor || null,
       sponsorAt,
       note: [regia.note, ...avvisi.map((a) => `⚠️ ${a}`)].filter(Boolean).join(' · '),
