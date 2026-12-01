@@ -399,7 +399,9 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   const altoCarte = largo && qg ? Math.min(1000, qg.mento + 60) : 240;
   const sopraCarte = largo ? altoCarte + 380 : qg ? Math.min(640, Math.max(460, qg.cima - 25)) : 600;
   const scalaSchermate = Math.max(0.55, Math.min(0.82, (sopraCarte - altoCarte) / 440));
-  const animate = carteAlte || g.schermate === 'sopra' ? (piano.schermate || []).map((x) => ({ from: f(x.at), len: f(x.dur || 3) })) : [];
+  // durante l'apertura grande niente schermate: «SENZA TOKEN» a 0,2 s finiva sopra la scritta dell'apertura (AI TOKEN v7, 01/12)
+  const schermate = (piano.schermate || []).filter((x) => x.at >= fineApertura - 0.05);
+  const animate = carteAlte || g.schermate === 'sopra' ? schermate.map((x) => ({ from: f(x.at), len: f(x.dur || 3) })) : [];
   const reazione = g.cornice === 'reazione';
   const blocchi = g.sottotitoli === 'blocchi' || strati ? blocchiParlato(piano.parole, piano.enfasi, cartelli, strati, Boolean(strati && g.enfasiCorsivo), strati && g.righe ? g.righe : 4) : [];
   const grandi = paroleGrandi(piano.parole, forti);
@@ -465,7 +467,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       ))}
       {g.firma ? <Firma nome={g.firma} g={g} /> : null}
       {/* documentario verticale: schermate animate nella fascia alta, sopra la persona */}
-      {animate.length ? <SchermateSopra piano={piano} sfx={sfx} compatta={carteAlte ? { scala: scalaSchermate, dy: altoCarte - 240 } : undefined} /> : null}
+      {animate.length ? <SchermateSopra piano={{ ...piano, schermate }} sfx={sfx} compatta={carteAlte ? { scala: scalaSchermate, dy: altoCarte - 240 } : undefined} /> : null}
 
       {pezzi.map((p, i) => (
         <Sequence key={`s${i}`} from={f(p.at)} durationInFrames={len(p.at, p.fine)}>

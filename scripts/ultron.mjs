@@ -172,7 +172,7 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
       }
       // 2) il motore di prima (HTML scritto da zero)
       const idea = await creaIdea({ prompt: `${m.prompt} (durata ${m.dur} secondi, ${m.intero ? 'a schermo intero con uno sfondo tutto suo' : 'nella fascia alta sopra la testa'})`, formato, trasparente: !m.intero, tentativi: 3, revisione: false, ai: 'claude' });
-      await renderMotion({ modello: 'idea', formato, uscita: clip, html: idea.html, alfa: true });
+      await renderMotion({ modello: 'idea', formato, uscita: clip, html: idea.html, alfa: !m.intero }); // a schermo intero opaco: con alfa il motore non disegna lo sfondo e la scena finiva trasparente sopra la faccia (AI TOKEN v7, 01/12)
       fatti.push({ tipo: 'animazione', at: m.at, dur: m.dur, clip });
     } catch (e) {
       log(`animazione ${i + 1} non riuscita (${e.message.slice(0, 100)}): metto la scritta di riserva`);
