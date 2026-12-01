@@ -21,6 +21,32 @@ export const slancio = (fr: number, da: number, durata: number) =>
 export const via = (fr: number, len: number, durata = 5) =>
   interpolate(fr, [len - durata, len], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.in(Easing.cubic) });
 
+// ✋ niente simmetria perfetta (Denis, 1/12: «sembra fatto da un'AI»): ogni scritta ha la sua piccola deriva, sempre la stessa
+// per lo stesso testo (niente caso a ogni render), come chi la posiziona a occhio: un po' di lato (meno per le parole lunghe,
+// che riempiono la riga), appena inclinata, appena più grande o più piccola
+export const aMano = (testo: string, forza = 1) => {
+  let h = 2166136261;
+  for (const c of testo) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const r = (k: number) => (((h >>> (k * 8)) & 255) / 127.5) - 1;
+  const spazio = Math.max(0, 1 - testo.length / 14);
+  return { dx: Math.round(r(0) * 30 * spazio * forza), rot: +(r(1) * 1.6 * forza).toFixed(2), scala: +(1 + r(2) * 0.04 * forza).toFixed(3) };
+};
+
+// ✍️ firma BlackDen (1/12): sotto il gancio una sottolineatura a pennarello che si disegna da sinistra, uguale in ogni stile.
+// Due tratti sovrapposti di spessore diverso, leggermente storti: fatta a mano, non una riga da programma
+export const Sottolineatura: React.FC<{ larghezza: number; colore: string; da?: number }> = ({ larghezza, colore, da = 4 }) => {
+  const fr = useCurrentFrame();
+  const v = slancio(fr, da, 12);
+  const w = Math.max(120, larghezza);
+  const d = `M 6 ${14} C ${w * 0.3} 6, ${w * 0.62} 20, ${w - 6} 9`;
+  return (
+    <svg width={w} height={28} style={{ display: 'block', margin: '6px auto 0', overflow: 'visible' }}>
+      <path d={d} fill="none" stroke={colore} strokeWidth={13} strokeLinecap="round" pathLength={1} strokeDasharray="1" strokeDashoffset={1 - v} opacity={0.95} />
+      <path d={`M 14 18 C ${w * 0.35} 14, ${w * 0.6} 22, ${w - 18} 15`} fill="none" stroke={colore} strokeWidth={6} strokeLinecap="round" pathLength={1} strokeDasharray="1" strokeDashoffset={1 - v} opacity={0.7} />
+    </svg>
+  );
+};
+
 // 🔈 suono delle scritte (Denis, 1/12: «sembra fatto da un'AI»): prima un whoosh su ogni titolo e ogni scheda, il suono da
 // modello pronto. Ora solo dove pesa: un colpo deciso sul gancio a 0 s, un colpo leggero sulle cifre; il resto lo fa la voce
 export const suonoScritta = (k: { word?: string; testo?: string; gancio?: boolean }): { nome: string; volume: number } | null =>
@@ -87,10 +113,19 @@ export const Clips: React.FC<{ piano: Piano; fondo?: string; filtro?: string; mu
         const from = cursor;
         const len = Math.max(1, f(durataClip(c)));
         cursor += f(durataClip(c));
+        // stacco che anticipa (1/12, scripts/regista.mjs tagliaSegmenti): il B-roll si vede già sopra la fine della clip prima, muto
+        const prima = c.anticipo ? Math.min(f(c.anticipo), from) : 0;
         return (
-          <Sequence key={`c${i}`} from={from} durationInFrames={len}>
-            <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />
-          </Sequence>
+          <React.Fragment key={`c${i}`}>
+            {prima > 0 ? (
+              <Sequence from={from - prima} durationInFrames={prima}>
+                <ClipView clip={{ ...c, start: c.start - prima / f(1), audio: undefined, muto: true }} len={prima} fondo={fondo} filtro={filtro} muto />
+              </Sequence>
+            ) : null}
+            <Sequence from={from} durationInFrames={len}>
+              <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />
+            </Sequence>
+          </React.Fragment>
         );
       })}
     </>

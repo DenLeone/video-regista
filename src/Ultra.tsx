@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
-import { f, SLANCIO, slancio, tempiScritta } from './comune';
+import { f, SLANCIO, slancio, Sottolineatura, tempiScritta } from './comune';
 import { BloccoM, tagliFumo } from './Motion';
 import { GraficaStile, Piano } from './piano';
 import { clamp, dentro, SICURA, stileFont } from './testo';
@@ -150,6 +150,8 @@ const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: 
   return (
     <AbsoluteFill style={{ opacity: 1 - esce, filter: esce > 0 ? `blur(${esce * 10}px)` : undefined }}>
       <div style={{ position: 'absolute', left: SICURA.lato, right: SICURA.lato, bottom: ancora, height: acc, filter: ombra }}>
+        {/* firma BlackDen (1/12): la sottolineatura a pennarello sotto il gancio */}
+        {b.gancio && solo === 'tutte' ? <div style={{ position: 'absolute', left: 0, right: 0, bottom: -34 }}><Sottolineatura larghezza={560} colore={g.accento} /></div> : null}
         {righe.map((x, i) => {
           if (solo === 'grandi' && !x.grande) return null;
           if (solo === 'piccole' && x.grande) return null;

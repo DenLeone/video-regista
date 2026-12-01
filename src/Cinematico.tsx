@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/SofiaSans';
 import { loadFont as loadTitoli } from '@remotion/google-fonts/SofiaSansExtraCondensed';
-import { Clips, f, Inserti, Sfx, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { aMano, Clips, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
 import { topInZona, ZONA } from './zone';
@@ -100,7 +100,8 @@ const Titolo: React.FC<{ k: Keyword; len: number; viso?: Box | null }> = ({ k, l
   const fs = dentro(k.word.toUpperCase(), { famiglia: TITOLI, peso: 900 }, Math.max(90, Math.min(170, SICURA.larghezza / Math.max(1, k.word.length * 0.48))));
   const note = (k.note || '').replace(/^\/\/\s*/, '');
   // etichetta e nota più grandi (1/12: a 40 e 50 px sul telefono non si leggevano)
-  const alto = (k.tag ? 56 : 0) + fs * 0.92 + (note ? 68 : 0);
+  const alto = (k.tag ? 56 : 0) + fs * 0.92 + (note ? 68 : 0) + (k.gancio ? 34 : 0);
+  const mano = aMano(k.word);
   // zone.json: dentro la zona sicura; col viso misurato mai sopra la faccia (sopra la testa o sotto il mento)
   const top = topLontanoDalViso(viso ?? null, topInZona(k.top ?? 380, alto), alto, ZONA);
   const dTag = 2 + Math.min(3, Math.round((k.tag || '').length / 6));
@@ -111,9 +112,11 @@ const Titolo: React.FC<{ k: Keyword; len: number; viso?: Box | null }> = ({ k, l
       <div style={{
         position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, display: 'flex', flexDirection: 'column', alignItems: 'center',
         textAlign: 'center', fontFamily: TESTO, color: '#FFFFFF', textShadow: OMBRA,
+        transform: `translateX(${mano.dx}px) rotate(${mano.rot}deg) scale(${mano.scala})`,
       }}>
         {k.tag ? <div style={{ fontWeight: 600, fontSize: 50, lineHeight: 1.1, ...pezzo(dTag, 16) }}>{k.tag}</div> : null}
         <div style={{ fontFamily: TITOLI, fontWeight: 900, fontSize: fs, lineHeight: 0.92, letterSpacing: '0', textTransform: 'uppercase', ...pezzo(0, 46) }}>{k.word}</div>
+        {k.gancio ? <Sottolineatura larghezza={Math.min(900, fs * 0.46 * k.word.length)} colore={GIALLO} /> : null}
         {note ? <div style={{ fontWeight: 600, fontSize: 56, lineHeight: 1.15, color: GIALLO, letterSpacing: '-0.01em', marginTop: 4, ...pezzo(dNota, 24) }}>{note}</div> : null}
       </div>
     </AbsoluteFill>

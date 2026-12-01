@@ -3,7 +3,7 @@ import { AbsoluteFill, Easing, Img, interpolate, OffthreadVideo, Sequence, stati
 import { loadFont as loadAnton } from '@remotion/google-fonts/Anton';
 import { loadFont as loadMarker } from '@remotion/google-fonts/PermanentMarker';
 import { loadFont as loadSofia } from '@remotion/google-fonts/SofiaSans';
-import { Clips, f, Icone, MusicaSotto, Sfx, SuoniScritte, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
+import { aMano, Clips, f, Icone, MusicaSotto, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { DEBOLI, dentro, norm, SICURA } from './testo';
 import { ZONA } from './zone';
@@ -87,10 +87,12 @@ const Parola: React.FC<{ k: Keyword; len: number; sopraRiquadro: boolean }> = ({
   const mano = (k.note || '').replace(/^\/\/\s*/, '').trim();
   // la scritta a mano parte quando la parola è arrivata, e una parola lunga si scrive più piano
   const scrive = slancio(fr, 5, 8 + Math.min(4, Math.round(mano.length / 3)));
+  const deriva = aMano(k.word); // 1/12: posata a occhio, non al centro esatto
   const top = 250; // sempre in alto: l'AI a volte manda il top degli altri stili (in basso)
   return (
     <AbsoluteFill style={{ opacity: esce }}>
-      <div style={{ position: 'absolute', top, left: SICURA.lato - 40, right: SICURA.lato - 40, textAlign: 'center' }}>
+      <div style={{ position: 'absolute', top, left: SICURA.lato - 40, right: SICURA.lato - 40, textAlign: 'center',
+        transform: `translateX(${deriva.dx}px) rotate(${deriva.rot}deg) scale(${deriva.scala})` }}>
         {k.tag ? <div style={{ fontFamily: ANTON, fontSize: 52, color: '#FFFFFF', letterSpacing: '0.02em', textShadow: OMBRA, opacity: Math.min(1, entra * 3) }}>{k.tag.toUpperCase()}</div> : null}
         {righe.map((r, i) => (
           <div key={i} style={{ fontFamily: ANTON, fontSize: fs, lineHeight: 0.95, color: TIFFANY, letterSpacing: '0.01em', textShadow: OMBRA,
@@ -100,6 +102,7 @@ const Parola: React.FC<{ k: Keyword; len: number; sopraRiquadro: boolean }> = ({
           <div style={{ position: 'relative', marginTop: -fs * 0.42, fontFamily: MARKER, fontSize: Math.min(110, fs * 0.62), color: BLU, lineHeight: 1,
             transform: 'rotate(-6deg)', textShadow: '0 3px 10px rgba(0,0,0,0.45)', clipPath: `inset(0 ${(1 - scrive) * 100}% 0 0)` }}>{mano}</div>
         ) : null}
+        {k.gancio ? <Sottolineatura larghezza={Math.min(900, fs * 0.42 * Math.max(...righe.map((r) => r.length)))} colore={BLU} da={mano ? 10 : 4} /> : null}
       </div>
     </AbsoluteFill>
   );
@@ -175,7 +178,8 @@ export const Kal: React.FC<Piano> = (piano) => {
   return (
     <AbsoluteFill style={{ backgroundColor: '#0A0A0A' }}>
       {/* il girato (la voce passa sempre da qui); i B-roll e le immagini ci vanno sopra nel riquadro */}
-      <Clips piano={{ ...piano, clips: piano.clips.map((c) => (c.inserto ? { ...c, inserto: undefined } : c)) }} fondo="#0A0A0A" />
+      {/* niente stacco che anticipa: il B-roll sta nel riquadro sul tappetino, non a tutto schermo */}
+      <Clips piano={{ ...piano, clips: piano.clips.map((c) => ({ ...c, inserto: undefined, anticipo: undefined })) }} fondo="#0A0A0A" />
       {riquadri.map(({ c, da, len }, i) => (
         <Sequence key={`r${i}`} from={da} durationInFrames={len}>
           <Riquadro clip={c} len={len} />

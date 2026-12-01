@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Audio, continueRender, delayRender, Easing, interpolate, Sequence, staticFile, useCurrentFrame } from 'remotion';
-import { Clips, f, Inserti, Ritagli, schedeInserti, Sfx, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { aMano, Clips, f, Inserti, Ritagli, schedeInserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { IconeConcetto } from './iconeConcetto';
 import { PaginaProfiloFondo, ScalaVideo, SchedaEditorFondo } from './schedaEditor';
 import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
@@ -243,6 +243,7 @@ const Titolo: React.FC<{ k: Keyword; len: number; g: GraficaStile; viso?: Box | 
     const v = slancio(fr, da, 10);
     return { opacity: Math.min(1, v * 3) * (1 - esce), transform: `translateY(${(1 - v) * corsa - esce * 16}px)` };
   };
+  const deriva = aMano(k.word); // 1/12: posato a occhio, non al centro esatto
   const nota = (k.note || '').replace(/^\/\/\s*/, '');
   const fs = dentro(k.word, g.fontTitoli, Math.max(72, Math.min(124, SICURA.larghezza / Math.max(1, k.word.length * 0.66))));
   // zone.json (tassative): anche il «top» scelto dall'AI resta dentro la zona sicura (alto ~ etichetta + parola + nota)
@@ -251,9 +252,11 @@ const Titolo: React.FC<{ k: Keyword; len: number; g: GraficaStile; viso?: Box | 
   const top = topLontanoDalViso(viso ?? null, topInZona(k.top ?? (g.posTitoli === 'alto' ? 380 : g.posTitoli === 'centro' ? 820 : 1250), alto), alto, ZONA);
   return (
     <AbsoluteFill>
-      <div style={{ position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', color: g.coloreTitoli, textShadow: OMBRA }}>
+      <div style={{ position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', color: g.coloreTitoli, textShadow: OMBRA,
+        transform: `translateX(${deriva.dx}px) rotate(${deriva.rot}deg) scale(${deriva.scala})` }}>
         {k.tag ? <div style={{ ...stileFont(g.fontSottotitoli), fontWeight: 500, fontSize: 40, ...pezzo(2 + Math.min(3, Math.round(k.tag.length / 6)), 16) }}>{k.tag}</div> : null}
         <div style={{ ...stileFont(g.fontTitoli), fontSize: fs, lineHeight: 0.98, letterSpacing: '-0.04em', ...pezzo(0, 46) }}>{k.word}</div>
+        {k.gancio ? <Sottolineatura larghezza={Math.min(900, fs * 0.5 * k.word.length)} colore={g.accento} /> : null}
         {nota ? <div style={{ ...stileFont(g.fontSottotitoli), fontWeight: 600, fontSize: 48, color: g.accento, marginTop: 4, ...pezzo(3 + Math.min(6, Math.round(nota.length / 4)), 24) }}>{nota}</div> : null}
       </div>
     </AbsoluteFill>
@@ -279,6 +282,7 @@ const ParolaGrande: React.FC<{ testo: string; len: number; ultima: boolean; g: G
   const fr = useCurrentFrame();
   const entra = slancio(fr, 0, 6); // 30/11: si posa stringendosi, senza il rimbalzo del «pop»
   const esce = ultima ? interpolate(fr, [len - 3, len], [1, 0], clamp) : 1;
+  const deriva = aMano(testo, 0.8);
   const righe = righeEtichetta(caratteri(testo, g));
   // ~0,62 em a lettera nel Montserrat ExtraBold minuscolo: la riga non esce mai dai bordi
   const stimaFs = Math.min(150, SICURA.larghezza / Math.max(1, Math.max(...righe.map((r) => r.length)) * 0.62));
@@ -289,7 +293,7 @@ const ParolaGrande: React.FC<{ testo: string; len: number; ultima: boolean; g: G
         position: 'absolute', top: Y_GRANDE[g.posTitoli] - fs * (0.6 + 0.5 * (righe.length - 1)), left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
         ...stileFont(g.fontTitoli), fontSize: fs, lineHeight: 1.0, letterSpacing: '-0.02em', color: g.coloreTitoli,
         textShadow: '0 6px 24px rgba(0,0,0,0.42), 0 2px 5px rgba(0,0,0,0.35)',
-        opacity: Math.min(1, entra * 3) * esce, transform: `scale(${1.08 - 0.08 * entra})`,
+        opacity: Math.min(1, entra * 3) * esce, transform: `translateX(${deriva.dx}px) rotate(${deriva.rot}deg) scale(${(1.08 - 0.08 * entra) * deriva.scala})`,
       }}>
         {righe.map((r, i) => <div key={i} style={{ whiteSpace: 'nowrap' }}>{r}</div>)}
       </div>

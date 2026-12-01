@@ -857,6 +857,7 @@ async function scaricaStock(regia, analisi) {
 
 const ZOOM_PUNCH = 1.18; // come in src/comune.tsx
 const TAGLI_INSIEME = 4;
+const ANTICIPO_BROLL = 0.2;
 async function tagliaSegmenti(piano, analisi, solo = null) {
   const perFile = new Map(analisi.sorgenti.filter((s) => s.tipo === 'video').map((s) => [s.file, s]));
   const lavori = [];
@@ -869,14 +870,18 @@ async function tagliaSegmenti(piano, analisi, solo = null) {
     const zoom = c.punch && s.orient !== 'h' ? ZOOM_PUNCH : 1;
     // rallentatore: dur è la durata sul video, della sorgente ne serve dur / lento
     const lento = c.lento > 1 ? c.lento : 1;
-    const start = c.start;
+    // ✂️ stacco che anticipa (Denis, 1/12: tagli sul ritmo della voce): dal volto a un B-roll, il B-roll si vede 0,2 s prima
+    // della sua frase, sopra la fine del volto (la voce resta dov'è). Il pezzo si taglia 0,2 s più lungo davanti
+    const prima = piano.clips[i - 1];
+    const anticipo = c.broll && prima && !prima.broll && lento === 1 && c.start >= ANTICIPO_BROLL + 0.05 ? ANTICIPO_BROLL : 0;
+    const start = c.start - anticipo;
     // render a pezzi: le clip degli altri tratti prendono solo i dati del taglio, senza tagliare
     const mia = !solo || solo.has(i);
     // la curva del look si misura adesso, in ordine: due pezzi della stessa ripresa non si pestano i piedi
-    const args = !mia ? null : comandiTaglio(s, start, dur / lento, path.join(MEDIA, seg), !c.audio && !c.muto && s.haAudio, false, zoom, lento, piano.fps || 30, c.rampa || null);
+    const args = !mia ? null : comandiTaglio(s, start, dur / lento + anticipo, path.join(MEDIA, seg), !c.audio && !c.muto && s.haAudio, false, zoom, lento, piano.fps || 30, c.rampa || null);
     lavori.push(async () => {
       if (args) await eseguiUno('ffmpeg', args);
-      Object.assign(c, { file: seg, start: 0, end: +dur.toFixed(3), sorgente: s.id, daSorgente: start });
+      Object.assign(c, { file: seg, start: anticipo, end: +(anticipo + dur).toFixed(3), sorgente: s.id, daSorgente: start + anticipo, ...(anticipo ? { anticipo } : {}) });
       if (zoom > 1) c.punch = false;
       delete c.lento; // il pezzo è già al rallentatore
     });
