@@ -44,6 +44,12 @@ test('schermate AI: una ogni 14 s al massimo', () => {
   assert.deepEqual(p.schermate.map((x) => x.at), [4, 19, 35]);
 });
 
+test('il gancio a 0 s resta e non conta nella distanza tra le schermate (Stampa, 2/12)', () => {
+  const p = { clips, parole: [], grafica: { sulPetto: true, dietro: true }, schermate: [{ at: 0, dur: 2.5, tipo: 'titolo', testo: 'G', gancio: true }, ...[9.5, 29.6].map((at) => ({ at, dur: 3, tipo: 'lista', testo: 'X' }))] };
+  completaPianoElaborato(p);
+  assert.deepEqual(p.schermate.map((x) => x.at), [0, 9.5, 29.6]);
+});
+
 test('Elaborato: pezzi lunghi divisi sulle pause con zoom alternato; l\'ultimo tiene lo zoom del pezzo intero', () => {
   const parole = Array.from({ length: 24 }, (_, i) => ({ w: `parola${i}`, at: i * 0.5 + 0.2, dur: 0.3 }));
   const p = { clips: [{ file: 'a.mp4', start: 100, end: 112, punch: true }, { file: 'a.mp4', start: 112, end: 114, punch: false }], parole, grafica: { sulPetto: true } };

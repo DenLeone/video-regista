@@ -174,10 +174,11 @@ export function completaPianoElaborato(piano) {
   { let t = 0; for (const c of piano.clips || []) { const d = Math.max(0, c.end - c.start); if (c.inserto) occupati.push({ at: t, dur: d }); t += d; } }
   // schermate scritte dall'AI (campo `schermate`): niente nei primi 2,4 s né sopra la pagina profilo, la scheda editor o una scheda immagine
   if (g.sulPetto && g.dietro && piano.schermate?.length) {
-    piano.schermate = piano.schermate.filter((x) => x.at >= 2.4 && !occupati.some((o) => x.at < o.at + o.dur + 0.3 && x.at + x.dur > o.at - 0.3));
+    // il gancio a 0 s (gancioAlZero in regia.mjs) resta sempre: era tolto da qui e il video partiva senza (Stampa, 2/12)
+    piano.schermate = piano.schermate.filter((x) => x.gancio || (x.at >= 2.4 && !occupati.some((o) => x.at < o.at + o.dur + 0.3 && x.at + x.dur > o.at - 0.3)));
     // Denis, 30/11 («siamo lontanissimi»): troppe grafiche, una ogni 3-4 s; qui una schermata ogni 14 s al massimo (la più vicina all'inizio resta)
     let ultimo = -99;
-    piano.schermate = piano.schermate.sort((a, b) => a.at - b.at).filter((x) => (x.at - ultimo >= GAP_SCHERMATE ? (ultimo = x.at, true) : false));
+    piano.schermate = piano.schermate.sort((a, b) => a.at - b.at).filter((x) => x.gancio || (x.at - ultimo >= GAP_SCHERMATE ? (ultimo = x.at, true) : false));
     if (!piano.schermate.length) delete piano.schermate;
   }
   const schermateNuove = g.sulPetto && g.dietro ? aggiungiSchermate(piano, durata, occupati) : 0;
