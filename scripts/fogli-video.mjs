@@ -37,7 +37,7 @@ export function creaFogli({ src, out, passo = 0.5, perFoglio = 15, larghezza = 2
  *  Solo numeri. */
 export function misuraRitmo(src) {
   const info = JSON.parse(run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate,avg_frame_rate,duration', '-of', 'json', src]).toString()).streams[0];
-  const t = run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', src]).toString().split('\n').map(Number).filter((x) => Number.isFinite(x) && x >= 0);
+  const t = run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', src]).toString().split('\n').map(parseFloat).filter((x) => Number.isFinite(x) && x >= 0);
   const diff = run('ffmpeg', ['-v', 'error', '-i', src, '-an', '-vf', 'scale=270:-2,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'])
     .toString().split('\n').filter((l) => l.includes('YAVG=')).map((l) => Number(l.split('=')[1]));
   // tblend: il valore i è la differenza tra il fotogramma i+1 e il fotogramma i

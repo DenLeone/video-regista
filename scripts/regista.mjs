@@ -639,6 +639,8 @@ function misuraPerLook(s, start, dur) {
 // `lento` (rallentatore): `dur` secondi di sorgente stirati di quel fattore, a `fps` fotogrammi al secondo
 // Stessi argomenti di prima, con -threads fissi: 4 tagli insieme non saturano la CPU e due giri
 // sullo stesso pezzo restano identici (il preset e il crf del master non cambiano).
+// Sempre fps del video e tempi da zero (2/12): il girato a 29,97 tagliato a metà fotogramma partiva da 0,033 s e
+// Remotion ripeteva un fotogramma a ogni taglio (prova: 7 ripetuti in 8 s → 0)
 // `rampa` (stile Beat): `dur` = durata in uscita, della sorgente se ne usano rampa.fonte secondi a velocità variabile
 export function comandiTaglio(s, start, dur, out, conAudio, senzaLook = false, zoom = 1, lento = 1, fps = 30, rampa = null) {
   // repertorio orizzontale: ritaglio centrale 9:16, poi lo zoom
@@ -660,8 +662,7 @@ export function comandiTaglio(s, start, dur, out, conAudio, senzaLook = false, z
     if (m) log(`  ${path.basename(out)}: soggetto ${m.medio.toFixed(2)}${m.pelle != null ? `, volto ${m.pelle.toFixed(2)}` : ''}, neri ${m.nero.toFixed(2)}, bianchi ${m.bianco.toFixed(2)}${curva ? ` → curva ${curva}` : ''}`);
   }
   return ['-y', '-v', 'error', '-ss', start.toFixed(3), '-i', s.originale, '-t', (rampa ? dur + 0.03 : dur * lento + 0.1).toFixed(3),
-    '-vf', `${rallenta}${ritaglio}scale='if(gt(iw,ih),1920,1080)':-2:flags=lanczos,${senzaLook ? filtroTecnico(s.colore) : filtroColore(s.colore, curva)}`,
-    ...(lento > 1 || rampa ? ['-r', String(fps)] : []),
+    '-vf', `${rallenta}${ritaglio}scale='if(gt(iw,ih),1920,1080)':-2:flags=lanczos,${senzaLook ? filtroTecnico(s.colore) : filtroColore(s.colore, curva)},fps=${fps},setpts=PTS-STARTPTS`,
     '-threads', '2',
     '-c:v', 'libx264', '-preset', QUALITA.masterPreset, '-crf', QUALITA.masterCrf, '-pix_fmt', 'yuv420p', ...TAG_709,
     ...(conAudio && lento === 1 && !rampa ? ['-c:a', 'aac', '-b:a', QUALITA.masterAudio] : ['-an']), '-movflags', '+faststart', out];
@@ -893,7 +894,7 @@ async function tagliaSegmenti(piano, analisi, solo = null) {
       const ins = `ins_${String(i).padStart(3, '0')}.mp4`;
       const d = c.inserto.end - c.inserto.start;
       const iStart = c.inserto.start;
-      const argsI = !mia ? null : comandiTaglio(si, iStart, d, path.join(MEDIA, ins), Boolean(c.inserto.audio && si.haAudio), true);
+      const argsI = !mia ? null : comandiTaglio(si, iStart, d, path.join(MEDIA, ins), Boolean(c.inserto.audio && si.haAudio), true, 1, 1, piano.fps || 30);
       lavori.push(async () => {
         if (argsI) await eseguiUno('ffmpeg', argsI);
         // sorgente e punto d'ingresso originali: servono al progetto per DaVinci
