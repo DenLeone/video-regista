@@ -400,7 +400,7 @@ const Strisce: React.FC<{ s: SchermataSopra; len: number; numeri?: boolean }> = 
 };
 
 // titolo in strisce (Elaborato): righe di ~14 caratteri su fondo nero piatto, la parola chiave tra *asterischi* su arancio; leggibile anche su fondo chiaro
-const TitoloStrisce: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
+const TitoloStrisce: React.FC<{ s: SchermataSopra; len: number; grande?: boolean }> = ({ s, len, grande }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const parole = String(s.testo || '').toUpperCase().split(/\s+/).filter(Boolean);
@@ -419,7 +419,7 @@ const TitoloStrisce: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len })
       {righe.slice(0, 3).map((riga, i) => {
         const a = spring({ frame: frame - (2 + i * 5), fps, config: { damping: 12, stiffness: 210 } });
         return (
-          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 14, background: '#0A0A0A', borderRadius: 14, padding: '8px 24px 12px', fontSize: 84, fontWeight: 900, lineHeight: 1.05, letterSpacing: -1,
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 14, background: '#0A0A0A', borderRadius: 14, padding: '8px 24px 12px', fontSize: grande ? 104 : 84, fontWeight: 900, lineHeight: 1.05, letterSpacing: -1,
             transform: `translateX(${(1 - a) * (i % 2 ? 160 : -160)}px) rotate(${(i % 2 ? 1 : -1.6) * a}deg)`, opacity: Math.min(1, a * 2), boxShadow: '0 8px 0 rgba(0,0,0,0.18)' }}>
             {riga.map((w, k) => {
               const inizia = w.startsWith('*'), finisce = w.endsWith('*') && w.length > 1;
@@ -579,12 +579,12 @@ const Parola: React.FC<{ s: SchermataSopra; len: number }> = ({ s, len }) => {
   );
 };
 
-const Una: React.FC<{ s: SchermataSopra; len: number; creator?: boolean }> = ({ s, len, creator }) => {
+const Una: React.FC<{ s: SchermataSopra; len: number; creator?: boolean; grande?: boolean }> = ({ s, len, creator, grande }) => {
   if (s.tipo === 'lineatempo') return <LineaTempo s={s} len={len} />;
   if (s.tipo === 'versus') return <Versus s={s} len={len} />;
   if (creator && s.tipo === 'lista') return <Strisce s={s} len={len} />;
   if (creator && s.tipo === 'numeri') return <Strisce s={s} len={len} numeri />;
-  if (creator && (s.tipo === 'titolo' || s.tipo === 'parola')) return <TitoloStrisce s={s} len={len} />;
+  if (creator && (s.tipo === 'titolo' || s.tipo === 'parola')) return <TitoloStrisce s={s} len={len} grande={grande} />;
   if (s.tipo === 'chat') return <Chat s={s} len={len} />;
   if (s.tipo === 'terminale') return <Terminale s={s} len={len} />;
   if (s.tipo === 'numeri') return <Numeri s={s} len={len} />;
@@ -611,7 +611,9 @@ export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { 
         const { from, len } = tempiScritta(s, 12);
         return (
           <Sequence key={`ss${i}`} from={from} durationInFrames={len}>
-            {cp ? <div style={{ position: 'absolute', inset: 0, transform: `translateY(${cp.dy}px) scale(${cp.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} creator /></div> : <Una s={s} len={len} />}
+            {/* Denis, 2/12: il gancio grande e in alto (y 240), mai rimpicciolito né spostato sotto il mento con le schede */}
+            {cp && s.gancio ? <Una s={s} len={len} creator grande />
+              : cp ? <div style={{ position: 'absolute', inset: 0, transform: `translateY(${cp.dy}px) scale(${cp.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} creator /></div> : <Una s={s} len={len} />}
           </Sequence>
         );
       })}
