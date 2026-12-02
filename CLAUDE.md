@@ -27,6 +27,11 @@ HDR → SDR (senza, l'HDR su Instagram esce slavato) e il look che uno stile su 
 Un file vero del girato sta solo in `05 · Archivio/<Prodotto>` (al primo livello il nuovo, `B-roll/` riusati da ogni video del
 prodotto, `Parlato/<video>` già montati). In 01 e 02 solo collegamenti di Drive. Codice e dettagli: `scripts/archivio.mjs`, PASSAGGIO.md.
 
+## Quello che la regia decide deve arrivare nel video (2/12, Stampa)
+Il gancio a 0 s c'era nella regia e un filtro dopo (`piano-elaborato.mjs`, «niente schermate nei primi 2,4 s») lo toglieva. Ogni
+filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una regia vera (in den: agente `guarda`, poi
+`risolviRegia` + `completaPianoElaborato` in locale), non solo con dati inventati.
+
 ## Scene e motion
 - Scene fatte a mano: `motion/scene/*.js` (vedi `scripts/scene-mano.mjs`), motore in `motion/bdm/`.
 - Skill: `.claude/skills/blackden-motion` (regia ed esempi), `remotion-regole`, `anti-slop-writing` (testi).
