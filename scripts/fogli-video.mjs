@@ -32,6 +32,33 @@ export function creaFogli({ src, out, passo = 0.5, perFoglio = 15, larghezza = 2
   }
 }
 
+/** Ritmo dei fotogrammi (02/12, «video scattosi»): fps dichiarati, salti di tempo e fotogrammi ripetuti.
+ *  Ripetuto = differenza col precedente sotto un quarto di quella tipica lì intorno (x264 non lo rende identico bit per bit).
+ *  Solo numeri. */
+export function misuraRitmo(src) {
+  const info = JSON.parse(run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate,avg_frame_rate,duration', '-of', 'json', src]).toString()).streams[0];
+  const t = run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', src]).toString().split('\n').map(Number).filter((x) => Number.isFinite(x) && x >= 0);
+  const diff = run('ffmpeg', ['-v', 'error', '-i', src, '-an', '-vf', 'scale=270:-2,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'])
+    .toString().split('\n').filter((l) => l.includes('YAVG=')).map((l) => Number(l.split('=')[1]));
+  // tblend: il valore i è la differenza tra il fotogramma i+1 e il fotogramma i
+  const doppi = [];
+  for (let i = 0; i < diff.length; i++) {
+    const vicini = diff.slice(Math.max(0, i - 7), i + 8).sort((x, y) => x - y);
+    const tipico = vicini[Math.floor(vicini.length / 2)];
+    if (tipico > 0.05 && diff[i] < tipico / 4) doppi.push(t[i + 1] ?? (i + 1) / 30);
+  }
+  const conta = {};
+  for (let i = 1; i < t.length; i++) { const d = (t[i] - t[i - 1]).toFixed(4); conta[d] = (conta[d] || 0) + 1; }
+  const perSecondo = {};
+  for (const x of doppi) perSecondo[Math.floor(x)] = (perSecondo[Math.floor(x)] || 0) + 1;
+  return [
+    `fps dichiarati ${info.r_frame_rate}, medi ${info.avg_frame_rate}, fotogrammi ${t.length}, durata ${info.duration}`,
+    `passi tra fotogrammi (s → quante volte): ${Object.entries(conta).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([d, n]) => `${d}→${n}`).join(', ')}`,
+    `fotogrammi ripetuti: ${doppi.length} su ${t.length}`,
+    `ripetuti per secondo: ${Object.entries(perSecondo).map(([k, n]) => `${k}s:${n}`).join(' ')}`,
+  ].join('\n');
+}
+
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   const R = process.env.REGISTA_REMOTE || 'gdrive';
   const percorso = process.env.PERCORSO || '';
@@ -43,6 +70,9 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     run('rclone', ['copyto', `${R}:${percorso}`, src]);
     const out = path.join(dir, 'out');
     const r = creaFogli({ src, out, passo });
+    const ritmo = misuraRitmo(src);
+    fs.writeFileSync(path.join(out, 'ritmo.txt'), `${ritmo}\n`);
+    console.log(ritmo);
     const dest = `12 · Risorse/_registri/fogli/${process.env.GITHUB_RUN_ID || Date.now()}`;
     run('rclone', ['copy', out, `${R}:${dest}`]);
     console.log(`fogli: ${r.fotogrammi} fotogrammi, ${r.fogli.length} fogli su Drive (${dest})`);
