@@ -11,6 +11,7 @@ export type Clip = {
   audio?: { file: string; start: number };
   muto?: boolean;   // nessun audio
   broll?: boolean;  // B-roll (non la persona che parla): lo stile Focus ci mette il telefono
+  luce?: boolean;   // transizione di luce calda (light leak) sul taglio prima di questa clip (2/12)
   anticipo?: number; // s di B-roll in più davanti al pezzo: si vede sopra la fine della clip prima (stacco che anticipa, 1/12)
   volume?: number;  // volume dell'audio della clip stessa (default 1)
   bn?: boolean;     // in bianco e nero (stili su misura con "Bianco e nero: momenti")
@@ -74,7 +75,7 @@ export type Piano = {
   mento?: [number, number, number][];
   // il viso sotto le schede [t, x, y, s] (frazioni del fotogramma, s = altezza del viso): src/viso.ts, scripts/regista.mjs misuraViso
   viso?: [number, number, number, number][];
-  zoomConcetti?: boolean; // false = niente zoom sui concetti (Kal: inquadratura fissa)
+  zoomConcetti?: boolean | 'pochi' | 'normali' | 'tanti'; // false = niente zoom sui concetti (Kal); pochi = 1 ogni 5 s, normali 3 s, tanti 2 s
   // immagini della cartella (nomi in public/media) usate come anteprime dei post nella pagina profilo
   miniatureProfilo?: string[];
   // musica sotto la voce, solo se Denis la chiede (scripts/musica.mjs): da = secondo del brano da cui

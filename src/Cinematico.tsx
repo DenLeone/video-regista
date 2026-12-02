@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/SofiaSans';
 import { loadFont as loadTitoli } from '@remotion/google-fonts/SofiaSansExtraCondensed';
-import { aMano, visoPerTitolo, Clips, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { aMano, visoPerTitolo, Clips, Luci, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
 import { topInZona, ZONA } from './zone';
@@ -132,6 +132,7 @@ export const Cinematico: React.FC<Piano> = (piano) => {
   return (
     <AbsoluteFill style={{ backgroundColor: FONDO }}>
       <Clips piano={piano} fondo={FONDO} filtro={LOOK} />
+      <Luci piano={piano} sfx={sfx} />
       {/* tinta calda e vignettatura */}
       <AbsoluteFill style={{ backgroundColor: '#FF8A2A', mixBlendMode: 'soft-light', opacity: 0.1 }} />
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse 100% 80% at 50% 50%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.28) 100%)' }} />

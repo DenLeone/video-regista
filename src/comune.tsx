@@ -133,8 +133,9 @@ export const momentiConcetto = (piano: Piano): number[] => {
     ...(piano.keywords || []).filter((k) => !k.gancio).map((k) => k.at + 0.12),
     ...(piano.parole || []).filter((p) => /\d/.test(p.w) || forti.has(p.w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))).map((p) => p.at),
   ].filter((x) => x >= 3).sort((a, b) => a - b);
+  const passo = piano.zoomConcetti === 'pochi' ? 5 : piano.zoomConcetti === 'tanti' ? 2 : 3;
   const tenuti: number[] = [];
-  for (const x of t) if (!tenuti.length || x - tenuti[tenuti.length - 1] >= 3) tenuti.push(x);
+  for (const x of t) if (!tenuti.length || x - tenuti[tenuti.length - 1] >= passo) tenuti.push(x);
   return tenuti.map((x) => f(x));
 };
 const TIENI_ZOOM = 2.2;
@@ -146,6 +147,35 @@ export const zoomConcetto = (fr: number, momenti: number[], da: number, a: numbe
   const su = slancio(fr, t, 4);
   const giu = interpolate(fr, [fine - 6, fine], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.inOut(Easing.cubic) });
   return 1 + 0.08 * su * (fine === a ? 1 : 1 - giu); // a fine clip resta su fino al taglio: il taglio lo riporta a 100%
+};
+
+// 💡 transizione di luce (2/12, dal DNA: «transizioni light leak ed effetti sonori sincronizzati»): sul taglio prima di una clip con
+// `luce` una luce calda attraversa lo schermo (ambra e bianco, «screen»: schiarisce, non ricolora il girato) in 12 fotogrammi, con un
+// soffio basso. La sceglie l'AI sui cambi forti; al massimo una ogni 4 s
+const LUCE = 12;
+const LuceView: React.FC<{ seme: number }> = ({ seme }) => {
+  const fr = useCurrentFrame();
+  const v = interpolate(fr, [0, LUCE / 2, LUCE], [0, 1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.inOut(Easing.sin) });
+  const x = interpolate(fr, [0, LUCE], [-20, 120]) + (seme % 3) * 6;
+  return (
+    <AbsoluteFill style={{ mixBlendMode: 'screen', opacity: v, pointerEvents: 'none',
+      background: `radial-gradient(ellipse 60% 85% at ${x}% ${35 + (seme % 5) * 6}%, rgba(255,236,200,0.95), rgba(245,176,65,0.7) 35%, rgba(231,76,60,0.25) 60%, rgba(0,0,0,0) 80%)` }} />
+  );
+};
+export const Luci: React.FC<{ piano: Piano; sfx?: number }> = ({ piano, sfx = 0 }) => {
+  let t = 0;
+  const tagli: number[] = [];
+  for (const c of piano.clips) { if (c.luce && t > 0 && (!tagli.length || t - tagli[tagli.length - 1] >= f(4))) tagli.push(t); t += f(durataClip(c)); }
+  return (
+    <>
+      {tagli.map((at, i) => (
+        <React.Fragment key={`lu${i}`}>
+          <Sequence from={Math.max(0, at - LUCE / 2)} durationInFrames={LUCE}><LuceView seme={i} /></Sequence>
+          {sfx > 0 ? <Sfx nome="whoosh" da={at - 6} volume={0.3 * sfx} /> : null}
+        </React.Fragment>
+      ))}
+    </>
+  );
 };
 
 export const Clips: React.FC<{ piano: Piano; fondo?: string; filtro?: string; muto?: boolean }> = ({ piano, fondo, filtro, muto }) => {

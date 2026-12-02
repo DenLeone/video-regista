@@ -297,6 +297,7 @@ export function risolviRegia(regia, analisi) {
     clip.punch = typeof it.punch === 'boolean' ? it.punch : attaccata ? Boolean(prev.punch) : Boolean(prev && prev.file === clip.file && !prev.punch);
     if (it.bn === true) clip.bn = true; // stili su misura con il bianco e nero nei momenti di racconto
     if (it.fumo === true && clips.length) clip.fumo = true; // transizione a fumo all'inizio (Motion)
+    if (it.luce === true && clips.length) clip.luce = true; // 2/12: transizione di luce calda (light leak) sul taglio prima
     // inserto: scheda arrotondata sopra l'inquadratura mentre Denis parla di quello che mostra
     if (it.inserto) {
       const nomeIns = String(it.inserto);
@@ -553,6 +554,8 @@ export function risolviRegia(regia, analisi) {
       tavola: regia.tavola || 'TAV. NUOVA',
       soggetto: regia.soggetto || String(analisi.cartella).toUpperCase(),
       clips, keywords, flickers,
+      // 2/12: quanti zoom sui concetti (dal DNA e dallo stile): pochi | normali | tanti | no
+      ...(['pochi', 'normali', 'tanti', 'no'].includes(String(regia.zoom_concetti)) ? { zoomConcetti: regia.zoom_concetti === 'no' ? false : regia.zoom_concetti } : {}),
       ...(icone.length ? { icone } : {}),
       ...(iconeConcetto.length ? { iconeConcetto } : {}),
       ...(schedeEditor.length ? { schedeEditor } : {}),
