@@ -387,6 +387,6 @@ export function promptSuMisura(g, testoAI, disponibili = {}) {
   if (g.biancoNero === 'momenti') righe.push('- **Bianco e nero**: metti `"bn": true` sugli elementi della sequenza che raccontano (ricordi, riflessioni, B-roll d\'atmosfera), circa un terzo; il volto che parla al presente e il prodotto restano a colori.');
   righe.push('- `flickers`: []. `tavola`: "". `soggetto`: nome breve del prodotto o del tema. `sponsor`: null (se il brief cita uno sponsor, mettilo come titolo, se lo stile ha i titoli).');
   if (testoAI.trim()) righe.push('', `### Indicazioni di Denis per questo stile (stile.txt)`, ...testoAI.trim().split('\n').map((r) => `- ${r}`),
-    '(Queste indicazioni valgono più delle regole generali sulle inquadrature, ma non di quelle sul racconto.)');
+    '(Queste indicazioni valgono più delle regole generali sulle inquadrature e anche di quelle qui sopra su ritmo e numero delle schermate, apertura e parole giganti (2/12: «itsblackden Viral» chiede la schermata gancio a 0 s, le regole dell\'Elaborato dicevano «mai nei primi 2,5 s»); non valgono più di quelle sul racconto.)');
   return righe.join('\n');
 }
