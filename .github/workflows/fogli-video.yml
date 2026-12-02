@@ -45,8 +45,9 @@ jobs:
           node-version: 22
 
       - name: Strumenti (ffmpeg)
-        run: |
-          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null; }
+        # come il Regista: prima il ffmpeg in cache di GitHub, apt solo se serve (02/12: apt fermo 15 minuti)
+        timeout-minutes: 8
+        run: bash scripts/programma-video.sh fonts-dejavu-core
 
       - name: Fogli
         env:
