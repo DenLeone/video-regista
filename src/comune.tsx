@@ -122,12 +122,39 @@ export const visoPerTitolo = (piano: Piano, da: number, a: number): Box | null =
   return v ? { ...v, alto: v.alto + SPLIT_Y, basso: Math.min(1920, v.basso + SPLIT_Y) } : { alto: 960, basso: 1530, sx: 0, dx: 1080 };
 };
 
+// 🔍 zoom sui concetti (Denis, 2/12, dal DNA: «zoom buoni»): sulle parole forti (cifre dette, parole delle scritte grandi, parole
+// chiave degli strati) il volto fa un punch-in rapido all'8% che si posa, tiene ~2 s e torna morbido. Al massimo uno ogni 3 s,
+// mai nei primi 3 s (c'è il micro-zoom dell'hook), mai sui B-roll, mai a cavallo di un taglio. Spento con piano.zoomConcetti
+// false (Kal) e con la persona ritagliata (il ritaglio sopra non combacerebbe)
+export const momentiConcetto = (piano: Piano): number[] => {
+  if (piano.zoomConcetti === false || piano.clips.some((x) => x.ritaglio)) return [];
+  const forti = new Set((piano.enfasi || []).flatMap((e) => String(e).toLowerCase().split(/\s+/)));
+  const t = [
+    ...(piano.keywords || []).filter((k) => !k.gancio).map((k) => k.at + 0.12),
+    ...(piano.parole || []).filter((p) => /\d/.test(p.w) || forti.has(p.w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))).map((p) => p.at),
+  ].filter((x) => x >= 3).sort((a, b) => a - b);
+  const tenuti: number[] = [];
+  for (const x of t) if (!tenuti.length || x - tenuti[tenuti.length - 1] >= 3) tenuti.push(x);
+  return tenuti.map((x) => f(x));
+};
+const TIENI_ZOOM = 2.2;
+export const zoomConcetto = (fr: number, momenti: number[], da: number, a: number) => {
+  const t = [...momenti].reverse().find((m) => m <= fr && m >= da && m < a);
+  if (t == null) return 1;
+  const fine = Math.min(a, t + f(TIENI_ZOOM));
+  if (fr >= fine) return 1;
+  const su = slancio(fr, t, 4);
+  const giu = interpolate(fr, [fine - 6, fine], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.inOut(Easing.cubic) });
+  return 1 + 0.08 * su * (fine === a ? 1 : 1 - giu); // a fine clip resta su fino al taglio: il taglio lo riporta a 100%
+};
+
 export const Clips: React.FC<{ piano: Piano; fondo?: string; filtro?: string; muto?: boolean }> = ({ piano, fondo, filtro, muto }) => {
   const fr = useCurrentFrame();
   // 📘 Style Guide 2.2: micro-zoom continuo 100% → 106% sul volto nei primi 3 s (poi resta lì fino al taglio). Non con la persona
   // ritagliata: il ritaglio sopra non combacerebbe più
   const zoomHook = piano.clips.some((x) => x.ritaglio) ? 1 : interpolate(fr, [0, f(3)], [1, 1.06], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const split = splitHook(piano);
+  const concetti = momentiConcetto(piano);
   let cursor = 0;
   return (
     <>
@@ -145,8 +172,8 @@ export const Clips: React.FC<{ piano: Piano; fondo?: string; filtro?: string; mu
               </Sequence>
             ) : null}
             <Sequence from={from} durationInFrames={len}>
-              {from < f(3) && !c.broll ? (
-                <AbsoluteFill style={{ transform: `translateY(${i === 0 && fr < split ? SPLIT_Y : 0}px) scale(${zoomHook})`, transformOrigin: '50% 40%' }}>
+              {!c.broll ? (
+                <AbsoluteFill style={{ transform: `translateY(${i === 0 && fr < split ? SPLIT_Y : 0}px) scale(${(from < f(3) ? zoomHook : 1) * zoomConcetto(fr, concetti, from, from + len)})`, transformOrigin: '50% 40%' }}>
                   <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />
                 </AbsoluteFill>
               ) : <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />}

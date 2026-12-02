@@ -179,7 +179,7 @@ export const Kal: React.FC<Piano> = (piano) => {
     <AbsoluteFill style={{ backgroundColor: '#0A0A0A' }}>
       {/* il girato (la voce passa sempre da qui); i B-roll e le immagini ci vanno sopra nel riquadro */}
       {/* niente stacco che anticipa: il B-roll sta nel riquadro sul tappetino, non a tutto schermo */}
-      <Clips piano={{ ...piano, clips: piano.clips.map((c) => ({ ...c, inserto: undefined, anticipo: undefined })) }} fondo="#0A0A0A" />
+      <Clips piano={{ ...piano, zoomConcetti: false, clips: piano.clips.map((c) => ({ ...c, inserto: undefined, anticipo: undefined })) }} fondo="#0A0A0A" />
       {riquadri.map(({ c, da, len }, i) => (
         <Sequence key={`r${i}`} from={da} durationInFrames={len}>
           <Riquadro clip={c} len={len} />

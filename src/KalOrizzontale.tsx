@@ -117,7 +117,7 @@ export const KalOrizzontale: React.FC<Piano> = (piano) => {
       {/* il girato (la voce passa sempre da qui); i B-roll e le immagini ci vanno sopra nel riquadro.
           Niente icone sopra la testa: le loro coordinate sono del verticale */}
       {/* niente stacco che anticipa: il B-roll sta nel riquadro sul tappetino, non a tutto schermo */}
-      <Clips piano={{ ...piano, clips: piano.clips.map((c) => ({ ...c, inserto: undefined, anticipo: undefined })) }} fondo="#0A0A0A" />
+      <Clips piano={{ ...piano, zoomConcetti: false, clips: piano.clips.map((c) => ({ ...c, inserto: undefined, anticipo: undefined })) }} fondo="#0A0A0A" />
       {riquadri.map(({ c, da, len }, i) => (
         <Sequence key={`r${i}`} from={da} durationInFrames={len}>
           <Riquadro clip={c} len={len} />
