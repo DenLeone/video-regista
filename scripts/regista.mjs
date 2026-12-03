@@ -50,6 +50,7 @@ import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
 import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalisi } from './cache-analisi.mjs';
+import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
 import { chiedeVocePulita, pulisciVoce, volumeFinale } from './voce-pulita.mjs';
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
@@ -333,7 +334,8 @@ function conFonti() {
     fs.writeFileSync(p, JSON.stringify({ ...JSON.parse(fs.readFileSync(p, 'utf8')), fonti }, null, 1));
   } catch { /* regia illeggibile: resta com'è */ }
 }
-const ID_DRIVE = new Map(); // nome del file scaricato → ID vero su Drive (3/12: rifai e varianti ritrovano il girato anche se spostato)
+const ID_DRIVE = new Map();
+const CHIAVE_CLIP = new Map(); // nome del file scaricato → chiave della cache unica per clip (MD5 di Drive, scripts/cache-clip.mjs) // nome del file scaricato → ID vero su Drive (3/12: rifai e varianti ritrovano il girato anche se spostato)
 let discorso = null;      // { sequenza, tolte, durata } della modalità discorso (per il prompt)
 function preparaDiscorso(analisi) {
   const d = sequenzaDiscorso(analisi, { tutte: SENZA_TAGLI });
@@ -577,12 +579,12 @@ function trovaCartella() {
   if (richiesta) {
     let nome = richiesta;
     let files;
-    try { files = JSON.parse(rclone('lsjson', remote(SRC_DIR, nome), '--files-only')); } catch (e) {
+    try { files = JSON.parse(rclone('lsjson', remote(SRC_DIR, nome), '--files-only', '--hash')); } catch (e) {
       const vero = cartellaUguale(nome);
       if (!vero) throw cartellaNonTrovata(nome, e);
       if (vero !== nome) log(`cartella "${nome}" trovata come "${vero}"`);
       nome = vero;
-      files = JSON.parse(rclone('lsjson', remote(SRC_DIR, nome), '--files-only'));
+      files = JSON.parse(rclone('lsjson', remote(SRC_DIR, nome), '--files-only', '--hash'));
     }
     const vai = files.find((f) => isVai(f.Name) || isInCorso(f.Name));
     return { nome, files, vai: vai ? vai.Name : null };
@@ -2632,6 +2634,11 @@ export async function analizza(nome, brief, cache) {
   const foto = [];
   const idUsati = new Set();
   const logRiconosciuti = [], logScuri = []; // clip I-Log riconosciute dai colori, clip I-Log sottoesposte
+  // 🧠 cache unica per clip: lo stesso file già analizzato in un'altra cartella (o spostato in 05) non si ritrascrive
+  const dirClip = path.join(WORK, 'cache-clip');
+  const clipCache = RIRENDER ? new Map() : scaricaCacheClip({ rclone, R: REMOTE, chiavi: [...CHIAVE_CLIP.values()], dir: dirClip });
+  const daClip = (file) => clipCache.get(CHIAVE_CLIP.get(path.basename(String(file || ''))))?.regista || null;
+  if (clipCache.size) log(`cache per clip: ${clipCache.size} file già visti`);
   for (const f of fs.readdirSync(SCARICO).sort()) {
     const src = path.join(SCARICO, f);
     const ext = path.extname(f).toLowerCase();
@@ -2665,7 +2672,7 @@ export async function analizza(nome, brief, cache) {
       const schermo = /screen|registraz|rpreplay|schermo|scherm/i.test(f) || (info.h > info.w && info.w / info.h < 0.5);
       // brief «Formato: verticale»: un girato orizzontale (es. Sony dietro il teleprompter) si ritaglia in 9:16 seguendo il viso
       const daVerticale = vuoleVerticale(brief) && info.w > info.h && !schermo;
-      const volto = daVerticale ? tracciaVolto(src, info.durata, log) : null;
+      const volto = daVerticale ? (daClip(f)?.volto || tracciaVolto(src, info.durata, log)) : null;
       sorgenti.push({ id, file: `${id}.mp4`, originale: src, byte: fs.statSync(src).size, tipo: 'video', dispositivo: disp, nomeDispositivo: NOMI_DISPOSITIVO[disp],
         durata: +info.durata.toFixed(2), orient: info.w > info.h ? 'h' : 'v', haAudio: info.audio, colore: info.colore, data: dataRipresa(info.tags, f), ora: oraRipresa(info.tags), fps: info.fps,
         ...(schermo ? { schermo: true } : {}), ...(daVerticale ? { orient: 'v', ritaglia916: true, ...(volto ? { volto } : {}) } : {}) });
@@ -2802,6 +2809,7 @@ export async function analizza(nome, brief, cache) {
     const byteDiverso = (cache?.sorgenti || []).some((x) => x.id === p.id && x.byte != null && x.byte !== p.byte);
     let parole = cCache?.parole || (!byteDiverso ? (parolePrecedenti(p.file) || parolePrecedenti(p.voce)) : undefined);
     if (cCache?.parole) log(`${p.id}: trascrizione dalla cache`);
+    if (!parole && daClip(p.originale)?.parole?.length) { parole = daClip(p.originale).parole; log(`${p.id}: trascrizione dalla cache per clip`); }
     if (!parole && process.env.GROQ_API_KEY) {
       parole = await trascrivi(path.join(MEDIA, p.voce), 'it', nomiDelVideo(brief, nome));
       consumi.groqSec += p.durata;
@@ -2906,6 +2914,10 @@ export async function analizza(nome, brief, cache) {
   if (/\bi-?log\b/i.test(brief || '') && !/\b(senza|no)\s+i-?log\b/i.test(brief || '') && !sorgenti.some((s) => s.colore?.log)) {
     avvisi.push('nel brief c\'è "i-Log" ma nessuna clip è riconosciuta come Insta360: colori lasciati come sono');
   }
+  const nuove = sorgenti.filter((s) => { const c = daClip(s.originale); return !c || (s.parole?.length && !c.parole?.length); })
+    .map((s) => [CHIAVE_CLIP.get(path.basename(String(s.originale))), datiClip(s)]);
+  const scritte = salvaCacheClip({ rclone, R: REMOTE, dir: dirClip, chi: 'regista', nuove, voci: clipCache });
+  if (scritte) log(`cache per clip: ${scritte} file salvati`);
   return { cartella: nome, brief, sorgenti, frasi: tutteFrasi, foto, avvisi, fps: fpsVideo(sorgenti), impronta, modoDiscorso: DISCORSO };
 }
 
@@ -3392,7 +3404,7 @@ async function main() {
       let media = files.filter(isMedia);
       if (SRC_DIR === OUT_DIR && !media.length) {
         try {
-          const in97 = JSON.parse(rclone('lsjson', remote(IN_DIR, nome), '--files-only')).filter(isMedia);
+          const in97 = JSON.parse(rclone('lsjson', remote(IN_DIR, nome), '--files-only', '--hash')).filter(isMedia);
           if (in97.length) { dirMedia = IN_DIR; media = in97; log(`originali in ${IN_DIR}/${nome}`); }
         } catch { /* non c'è nemmeno in 97 */ }
       }
@@ -3403,18 +3415,19 @@ async function main() {
         const prodotto = prodottoEsistente(rclone, REMOTE, nome);
         const inArchivio = prodotto && cartellaParlato(prodotto, nome);
         try {
-          const in05 = inArchivio ? JSON.parse(rclone('lsjson', remote(inArchivio), '--files-only')).filter(isMedia) : [];
+          const in05 = inArchivio ? JSON.parse(rclone('lsjson', remote(inArchivio), '--files-only', '--hash')).filter(isMedia) : [];
           if (in05.length) { cartellaMedia = inArchivio; media = in05; log('originali in 05 · Archivio'); }
         } catch { /* non c'è la vecchia Parlato/<video> */ }
         if (prodotto && !media.length) {
           try {
             const reg = leggiRegistro(rclone, REMOTE, prodotto);
-            const piatti = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO, prodotto), '--files-only')).filter((f) => isMedia(f) && reg[f.Path]?.video && stessoVideo(reg[f.Path].video, nome));
+            const piatti = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO, prodotto), '--files-only', '--hash')).filter((f) => isMedia(f) && reg[f.Path]?.video && stessoVideo(reg[f.Path].video, nome));
             if (piatti.length) { cartellaMedia = `${DIR_ARCHIVIO}/${prodotto}`; media = piatti; soloQuesti = piatti.map((f) => f.Name); log(`originali in 05 · Archivio: ${piatti.length}`); }
           } catch { /* non c'è nemmeno in 05 */ }
         }
       }
       for (const [k, v] of idPerNome(media)) ID_DRIVE.set(k, v);
+      for (const f of media) { const k = chiaveClip(f); if (k) CHIAVE_CLIP.set(f.Name, k); }
       const peso = media.reduce((t, f) => t + (f.Size || 0), 0);
       await fase(nome, `${CORREZIONE ? '✏️ Correzione · ' : ''}📥 Scarico ${media.length} file (${mb(peso)})`, 'scarico');
       // solo il materiale: niente sottocartelle (_regista), niente video finali/note/segnali
