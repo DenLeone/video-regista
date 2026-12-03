@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { archiviaOriginali, candidatiProdotto, cartellaSimile, collegaDaArchivio, daMontare, MAPPA, nomeLibero, ordinaArchivio, PREFISSO_BROLL, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
+import { aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, idVero, MAPPA, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
 
 // Drive finto: percorso → { size, link } (link = collegamento). Solo i comandi che usa archivio.mjs.
 function driveFinto(file = {}) {
@@ -15,11 +15,14 @@ function driveFinto(file = {}) {
       const dir = via(a[0]);
       const sotto = figli(dir);
       if (!sotto.length) throw new Error('directory not found');
-      if (a.includes('-R')) return JSON.stringify(sotto.map((Path) => ({ Path, Name: Path.split('/').pop(), Size: d.get(`${dir}/${Path}`).size })));
+      if (a.includes('-R')) return JSON.stringify(sotto.map((Path) => ({ Path, Name: Path.split('/').pop(), Size: d.get(`${dir}/${Path}`).size, ...(d.get(`${dir}/${Path}`).id ? { ID: d.get(`${dir}/${Path}`).id } : {}) })));
       if (a.includes('--dirs-only')) return JSON.stringify([...new Set(sotto.filter((s) => s.includes('/')).map((s) => s.split('/')[0]))].map((Name) => ({ Name })));
-      return JSON.stringify(sotto.filter((s) => !s.includes('/')).filter((s) => !(a.includes('--drive-skip-shortcuts') && d.get(`${dir}/${s}`).link)).map((Name) => ({ Name, Size: d.get(`${dir}/${Name}`).size })));
+      return JSON.stringify(sotto.filter((s) => !s.includes('/')).filter((s) => !(a.includes('--drive-skip-shortcuts') && d.get(`${dir}/${s}`).link)).map((Name) => ({ Name, Size: d.get(`${dir}/${Name}`).size, ...(d.get(`${dir}/${Name}`).id ? { ID: d.get(`${dir}/${Name}`).id } : {}) })));
     }
     if (cmd === 'cat') { const x = d.get(via(a[0])); if (!x) throw new Error('not found'); return x.testo; }
+    if (cmd === 'copyto' && a[0].startsWith('gdrive:')) { const x = d.get(via(a[0])); if (!x) throw new Error('not found'); fs.writeFileSync(a[1], 'x'.repeat(x.size)); return ''; }
+    if (cmd === 'backend' && a[0] === 'copyid') { const x = [...d.values()].find((v) => v.id === a[2]); if (!x) throw new Error('not found'); fs.writeFileSync(a[3], 'x'.repeat(x.size)); return ''; }
+    if (cmd === 'copyto' && !a[0].startsWith('gdrive:')) { const testo = fs.readFileSync(a[0], 'utf8'); d.set(via(a[1]), { size: testo.length, testo }); return ''; }
     if (cmd === 'moveto') { const [da, a2] = a.map(via); if (!d.has(da)) throw new Error('not found'); d.set(a2, d.get(da)); d.delete(da); return ''; }
     if (cmd === 'backend' && a[0] === 'shortcut') { d.set(a[3], { size: d.get(a[2]).size, link: a[2] }); return ''; }
     if (cmd === 'copy') {
@@ -65,9 +68,10 @@ test('fine montaggio: originali in 05 divisi, collegamenti al loro posto, il res
   });
   const e = archiviaOriginali({ rclone, R: 'gdrive', dir: '01 · Da editare', nome: 'CreateMate', analisi, isMedia: (f) => isMedia(f) && !/FINALE/.test(f.Name) });
   assert.deepEqual([e.broll, e.parlato, e.falliti], [1, 1, 0]);
-  assert.equal(d.get('05 · Archivio/CreateMate/Parlato/CreateMate/VOCE.mp4').size, 10);
+  assert.equal(d.get('05 · Archivio/CreateMate/VOCE.mp4').size, 10, 'parlato al primo livello del prodotto');
   assert.equal(d.get('05 · Archivio/CreateMate/B-roll/B1.mp4').size, 5);
-  assert.equal(d.get('01 · Da editare/CreateMate/VOCE.mp4').link, '05 · Archivio/CreateMate/Parlato/CreateMate/VOCE.mp4');
+  assert.equal(d.get('01 · Da editare/CreateMate/VOCE.mp4').link, '05 · Archivio/CreateMate/VOCE.mp4');
+  assert.deepEqual(JSON.parse(d.get(`05 · Archivio/CreateMate/${REGISTRO}`).testo), { 'VOCE.mp4': { video: 'CreateMate' } });
   assert.equal(d.get('01 · Da editare/CreateMate/B1.mp4').link, '05 · Archivio/CreateMate/B-roll/B1.mp4');
   assert.ok(d.has('01 · Da editare/CreateMate/brief.txt'));
   assert.ok(!d.get('01 · Da editare/CreateMate/CreateMate FINALE.mp4').link);
@@ -83,7 +87,7 @@ test('secondo video dello stesso prodotto: va nella stessa cartella, i nomi ugua
   });
   const e = archiviaOriginali({ rclone, R: 'gdrive', dir: '01 · Da editare', nome: 'CreateMate 2', analisi, isMedia });
   assert.deepEqual([e.broll, e.parlato, e.doppioni], [1, 1, 1]);
-  assert.ok(d.has('05 · Archivio/CreateMate/Parlato/CreateMate 2/VOCE.mp4'));
+  assert.ok(d.has('05 · Archivio/CreateMate/VOCE.mp4'));
   assert.ok(d.has('05 · Archivio/CreateMate/B-roll/_doppioni/CreateMate 2 - B1.mp4'));
   assert.equal(d.get('05 · Archivio/CreateMate/B-roll/B2.mp4').size, 7);
   assert.equal(d.get('05 · Archivio/CreateMate/B-roll/2 - B2.mp4').size, 8);
@@ -136,11 +140,11 @@ test('lancio da 05: collegamenti in 01, B-roll e Parlato saltati, poi a fine mon
   // a fine montaggio non c'è niente di vero in 01: archiviaOriginali non tocca niente
   assert.equal(archiviaOriginali({ rclone, R: 'gdrive', dir: '01 · Da editare', nome: 'CreateMate', analisi: vista, isMedia }).broll, 0);
   const e = ordinaArchivio({ rclone, R: 'gdrive', dir: '01 · Da editare', nome: 'CreateMate', analisi: vista });
-  assert.deepEqual([e.broll, e.parlato, e.falliti], [1, 1, 0]);
+  assert.deepEqual([e.broll, e.giaAPosto, e.falliti], [1, 1, 0]);
   assert.ok(d.has('05 · Archivio/CreateMate/B-roll/B1.mp4'));
   assert.ok(d.has('05 · Archivio/CreateMate/B-roll/VECCHIO.mp4'));
-  assert.ok(d.has('05 · Archivio/CreateMate/Parlato/CreateMate/VOCE.mp4'));
-  assert.ok(!d.has('05 · Archivio/CreateMate/VOCE.mp4'));
+  assert.ok(d.has('05 · Archivio/CreateMate/VOCE.mp4'), 'era già al primo livello: resta, e va nel registro');
+  assert.deepEqual(Object.keys(JSON.parse(d.get(`05 · Archivio/CreateMate/${REGISTRO}`).testo)), ['VOCE.mp4']);
 });
 
 test('lancio da 05 senza girato: errore chiaro', () => {
@@ -158,9 +162,10 @@ test('lancio da 05 con due parlati: quello non usato dal Regista resta dov\'è',
   collegaDaArchivio({ rclone, R: 'gdrive', sorgente: 'P', dir: '01', nome: 'P', isMedia, scrivi });
   const vista = { sorgenti: [{ originale: '/s/NUOVO.mp4', tipo: 'video', parlato: true }, { originale: '/s/B1.mp4', tipo: 'video' }] };
   const e = ordinaArchivio({ rclone, R: 'gdrive', dir: '01', nome: 'P', analisi: vista });
-  assert.deepEqual([e.broll, e.parlato, e.lasciati], [1, 1, 1]);
+  assert.deepEqual([e.broll, e.giaAPosto, e.lasciati], [1, 1, 1]);
   assert.ok(d.has('05 · Archivio/P/VECCHIO.mp4'));
-  assert.ok(d.has('05 · Archivio/P/Parlato/P/NUOVO.mp4'));
+  assert.ok(d.has('05 · Archivio/P/NUOVO.mp4'));
+  assert.deepEqual(Object.keys(JSON.parse(d.get(`05 · Archivio/P/${REGISTRO}`).testo)), ['NUOVO.mp4'], 'VECCHIO non usato: resta da montare');
 });
 
 test('cartella di 05 scritta al volo: nome simile, solo se è una', () => {
@@ -186,8 +191,9 @@ test('lancio da una cartella dentro un\'altra: il prodotto è la cartella intera
   assert.equal(scaricaBrollProdotto({ rclone, R: 'gdrive', nome: 'CM', dest, isMedia, dir: '01' }), 1);
   fs.rmSync(base, { recursive: true, force: true });
   const e = ordinaArchivio({ rclone, R: 'gdrive', dir: '01', nome: 'CM', analisi: { sorgenti: [{ originale: '/s/VOCE.mp4', tipo: 'video', parlato: true }] } });
-  assert.equal(e.parlato, 1);
-  assert.ok(d.has('05 · Archivio/Novembre/CM/Parlato/CM/VOCE.mp4'));
+  assert.equal(e.giaAPosto, 1);
+  assert.ok(d.has('05 · Archivio/Novembre/CM/VOCE.mp4'));
+  assert.ok(d.has(`05 · Archivio/Novembre/CM/${REGISTRO}`));
 });
 
 test('elenco del bot: solo le cartelle di 05 con girato nuovo, dalla più recente', () => {
@@ -206,4 +212,113 @@ test('nomeLibero: aggiunge 2, 3… solo se il nome c\'è già', () => {
   assert.equal(nomeLibero('Fifine AM8', ['Altro']), 'Fifine AM8');
   assert.equal(nomeLibero('Fifine AM8', ['fifine am8']), 'Fifine AM8 2');
   assert.equal(nomeLibero('Fifine AM8', ['Fifine AM8', 'Fifine AM8 2']), 'Fifine AM8 3');
+});
+
+// 📦 Archivio piatto (3/12). Stampa, 2/12: il parlato era finito in Parlato/<video> e il rilancio da 05 diceva
+// «non c'è girato da montare». Ora il parlato sta al primo livello e un registro dice di quale video è.
+test('idVero: dal collegamento di Drive («file\\tcollegamento») resta l\'ID del file', () => {
+  assert.equal(idVero('1AbC\tSc9'), '1AbC');
+  assert.equal(idVero('1AbC'), '1AbC');
+  assert.equal(idVero(undefined), null);
+});
+
+test('archivio piatto: l\'ID di Drive del parlato finisce nel registro', () => {
+  const { d, rclone } = driveFinto({ '01 · Da editare/Stampa/VOCE.mp4': { size: 10, id: 'ID-VOCE' } });
+  archiviaOriginali({ rclone, R: 'gdrive', dir: '01 · Da editare', nome: 'Stampa', analisi, isMedia });
+  assert.deepEqual(JSON.parse(d.get(`05 · Archivio/Stampa/${REGISTRO}`).testo), { 'VOCE.mp4': { video: 'Stampa', id: 'ID-VOCE' } });
+});
+
+test('rilancio da 05 dello stesso video (anche «Stampa 2»): rientra il suo parlato, anche dalla vecchia Parlato/<video>', () => {
+  const { d, rclone } = driveFinto({
+    '05 · Archivio/Stampa/Parlato/Stampa/VECCHIA.mp4': { size: 9 },       // archivio di prima del 3/12
+    '05 · Archivio/Stampa/VOCE.mp4': { size: 10 },                        // archivio piatto, registrato
+    '05 · Archivio/Stampa/ALTRO.mp4': { size: 8 },                        // parlato di un altro video
+    [`05 · Archivio/Stampa/${REGISTRO}`]: { size: 1, testo: JSON.stringify({ 'VOCE.mp4': { video: 'Stampa' }, 'ALTRO.mp4': { video: 'Giornali' } }) },
+  });
+  const scrivi = (dove, testo) => d.set(dove, { size: testo.length, testo });
+  const n = collegaDaArchivio({ rclone, R: 'gdrive', sorgente: 'Stampa', dir: '01', nome: 'Stampa 2', isMedia, scrivi });
+  assert.equal(n, 2);
+  assert.ok(d.has('01/Stampa 2/VOCE.mp4'));
+  assert.ok(d.has('01/Stampa 2/Parlato - Stampa - VECCHIA.mp4'));
+  assert.ok(!d.has('01/Stampa 2/ALTRO.mp4'), 'il parlato di un altro video non si mescola (13/11)');
+});
+
+test('lancio da 05 di un video nuovo: il parlato registrato di altri video resta fuori; se c\'è solo quello, errore chiaro', () => {
+  const { d, rclone } = driveFinto({
+    '05 · Archivio/P/VECCHIO.mp4': { size: 9 },
+    '05 · Archivio/P/NUOVO.mp4': { size: 10 },
+    [`05 · Archivio/P/${REGISTRO}`]: { size: 1, testo: JSON.stringify({ 'VECCHIO.mp4': { video: 'P video 1' } }) },
+  });
+  const scrivi = (dove, testo) => d.set(dove, { size: testo.length, testo });
+  assert.equal(collegaDaArchivio({ rclone, R: 'gdrive', sorgente: 'P', dir: '01', nome: 'P video 2', isMedia, scrivi }), 1);
+  assert.ok(d.has('01/P video 2/NUOVO.mp4') && !d.has('01/P video 2/VECCHIO.mp4'));
+  const solo = driveFinto({ '05 · Archivio/Q/V.mp4': { size: 1 }, [`05 · Archivio/Q/${REGISTRO}`]: { size: 1, testo: JSON.stringify({ 'V.mp4': { video: 'Altro' } }) } });
+  assert.throws(() => collegaDaArchivio({ rclone: solo.rclone, R: 'gdrive', sorgente: 'Q', dir: '01', nome: 'Nuovo', isMedia, scrivi: () => {} }), /parlato di altri video/);
+});
+
+test('elenco del bot: il parlato già montato (registro) non conta come girato da montare', () => {
+  const elenco = [
+    { Path: 'A/VOCE.mp4', Name: 'VOCE.mp4', ModTime: '2026-11-20T10:00:00Z' },
+    { Path: 'B/VOCE.mp4', Name: 'VOCE.mp4', ModTime: '2026-11-23T10:00:00Z' },
+    { Path: `B/${REGISTRO}`, Name: REGISTRO, ModTime: '2026-11-23T10:00:00Z' },
+  ];
+  const montati = giaMontati({ [`B/${REGISTRO}`]: { 'VOCE.mp4': { video: 'B' } } });
+  assert.deepEqual([...montati], ['B/VOCE.mp4']);
+  assert.deepEqual(daMontare(elenco, isMedia, montati), ['A']);
+  assert.deepEqual(daMontare(elenco, isMedia), ['B', 'A']);
+});
+
+test('ID di Drive: dall\'elenco al materiale, alla regia (fonti); i collegamenti danno l\'ID vero', () => {
+  const ids = idPerNome([{ Name: 'VOCE.mp4', ID: 'vero\tcollegamento' }, { Name: 'B1.mp4', ID: 'b1' }, { Name: 'senza.mp4' }]);
+  assert.deepEqual([...ids], [['VOCE.mp4', 'vero'], ['B1.mp4', 'b1']]);
+  const m = { sorgenti: [{ id: 'A', originale: '/lav/VOCE.mp4' }, { id: 'B', originale: '/lav/B1.mp4' }, { id: 'C', originale: '/lav/VECCHIO.mp4', driveId: 'vecchio' }],
+    immagini: [{ id: 'logo', originale: 'logo.png' }] };
+  segnaIdDrive(m, ids);
+  assert.deepEqual(m.sorgenti.map((s) => s.driveId), ['vero', 'b1', 'vecchio'], 'l\'ID del giro di prima resta');
+  assert.equal(m.immagini[0].driveId, undefined);
+  assert.deepEqual(fontiRegia(m), { A: { file: 'VOCE.mp4', driveId: 'vero' }, B: { file: 'B1.mp4', driveId: 'b1' }, C: { file: 'VECCHIO.mp4', driveId: 'vecchio' } });
+});
+
+test('rifai (98): i file mancanti tornano per ID di Drive, se no da 05 (anche vecchia Parlato/), gli altri non si toccano', () => {
+  const { rclone } = driveFinto({
+    '05 · Archivio/P/Spostato altrove.mp4': { size: 7, id: 'idA' },
+    '05 · Archivio/P/Parlato/P video/VOCE2.mp4': { size: 4 },
+    '05 · Archivio/P/B-roll/B9.mp4': { size: 3 },
+  });
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'recupero-'));
+  fs.writeFileSync(path.join(dest, 'GIA.mp4'), 'x');
+  const materiale = { sorgenti: [
+    { originale: '/s/VOCE.mp4', driveId: 'idA', byte: 7 }, // rinominato su Drive: per ID
+    { originale: '/s/VOCE2.mp4', driveId: 'cancellato', byte: 4 }, // ID morto: per nome nella vecchia Parlato/
+    { originale: `/s/${PREFISSO_BROLL}B9.mp4`, byte: 3 }, // senza ID, col prefisso dei B-roll del prodotto: per nome
+    { originale: '/s/GIA.mp4', driveId: 'idX' }, // c'è già
+    { originale: '/s/PERSO.mp4', byte: 1 }, // da nessuna parte
+  ], immagini: [{ originale: 'Assets/Loghi/x.png', libreria: true }] };
+  const righe = [];
+  const e = recuperaMancanti({ rclone, R: 'gdrive', materiale, dest, prodotto: 'P', log: (x) => righe.push(x) });
+  assert.deepEqual(e, { mancanti: 4, perId: 1, perNome: 2 });
+  assert.equal(fs.statSync(path.join(dest, `${PREFISSO_BROLL}B9.mp4`)).size, 3);
+  assert.equal(fs.statSync(path.join(dest, 'VOCE.mp4')).size, 7);
+  assert.equal(fs.statSync(path.join(dest, 'VOCE2.mp4')).size, 4);
+  assert.ok(!fs.existsSync(path.join(dest, 'PERSO.mp4')));
+  assert.ok(righe.every((r) => !/VOCE|P video/.test(r)), 'nel log solo numeri (repo pubblico)');
+  fs.rmSync(dest, { recursive: true, force: true });
+});
+
+test('manda il resto a video fatto: file nel prodotto piatto, mai sopra un omonimo, registrati al video', () => {
+  const { d, rclone } = driveFinto({
+    '05 · Archivio/P/VOCE.mp4': { size: 5, id: 'vecchio' },
+    [`05 · Archivio/P/${REGISTRO}`]: { size: 2, testo: JSON.stringify({ 'VOCE.mp4': { video: 'Altro' } }) },
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'resto-'));
+  for (const f of ['VOCE.mp4', 'NUOVO.mp4']) fs.writeFileSync(path.join(dir, f), 'abc');
+  const { usati, registro } = aggiungiAlParlato({ rclone, R: 'gdrive', prodotto: 'P', video: 'P video', dir, file: ['VOCE.mp4', 'NUOVO.mp4'] });
+  assert.deepEqual(usati, ['VOCE 2.mp4', 'NUOVO.mp4']);
+  assert.equal(registro, true);
+  assert.equal(d.get('05 · Archivio/P/VOCE.mp4').size, 5, 'l\'omonimo non si sovrascrive');
+  const reg = JSON.parse(d.get(`05 · Archivio/P/${REGISTRO}`).testo);
+  assert.equal(reg['VOCE.mp4'].video, 'Altro');
+  assert.equal(reg['VOCE 2.mp4'].video, 'P video');
+  assert.equal(reg['NUOVO.mp4'].video, 'P video');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

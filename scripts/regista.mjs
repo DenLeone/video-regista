@@ -27,7 +27,7 @@ import { clipDelTratto, dividi, fotogrammiClip, sceltePerCopertina } from './pez
 import path from 'node:path';
 import { audioMuto, frasi, inviluppo, sincronizza, sogliaVoce } from './audio.mjs';
 import { DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
-import { archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, ordinaArchivio, prodottoEsistente, scaricaBrollProdotto } from './archivio.mjs';
+import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
 import { HDR, curvaChiara, curvaEsposizione, filtroTecnico, misuraPezzo, perFiltro, probe, riconosciLog } from './colore.mjs';
@@ -324,6 +324,16 @@ export const daAccorciare = (totale, durata) => Boolean(durata && totale > durat
 export const minimoDiscorso = (totale, durata) => (daAccorciare(totale, durata) ? Math.min(0.7 * totale, 0.75 * durata[0]) : 0.7 * totale);
 let DISCORSO = false;     // modalità discorso del giro in corso
 let analisiCorrente = null; // il materiale del giro in corso (per il prompt)
+// regia.json porta con sé le fonti (id della sorgente → file e ID di Drive): chi legge solo la regia ritrova il girato
+function conFonti() {
+  const p = path.join(WORK, 'regia.json');
+  try {
+    const fonti = fontiRegia(analisiCorrente);
+    if (!Object.keys(fonti).length || !fs.existsSync(p)) return;
+    fs.writeFileSync(p, JSON.stringify({ ...JSON.parse(fs.readFileSync(p, 'utf8')), fonti }, null, 1));
+  } catch { /* regia illeggibile: resta com'è */ }
+}
+const ID_DRIVE = new Map(); // nome del file scaricato → ID vero su Drive (3/12: rifai e varianti ritrovano il girato anche se spostato)
 let discorso = null;      // { sequenza, tolte, durata } della modalità discorso (per il prompt)
 function preparaDiscorso(analisi) {
   const d = sequenzaDiscorso(analisi, { tutte: SENZA_TAGLI });
@@ -884,7 +894,7 @@ async function tagliaSegmenti(piano, analisi, solo = null) {
     const args = !mia ? null : comandiTaglio(s, start, dur / lento + anticipo, path.join(MEDIA, seg), !c.audio && !c.muto && s.haAudio, false, zoom, lento, piano.fps || 30, c.rampa || null);
     lavori.push(async () => {
       if (args) await eseguiUno('ffmpeg', args);
-      Object.assign(c, { file: seg, start: anticipo, end: +(anticipo + dur).toFixed(3), sorgente: s.id, daSorgente: start + anticipo, ...(anticipo ? { anticipo } : {}) });
+      Object.assign(c, { file: seg, start: anticipo, end: +(anticipo + dur).toFixed(3), sorgente: s.id, daSorgente: start + anticipo, ...(s.driveId ? { driveId: s.driveId } : {}), ...(anticipo ? { anticipo } : {}) });
       if (zoom > 1) c.punch = false;
       delete c.lento; // il pezzo è già al rallentatore
     });
@@ -3045,12 +3055,12 @@ async function analizzaEsempi() {
 // 👥 dest = 05 · Archivio quando il girato va alla Squadra (azione «squadra»): da lì il 🧭 Capo squadra del bot Squadra
 async function archiviaDaR2(squadra = false) {
   const nome = String(process.env.CARTELLA || '').trim();
-  // 📦 «Manda il resto» a video già fatto (23/11): niente file veri in 01, vanno nel parlato del video in 05 e in 02
-  // c'è un collegamento (Rifai li vede). Prima del montaggio restano in 01: a fine montaggio li archivia lui.
+  // 📦 «Manda il resto» a video già fatto (23/11): niente file veri in 01, vanno in 05 · Archivio/<Prodotto> (piatto, registrati
+  // al video in _archivio.json, 3/12) e in 02 c'è un collegamento (Rifai li vede). Prima del montaggio restano in 01: a fine montaggio li archivia lui.
   let giaFatto = false;
   if (!squadra && nome) try { giaFatto = JSON.parse(rclone('lsjson', remote(OUT_DIR), '--dirs-only')).some((d) => d.Name === nome); } catch { /* 02 non letto: come prima */ }
   const prodotto = giaFatto ? (prodottoEsistente(rclone, REMOTE, nome) || nome.split(' · ')[0].trim()) : null;
-  const qui = squadra ? `${DIR_ARCHIVIO}/${nome}` : giaFatto ? cartellaParlato(prodotto, nome) : `${IN_DIR}/${nome}`;
+  const qui = squadra ? `${DIR_ARCHIVIO}/${nome}` : giaFatto ? `${DIR_ARCHIVIO}/${prodotto}` : `${IN_DIR}/${nome}`;
   if (!nome) throw new Error('archivio: manca il nome della cartella');
   if (!DA_R2) throw new Error('archivio: manca il caricamento R2');
   fs.rmSync(SCARICO, { recursive: true, force: true });
@@ -3059,19 +3069,20 @@ async function archiviaDaR2(squadra = false) {
   scaricaDaR2(R2_ID, SCARICO);
   const n = fs.readdirSync(SCARICO).filter((f) => f !== 'manifest.json');
   if (!n.length) throw new Error('su R2 non ci sono file');
-  rclone(...comandiCopiaDrive(SCARICO, remote(qui)));
   if (giaFatto) {
+    const media = n.filter((x) => VIDEO_EXT.concat(IMAGE_EXT, AUDIO_EXT).includes(path.extname(x).toLowerCase()));
+    const { usati, registro } = aggiungiAlParlato({ rclone, R: REMOTE, prodotto, video: nome, dir: SCARICO, file: media });
     let fatti = 0;
-    for (const f of n.filter((x) => VIDEO_EXT.concat(IMAGE_EXT, AUDIO_EXT).includes(path.extname(x).toLowerCase()))) try { rclone('backend', 'shortcut', `${REMOTE}:`, `${qui}/${f}`, `${OUT_DIR}/${nome}/${f}`); fatti++; } catch { /* il file è comunque in 05 */ }
-    log(`archivio: ${n.length} file nel parlato del video in 05, ${fatti} collegamenti in 02`);
-  }
+    for (const f of usati) try { rclone('backend', 'shortcut', `${REMOTE}:`, `${qui}/${f}`, `${OUT_DIR}/${nome}/${f}`); fatti++; } catch { /* il file è comunque in 05 */ }
+    log(`archivio: ${usati.length} file nel prodotto in 05, ${fatti} collegamenti in 02${registro ? '' : ', registro non salvato'}`);
+  } else rclone(...comandiCopiaDrive(SCARICO, remote(qui)));
   cancellaR2(R2_ID);
   if (squadra) return notifica('👥 alla Squadra', nome, `${n.length} file in ${qui}. Tra un minuto il bot Squadra ti chiede lo stile e fa partire la catena.`, { ok: true });
   await notifica('📥 originali su Drive', nome, `${n.length} file in ${qui}${giaFatto ? ` (collegati in ${OUT_DIR}/${nome})` : ''}. Il montaggio già partito non li vede: per usarli, 🔁 Rifai da zero.`, { ok: true });
 }
 
 // 🧹 Riordino del vecchio (23/11, archivio unico; azione «riordina»). In 02 i file veri del girato vanno in
-// 05 · Archivio/<prodotto> (B-roll o Parlato/<video>, secondo l'analisi salvata del montaggio) e al loro posto resta un
+// 05 · Archivio/<prodotto> (B-roll/ o al primo livello registrato al video, secondo l'analisi salvata del montaggio) e al loro posto resta un
 // collegamento (Rifai funziona ancora). Le cartelle rimaste in 01 con file veri, ferme da più di un giorno, passano
 // intere in 05 (girato da montare; se il nome c'è già, in una sottocartella). «prova» nel brief: dice solo cosa farebbe.
 // Nei log solo conteggi; i nomi vanno solo al bot.
@@ -3385,24 +3396,36 @@ async function main() {
           if (in97.length) { dirMedia = IN_DIR; media = in97; log(`originali in ${IN_DIR}/${nome}`); }
         } catch { /* non c'è nemmeno in 97 */ }
       }
-      // 📦 collegamenti mancanti in 02: il parlato è in 05 · Archivio/<Prodotto>/Parlato/<video> (i B-roll arrivano sotto)
+      // 📦 collegamenti mancanti in 02: il parlato è in 05 · Archivio/<Prodotto> (registrato a questo video in _archivio.json),
+      // o nella vecchia Parlato/<video> (i B-roll arrivano sotto)
+      let soloQuesti = null;
       if (SRC_DIR === OUT_DIR && !media.length) {
         const prodotto = prodottoEsistente(rclone, REMOTE, nome);
         const inArchivio = prodotto && cartellaParlato(prodotto, nome);
         try {
           const in05 = inArchivio ? JSON.parse(rclone('lsjson', remote(inArchivio), '--files-only')).filter(isMedia) : [];
           if (in05.length) { cartellaMedia = inArchivio; media = in05; log('originali in 05 · Archivio'); }
-        } catch { /* non c'è nemmeno in 05 */ }
+        } catch { /* non c'è la vecchia Parlato/<video> */ }
+        if (prodotto && !media.length) {
+          try {
+            const reg = leggiRegistro(rclone, REMOTE, prodotto);
+            const piatti = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO, prodotto), '--files-only')).filter((f) => isMedia(f) && reg[f.Path]?.video && stessoVideo(reg[f.Path].video, nome));
+            if (piatti.length) { cartellaMedia = `${DIR_ARCHIVIO}/${prodotto}`; media = piatti; soloQuesti = piatti.map((f) => f.Name); log(`originali in 05 · Archivio: ${piatti.length}`); }
+          } catch { /* non c'è nemmeno in 05 */ }
+        }
       }
+      for (const [k, v] of idPerNome(media)) ID_DRIVE.set(k, v);
       const peso = media.reduce((t, f) => t + (f.Size || 0), 0);
       await fase(nome, `${CORREZIONE ? '✏️ Correzione · ' : ''}📥 Scarico ${media.length} file (${mb(peso)})`, 'scarico');
       // solo il materiale: niente sottocartelle (_regista), niente video finali/note/segnali
-      rclone('copy', cartellaMedia ? remote(cartellaMedia) : remote(dirMedia, nome), SCARICO, '--max-depth', '1', '--transfers', '8', '--multi-thread-streams', '8',
+      const elencoSoli = soloQuesti && path.join(WORK, '.da-05.txt');
+      if (elencoSoli) fs.writeFileSync(elencoSoli, soloQuesti.join('\n') + '\n');
+      rclone('copy', cartellaMedia ? remote(cartellaMedia) : remote(dirMedia, nome), SCARICO, '--max-depth', '1', '--transfers', '8', '--multi-thread-streams', '8', ...(elencoSoli ? ['--files-from-raw', elencoSoli] : []),
         '--exclude', '*.XML', '--exclude', '*.xml', '--exclude', '*FINALE*', '--exclude', '* - GANCIO *', '--exclude', '* - PROVA *', '--exclude', '* - documentario*', '--exclude', '* - COPERTINA*', '--exclude', '_VAI_*', '--exclude', '*.txt');
     }
     try { rclone('copy', remote(SRC_DIR, nome), SCARICO, '--max-depth', '1', '--include', 'brief.txt'); } catch { /* cartella nuova */ }
     // 📦 i B-roll del prodotto già in 05 · Archivio/<Prodotto>/B-roll (anche dei video vecchi): l'AI sceglie quali usare
-    scaricaBrollProdotto({ rclone, R: REMOTE, nome, dest: SCARICO, isMedia, dir: SRC_DIR, log });
+    scaricaBrollProdotto({ rclone, R: REMOTE, nome, dest: SCARICO, isMedia, dir: SRC_DIR, ids: ID_DRIVE, log });
 
     // macchina dei pezzi partita insieme alla prima: il girato è scaricato, ora si aspetta la regia
     if (PEZZO && ATTENDI) {
@@ -3435,6 +3458,10 @@ async function main() {
         };
         const ufficiale = leggiCache('materiale.json');
         const anticipato = leggiCache('materiale-anticipato.json');
+        // 🔗 rifai/varianti/solo render: un file del giro di prima che non è arrivato si riprende per ID di Drive o da 05
+        if (SRC_DIR === OUT_DIR && !prova && (ufficiale || anticipato)) {
+          recuperaMancanti({ rclone, R: REMOTE, materiale: ufficiale || anticipato, dest: SCARICO, prodotto: prodottoEsistente(rclone, REMOTE, nome), log });
+        }
         const bytePerId = new Map();
         for (const f of fs.readdirSync(SCARICO)) {
           const p = path.join(SCARICO, f);
@@ -3480,6 +3507,7 @@ async function main() {
     loghiDallaLibreria(analisi);
     analisiCorrente = analisi;
     analisi.foglioImmagini = foglioImmagini;
+    segnaIdDrive(analisi, ID_DRIVE);
     fs.writeFileSync(path.join(WORK, 'materiale.json'), JSON.stringify(analisi, null, 1));
     const testoMateriale = materialePerAI(analisi);
     fs.writeFileSync(path.join(WORK, 'materiale.md'), testoMateriale);
@@ -3616,6 +3644,7 @@ async function main() {
       // (su Drive due cartelle con lo stesso nome) e le macchine dei pezzi leggevano quella senza regia.json
       // («regia salvata non trovata», 6 pezzi su 6 falliti e render su una macchina sola: Ajazz AJ159 V2, 12/11)
       try { rclone('mkdir', remote(SRC_DIR, nome, CACHE)); } catch (e) { log('cartella della regia non creata in anticipo', String(e.message).split('\n')[0]); }
+      conFonti();
       const salva = Promise.all(['regia.json', 'materiale.json'].filter((f) => fs.existsSync(path.join(WORK, f)))
         .map((f) => inSottofondo('rclone', ['copyto', path.join(WORK, f), remote(SRC_DIR, nome, CACHE, f)])))
         .then(() => true, (e) => { log('regia non salvata in anticipo', String(e.message).split('\n')[0]); return false; });
@@ -3832,6 +3861,7 @@ async function main() {
       } catch (e) { log('progetto DaVinci non scritto', e.message); return null; }
     })();
     const noteP = (async () => {
+      conFonti();
       const copie = [
         ...(davinci ? [inSottofondo('rclone', ['copyto', davinci, remote(DEST, nome, path.basename(davinci))])] : []),
         inSottofondo('rclone', ['copyto', path.join(WORK, 'NOTE.txt'), remote(DEST, nome, 'NOTE.txt')]),
@@ -3859,10 +3889,10 @@ async function main() {
       // «move» (non «moveto»: non accetta --delete-empty-src-dirs, e il 10/11 il giro di Insta Mic Pro è
       // finito in errore a video già fatto). Se lo spostamento non riesce il video resta in 01 ma è pronto:
       // non è un motivo per dire "non montato".
-      // 📦 prima i file veri in 05 · Archivio/<Prodotto> (B-roll o Parlato/<video>), al loro posto un collegamento:
+      // 📦 prima i file veri in 05 · Archivio/<Prodotto> (B-roll/ o al primo livello, registrato al video in _archivio.json), al loro posto un collegamento:
       // in 02 arriva solo il risultato più i collegamenti (per Rifai). Le cartelle della Squadra hanno già solo collegamenti.
       try { archiviaOriginali({ rclone, R: REMOTE, dir: IN_DIR, nome, analisi, isMedia, log }); } catch { log('archivio: originali non spostati, restano con il video'); }
-      // 🚀 lancio da 05: i file sono già in 05, si ordinano in B-roll o Parlato/<video> del prodotto
+      // 🚀 lancio da 05: i file sono già in 05, si ordinano in B-roll/ o al primo livello del prodotto
       try { ordinaArchivio({ rclone, R: REMOTE, dir: IN_DIR, nome, analisi, log }); } catch { log('archivio: girato di 05 non ordinato'); }
       try {
         rclone('move', remote(IN_DIR, nome), remote(OUT_DIR, nome), '--delete-empty-src-dirs');

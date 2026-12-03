@@ -1,11 +1,15 @@
 // 05 · Archivio, casa unica del girato (Denis, 23/11). Un file vero (video, foto, audio) sta solo qui:
 //   05 · Archivio/<Prodotto>/B-roll              i B-roll, riusati da ogni video nuovo dello stesso prodotto
-//   05 · Archivio/<Prodotto>/Parlato/<video>     la voce di ogni video
+//   05 · Archivio/<Prodotto>/                    la voce di ogni video, al primo livello (piatto dal 3/12)
+//   05 · Archivio/<Prodotto>/_archivio.json      registro: file → video che l'ha montato e ID di Drive
+// Fino al 3/12 la voce andava in <Prodotto>/Parlato/<video>: a 3 livelli si perdeva (Stampa, 2/12: il rilancio da 05
+// diceva «non c'è girato da montare»). Le vecchie cartelle Parlato/<video> restano dove sono e si leggono ancora.
 // In 01 e 02 restano solo collegamenti di Drive (zero spazio; rclone li legge come file veri, quindi
 // «Rifai» continua a funzionare). Niente si cancella: i file si spostano e basta.
 // Il nome del prodotto è quello della cartella del video (Denis, 23/11).
 // Repo pubblico: nei log solo conteggi, mai nomi di file o di prodotti.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const DIR_ARCHIVIO = process.env.DIR_ARCHIVIO || '05 · Archivio';
@@ -15,6 +19,31 @@ export const PARLATO = 'Parlato';
 export const DOPPIONI = '_doppioni';
 // prefisso dei B-roll presi dall'archivio sul runner: id diversi da quelli dei file del video
 export const PREFISSO_BROLL = 'BR_';
+// registro del prodotto (3/12): { "<file relativo al prodotto>": { video, id } }. Chi lancia da 05 salta il parlato
+// degli altri video (13/11: due video dello stesso prodotto mescolati); Ispettore, Riordino ed elenco del bot pure
+export const REGISTRO = '_archivio.json';
+// ID vero di un file di Drive: rclone scrive i collegamenti come «<ID del file>\t<ID del collegamento>»
+export const idVero = (id) => (id ? String(id).split('\t')[0] : null);
+// «Stampa 2» (nome libero del rilancio, nomeLibero) è lo stesso video di «Stampa»; «X5 Video 01» e «X5 Video 03» no
+const chiaveVideo = (x) => pulisci(x).toLowerCase();
+export const stessoVideo = (registrato, nome) => chiaveVideo(registrato) === chiaveVideo(nome) || chiaveVideo(registrato) === chiaveVideo(nome).replace(/\s+[2-9]$/, '');
+export function leggiRegistro(rclone, R, prodotto) {
+  try { return JSON.parse(rclone('cat', `${R}:${DIR_ARCHIVIO}/${prodotto}/${REGISTRO}`)) || {}; } catch { return {}; }
+}
+function scriviRegistro(rclone, R, prodotto, reg) {
+  const tmp = path.join(os.tmpdir(), `registro-${process.pid}-${Date.now()}.json`);
+  try { fs.writeFileSync(tmp, JSON.stringify(reg, null, 1)); rclone('copyto', tmp, `${R}:${DIR_ARCHIVIO}/${prodotto}/${REGISTRO}`); return true; }
+  catch { return false; } finally { fs.rmSync(tmp, { force: true }); }
+}
+// i percorsi (dentro 05) dei file già montati, dai registri trovati in un elenco lsjson -R di 05: { "<Prodotto>/_archivio.json": {...} }
+export function giaMontati(registri) {
+  const fuori = new Set();
+  for (const [dove, reg] of Object.entries(registri || {})) {
+    const base = dove.split('/').slice(0, -1).join('/');
+    for (const [k, v] of Object.entries(reg || {})) if (v?.video) fuori.add(base ? `${base}/${k}` : k);
+  }
+  return fuori;
+}
 
 export const pulisci = (s) => String(s).replace(/[\/\\:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim();
 
@@ -32,7 +61,7 @@ export function prodottoEsistente(rclone, R, nome) {
   return candidatiProdotto(nome).find((c) => cartelle.has(c)) || null;
 }
 
-// la cartella del parlato di un video (la stessa per archiviare e per ritrovarlo in «Rifai»)
+// la VECCHIA cartella del parlato di un video (fino al 3/12): si legge ancora per ritrovarlo in «Rifai»
 export const cartellaParlato = (prodotto, nome) => `${DIR_ARCHIVIO}/${prodotto}/${PARLATO}/${pulisci(nome)}`;
 
 // B-roll o parlato, dal giudizio del Regista. Nel dubbio parlato: un parlato tra i B-roll finirebbe nei video futuri
@@ -53,20 +82,28 @@ const nomi = (rclone, dove) => {
   try { return new Map(JSON.parse(rclone('lsjson', dove, '--files-only')).map((f) => [f.Name, f.Size])); } catch { return new Map(); }
 };
 
-// Sposta un file nell'archivio del prodotto (B-roll o Parlato/<video>), senza sovrascrivere niente:
+// Sposta un file nell'archivio del prodotto (B-roll, o il parlato al primo livello), senza sovrascrivere niente:
 // stesso nome e stesso peso = doppione, messo da parte; stesso nome e peso diverso = «2 - nome».
+// Il parlato entra nel registro del prodotto col nome del video e l'ID di Drive (fine() lo salva).
 function archiviatore({ rclone, R, prodotto, nome, analisi }) {
   const tipo = tipiFile(analisi);
-  const cartelle = { [BROLL]: `${DIR_ARCHIVIO}/${prodotto}/${BROLL}`, [PARLATO]: cartellaParlato(prodotto, nome) };
+  const cartelle = { [BROLL]: `${DIR_ARCHIVIO}/${prodotto}/${BROLL}`, [PARLATO]: `${DIR_ARCHIVIO}/${prodotto}` };
+  const reg = leggiRegistro(rclone, R, prodotto);
+  let cambiato = false;
+  const registra = (dove, id) => {
+    const k = dove.slice(cartelle[PARLATO].length + 1);
+    reg[k] = { video: pulisci(nome), ...(idVero(id) ? { id: idVero(id) } : {}) };
+    cambiato = true;
+  };
   const gia = { [BROLL]: nomi(rclone, `${R}:${cartelle[BROLL]}`), [PARLATO]: nomi(rclone, `${R}:${cartelle[PARLATO]}`) };
   const esito = { broll: 0, parlato: 0, doppioni: 0, senzaCollegamento: 0, falliti: 0, giaAPosto: 0, lasciati: 0 };
   // da = percorso del file su Drive; chi = nome con cui il Regista l'ha visto; size = peso
   // ignoti = PARLATO (file veri da togliere da 01) oppure null (girato di 05 non usato: resta dov'è)
-  const sposta = (da, chi, size, ignoti = PARLATO) => {
+  const sposta = (da, chi, size, ignoti = PARLATO, id = null) => {
     const t = tipo(chi) || ignoti;
     if (!t) { esito.lasciati++; return null; }
     const nomeFile = da.split('/').pop();
-    if (da.startsWith(`${cartelle[t]}/`)) { esito.giaAPosto++; return null; }
+    if (da.split('/').slice(0, -1).join('/') === cartelle[t]) { esito.giaAPosto++; if (t === PARLATO) registra(da, id); return null; }
     let dest = cartelle[t];
     let nuovo = nomeFile;
     const doppio = gia[t].has(nomeFile) && gia[t].get(nomeFile) === size;
@@ -75,9 +112,11 @@ function archiviatore({ rclone, R, prodotto, nome, analisi }) {
     try { rclone('moveto', `${R}:${da}`, `${R}:${dest}/${nuovo}`); } catch { esito.falliti++; return null; }
     if (!doppio) gia[t].set(nuovo, size);
     esito[doppio ? 'doppioni' : t === BROLL ? 'broll' : 'parlato']++;
+    if (t === PARLATO && !doppio) registra(`${dest}/${nuovo}`, id);
     return `${dest}/${nuovo}`;
   };
-  return { sposta, esito };
+  const fine = () => { if (cambiato && !scriviRegistro(rclone, R, prodotto, reg)) esito.registroNonSalvato = true; };
+  return { sposta, esito, fine };
 }
 const riassunto = (e) => `archivio: ${e.broll} B-roll e ${e.parlato} parlato in 05${e.giaAPosto ? `, ${e.giaAPosto} già a posto` : ''}${e.lasciati ? `, ${e.lasciati} non usati lasciati dov'erano` : ''}${e.doppioni ? `, ${e.doppioni} doppioni messi da parte` : ''}${e.senzaCollegamento ? `, ${e.senzaCollegamento} senza collegamento` : ''}${e.falliti ? `, ${e.falliti} NON spostati` : ''}`;
 
@@ -90,18 +129,20 @@ export function archiviaOriginali({ rclone, R, dir, nome, analisi, isMedia, log 
   if (!veri.length) return { broll: 0, parlato: 0, doppioni: 0, senzaCollegamento: 0, falliti: 0, giaAPosto: 0 };
   // prodotto nuovo: il nome senza « · Video 03» (il numero finale resta: «iPhone 17» non è «iPhone»)
   const prodotto = prodottoEsistente(rclone, R, nome) || pulisci(nome).split(' · ')[0].trim();
-  const { sposta, esito } = archiviatore({ rclone, R, prodotto, nome, analisi });
+  const { sposta, esito, fine } = archiviatore({ rclone, R, prodotto, nome, analisi });
   for (const f of veri) {
-    const dove = sposta(`${qui}/${f.Name}`, f.Name, f.Size);
+    const dove = sposta(`${qui}/${f.Name}`, f.Name, f.Size, PARLATO, f.ID);
     if (!dove) continue;
     try { rclone('backend', 'shortcut', `${R}:`, dove, `${qui}/${f.Name}`); } catch { esito.senzaCollegamento++; }
   }
+  fine();
   log(riassunto(esito));
   return esito;
 }
 
 // 🚀 Lancio da 05 (23/11): in <dir>/<nome> un collegamento per ogni file del girato di 05 · Archivio/<sorgente>.
-// Si saltano B-roll/ (arrivano da soli, tutti), Parlato/ (sono di altri video) e le cartelle «_».
+// Si saltano B-roll/ (arrivano da soli, tutti), le cartelle «_» e il parlato degli ALTRI video (registro, o le vecchie
+// Parlato/<video>). Il parlato dello STESSO video entra (rilancio: Stampa, 2/12), anche col nome libero «<video> 2».
 // I file nelle sottocartelle prendono davanti il nome della sottocartella (niente nomi uguali).
 // La mappa collegamento → file va in <dir>/<nome>/_regista/archivio.json: a fine montaggio serve per ordinarli.
 export const MAPPA = '_regista/archivio.json';
@@ -109,8 +150,16 @@ export function collegaDaArchivio({ rclone, R, sorgente, dir, nome, isMedia, scr
   const base = `${DIR_ARCHIVIO}/${sorgente}`;
   let tutti;
   try { tutti = JSON.parse(rclone('lsjson', `${R}:${base}`, '-R', '--files-only')); } catch { throw new Error('non riesco a leggere la cartella di 05'); }
-  const file = tutti.filter((f) => isMedia(f) && !f.Path.split('/').slice(0, -1).some((x) => x.startsWith('_') || x === BROLL || x === PARLATO));
-  if (!file.length) throw new Error('nella cartella di 05 non c\'è girato da montare (fuori da B-roll e Parlato)');
+  const reg = leggiRegistro(rclone, R, sorgente);
+  const usabile = (f) => {
+    const dirs = f.Path.split('/').slice(0, -1);
+    if (dirs.some((x) => x.startsWith('_') || x === BROLL)) return false;
+    if (dirs[0] === PARLATO) return Boolean(dirs[1]) && stessoVideo(dirs[1], nome); // vecchio archivio
+    if (dirs.includes(PARLATO)) return false;
+    return !reg[f.Path]?.video || stessoVideo(reg[f.Path].video, nome);
+  };
+  const file = tutti.filter((f) => isMedia(f) && usabile(f));
+  if (!file.length) throw new Error('nella cartella di 05 non c\'è girato da montare (fuori da B-roll e dal parlato di altri video)');
   const mappa = [];
   const usati = new Set();
   // giro interrotto a metà: i collegamenti già fatti non si rifanno (Drive accetta due file con lo stesso nome)
@@ -119,35 +168,37 @@ export function collegaDaArchivio({ rclone, R, sorgente, dir, nome, isMedia, scr
     let chi = f.Path.split('/').map(pulisci).join(' - ');
     for (let k = 2; usati.has(chi.toLowerCase()); k++) chi = `${k} - ${f.Name}`;
     usati.add(chi.toLowerCase());
-    if (fatti.has(chi)) { mappa.push({ chi, file: `${base}/${f.Path}`, size: f.Size }); continue; }
+    const id = idVero(f.ID);
+    if (fatti.has(chi)) { mappa.push({ chi, file: `${base}/${f.Path}`, size: f.Size, ...(id ? { id } : {}) }); continue; }
     try { rclone('backend', 'shortcut', `${R}:`, `${base}/${f.Path}`, `${dir}/${nome}/${chi}`); }
     catch { throw new Error(`Drive non mi lascia creare i collegamenti in 01 (fatti ${mappa.length} su ${file.length})`); }
-    mappa.push({ chi, file: `${base}/${f.Path}`, size: f.Size });
+    mappa.push({ chi, file: `${base}/${f.Path}`, size: f.Size, ...(id ? { id } : {}) });
   }
   scrivi(`${dir}/${nome}/${MAPPA}`, JSON.stringify({ sorgente, prodotto: sorgente, file: mappa }, null, 1));
   log(`lancio da 05: ${mappa.length} collegamenti`);
   return mappa.length;
 }
 
-// Fine montaggio di un lancio da 05: i file veri (già in 05) si ordinano in B-roll o Parlato/<video> del prodotto.
+// Fine montaggio di un lancio da 05: i file veri (già in 05) si ordinano in B-roll o nel parlato (primo livello) del prodotto.
 // I collegamenti seguono il file, non il percorso: continuano a funzionare.
 export function ordinaArchivio({ rclone, R, dir, nome, analisi, log = () => {} }) {
   let m;
   try { m = JSON.parse(rclone('cat', `${R}:${dir}/${nome}/${MAPPA}`)); } catch { return null; }
   if (!m?.file?.length || !m.prodotto) return null;
-  const { sposta, esito } = archiviatore({ rclone, R, prodotto: m.prodotto, nome, analisi });
-  for (const f of m.file) sposta(f.file, f.chi, f.size, null);
+  const { sposta, esito, fine } = archiviatore({ rclone, R, prodotto: m.prodotto, nome, analisi });
+  for (const f of m.file) sposta(f.file, f.chi, f.size, null, f.id);
+  fine();
   log(riassunto(esito));
   return esito;
 }
 
-// Cartelle di 05 con girato ancora da montare (file fuori da B-roll/, Parlato/ e dalle cartelle «_»), dalla più
-// recente: per i tasti del bot, accanto a quelle di 01. elenco = rclone lsjson -R --files-only di 05.
-export function daMontare(elenco, isMedia) {
+// Cartelle di 05 con girato ancora da montare (file fuori da B-roll/, Parlato/, dalle cartelle «_» e non registrati
+// come già montati), dalla più recente: per i tasti del bot, accanto a quelle di 01. elenco = lsjson -R --files-only di 05.
+export function daMontare(elenco, isMedia, montati = new Set()) {
   const ultimo = new Map();
   for (const f of elenco) {
     const parti = String(f.Path).split('/');
-    if (parti.length < 2 || !isMedia(f)) continue;
+    if (parti.length < 2 || !isMedia(f) || montati.has(f.Path)) continue;
     if (parti.slice(0, -1).some((x) => x.startsWith('_') || x === BROLL || x === PARLATO)) continue;
     const t = Date.parse(f.ModTime || '') || 0;
     if (!ultimo.has(parti[0]) || ultimo.get(parti[0]) < t) ultimo.set(parti[0], t);
@@ -189,7 +240,7 @@ export function cartellaSimile(cercata, cartelle) {
 // Prima del montaggio: tutti i B-roll del prodotto (anche dei video vecchi) entrano nel materiale; l'AI sceglie.
 // Si saltano quelli che ci sono già (stesso nome nella cartella del video).
 // prodotto: dalla mappa del lancio da 05 (<dir>/<nome>/_regista/archivio.json), se c'è; se no dal nome del video
-export function scaricaBrollProdotto({ rclone, R, nome, dest, isMedia, dir, log = () => {} }) {
+export function scaricaBrollProdotto({ rclone, R, nome, dest, isMedia, dir, ids = null, log = () => {} }) {
   let prodotto = null;
   if (dir) try { prodotto = JSON.parse(rclone('cat', `${R}:${dir}/${nome}/${MAPPA}`)).prodotto || null; } catch { /* non lanciato da 05 */ }
   prodotto ||= prodottoEsistente(rclone, R, nome);
@@ -208,6 +259,7 @@ export function scaricaBrollProdotto({ rclone, R, nome, dest, isMedia, dir, log 
     rclone('copy', dove, tmp, '--files-from-raw', elenco, '--max-depth', '1', '--transfers', '8', '--multi-thread-streams', '8');
     let n = 0;
     for (const f of fs.readdirSync(tmp)) { fs.renameSync(path.join(tmp, f), path.join(dest, PREFISSO_BROLL + f)); n++; }
+    for (const f of da) if (ids && f.ID) ids.set(PREFISSO_BROLL + f.Name, idVero(f.ID));
     log(`B-roll dall'archivio del prodotto: ${n}`);
     return n;
   } catch {
@@ -227,7 +279,11 @@ if (process.argv[2] === 'da-montare' && process.argv[1] && path.resolve(process.
   const isMedia = (f) => VIDEO_EXT.concat(IMAGE_EXT, AUDIO_EXT).includes(path.extname(f.Name).toLowerCase());
   try {
     const elenco = JSON.parse(String(execFileSync('rclone', ['lsjson', `${R}:${DIR_ARCHIVIO}`, '-R', '--files-only', '--max-depth', '4'], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 })));
-    for (const n of daMontare(elenco, isMedia)) console.log(n);
+    const registri = {};
+    for (const f of elenco.filter((x) => x.Name === REGISTRO)) {
+      try { registri[f.Path] = JSON.parse(String(execFileSync('rclone', ['cat', `${R}:${DIR_ARCHIVIO}/${f.Path}`], { stdio: ['ignore', 'pipe', 'ignore'] }))); } catch { /* registro illeggibile: come senza */ }
+    }
+    for (const n of daMontare(elenco, isMedia, giaMontati(registri))) console.log(n);
   } catch { /* 05 non letto: il bot mostra solo 01 */ }
 }
 
@@ -290,4 +346,72 @@ if (process.argv[2] === 'collega' && process.argv[1] && path.resolve(process.arg
   try { collegaDaArchivio({ rclone, R, sorgente: daUsare, dir: DIR_EDITARE, nome, isMedia, scrivi, log: console.log }); }
   // repo pubblico: i messaggi di rclone contengono nomi di file, qui solo il nostro
   catch (e) { esceRilancio(/^(nella cartella di 05|non riesco|Drive non mi lascia)/.test(e.message) ? e.message : 'dall\'archivio: collegamenti non creati'); }
+}
+
+// 🔗 ID di Drive (3/12): nome del file → ID vero (seguendo i collegamenti), dall'elenco lsjson della cartella del video.
+// Il Regista lo salva accanto a ogni sorgente (materiale.json), nella regia (fonti) e su ogni clip del piano.
+export const idPerNome = (righe) => new Map((righe || []).filter((f) => f?.ID).map((f) => [f.Name, idVero(f.ID)]));
+
+// Rifai, varianti, solo render (origine 98): un file del montaggio di prima che non è arrivato nella cartella si recupera
+// 1) per ID di Drive (rclone backend copyid: vale anche se il file è stato spostato o rinominato), 2) cercando nome e peso
+// in 05 · Archivio/<Prodotto>, sottocartelle comprese (anche le vecchie Parlato/<video>). Repo pubblico: solo conteggi.
+export function recuperaMancanti({ rclone, R, materiale, dest, prodotto, log = () => {} }) {
+  const voci = [...(materiale?.sorgenti || []), ...(materiale?.immagini || [])]
+    .filter((s) => s?.originale && !s.libreria && !['stock'].includes(s.dispositivo));
+  const presenti = new Set(fs.existsSync(dest) ? fs.readdirSync(dest) : []);
+  const mancanti = [...new Map(voci.map((s) => [path.basename(String(s.originale)), s])).values()].filter((s) => !presenti.has(path.basename(String(s.originale))));
+  if (!mancanti.length) return { mancanti: 0, perId: 0, perNome: 0 };
+  let elenco = null;
+  const esito = { mancanti: mancanti.length, perId: 0, perNome: 0 };
+  for (const s of mancanti) {
+    const nomeFile = path.basename(String(s.originale));
+    const qui = path.join(dest, nomeFile);
+    if (s.driveId) {
+      try { rclone('backend', 'copyid', `${R}:`, s.driveId, qui); if (fs.existsSync(qui)) { esito.perId++; continue; } } catch { /* ID non più valido: si cerca per nome */ }
+    }
+    if (!prodotto) continue;
+    if (!elenco) { try { elenco = JSON.parse(rclone('lsjson', `${R}:${DIR_ARCHIVIO}/${prodotto}`, '-R', '--files-only')); } catch { elenco = []; } }
+    const nomi = [nomeFile, nomeFile.startsWith(PREFISSO_BROLL) ? nomeFile.slice(PREFISSO_BROLL.length) : null].filter(Boolean);
+    const f = elenco.find((x) => nomi.includes(x.Name) && (s.byte == null || x.Size === s.byte)) || elenco.find((x) => nomi.includes(x.Name));
+    if (!f) continue;
+    try { rclone('copyto', `${R}:${DIR_ARCHIVIO}/${prodotto}/${f.Path}`, qui); if (fs.existsSync(qui)) esito.perNome++; } catch { /* resta mancante */ }
+  }
+  log(`recupero: ${esito.mancanti} file mancanti, ${esito.perId} ripresi per ID di Drive, ${esito.perNome} ritrovati in 05`);
+  return esito;
+}
+
+// Il materiale ricorda da dove viene ogni file: driveId su sorgenti e immagini (per nome del file scaricato).
+// Un ID già salvato (giro di prima) resta se in questo giro il file non è stato elencato.
+export function segnaIdDrive(materiale, ids) {
+  for (const s of [...(materiale?.sorgenti || []), ...(materiale?.immagini || [])]) {
+    const id = s?.originale && ids?.get(path.basename(String(s.originale)));
+    if (id) s.driveId = id;
+  }
+  return materiale;
+}
+// Nella regia: id della sorgente → { file, driveId }, così anche chi legge solo regia.json ritrova il girato
+export const fontiRegia = (materiale) => Object.fromEntries([...(materiale?.sorgenti || []), ...(materiale?.immagini || [])]
+  .filter((s) => s?.id && s.driveId).map((s) => [s.id, { file: path.basename(String(s.originale)), driveId: s.driveId }]));
+
+// «Manda il resto» a video già fatto: i file arrivati dopo vanno nella cartella piatta del prodotto (mai sopra un file con
+// lo stesso nome: «nome 2.mp4») e si registrano al video in _archivio.json. Ritorna i nomi usati su Drive.
+export function aggiungiAlParlato({ rclone, R, prodotto, video, dir, file }) {
+  const base = `${DIR_ARCHIVIO}/${prodotto}`;
+  let occupati = [];
+  try { occupati = JSON.parse(rclone('lsjson', `${R}:${base}`, '--files-only')).map((f) => f.Name.toLowerCase()); } catch { /* cartella nuova */ }
+  const presi = new Set(occupati);
+  const usati = [];
+  for (const f of file) {
+    const { name, ext } = path.parse(f);
+    let nuovo = f;
+    for (let n = 2; presi.has(nuovo.toLowerCase()); n++) nuovo = `${name} ${n}${ext}`;
+    presi.add(nuovo.toLowerCase());
+    rclone('copyto', path.join(dir, f), `${R}:${base}/${nuovo}`);
+    usati.push(nuovo);
+  }
+  let ids = new Map();
+  try { ids = idPerNome(JSON.parse(rclone('lsjson', `${R}:${base}`, '--files-only'))); } catch { /* ID ritrovati al prossimo giro */ }
+  const reg = leggiRegistro(rclone, R, prodotto);
+  for (const f of usati) reg[f] = { video: pulisci(video), id: ids.get(f) || null };
+  return { usati, registro: scriviRegistro(rclone, R, prodotto, reg) };
 }

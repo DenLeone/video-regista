@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { DIR_EDITARE } from './cartelle.mjs';
+import { giaMontati, REGISTRO } from './archivio.mjs';
 
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
 export const ARCHIVIO = process.env.DIR_ARCHIVIO || '05 · Archivio';
@@ -38,8 +39,9 @@ const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-
 const pulisciNome = (t) => String(t || '').replace(/[\\/:*?"<>|#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50).trim();
 
 // ───────────── 1. inventario ─────────────
-/** righe di `rclone lsjson -R --files-only` su 05 → clip e file di servizio */
-export function inventario(righe) {
+/** righe di `rclone lsjson -R --files-only` su 05 → clip e file di servizio. montati = parlato già montato (registri del
+ * prodotto, archivio piatto dal 3/12): già a posto come B-roll/ e le vecchie Parlato/ */
+export function inventario(righe, montati = new Set()) {
   const clip = [];
   for (const f of righe || []) {
     const pezzi = String(f.Path || '').split('/');
@@ -49,10 +51,17 @@ export function inventario(righe) {
     const dir = pezzi.slice(0, -1).join('/');
     const sotto = pezzi.slice(1, -1);
     // già a posto: <Prodotto>/B-roll/… e <Prodotto>/Parlato/… (il Regista li ha ordinati a fine montaggio)
-    const giaPosto = sotto.includes('B-roll') || sotto.includes('Parlato');
+    const giaPosto = sotto.includes('B-roll') || sotto.includes('Parlato') || montati.has(f.Path);
     clip.push({ path: f.Path, dir, nome: f.Name, size: Number(f.Size) || 0, mod: String(f.ModTime || ''), tipo, giaPosto, radice: pezzi[0] });
   }
   return clip;
+}
+// inventario di 05 con i registri dei prodotti letti da Drive (un registro illeggibile vale come assente)
+function inventarioCoiRegistri() {
+  const righe = JSON.parse(rclone('lsjson', '-R', '--files-only', '--fast-list', remoto(ARCHIVIO)));
+  const registri = {};
+  for (const r of righe.filter((x) => x.Name === REGISTRO)) { try { registri[r.Path] = JSON.parse(rclone('cat', remoto(`${ARCHIVIO}/${r.Path}`))); } catch { /* come senza */ } }
+  return inventario(righe, giaMontati(registri));
 }
 export const chiaveClip = (c) => `${c.path}|${c.size}|${c.mod}`;
 
@@ -354,7 +363,7 @@ export async function main() {
   const prova = modo === 'prova' || (modo === 'continua' && stato.prova);
   const stop = () => leggiJson(`${STATO_DIR}/stato.json`, {}).fase === 'fermato';
 
-  const clips = inventario(JSON.parse(rclone('lsjson', '-R', '--files-only', '--fast-list', remoto(ARCHIVIO))));
+  const clips = inventarioCoiRegistri();
   log(`${clips.length} file in ${ARCHIVIO}`);
   const cache = leggiJson(`${STATO_DIR}/clip.json`, {});
   const tmp = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || '/tmp', 'riordino-'));
@@ -421,7 +430,7 @@ export async function main() {
   for (const d of [PREP, DIR_EDITARE, process.env.DIR_FATTI || '02 · Fatti', process.env.DIR_PUBBLICARE || '03 · Da pubblicare']) {
     try { for (const x of JSON.parse(rclone('lsjson', remoto(d), '--dirs-only'))) if (!diServizio(x.Name)) giaFatti.push(x.Name); } catch { /* manca */ }
   }
-  const ora = inventario(JSON.parse(rclone('lsjson', '-R', '--files-only', '--fast-list', remoto(ARCHIVIO))));
+  const ora = inventarioCoiRegistri();
   const parlatoPer = {};
   for (const c of ora) if (!c.giaPosto && c.dir === c.radice && c.tipo !== 'foto') parlatoPer[c.radice] = (parlatoPer[c.radice] || 0) + 1;
   scriviJson(ESITO_ISPETTORE, esitoPerFabbrica(Object.entries(parlatoPer).map(([cartella, parlato]) => ({ cartella, parlato })), giaFatti));

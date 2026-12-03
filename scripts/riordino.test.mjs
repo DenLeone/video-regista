@@ -206,3 +206,10 @@ test('esito per la Fabbrica: nello stesso formato dell\'Ispettore di prima; i pr
   assert.deepEqual({ c: e.cartelle['Anker powerbank'].colore, t: e.cartelle['Anker powerbank'].tipo, n: e.cartelle['Anker powerbank'].clip }, { c: 'verde', t: 'recensione', n: 4 });
   assert.equal(e.cartelle['Ajazz AK820'].colore, 'fatta');
 });
+
+// 📦 archivio piatto (3/12): il parlato già montato sta al primo livello del prodotto, il registro lo dice
+test('inventario: il parlato registrato come montato è già a posto (niente Gemini, niente spostamenti)', () => {
+  const righe = [{ Path: 'CreateMate/VOCE.mp4', Name: 'VOCE.mp4', Size: 10, ModTime: '2026-12-01T10:00:00Z' }, { Path: 'CreateMate/NUOVO.mp4', Name: 'NUOVO.mp4', Size: 9, ModTime: '2026-12-02T10:00:00Z' }];
+  const inv = inventario(righe, new Set(['CreateMate/VOCE.mp4']));
+  assert.deepEqual(inv.map((c) => [c.nome, c.giaPosto]), [['VOCE.mp4', true], ['NUOVO.mp4', false]]);
+});
