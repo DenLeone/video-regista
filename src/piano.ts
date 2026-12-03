@@ -111,6 +111,17 @@ export type Piano = {
   // fotogrammi al secondo del video: quelli della camera principale (24 con la Sony a 23,98, 30
   // con l'iPhone). Senza, 30. A 30 fps il girato a 24p ripeteva un fotogramma ogni quattro (scatti)
   fps?: number;
+  // 🗞️ prove visive (3/12, scripts/prove-visive.mjs): documento con l'evidenziatore ambra, mappa e grafico (src/ProveVisive.tsx)
+  documenti?: { at: number; dur: number; file: string; ar?: number; evidenzia: { testo: string; at: number; dur: number; box?: [number, number, number, number] }[] }[];
+  // forme e viste in unità di Mercatore (S = 100000 il mondo intero), già pronte: scripts/mappe-verticali.mjs
+  mappe?: { at: number; dur: number; rotta: boolean; forme: { d: string; casa?: boolean }[]; punti: { nome: string; x: number; y: number }[];
+    da: { cx: number; cy: number; w: number }; a: { cx: number; cy: number; w: number } }[];
+  // 🕳️ vuoto prima della frase finale (3/12, scripts/hollywood.mjs): musica e fondo a zero 0,40 s prima di `at`, push-in 1,04 sul viso
+  vuoto?: { at: number; dur: number };
+  // 🎬 cambi d'atto (Cold Open → Escalation → Verdetto, secondi) e «Hollywood: sì» (brief o stile): src/Hollywood.tsx
+  atti?: number[];
+  hollywood?: boolean;
+  grafici?: { at: number; dur: number; forma: 'barre' | 'linea'; valori: { etichetta: string; valore: number }[]; titolo?: string; unita?: string }[];
 };
 
 // font di uno stile su misura: file in public/stili/<stile>/ oppure Google Fonts per nome
@@ -168,7 +179,9 @@ export type GraficaStile = {
   // più scuro (risaltoLuce, 0,8 = −20%), senza petrolio (documentario verticale, 16/11)
   risalto?: boolean | 'naturale';
   risaltoLuce?: number;
-  voce?: 'podcast';                          // traccia della voce «da podcast» (regista.mjs voceStile)
+  ganci?: 3;      // «Ganci: 3»: Hook Matrix (scripts/ganci-matrice.mjs)
+  hollywood?: boolean; // «Hollywood: sì»: luce anamorfica e scossa ai cambi d'atto (src/hollywood.ts)
+  voce?: 'podcast' | 'pulita' | 'broadcast';                        // traccia della voce «da podcast» (regista.mjs voceStile)
   schermate?: 'sopra';                       // schermate animate nella fascia alta, sopra la persona (documentario verticale)
   sfoca?: boolean;                           // con il risalto, anche lo sfondo sfocato
   rivela?: boolean;                          // inizio "prima e dopo": l'immagine piatta che si colora

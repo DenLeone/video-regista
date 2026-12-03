@@ -28,7 +28,7 @@ export function postoScheda(box: Box, ar: number, z: Zona, fondo = z.sicura.y1, 
   // sotto la riga dei tasti (y0) a destra non si va oltre x0
   const destra = (y1: number) => (y1 > z.tasti.y0 ? Math.min(s.x1, z.tasti.x0) : s.x1);
   const posti = [
-    { nome: 'sopra', x0: s.x0, y0: s.y0, x1: s.x1, y1: Math.min(giu, box.alto - MARGINE) },
+    { nome: 'sopra', x0: s.x0, y0: s.y0, x1: destra(Math.min(giu, box.alto - MARGINE)), y1: Math.min(giu, box.alto - MARGINE) },
     { nome: 'sinistra', x0: s.x0, y0: s.y0, x1: box.sx - MARGINE, y1: Math.min(giu, box.basso) },
     { nome: 'destra', x0: box.dx + MARGINE, y0: s.y0, x1: destra(Math.min(giu, box.basso)), y1: Math.min(giu, box.basso) },
     { nome: 'sotto', x0: s.x0, y0: box.basso + MARGINE, x1: destra(giu), y1: giu },

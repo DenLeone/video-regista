@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Audio, continueRender, delayRender, Easing, interpolate, Sequence, staticFile, useCurrentFrame } from 'remotion';
-import { aMano, Ambiente, visoPerTitolo, Clips, Luci, f, Inserti, Ritagli, schedeInserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { aMano, Ambiente, ANTICIPO_GANCIO, visoPerTitolo, Clips, Luci, f, Inserti, Ritagli, schedeInserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { IconeConcetto } from './iconeConcetto';
 import { PaginaProfiloFondo, ScalaVideo, SchedaEditorFondo } from './schedaEditor';
 import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
 import { SchermateSopra } from './SchermateSopra';
+import { ProveVisive } from './ProveVisive';
+import { ColpiAtto, Obiettivo, Profondita } from './Hollywood';
+import { LuceAnamorfica } from './LuceAnamorfica';
+import { VUOTO } from './volumi';
 import { gruppiParole } from './Cinematico';
 import { durataTotale, FontStile, GraficaStile, Keyword, Piano, Posizione, W } from './piano';
 import { clamp, DEBOLI, dentro, norm, OMBRA, pulisci, RACCORDO, SICURA, stileFont, larghezzaTesto } from './testo';
@@ -446,13 +450,31 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
     : frasiBrevi(dopoApertura).filter((p) => !occupato.some((t) => p.at >= t.at - 0.05 && p.at < t.at + t.dur));
   const m = g.musica;
   const len = (a: number, b: number) => Math.max(2, f(b) - f(a));
+  // 🧱 2.5D (3/12, «Scritte dietro di me» con la persona ritagliata): titoli e schede passano DIETRO la persona e scivolano
+  // al contrario della camera (src/Hollywood.tsx Profondita); senza ritaglio restano davanti come sempre
+  const profondita = g.dietro && !reazione && piano.clips.some((c) => c.ritaglio);
+  const insertiEl = <Inserti piano={piano} sfx={sfx} cornice={g.cornice}
+        // Ultron (zone.json, 19/11): le schede stanno sopra la testa come le schermate (y 240–640), mai sulla faccia,
+        // e non quando c'è già una schermata
+        sopra={g.sulPetto && g.dietro ? sopraCarte : g.schermate === 'sopra' ? 640 : strati && g.posizione === 'basso' && !g.dietro ? 920 : undefined}
+        alto={carteAlte ? altoCarte : undefined} evita={carteAlte ? [{ from: 0, len: f(3) }, ...animate] : g.schermate === 'sopra' ? animate : []}
+        titoli={[...titoli, ...frasi, ...(titoloGancio ? [titoloGancio] : []), ...(gancioVisto && g.apertura === 'grande' ? [gancioVisto] : [])].map((k) => ({ from: f(k.at), len: f(k.dur) }))} />;
+  const titoliEl = [...titoli, ...(titoloGancio ? [titoloGancio] : [])].map((k, i) => {
+      const t = tempiScritta(k);
+      return (
+        <Sequence key={`t${i}`} from={t.from} durationInFrames={t.len}>
+          <Titolo k={k} len={t.len} g={g} viso={visoPerTitolo(piano, k.at, k.at + k.dur)} />
+          {piano.hollywood && k.gancio ? <div style={{ position: 'absolute', left: 60, width: 960, top: Math.max(240, (k.top ?? 900) - 20), height: 300, overflow: 'hidden' }}><LuceAnamorfica attiva da={ANTICIPO_GANCIO} /></div> : null}
+        </Sequence>
+      );
+    });
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#0B0B0B' }}>
       <SchedaEditorFondo piano={piano} sfx={sfx} />
       <PaginaProfiloFondo piano={piano} nome={g.nomeProfilo} visibile={g.nomeVisibile} numeri={g.numeriProfilo} foto={g.fotoProfilo} sfx={sfx} />
       <ScalaVideo piano={piano}>
-        <Clips piano={piano} fondo="#0B0B0B" filtro={LOOK[g.look]} />
+        <Obiettivo piano={piano}><Clips piano={piano} fondo="#0B0B0B" filtro={LOOK[g.look]} /></Obiettivo>
         <Luci piano={piano} sfx={sfx} />
         {g.vignetta > 0 ? <AbsoluteFill style={{ background: `radial-gradient(ellipse 100% 80% at 50% 50%, rgba(0,0,0,0) 60%, rgba(0,0,0,${g.vignetta.toFixed(2)}) 100%)` }} /> : null}
       {g.rivela ? <Sequence durationInFrames={RIVELA.fine + 1}><Rivela piano={piano} /></Sequence> : null}
@@ -478,13 +500,10 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       {strati && g.dietro ? <BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} solo="grandi" evita={carteAlte ? [...schedeInserti(piano).filter((c) => c.from >= f(3)), ...animate] : undefined} /> : null}
       {/* stile reazione: le clip dell'altro dietro a Denis (la persona ritagliata va sopra) */}
       {reazione ? <InsertiReazione piano={piano} g={g} sfx={sfx} /> : null}
+      {profondita ? <Profondita piano={piano}>{insertiEl}<ProveVisive piano={piano} />{titoliEl}</Profondita> : null}
       {g.dietro || reazione ? <Ritagli piano={piano} filtro={LOOK[g.look]} /> : null}
-      {reazione ? <SchedeInfo piano={piano} g={g} sfx={sfx} /> : <Inserti piano={piano} sfx={sfx} cornice={g.cornice}
-        // Ultron (zone.json, 19/11): le schede stanno sopra la testa come le schermate (y 240–640), mai sulla faccia,
-        // e non quando c'è già una schermata
-        sopra={g.sulPetto && g.dietro ? sopraCarte : g.schermate === 'sopra' ? 640 : strati && g.posizione === 'basso' && !g.dietro ? 920 : undefined}
-        alto={carteAlte ? altoCarte : undefined} evita={carteAlte ? [{ from: 0, len: f(3) }, ...animate] : g.schermate === 'sopra' ? animate : []}
-        titoli={[...titoli, ...frasi, ...(titoloGancio ? [titoloGancio] : []), ...(gancioVisto && g.apertura === 'grande' ? [gancioVisto] : [])].map((k) => ({ from: f(k.at), len: f(k.dur) }))} />}
+      {reazione ? <SchedeInfo piano={piano} g={g} sfx={sfx} /> : profondita ? null : insertiEl}
+      {reazione || profondita ? null : <ProveVisive piano={piano} />}
       {g.fumo && g.transizione === 'pellicola' && g.pellicola ? <Pellicole piano={piano} file={g.pellicola.file} durata={g.pellicola.durata} /> : null}
       {g.fumo && g.transizione !== 'sfocata' && !(g.transizione === 'pellicola' && g.pellicola) ? <Fumi piano={piano} /> : null}
       {g.fumo && g.transizione === 'sfocata' ? <Sfocature piano={piano} /> : null}
@@ -510,14 +529,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
           <Sottotitolo testo={p.testo} len={len(p.at, p.fine)} g={g} />
         </Sequence>
       ))}
-      {[...titoli, ...(titoloGancio ? [titoloGancio] : [])].map((k, i) => {
-        const t = tempiScritta(k);
-        return (
-          <Sequence key={`t${i}`} from={t.from} durationInFrames={t.len}>
-            <Titolo k={k} len={t.len} g={g} viso={visoPerTitolo(piano, k.at, k.at + k.dur)} />
-          </Sequence>
-        );
-      })}
+      {profondita ? null : titoliEl}
       {grandi.map((p, i) => (
         <Sequence key={`g${i}`} from={f(p.at)} durationInFrames={len(p.at, p.fine)}>
           <ParolaGrande testo={p.testo} len={len(p.at, p.fine)} ultima={p.ultima} g={g} />
@@ -535,11 +547,12 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       ) : null}
 
       {/* Style Guide 5.3 (1/12): taglio secco della musica 1,5 s prima della fine, voce nuda sulla frase finale */}
-      {m && !piano.musica ? <Audio src={staticFile(m.file)} loop volume={(fr) => (fr >= totale - f(1.5) ? 0 : m.volume * Math.min(1, fr / 5))} /> : null}
+      {m && !piano.musica ? <Audio src={staticFile(m.file)} loop volume={(fr) => (fr >= totale - f(1.5) || (piano.vuoto && fr >= f(piano.vuoto.at - VUOTO)) ? 0 : m.volume * Math.min(1, fr / 5))} /> : null}
       {sfx > 0 ? (
         <>
           {/* 1/12: niente più soffio e colpo su ogni scritta (il suono da modello pronto): un colpo sul gancio e sulle cifre */}
           <SuoniScritte scritte={piano.keywords || []} sfx={sfx} />
+          <ColpiAtto piano={piano} sfx={sfx} />
           {blocchi.filter((b) => !b.gancio && b.righe.some((r) => r.tipo === 'grande' && r.parole.some((p) => /\d/.test(p.w))))
             .map((b, i) => <Sfx key={`mb${i}`} nome="colpo" da={f(b.at + (b.colpo[0] || 0))} volume={0.3 * sfx} />)}
           {/* 1/12: un soffio a ogni taglio era da modello pronto: al massimo uno ogni 4 s, più basso */}

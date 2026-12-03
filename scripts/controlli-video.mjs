@@ -1,0 +1,106 @@
+// 🛑 Critico del gancio (3/12, «scroll-stopper»): prima del render controlla i primi secondi del piano, come chi scorre il feed.
+// 1. qualcosa da leggere a 0 s (gancio a schermo entro 0,1 s);
+// 2. almeno 2 cambi visivi nei primi 2,5 s (taglio, salto di zoom, una grafica che entra);
+// 3. nell'apertura nessun tratto di sola faccia ferma più lungo di 2,2 s;
+// 4. la prima frase detta al massimo di 14 parole.
+// Dove può corregge da solo, sul piano PRIMA dei tagli (tempi delle clip = sorgente): micro-salto di zoom (Style Guide 2.6,
+// 100 ↔ 108%) a metà dei tratti fermi e prima grafica anticipata; la frase lunga e il gancio mancante restano avvisi per Denis.
+// Mai con la camera fissa (Kal, «camera fissa»): lì solo avvisi.
+// Le stesse regole di den/scripts/controlli-video.mjs (quello guarda il video finito), qui sul piano: repo pubblico, log con soli numeri.
+
+export const APERTURA = 3.0;
+export const CAMBI = { entro: 2.5, minimo: 2 };
+export const FERMO_MAX = 2.2;
+export const PAROLE_MAX = 14;
+export const MICRO_PUNCH = 1.08;
+const q = (x) => +Number(x).toFixed(3);
+const durata = (c) => c.end - c.start;
+
+// le grafiche che entrano (al loro `at`): scritte, schermate, schede delle clip, prove, icone, titolo prodotto
+function entrate(piano) {
+  const t = [];
+  for (const k of piano.keywords || []) t.push({ at: k.gancio ? 0 : k.at, tipo: 'scritta', gancio: Boolean(k.gancio), ref: k });
+  for (const s of piano.schermate || []) t.push({ at: s.at, tipo: 'schermata', gancio: Boolean(s.gancio), ref: s });
+  for (const campo of ['documenti', 'mappe', 'grafici', 'icone', 'iconeConcetto', 'etichette']) for (const x of piano[campo] || []) t.push({ at: x.at, tipo: campo, ref: x });
+  if (piano.titoloProdotto) t.push({ at: piano.titoloProdotto.at, tipo: 'titoloProdotto', ref: piano.titoloProdotto });
+  let c0 = 0;
+  for (const c of piano.clips || []) { if (c.inserto) t.push({ at: c0, tipo: 'scheda', ref: c }); c0 += durata(c); }
+  return t.sort((a, b) => a.at - b.at);
+}
+
+// i cambi visivi (secondi) dentro (0, fino]: tagli tra clip, grafiche che entrano
+function cambi(piano, fino) {
+  const out = [];
+  let t = 0;
+  for (const c of piano.clips || []) { if (t > 0.05 && t <= fino) out.push(t); t += durata(c); }
+  for (const e of entrate(piano)) if (e.at > 0.05 && e.at <= fino) out.push(e.at);
+  return [...new Set(out.map(q))].sort((a, b) => a - b);
+}
+
+// la prima frase detta: le parole fino al primo punto o alla prima pausa di 0,35 s
+export function primaFrase(parole = []) {
+  const out = [];
+  for (let i = 0; i < parole.length; i++) {
+    out.push(parole[i].w);
+    if (/[.!?]$/.test(parole[i].w) || (parole[i + 1] && parole[i + 1].at - (parole[i].at + parole[i].dur) >= 0.35)) break;
+  }
+  return out;
+}
+
+/** Il giudizio, senza toccare niente: { ok, problemi: [codici], numeri } */
+export function criticaGancio(piano) {
+  const e = entrate(piano);
+  const gancio = e.some((x) => x.at <= 0.1 && (x.gancio || x.tipo !== 'scritta'));
+  const c = cambi(piano, CAMBI.entro);
+  // tratti fermi nell'apertura: tra due cambi (o inizio/fine apertura) con la stessa clip parlata
+  const punti = [0, ...cambi(piano, APERTURA), APERTURA];
+  const fermo = Math.max(...punti.slice(1).map((p, i) => p - punti[i]));
+  const parole = primaFrase(piano.parole).length;
+  const problemi = [
+    ...(gancio ? [] : ['gancio']),
+    ...(c.length >= CAMBI.minimo ? [] : ['cambi']),
+    ...(fermo > FERMO_MAX + 1e-6 ? ['fermo'] : []),
+    ...(parole > PAROLE_MAX ? ['frase'] : []),
+  ];
+  return { ok: !problemi.length, problemi, numeri: { cambi: c.length, fermo: q(fermo), parole } };
+}
+
+/**
+ * Corregge il piano sul posto (prima di tagliaSegmenti): micro-salto di zoom nei tratti fermi delle clip parlate e prima grafica
+ * anticipata. Ritorna { prima, dopo, salti, anticipata } (prima/dopo = criticaGancio).
+ */
+export function correggiGancio(piano, { cameraFissa = false } = {}) {
+  const prima = criticaGancio(piano);
+  let salti = 0, anticipata = false;
+  if (!cameraFissa && prima.problemi.some((p) => p === 'cambi' || p === 'fermo')) {
+    // 1) prima grafica anticipata: una grafica (non il gancio) che entra poco dopo i 2,5 s viene a 2,3 s
+    const g = entrate(piano).find((x) => !x.gancio && x.at > CAMBI.entro && x.at <= CAMBI.entro + 1.5 && 'at' in x.ref && x.tipo !== 'scheda');
+    if (g && cambi(piano, CAMBI.entro).length < CAMBI.minimo) {
+      const fine = g.ref.at + (g.ref.dur ?? 0);
+      g.ref.at = q(CAMBI.entro - 0.2);
+      if (g.ref.dur != null) g.ref.dur = q(fine - g.ref.at);
+      anticipata = true;
+    }
+    // 2) micro-salto: le clip parlate dell'apertura si dividono nei tratti fermi (la seconda metà a 108%); voce e tempi uguali
+    for (let giro = 0; giro < 4; giro++) {
+      const dopo = criticaGancio(piano);
+      if (!dopo.problemi.some((p) => p === 'cambi' || p === 'fermo')) break;
+      const punti = [0, ...cambi(piano, APERTURA), APERTURA];
+      let k = 0;
+      for (let i = 1; i < punti.length; i++) if (punti[i] - punti[i - 1] > punti[k + 1] - punti[k]) k = i - 1;
+      const meta = (punti[k] + punti[k + 1]) / 2;
+      // la clip sotto il punto a metà del tratto più lungo
+      let t = 0, idx = -1;
+      for (let i = 0; i < piano.clips.length; i++) { if (meta > t + 0.4 && meta < t + durata(piano.clips[i]) - 0.4) { idx = i; break; } t += durata(piano.clips[i]); }
+      const c = piano.clips[idx];
+      if (!c || c.broll || c.lento || c.rampa || c.inserto) break; // con la scheda sopra la faccia non è ferma
+      const d = q(meta - t);
+      const a = { ...c, end: q(c.start + d) };
+      const b = { ...c, start: q(c.start + d), punch: c.punch ? false : MICRO_PUNCH };
+      if (c.audio) b.audio = { ...c.audio, start: q(c.audio.start + d) };
+      piano.clips.splice(idx, 1, a, b);
+      salti++;
+    }
+  }
+  return { prima, dopo: criticaGancio(piano), salti, anticipata };
+}

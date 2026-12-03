@@ -141,7 +141,7 @@ const GRAFICA = ['nome', 'apertura', 'font apertura', 'colore apertura', 'sottot
   'colore accento', 'posizione titoli', 'look', 'bianco e nero', 'vignettatura', 'effetti sonori', 'musica', 'volume musica',
   'font corsivo', 'enfasi corsivo', 'scritte dietro di me', 'soggetto in risalto', 'sfondo sfocato', 'inizio', 'chiusura', 'tagli dentro le frasi',
   'entrata parole grandi', 'firma', 'transizioni', 'cornice pellicola', 'inserti', 'b-roll stock', 'colori parole grandi', 'montaggio',
-  'maiuscolo parole grandi', 'righe', 'titolo prodotto', 'etichette tecniche', 'invito a commentare', 'colore su misura', 'voce', 'schermate', 'icone concetto', 'scheda editor', 'parole sul petto', 'entrata parole piccole', 'apertura tessere', 'pagina profilo', 'nome profilo', 'nome visibile', 'numeri profilo', 'parole medie'];
+  'maiuscolo parole grandi', 'righe', 'titolo prodotto', 'etichette tecniche', 'invito a commentare', 'colore su misura', 'voce', 'schermate', 'icone concetto', 'scheda editor', 'parole sul petto', 'entrata parole piccole', 'apertura tessere', 'pagina profilo', 'nome profilo', 'nome visibile', 'numeri profilo', 'parole medie', 'ganci', 'hollywood'];
 
 /** stile.txt → { grafica, testoAI, musica, campi } */
 export function leggiStile(testo, nomeCartella) {
@@ -255,9 +255,15 @@ export function leggiStile(testo, nomeCartella) {
   const musica = campi.musica && !/^no\b/.test(norm(campi.musica)) ? (si(campi.musica) ? '*' : campi.musica) : null;
   const volumeMusica = numero(campi['volume musica'], 12, 0, 100) / 100;
   // voce «da podcast» sulla traccia della voce (regista.mjs voceStile)
-  if (/podcast|radio|piena/.test(norm(campi.voce || ''))) g.voce = 'podcast';
+  // «Voce: broadcast» (3/12): pulita + catena da radio a −16 LUFS (scripts/voce-pulita.mjs CATENA_BROADCAST)
+  if (/broadcast/.test(norm(campi.voce || ''))) g.voce = 'broadcast';
+  else if (/podcast|radio|piena/.test(norm(campi.voce || ''))) g.voce = 'podcast';
   // «Voce: pulita» (27/11): rumore e rimbombo via (scripts/voce-pulita.mjs)
   else if (/pulit/.test(norm(campi.voce || ''))) g.voce = 'pulita';
+  // 🎣 «Ganci: 3» (3/12): Hook Matrix, tre aperture visive dello stesso video (scripts/ganci-matrice.mjs)
+  if (/\b(3|tre)\b/.test(norm(campi.ganci || ''))) g.ganci = 3;
+  // 🎬 «Hollywood: sì» (3/12): luce anamorfica sulle grafiche d'apertura e scossa di camera ai cambi d'atto (scripts/hollywood.mjs)
+  if (campi.hollywood && si(campi.hollywood)) g.hollywood = true;
   // schermate animate nella fascia alta, sopra la persona (documentario verticale, 16/11)
   if (campi.schermate && !/^no\b/.test(norm(campi.schermate))) g.schermate = 'sopra';
   // colori sempre naturali, qualunque cosa dica lo stile (Denis, 25/10: "non voglio modifiche"; 19/11: NO COLOR CORRECTION;

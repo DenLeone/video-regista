@@ -7,6 +7,9 @@ import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
 import { topInZona, ZONA } from './zone';
 import { Box, topLontanoDalViso, visoTra } from './viso';
+import { ProveVisive } from './ProveVisive';
+import { ColpiAtto, Obiettivo } from './Hollywood';
+import { LuceAnamorfica } from './LuceAnamorfica';
 
 // Stile "Cinematico" (dai 3 esempi di Denis, 18/10): spot di prodotto, immagini calde con
 // vignettatura, sottotitoli bianchi una parola alla volta al centro, titoli Montserrat neri
@@ -133,13 +136,14 @@ export const Cinematico: React.FC<Piano> = (piano) => {
 
   return (
     <AbsoluteFill style={{ backgroundColor: FONDO }}>
-      <Clips piano={piano} fondo={FONDO} filtro={LOOK} />
+      <Obiettivo piano={piano}><Clips piano={piano} fondo={FONDO} filtro={LOOK} /></Obiettivo>
       <Luci piano={piano} sfx={sfx} />
       {/* tinta calda e vignettatura */}
       <AbsoluteFill style={{ backgroundColor: '#FF8A2A', mixBlendMode: 'soft-light', opacity: 0.1 }} />
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse 100% 80% at 50% 50%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.28) 100%)' }} />
 
       <Inserti piano={piano} sfx={sfx} sopra={CENTRO_PAROLE - 80} titoli={titoli.map((k) => ({ from: f(k.at), len: f(k.dur) }))} />
+      <ProveVisive piano={piano} />
       <Icone piano={piano} sfx={sfx} />
       <MusicaSotto piano={piano} />
       <Ambiente piano={piano} />
@@ -155,12 +159,14 @@ export const Cinematico: React.FC<Piano> = (piano) => {
         return (
           <Sequence key={`t${i}`} from={t.from} durationInFrames={t.len}>
             <Titolo k={k} len={t.len} viso={visoPerTitolo(piano, k.at, k.at + k.dur)} />
+            {piano.hollywood && k.gancio ? <div style={{ position: 'absolute', left: 60, width: 960, top: Math.max(240, (k.top ?? 900) - 20), height: 300, overflow: 'hidden' }}><LuceAnamorfica attiva da={ANTICIPO_GANCIO} /></div> : null}
           </Sequence>
         );
       })}
 
       {/* 1/12: un colpo sul gancio e sulle cifre, non più impatto + soffio su ogni titolo */}
       <SuoniScritte scritte={titoli} sfx={sfx} />
+      <ColpiAtto piano={piano} sfx={sfx} />
     </AbsoluteFill>
   );
 };

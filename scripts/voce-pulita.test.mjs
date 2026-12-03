@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { azzeraDeepFilter, chiedeVocePulita, pulisciVoce, volumeFinale } from './voce-pulita.mjs';
+import { azzeraDeepFilter, CATENA_BROADCAST, chiedeVoceBroadcast, chiedeVocePulita, LIVELLO_BROADCAST, pulisciVoce, volumeFinale } from './voce-pulita.mjs';
 import { leggiStile } from './stile-su-misura.mjs';
 
 const conFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -88,4 +88,30 @@ test('volumeFinale: misura LUFS e picco del video finito, senza cambiarlo', { sk
     assert.ok(prima.equals(fs.readFileSync(f)), 'il file non si tocca');
     assert.equal(volumeFinale(path.join(dir, 'non-esiste.mp4')), null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('«Voce: broadcast»: catena da radio a −16 LUFS, durata identica al millisecondo', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
+  assert.equal(chiedeVoceBroadcast('Stile: Ultron. Voce: broadcast'), true);
+  assert.equal(chiedeVoceBroadcast('Voce: pulita'), false);
+  assert.equal(leggiStile('Nome: X\nVoce: broadcast', 'X').grafica.voce, 'broadcast');
+  for (const pezzo of ['highpass=f=75', 'equalizer=f=130:t=q:w=1:g=2', 'equalizer=f=300:t=q:w=1.2:g=-2.5', 'equalizer=f=4500:t=q:w=1:g=2.5', 'deesser=', 'ratio=3']) {
+    assert.ok(CATENA_BROADCAST.includes(pezzo), pezzo);
+  }
+  assert.match(LIVELLO_BROADCAST, /I=-16:TP=-1\.5/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voce-broadcast-'));
+  const vecchio = process.env.DEEPFILTER_BIN;
+  try {
+    process.env.DEEPFILTER_BIN = path.join(dir, 'non-esiste');
+    azzeraDeepFilter();
+    const f = sporco(dir);
+    const prima = durata(f);
+    assert.equal(pulisciVoce(f, { run, log: () => {}, dir, broadcast: true }), 'ffmpeg');
+    assert.ok(Math.abs(durata(f) - prima) < 0.001, `durata ${durata(f)} invece di ${prima}`);
+    const v = volumeFinale(f);
+    assert.ok(v && Math.abs(v.lufs + 16) <= 1 && v.picco <= -1, `volume ${v?.lufs} LUFS, picco ${v?.picco}`);
+  } finally {
+    if (vecchio === undefined) delete process.env.DEEPFILTER_BIN; else process.env.DEEPFILTER_BIN = vecchio;
+    azzeraDeepFilter();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

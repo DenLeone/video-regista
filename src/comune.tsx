@@ -4,6 +4,8 @@ import { Clip, durataClip, fpsDi, Piano } from './piano';
 import { Box, postoScheda, visoTra } from './viso';
 import { microPush } from './camera';
 import { ZONA } from './zone';
+import { volumeAmbiente, volumeMusica } from './volumi';
+import { LuceAnamorfica } from './LuceAnamorfica';
 
 // Pezzi comuni a tutti gli stili: le clip con la voce, gli effetti sonori.
 
@@ -230,46 +232,24 @@ export const Sfx: React.FC<{ nome: string; da: number; volume: number }> = ({ no
 // ---------- musica sotto la voce (solo se Denis la chiede) ----------
 // Entra in 0,6 s, esce in 1,5 s sull'ultimo fotogramma; mentre Denis parla scende a meno della metà
 // (~ -8 dB) con rampe di 0,3 s, nelle pause e sui B-roll senza parlato torna su
-const SOTTO_VOCE = 0.4;
 export const MusicaSotto: React.FC<{ piano: Piano }> = ({ piano }) => {
   const m = piano.musica;
   if (!m) return null;
-  const totale = Math.max(1, f(piano.clips.reduce((t, c) => t + durataClip(c), 0)));
-  const rampa = f(0.3);
-  const parlato = m.parlato.map(([a, b]) => [f(a), f(b)] as const);
-  const quanto = (fr: number) => {
-    // 1 = sta parlando, 0 = pausa, con la rampa ai bordi
-    let v = 0;
-    for (const [a, b] of parlato) {
-      if (fr < a - rampa) break;
-      const dentro = Math.min((fr - (a - rampa)) / rampa, ((b + rampa) - fr) / rampa, 1);
-      v = Math.max(v, Math.max(0, dentro));
-    }
-    return v;
-  };
-  return (
-    <Audio src={staticFile(m.file)} loop startFrom={f(m.da || 0)}
-      // Style Guide 5.3 (1/12): entra già al suo livello e si TAGLIA secca 1,5 s prima della fine: la frase finale resta a voce nuda
-      volume={(fr) => (fr >= totale - f(1.5) ? 0 : m.volume * (1 - (1 - SOTTO_VOCE) * quanto(fr)) * Math.min(1, fr / f(0.2)))} />
-  );
+  const totale = piano.clips.reduce((t, c) => t + durataClip(c), 0);
+  const sec = f(1);
+  // Style Guide 5.3 (1/12): entra già al suo livello e si TAGLIA secca 1,5 s prima della fine (o al vuoto, src/volumi.ts):
+  // la frase finale resta a voce nuda; nelle pause lunghe sale (alzata) e torna giù prima della voce
+  return <Audio src={staticFile(m.file)} loop startFrom={f(m.da || 0)} volume={(fr) => volumeMusica(fr / sec, m, totale, piano.vuoto?.at)} />;
 };
 
 // 🌫️ fondo della stanza (3/12): in loop per tutto il video, a metà volume mentre si parla (rampe di 0,3 s, Style Guide 5.3),
-// pieno nelle pause e sui tagli. Alla fine non si taglia con la musica: la frase finale resta nella sua stanza
+// pieno nelle pause e sui tagli. Alla fine non si taglia con la musica: la frase finale resta nella sua stanza (tranne i 0,40 s del vuoto)
 export const Ambiente: React.FC<{ piano: Piano }> = ({ piano }) => {
   const a = piano.ambiente;
   if (!a) return null;
-  const rampa = f(0.3);
-  const parlato = (piano.parole || []).map((p) => [f(p.at), f(p.at + p.dur)] as const);
-  const quanto = (fr: number) => {
-    let v = 0;
-    for (const [da, al] of parlato) {
-      if (fr < da - rampa) break;
-      v = Math.max(v, Math.max(0, Math.min((fr - (da - rampa)) / rampa, ((al + rampa) - fr) / rampa, 1)));
-    }
-    return v;
-  };
-  return <Audio src={staticFile(a.file)} loop volume={(fr) => 1 - 0.5 * quanto(fr)} />;
+  const sec = f(1);
+  const parlato = (piano.parole || []).map((p) => [p.at, p.at + p.dur] as const);
+  return <Audio src={staticFile(a.file)} loop volume={(fr) => volumeAmbiente(fr / sec, parlato, piano.vuoto?.at)} />;
 };
 
 // ---------- inserti: schede arrotondate sopra l'inquadratura ----------
@@ -395,7 +375,7 @@ const MetaAlta: React.FC<{ s: Scheda; len: number }> = ({ s, len }) => {
   );
 };
 
-const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?: number; n?: number; viso?: Box | null }> = ({ s, cornice, sopra, alto, n = 0, viso }) => {
+const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?: number; n?: number; viso?: Box | null; luce?: boolean }> = ({ s, cornice, sopra, alto, n = 0, viso, luce }) => {
   const fr = useCurrentFrame();
   // slancio (30/11): arriva veloce e si posa, senza il rimbalzo di prima; esce accelerando
   const entra = slancio(fr, 0, 14);
@@ -447,6 +427,7 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?
         }}>
           {contenuto}
           <RifinituraScheda />
+          <LuceAnamorfica attiva={luce} />
         </div>
       </AbsoluteFill>
     );
@@ -463,6 +444,7 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?
       }}>
         {contenuto}
         <RifinituraScheda />
+        <LuceAnamorfica attiva={luce} />
       </div>
     </AbsoluteFill>
   );
@@ -494,7 +476,7 @@ export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; 
     {prima ? <Sequence from={0} durationInFrames={split}><MetaAlta s={prima} len={split} /></Sequence> : null}
     {schede.map((s, i) => (
       <Sequence key={`in${i}`} from={s.from} durationInFrames={Math.max(2, s.len)}>
-        <SchedaView s={s} cornice={cornice} sopra={sopra} alto={alto} n={i} viso={visoTra(piano.viso, s.from / sec, (s.from + s.len) / sec)} />
+        <SchedaView s={s} cornice={cornice} sopra={sopra} alto={alto} n={i} viso={visoTra(piano.viso, s.from / sec, (s.from + s.len) / sec)} luce={piano.hollywood} />
       </Sequence>
     ))}
     {/* 1/12: le schede entrano senza soffio (prima uno a ogni scheda, il suono da modello pronto) */}

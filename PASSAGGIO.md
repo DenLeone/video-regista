@@ -381,3 +381,40 @@ Denis incolla i comandi e ti rimanda l'output. Quindi:
   fuori dalla faccia (sulle macchine dei pezzi solo la zona).
 - In den: `scripts/contratto-workflow.test.mjs` controlla che ogni input mandato da Den esista nei workflow di qui: rinominare
   un input di `workflow_dispatch` vuol dire cambiare anche Den.
+
+## 🎬 Hollywood Layer (3/12)
+Come si accende ogni cosa (brief o `stile.txt`) e dove sta il codice.
+
+| Cosa | Acceso | Codice |
+|---|---|---|
+| 🗞️ Documento evidenziato, 🗺️ mappa, 📊 grafico | sempre negli stili Cinematico e su misura (Viral, Impact, Ultron…), se l'AI li scrive nella regia | `scripts/prove-visive.mjs`, `scripts/mappe-verticali.mjs`, `src/ProveVisive.tsx` e i tre componenti |
+| 🎙️ Voce broadcast | «Voce: broadcast» | `scripts/voce-pulita.mjs` (`CATENA_BROADCAST`) |
+| 🌊 Alzate della musica nelle pause | sempre, con la musica | `src/volumi.ts` |
+| 🥁 Stacchi verso i B-roll sulla battuta | sempre, con la musica | `scripts/beat.mjs` `tagliABattuta` |
+| 🛑 Critico del gancio | sempre (solo avvisi con camera fissa e Kal) | `scripts/controlli-video.mjs` |
+| 🎣 Hook Matrix (3 aperture) | «3 ganci» nel brief o «Ganci: 3» nello stile | `scripts/ganci-matrice.mjs` |
+| 🎣 Varianti col gancio detto diverso (il vecchio «3 ganci») | «3 ganci parlati» | `regista.mjs` `vuoleTreGanci` |
+| 🧱 2.5D: titoli e schede dietro la persona | «Scritte dietro di me: sì» con la persona ritagliata | `src/SuMisura.tsx`, `src/Hollywood.tsx` `Profondita` |
+| 🔭 Rack focus | sempre, sotto schede e prove | `src/hollywood.ts` `fuoco` |
+| 🕳️ Vuoto finale (Music Vacuum Drop) + spinta 104% | sempre, se la frase finale dura 0,8–5 s | `scripts/hollywood.mjs`, `src/volumi.ts` |
+| 🎭 Tre atti | sempre (prompt; `atti` nella regia) | `scripts/prompt-regista.md`, `scripts/hollywood.mjs` |
+| ✨ Luce anamorfica, 💥 Camera Impact + colpo sotto | «Hollywood: sì» | `src/LuceAnamorfica.tsx`, `src/Hollywood.tsx` |
+
+- **Prove visive**: la regia scrive `evidenzia` (con un'immagine come `inserto`), `mappa` (`luogo` o `da`/`a`) o `grafico` sull'elemento
+  della frase. Una per volta, mai con un titolo (si accorcia o esce), al posto della scheda di quelle clip. Posto: `src/prove.ts`
+  (zone e mai sul viso; senza viso misurato la fascia y 240–780). Mappe: prima del render `preparaMappe` cerca i luoghi
+  (OpenStreetMap) e ritaglia i confini Natural Earth (`confini-50m.geojson` in work); Remotion non va in rete. Inclinazione del
+  documento 3° → 1,5° (la guida dice ±2–3°), evidenziatore ambra in multiply mentre Denis dice le parole.
+- **Musica**: sotto la voce al 40%; nelle pause > 1,2 s +6 dB (mai oltre 1), giù 150 ms prima della voce; zero 0,4 s prima della
+  frase finale (o 1,5 s prima della fine). Con la musica i B-roll si tagliano 0,4 s più lunghi davanti e lo stacco va sulla battuta
+  dentro quella finestra (se no 0,2 s come sempre).
+- **Hook Matrix**: il principale è l'apertura 1 (cifra). Si rendono solo i primi 3 s delle aperture 2 (prima prova visiva a 0 s) e
+  3 (`gancio_domanda` della regia, o il titolo della copertina) e si attaccano al corpo del principale (`argomentiUnione`: video
+  ricodificato, audio del principale intatto). File `<video> - GANCIO 2.mp4` / `GANCIO 3.mp4` accanto al finale.
+- **Critico del gancio**: gancio a schermo entro 0,1 s, 2 cambi nei primi 2,5 s, niente faccia ferma > 2,2 s nei primi 3 s, prima
+  frase ≤ 14 parole. Corregge con micro-salti di zoom 108% (`punch` numerico) e anticipando a 2,3 s una grafica che entra poco dopo.
+- **Contro la Style Guide (a richiesta, da confermare con Denis)**: Camera Impact (1.3: niente finto camera shake) e luce anamorfica
+  (1.3: niente bagliori sul testo) solo con «Hollywood: sì»; voce broadcast a −16 LUFS sulla traccia mono (≈ −13 nel video; la guida
+  5.4 dice −14) e passa-alto 75 Hz (guida 80) solo con «Voce: broadcast»; stacco sulla battuta fino a 0,4 s prima (guida 2.x: J-cut
+  4–6 fotogrammi) solo con la musica; il rack focus sfoca anche il viso quando la persona non è ritagliata.
+- **Prove**: `prove-visive`, `volumi`, `gancio`, `hollywood`, `voce-pulita` test; fotogrammi veri con `npx remotion still` (piano finto).

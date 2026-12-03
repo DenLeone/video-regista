@@ -172,3 +172,22 @@ export function filtroRampa({ bordo, veloce, lento }, dur) {
   // T = tempo nella sorgente dal punto d'ingresso → tempo in uscita
   return `setpts='(if(lt(T,${a.toFixed(4)}),T/${veloce},if(lt(T,${b.toFixed(4)}),${bordo.toFixed(4)}+(T-${a.toFixed(4)})/${lento},${(bordo + mezzo).toFixed(4)}+(T-${b.toFixed(4)})/${veloce})))/TB'`;
 }
+
+// 🥁 tagli sul tempo (3/12): con la musica sotto la voce, lo stacco dal volto a un B-roll (che anticipa la frase, regista.mjs
+// tagliaSegmenti) cade sulla battuta più vicina dentro la finestra [inizio − max, inizio]. La voce non si sposta: cambia solo
+// quanto prima si vede il B-roll. Senza battute nella finestra resta l'anticipo di sempre (`base`).
+// clips: quelle del piano dopo i tagli (anticipo = secondi disponibili davanti); battute: sulla linea del tempo del montaggio
+export function tagliABattuta(clips, battute, { max = 0.4, base = 0.2 } = {}) {
+  let t = 0, spostati = 0;
+  for (const c of clips) {
+    const inizio = t;
+    t += c.end - c.start;
+    if (!c.anticipo) continue;
+    const disponibile = Math.min(max, c.anticipo);
+    const b = battute.filter((x) => x >= inizio - disponibile - 1e-6 && x <= inizio + 1e-6).sort((x, y) => Math.abs(inizio - base - x) - Math.abs(inizio - base - y))[0];
+    const nuovo = b != null ? +(inizio - b).toFixed(3) : Math.min(base, disponibile);
+    if (b != null) spostati++;
+    if (nuovo > 0) c.anticipo = nuovo; else delete c.anticipo;
+  }
+  return spostati;
+}

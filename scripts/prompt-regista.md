@@ -76,6 +76,10 @@ Prima delle inquadrature costruisci il TESTO. Chi guarda deve capire di cosa par
 ## La copertina (Reel e TikTok)
 - `copertina`: il titolo della copertina, quello che fa fermare chi scorre il profilo: `testo` = 2–6 parole (al massimo ~30 caratteri), una domanda o un'affermazione forte presa da quello che dice Denis (es. "Le vetrine spaccate sono il problema?", "Insta360 X5 dopo un mese"); `evidenzia` = 1–2 parole del testo da colorare (il concetto o il nome del prodotto). Mai clickbait inventato: deve essere vero per il video.
 
+## Racconto in tre atti (3/12)
+- Costruisci il montaggio in tre atti: **Cold Open** (il gancio e la promessa, i primi 3–5 s), **Escalation** (le prove: dati, dettagli, confronti, sempre più forti) e **Verdetto** (il giudizio di Denis e la chiusura). Non aggiungere frasi: scegli e ordina quelle che ci sono.
+- Scrivi in `atti` la frase con cui comincia l'Escalation e quella con cui comincia il Verdetto: `"atti": ["F015", "F030"]` (due frasi della sequenza, in ordine). L'ultima frase del montaggio deve essere corta e chiudere (prima di lei la musica si spegne di colpo).
+
 {{GRAFICA}}
 
 ## Formato della regia (rispettalo esattamente)
@@ -85,6 +89,7 @@ Prima delle inquadrature costruisci il TESTO. Chi guarda deve capire di cosa par
   "tavola": "TAV. NUOVA",
   "soggetto": "ANKER P30I",
   "copertina": { "testo": "Cuffie ANC a 35 euro?", "evidenzia": ["35 euro"] },
+  "atti": ["F015", "F022"],
   "scaletta": ["aggancio: ANC a 35 €", "cosa sono: Anker P30i", "app e preset", "custodia che fa da supporto", "verdetto: 10 su 10"],
   "testo_montato": "Queste sono le Anker P30i, costano 35 euro… (le frasi scelte, di fila)",
   "sequenza": [

@@ -7,6 +7,8 @@ import { schedeEditorDa } from './scheda-editor.mjs';
 
 // tempi allineati ai fotogrammi del video (analisi.fps: quelli della camera principale, 30 se manca)
 let fpsRegia = 30;
+import { proveDaSequenza } from './prove-visive.mjs';
+import { attiDaRegia, vuotoFinale } from './hollywood.mjs';
 const q = (s) => +(Math.round(s * fpsRegia) / fpsRegia).toFixed(4);
 
 export const normFrase = (id) => {
@@ -534,6 +536,12 @@ export function risolviRegia(regia, analisi) {
       marca: String(tp.marca).trim().slice(0, 20), modello: String(tp.modello).trim().slice(0, 24) };
   }
   ({ keywords, schermate, titoloProdotto } = gancioAlZero({ keywords, schermate, titoloProdotto, soggetto: regia.soggetto }));
+  // 🗞️ prove visive (documento evidenziato, mappa, grafico): scripts/prove-visive.mjs
+  const prove = proveDaSequenza({ sequenza, inizi: inizioVoce, totale, parole, immagini: analisi.immagini || [], keywords, clips });
+  avvisi.push(...prove.avvisi);
+  // 🎬 cambi d'atto e vuoto prima della frase finale: scripts/hollywood.mjs
+  const atti = attiDaRegia(regia.atti, sequenza, inizioVoce, totale, normFrase);
+  const vuoto = vuotoFinale(sequenza, inizioVoce, totale);
   const tra = (v, min, max, rip) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Number(v))) : rip);
   const etichette = [];
   for (const e of Array.isArray(regia.etichette) ? regia.etichette.slice(0, 8) : []) {
@@ -566,6 +574,9 @@ export function risolviRegia(regia, analisi) {
       ...(schermate.length ? { schermate } : {}),
       ...(titoloProdotto ? { titoloProdotto } : {}),
       ...(etichette.length ? { etichette } : {}),
+      ...(atti.length ? { atti } : {}), ...(vuoto ? { vuoto } : {}), ...(prove.documenti.length ? { documenti: prove.documenti } : {}),
+      ...(prove.mappe.length ? { mappe: prove.mappe } : {}),
+      ...(prove.grafici.length ? { grafici: prove.grafici } : {}),
       ...(commenta ? { commenta } : {}),
       sponsor: regia.sponsor || null,
       sponsorAt,

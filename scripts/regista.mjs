@@ -40,7 +40,7 @@ import { chiaveStileR2, preparaStileApp } from './stile-app.mjs';
 import { bloccoRemoteR2, comandiCancellaR2, comandiCopiaDrive, comandiScaricoR2, comandiCopiaPezzoR2, comandiScaricaPezziR2, comandiCancellaPezziR2 } from './rete.mjs';
 import { scegliCartella } from './scegli-cartella.mjs';
 import { progettoDaVinci } from './davinci.mjs';
-import { filtroRampa, grigliaBattute, motoRipresa, pianoBeat, scegliTratto } from './beat.mjs';
+import { filtroRampa, grigliaBattute, motoRipresa, pianoBeat, scegliTratto, tagliABattuta } from './beat.mjs';
 import { analizzaBrano, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momentiParlati, richiestaMusica, scegliBrano } from './musica.mjs';
 import { AUDIO_EXT, IMAGE_EXT, NOMI_DISPOSITIVO, VIDEO_EXT, dispositivo, prioritaAudio, tagsPiatti } from './sorgenti.mjs';
 import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
@@ -49,10 +49,15 @@ import { generaSchermateAI } from './schermate-ai.mjs';
 import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { guardiaZone } from './guardia-zone.mjs';
+import { preparaMappe } from './mappe-verticali.mjs';
+import { correggiGancio } from './controlli-video.mjs';
+import { vuoleHollywood } from './hollywood.mjs';
+import { argomentiUnione, FINE_APERTURA, pianiAperture, vuoleMatrice } from './ganci-matrice.mjs';
+import { PROMPT_PROVE, stileConProve } from './prove-visive.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
 import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalisi } from './cache-analisi.mjs';
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
-import { chiedeVocePulita, pulisciVoce, volumeFinale } from './voce-pulita.mjs';
+import { chiedeVoceBroadcast, chiedeVocePulita, pulisciVoce, volumeFinale } from './voce-pulita.mjs';
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
 const IN_DIR = DIR_EDITARE;
@@ -72,7 +77,9 @@ export const VARIANTE = (() => {
   try { dopo = JSON.parse((/^ganci dopo:\s*(.+)$/im.exec(b) || [])[1] || '[]'); } catch { /* niente dopo */ }
   return { gancio: g[1].trim(), n: Number((/^variante:\s*(\d+)/im.exec(b) || [])[1]) || 2, dopo: Array.isArray(dopo) ? dopo : [] };
 })();
-export const vuoleTreGanci = (brief = '') => /\b(3|tre)\s+ganci\b/i.test(brief);
+// dal 3/12 «3 ganci» da solo è la Hook Matrix (scripts/ganci-matrice.mjs, un render solo); le varianti col gancio detto diverso
+// (un montaggio intero ciascuna) si chiedono con «3 ganci parlati»
+export const vuoleTreGanci = (brief = '') => /\b(3|tre)\s+ganci\s+parlat/i.test(brief);
 // il brief di una variante: gancio, numero e quelle che restano da fare
 export function briefVariante(stile, gancio, n, dopo) {
   return [stile ? `Stile: ${stile}` : '', `Gancio: ${[].concat(gancio).join(', ')}`, `Variante: ${n}`, dopo.length ? `Ganci dopo: ${JSON.stringify(dopo)}` : ''].filter(Boolean).join('\n');
@@ -736,7 +743,10 @@ function troncaPiano(piano, secondi, da = 0) {
     piano.keywords = piano.keywords.filter(dentro).map(sposta).map((k) => (k.at < 0 ? { ...k, dur: +(k.dur + k.at).toFixed(3), at: 0 } : k));
     piano.parole = (piano.parole || []).filter((w) => w.at >= inizio).map(sposta);
     piano.flickers = (piano.flickers || []).filter((f) => f.at >= inizio).map(sposta);
-    for (const campo of ['schermate', 'schede', 'icone']) if (piano[campo]) piano[campo] = piano[campo].filter((x) => x.at >= inizio).map(sposta);
+    for (const campo of ['schermate', 'schede', 'icone', 'mappe', 'grafici']) if (piano[campo]) piano[campo] = piano[campo].filter((x) => x.at >= inizio).map(sposta);
+    if (piano.documenti) piano.documenti = piano.documenti.filter((x) => x.at >= inizio).map((d) => ({ ...sposta(d), evidenzia: d.evidenzia.map(sposta) }));
+    if (piano.atti) piano.atti = piano.atti.map((x) => +(x - inizio).toFixed(3)).filter((x) => x > 0);
+    if (piano.vuoto) piano.vuoto = sposta(piano.vuoto);
     if (piano.sponsorAt != null) piano.sponsorAt = Math.max(0, piano.sponsorAt - inizio);
     if (piano.musica) piano.musica = { ...piano.musica, da: piano.musica.da + inizio, parlato: piano.musica.parlato.map(([a, b]) => [a - inizio, b - inizio]).filter(([, b]) => b > 0) };
   }
@@ -876,7 +886,8 @@ async function scaricaStock(regia, analisi) {
 const ZOOM_PUNCH = 1.18; // come in src/comune.tsx
 const TAGLI_INSIEME = 4;
 const ANTICIPO_BROLL = 0.2;
-async function tagliaSegmenti(piano, analisi, solo = null) {
+const ANTICIPO_BEAT = 0.4;
+async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
   const perFile = new Map(analisi.sorgenti.filter((s) => s.tipo === 'video').map((s) => [s.file, s]));
   const lavori = [];
   piano.clips.forEach((c, i) => {
@@ -885,13 +896,15 @@ async function tagliaSegmenti(piano, analisi, solo = null) {
     const dur = c.end - c.start;
     const seg = `seg_${String(i).padStart(3, '0')}.mp4`;
     // punch-in delle clip verticali fatto qui (le orizzontali stanno "contenute": resta a Remotion)
-    const zoom = c.punch && s.orient !== 'h' ? ZOOM_PUNCH : 1;
+    const zoom = c.punch && s.orient !== 'h' ? (typeof c.punch === 'number' ? c.punch : ZOOM_PUNCH) : 1; // numero: micro-salto del critico del gancio
     // rallentatore: dur è la durata sul video, della sorgente ne serve dur / lento
     const lento = c.lento > 1 ? c.lento : 1;
     // ✂️ stacco che anticipa (Denis, 1/12: tagli sul ritmo della voce): dal volto a un B-roll, il B-roll si vede 0,2 s prima
     // della sua frase, sopra la fine del volto (la voce resta dov'è). Il pezzo si taglia 0,2 s più lungo davanti
     const prima = piano.clips[i - 1];
-    const anticipo = c.broll && prima && !prima.broll && lento === 1 && c.start >= ANTICIPO_BROLL + 0.05 ? ANTICIPO_BROLL : 0;
+    // con la musica il pezzo si taglia 0,4 s più lungo: lo stacco poi si mette sulla battuta (beat.mjs tagliABattuta)
+    const davanti = conMusica ? ANTICIPO_BEAT : ANTICIPO_BROLL;
+    const anticipo = c.broll && prima && !prima.broll && lento === 1 && c.start >= davanti + 0.05 ? davanti : 0;
     const start = c.start - anticipo;
     // render a pezzi: le clip degli altri tratti prendono solo i dati del taglio, senza tagliare
     const mia = !solo || solo.has(i);
@@ -1044,7 +1057,7 @@ function preparaMediaPipe() {
 // com'era nella stanza (al massimo −34 LUFS). Non con «Voce: pulita»/podcast (il rumore tolto tornerebbe) né con l'audio pronto.
 export const LIVELLO_STANZA = -34;
 function preparaAmbiente(piano) {
-  if (['pulita', 'podcast'].includes(piano.grafica?.voce) || chiedeVocePulita(BRIEF_PIENO) || /(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) return;
+  if (['pulita', 'podcast', 'broadcast'].includes(piano.grafica?.voce) || chiedeVocePulita(BRIEF_PIENO) || chiedeVoceBroadcast(BRIEF_PIENO) || /(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) return;
   const conta = new Map();
   for (const c of piano.clips) if (c.audio?.file) conta.set(c.audio.file, (conta.get(c.audio.file) || 0) + 1);
   const file = [...conta].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -1068,12 +1081,13 @@ function preparaAmbiente(piano) {
 }
 
 function voceStile(piano) {
-  const pulita = piano.grafica?.voce === 'pulita' || chiedeVocePulita(BRIEF_PIENO);
+  const broadcast = piano.grafica?.voce === 'broadcast' || chiedeVoceBroadcast(BRIEF_PIENO);
+  const pulita = broadcast || piano.grafica?.voce === 'pulita' || chiedeVocePulita(BRIEF_PIENO);
   if (piano.grafica?.voce !== 'podcast' && !pulita) return;
   // video già montato da Denis con l'audio finito («audio pronto», «già montato da me» nel brief, 19/11): la voce non si tocca
   if (/(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) { log('voce già pronta (brief): la voce non si tocca'); return; }
   for (const f of new Set(piano.clips.map((c) => c.audio?.file).filter(Boolean))) {
-    if (pulita) pulisciVoce(path.join(MEDIA, f), { run, log, dir: WORK });
+    if (pulita) pulisciVoce(path.join(MEDIA, f), { run, log, dir: WORK, broadcast });
     if (piano.grafica?.voce !== 'podcast') continue;
     const p = path.join(MEDIA, f), segno = `${p}.podcast`;
     if (!fs.existsSync(p) || fs.existsSync(segno)) continue;
@@ -1508,6 +1522,8 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
       libreria: analisiCorrente && materialeProprio(analisiCorrente) ? [] : libreriaStock().map((p) => path.parse(p).name) })
       : fs.readFileSync(path.join(ROOT, 'scripts', 'stili', `${stileCorrente}.md`), 'utf8').trim());
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
+  if (stileConProve(stileCorrente, stileSuMisura)) p += `\n\n${PROMPT_PROVE}`;
+  if (vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) p += '\n\n## 3 GANCI (Hook Matrix)\nDenis vuole tre aperture visive dello stesso video: la cifra (il tuo gancio), una prova visiva e una domanda. Scrivi in cima alla regia `"gancio_domanda": "<domanda o contrasto, al massimo 6 parole, con le parole di Denis>"` (es. «Vale davvero 40 €?»). Se puoi, metti almeno una prova visiva (vedi PROVE VISIVE) nel video.';
   p += `\n\n## ${REGOLA_ZONE}\nNei video verticali scegli «top» e posizioni dentro queste zone, guardando nei fogli provino dove sta la faccia in quell'inquadratura.`;
   // 📘 Style Guide di itsblackden (Denis, 1/12: «le regole voglio che le segua il Regista»): intera, in ogni montaggio. L'AI la segue
   // per quello che sceglie lei (racconto, gancio, scritte, B-roll e prove visive, ritmo); colori, suono, export li fa lo script
@@ -2171,7 +2187,7 @@ function salvaTempi(dir, nome) {
 }
 process.on('exit', () => { if (TAPPE.length > 1) console.log(`[regista] tempi: ${rigaTempi()}`); });
 
-function renderizza(out, stile = STILI[0]) {
+function renderizza(out, stile = STILI[0], { props = path.join(WORK, 'piano.json'), frames = null } = {}) {
   // controllo (27/11): cosa arriva davvero al render dello stile Elaborato (solo numeri, il log è pubblico)
   try {
     const pc = JSON.parse(fs.readFileSync(path.join(WORK, 'piano.json'), 'utf8'));
@@ -2181,7 +2197,7 @@ function renderizza(out, stile = STILI[0]) {
   // con processore libero rende (in prova 61–75 s contro 95); sul runner di GitHub no: tre giri di
   // prova di 20 s, intero 135 s, a pezzi 151 e 164 s (i 4 processori sono già pieni). Resta spento
   // lì; lo script serve per dividere il render su più macchine.
-  if (PACCHETTO && process.env.REGISTA_RENDER_PEZZI === '1') {
+  if (PACCHETTO && process.env.REGISTA_RENDER_PEZZI === '1' && !frames) {
     try {
       run(process.execPath, [path.join(ROOT, 'scripts', 'render-pezzi.mjs'), PACCHETTO, stile, out, path.join(WORK, 'piano.json')], { cwd: ROOT, stdio: 'inherit' });
       INSIEME['render a pezzi'] = 1;
@@ -2202,7 +2218,7 @@ function renderizza(out, stile = STILI[0]) {
       // lettori possono leggere con neri grigi o colori spostati (prova del 20/10: col JPEG 100 +
       // BT.709 Remotion sbaglia i colori, col PNG sono esatti)
       INSIEME['render dal pacchetto pronto'] = PACCHETTO ? 1 : 0;
-      run('npx', ['remotion', 'render', ingressoRemotion(), stile, out, `--props=${path.join(WORK, 'piano.json')}`,
+      run('npx', ['remotion', 'render', ingressoRemotion(), stile, out, `--props=${props}`, ...(frames ? [`--frames=${frames}`] : []),
         '--codec=h264', `--video-bitrate=${QUALITA.videoBitrate}`, `--max-rate=${QUALITA.maxRate}`, `--buffer-size=${QUALITA.buffer}`, `--x264-preset=${QUALITA.x264Preset}`, `--audio-bitrate=${QUALITA.audio}`, '--concurrency=100%',
         '--image-format=png', '--color-space=bt709',
         // browser già installato (es. Chrome sul PC) invece di quello che Remotion scarica
@@ -3715,6 +3731,14 @@ async function main() {
     const nomeStile = stileSuMisura?.nome || stile;
     // Kal: inquadratura fissa come nei riferimenti, niente zoom alternato sui tagli
     if (stile === 'Kal' || stile === 'KalOrizzontale') for (const c of piano.clips) c.punch = false;
+    // 🎬 «Hollywood: sì» (brief o stile): luce anamorfica e Camera Impact (scripts/hollywood.mjs)
+    if (vuoleHollywood(BRIEF_PIENO, stileSuMisura?.grafica)) piano.hollywood = true;
+    // 🛑 critico del gancio (scripts/controlli-video.mjs): primi 3 s da scroll-stopper, corretto dove si può; nel log solo numeri
+    if (!PROVA_SECONDI && !RIRENDER) {
+      const g = correggiGancio(piano, { cameraFissa: stile === 'Kal' || stile === 'KalOrizzontale' || piano.microPush === false || vuoleCameraFissa(BRIEF_PIENO) });
+      log(`critico del gancio: ${g.prima.ok ? 'ok' : g.prima.problemi.join(', ')} → ${g.dopo.ok ? 'ok' : g.dopo.problemi.join(', ')} (cambi ${g.dopo.numeri.cambi}, fermo ${g.dopo.numeri.fermo} s, prima frase ${g.dopo.numeri.parole} parole, ${g.salti} micro-salti${g.anticipata ? ', grafica anticipata' : ''})`);
+      if (g.dopo.problemi.includes('frase')) piano.note = [`🛑 la prima frase ha ${g.dopo.numeri.parole} parole (meglio 14 al massimo)`, piano.note].filter(Boolean).join(' · ');
+    }
     if (PROVA_SECONDI) { troncaPiano(piano, PROVA_SECONDI, PROVA_DA); log(`render di prova: ${PROVA_DA ? `da ${PROVA_DA} s, ` : 'primi '}${PROVA_SECONDI} s (${piano.clips.length} tagli)`); }
     // i pezzi scelti, prima del render vero: la card dell'app distingue tagli e render
     await fase(nome, `✂️ Taglio ${piano.clips.length} pezzi`, 'tagli');
@@ -3752,7 +3776,7 @@ async function main() {
       } else if (pezzi) solo = new Set();
       else { ripiegoPezzi = true; log('pezzi delle altre macchine incompleti o di un altro piano: faccio tagli e render qui'); }
     }
-    await tagliaSegmenti(piano, analisi, solo);
+    await tagliaSegmenti(piano, analisi, solo, Boolean(musicaChiesta && !piano.beat));
     tappa('risalto persona');
     if (!pezzi) await risaltoPersona(piano, solo);
     tappa('ritagli persona');
@@ -3762,6 +3786,7 @@ async function main() {
     tappa('prima del render');
     voceStile(piano);
     preparaAmbiente(piano);
+    await preparaMappe(piano, { dir: WORK, log });
     // prima di cancellarli, gli originali devono essere su Drive; se la copia fallisce il video si consegna lo stesso
     if (copiaOriginali) {
       try {
@@ -3779,12 +3804,22 @@ async function main() {
       try {
         piano.musica = preparaMusica(piano, regia, musicaChiesta);
         if (piano.musica) piano.note = [`🎵 musica: ${piano.musica.nome}`, piano.note].filter(Boolean).join(' · ');
+        if (piano.musica) {
+          // battute del brano come suona sotto il montaggio (da `da` in poi): gli stacchi verso i B-roll ci cadono sopra
+          const totale = piano.clips.reduce((t, c) => t + c.end - c.start, 0);
+          try {
+            const g = grigliaBattute(path.join(MEDIA, 'musica.m4a'), { da: piano.musica.da, dur: totale + 1 });
+            log(`tagli sul tempo: ${tagliABattuta(piano.clips, g.battute.map((b) => b - piano.musica.da))} stacchi sulla battuta`);
+          } catch (e) { tagliABattuta(piano.clips, []); log('tagli sul tempo saltati', String(e.message).split('\n')[0]); }
+        }
         else piano.note = ['⚠️ musica chiesta ma nessun brano nella cartella Musica', piano.note].filter(Boolean).join(' · ');
       } catch (e) {
         log('musica non preparata', e.message.split('\n')[0]);
         // si vede nel messaggio a Denis: un video senza la musica chiesta non deve sembrare riuscito
         piano.note = [`⚠️ musica chiesta («${musicaChiesta.nome || 'a scelta'}») ma non preparata: video senza musica`, piano.note].filter(Boolean).join(' · ');
       }
+      // senza musica lo stacco anticipa come sempre (0,2 s)
+      if (!piano.musica) for (const c of piano.clips) if (c.anticipo) c.anticipo = Math.min(c.anticipo, ANTICIPO_BROLL);
     }
     // 🎬 scena fatta a mano chiesta nel brief («Animazione: <nome>», motion/scene): prima del render, così le grafiche
     // che cadrebbero nello stesso momento escono
@@ -3851,6 +3886,25 @@ async function main() {
     if (!PROVA_SECONDI && vuoleCarrello(brief || '')) {
       try { await applicaCarrello({ video: outFile, log }); } catch (e) { log('carrello saltato, il video resta com\'era:', e.message.slice(0, 200)); }
     }
+    // 🎣 Hook Matrix (scripts/ganci-matrice.mjs): le aperture 2 e 3, solo i primi 3 s rendati e attaccati al corpo del principale
+    const aperture = [];
+    if (!PROVA_SECONDI && !VARIANTE && vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) {
+      await fase(nome, '🎣 3 ganci: aperture alternative', 'render');
+      const m = pianiAperture(piano, regia);
+      for (const a of m.avvisi) log(`🎣 ${a}`);
+      for (const a of m.aperture) {
+        try {
+          const props = path.join(WORK, `piano-gancio-${a.n}.json`), testa = path.join(WORK, `gancio-${a.n}-testa.mp4`);
+          fs.writeFileSync(props, JSON.stringify(a.piano));
+          renderizza(testa, stile, { props, frames: `0-${Math.ceil(FINE_APERTURA * (piano.fps || 30)) + 2}` });
+          const file = path.join(path.dirname(outFile), `${nome} - GANCIO ${a.n}.mp4`);
+          run('ffmpeg', argomentiUnione(testa, outFile, file, { bitrate: QUALITA.videoBitrate }));
+          dichiaraColori(file);
+          aperture.push(file);
+        } catch (e) { log(`🎣 apertura ${a.n} non riuscita`, String(e.message).split('\n')[0]); }
+      }
+      log(`🎣 Hook Matrix: ${aperture.length + 1} aperture`);
+    }
     await fase(nome, '📤 Carico su Drive', 'carico');
 
     const durataN = probe(outFile).durata;
@@ -3877,6 +3931,7 @@ async function main() {
     // Sono processi già partiti: la copertina (Remotion) occupa il processo, gli altri no.
     log('carico il video su Drive e, insieme, didascalie, copertina, anteprima e note');
     const uploadVideo = cronometra('video su Drive', inSottofondo('rclone', ['copyto', outFile, remote(DEST, nome, finale)]));
+    for (const file of aperture) await inSottofondo('rclone', ['copyto', file, remote(DEST, nome, path.basename(file))]).catch((e) => log('🎣 apertura non caricata', String(e.message).split('\n')[0]));
     const anteprimaP = cronometra('anteprima', process.env.NOTIFY_URL ? codificaAnteprima(outFile, durataN) : Promise.resolve(null));
     // l'anteprima parte per Telegram appena è pronta, mentre si finiscono note e copertina
     const suTelegramP = cronometra('anteprima su Telegram', anteprimaP.then((f) => (f ? caricaSuTelegram(f, durataN) : null)));
