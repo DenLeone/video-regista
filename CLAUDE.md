@@ -25,8 +25,10 @@ HDR → SDR (senza, l'HDR su Instagram esce slavato). Dal 3/12 anche «Colore su
 su misura valgono solo per box, titoli e grafiche (`scripts/stile-su-misura.mjs`, test `stile-viral.test.mjs`).
 
 ## Archivio unico (REGOLA DI DENIS, 23/11)
-Un file vero del girato sta solo in `05 · Archivio/<Prodotto>` (al primo livello il nuovo, `B-roll/` riusati da ogni video del
-prodotto, `Parlato/<video>` già montati). In 01 e 02 solo collegamenti di Drive. Codice e dettagli: `scripts/archivio.mjs`, PASSAGGIO.md.
+Un file vero del girato sta solo in `05 · Archivio/<Prodotto>` (al primo livello il nuovo e, dal 3/12, il parlato già montato,
+registrato al suo video in `_archivio.json`; `B-roll/` riusati da ogni video del prodotto; le vecchie `Parlato/<video>` si leggono
+ancora). In 01 e 02 solo collegamenti di Drive. Ogni sorgente porta il suo `driveId` (materiale, regia, piano): nei giri 98 un file
+mancante si riprende per ID. Codice e dettagli: `scripts/archivio.mjs`, `scripts/cache-clip.mjs`, PASSAGGIO.md.
 
 ## Quello che la regia decide deve arrivare nel video (2/12, Stampa)
 Il gancio a 0 s c'era nella regia e un filtro dopo (`piano-elaborato.mjs`, «niente schermate nei primi 2,4 s») lo toglieva. Ogni

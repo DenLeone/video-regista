@@ -135,13 +135,15 @@ Variabili utili:
 - **📦 Archivio unico (23/11, regola di Denis)**: un file vero del girato sta solo in `05 · Archivio`, diviso per prodotto.
   - `05 · Archivio/<Prodotto>/` (al primo livello): girato nuovo, da montare.
   - `05 · Archivio/<Prodotto>/B-roll`: B-roll già usati, entrano da soli in ogni video nuovo del prodotto (prefisso `BR_`, l'AI sceglie).
-  - `05 · Archivio/<Prodotto>/Parlato/<video>`: il parlato di ogni video fatto.
+  - Parlato di ogni video fatto: dal 3/12 al primo livello del prodotto, registrato al suo video in `<Prodotto>/_archivio.json`
+    (`{ "<file>": { video, id } }`): lo ritrova il rilancio dello stesso video, non lo prende un video nuovo. Prima del 3/12 in
+    `<Prodotto>/Parlato/<video>`: quelle cartelle restano e si leggono ancora.
   - `01 · Da editare`: solo collegamenti di Drive durante il montaggio. `02 · Fatti`: risultato + collegamenti (Rifai funziona).
   - Lancio: il nome dal bot, dall'app o da Ultron; se in 01 non c'è, il passo «Dall'archivio» di regista.yml lo cerca in 05
     (nome simile, anche dentro un'altra cartella) e mette i collegamenti in 01, con la mappa in `_regista/archivio.json`.
     L'elenco dei tasti del bot ha anche le cartelle di 05 con girato da montare.
   - Fine montaggio: i file veri in 01 (caricati a mano, dall'app, da Telegram) e quelli della mappa (lancio da 05, Squadra)
-    vanno in B-roll o Parlato/<video> secondo l'analisi; nel dubbio parlato. Il parlato non usato resta dov'era.
+    vanno in B-roll/ o al primo livello (registrati al video) secondo l'analisi; nel dubbio parlato. Il parlato non usato resta dov'era.
   - «Parlato: solo il più recente» nel brief: con due video nella stessa cartella resta solo la voce del giorno più recente.
   - Azione `riordina` (brief «prova» = solo elenco): porta in 05 il vecchio girato rimasto in 02 e 01.
   - Codice: `scripts/archivio.mjs` (+ test). Nei log pubblici solo conteggi (`archivio:`, `lancio da 05:`, `riordino`).
@@ -358,3 +360,24 @@ Denis incolla i comandi e ti rimanda l'output. Quindi:
   sovrappone sulle parole. Se fallisce, il video resta com'era. In NOTE.txt la riga «Motion graphic (Ultron)».
 - Primo giro vero: «02 · Fatti/ECC Ultron» (32,6 s, 4 grafiche: titolo, numero, idea, numero). Gemini Pro gratis ha dato
   429 (quota): si passa da solo a Flash.
+
+## 🏗️ Struttura (3/12)
+- **ID di Drive**: `driveId` su sorgenti e immagini (`materiale.json`), `fonti` in `regia.json`, `driveId` sulle clip di `piano.json`.
+  Nei giri 98 (rifai, varianti, solo render) `recuperaMancanti` (archivio.mjs) riprende i file mancanti con `rclone backend copyid`,
+  se no per nome e peso in `05 · Archivio/<Prodotto>` (sottocartelle comprese). «Manda il resto» a video fatto: `aggiungiAlParlato`.
+- **Cache unica per clip** (`scripts/cache-clip.mjs`): `00 · Preparazione/_squadra/cache-clip/<md5>.json`, chiave MD5 di Drive
+  (`lsjson --hash`). Il Regista salva il campo `regista` (parole della voce principale, viso, parlato, livello) e lo rilegge in
+  ogni cartella; l'Archivista di Den usa la stessa chiave (campo `archivista`).
+- **Cartelle**: `assicuraCartellaDrive` (cartelle.mjs): mkdir solo se nella madre non c'è già (Drive accetta doppioni).
+- **Montaggio**: pausa prima del dato (`respiroPrimaDelDato`, regia.mjs, max 300 ms come la Style Guide); J-cut dei B-roll 0,2 s
+  (`ANTICIPO_BROLL`), L-cut = stacco dentro la frase (già c'era).
+- **Grafica** (`src/`): camera viva 100 → 103,2% sulle clip parlate dopo il gancio (`src/camera.ts`; `piano.microPush = false` in
+  Kal e con «camera fissa»); sottotitoli muti anche nell'anticipo del gancio e sotto il titolo prodotto; schede con ombra di
+  contatto, filo di luce 1 px e grana 2,5% (`RifinituraScheda`, solo sulla scheda).
+- **Suono**: impatto del gancio passa-basso 165 Hz (`filtriRuolo`, suoni-veri.mjs); fondo della stanza dai silenzi veri della
+  voce (`preparaAmbiente` in regista.mjs, `Ambiente` in comune.tsx; Cinematico e stili su misura; mai più forte di com'era,
+  al massimo −34 LUFS; non con «Voce: pulita» o podcast).
+- **Guardia zone** (`scripts/guardia-zone.mjs`) prima del render: le scritte con quota rientrano in zone.json e si spostano
+  fuori dalla faccia (sulle macchine dei pezzi solo la zona).
+- In den: `scripts/contratto-workflow.test.mjs` controlla che ogni input mandato da Den esista nei workflow di qui: rinominare
+  un input di `workflow_dispatch` vuol dire cambiare anche Den.
