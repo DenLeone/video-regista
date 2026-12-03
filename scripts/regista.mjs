@@ -25,7 +25,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { clipDelTratto, dividi, fotogrammiClip, sceltePerCopertina } from './pezzi.mjs';
 import path from 'node:path';
-import { audioMuto, frasi, inviluppo, sincronizza, sogliaVoce } from './audio.mjs';
+import { audioMuto, frasi, inviluppo, silenziStanza, sincronizza, sogliaVoce } from './audio.mjs';
 import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
 import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
@@ -1038,6 +1038,34 @@ function preparaMediaPipe() {
 // (media/*.voce.wav, quella che Remotion mette sotto le clip) passa da CATENA_PODCAST prima del render.
 // Una volta sola per file (segno «.podcast» accanto): le macchine dei pezzi la rifanno uguale sulla loro copia.
 // 🎙️ «Voce: pulita» (27/11, nel brief o nello stile): prima rumore e rimbombo via (scripts/voce-pulita.mjs), poi l'eventuale podcast
+// 🌫️ Fondo della stanza (3/12): i silenzi veri della voce principale, in loop sotto tutto il montaggio (src/comune.tsx,
+// Ambiente: metà volume mentre si parla, rampe di 0,3 s). Riempie i buchi di due fotogrammi a ogni taglio. Mai più forte di
+// com'era nella stanza (al massimo −34 LUFS). Non con «Voce: pulita»/podcast (il rumore tolto tornerebbe) né con l'audio pronto.
+export const LIVELLO_STANZA = -34;
+function preparaAmbiente(piano) {
+  if (['pulita', 'podcast'].includes(piano.grafica?.voce) || chiedeVocePulita(BRIEF_PIENO) || /(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) return;
+  const conta = new Map();
+  for (const c of piano.clips) if (c.audio?.file) conta.set(c.audio.file, (conta.get(c.audio.file) || 0) + 1);
+  const file = [...conta].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const s = file && (analisiCorrente?.sorgenti || []).find((x) => x.voce === file);
+  if (!s || !fs.existsSync(path.join(MEDIA, file))) return;
+  const pezzi = silenziStanza((analisiCorrente.frasi || []).filter((f) => f.principale === s.id));
+  if (pezzi.reduce((t, [a, b]) => t + b - a, 0) < 0.6) { log('fondo della stanza: silenzi troppo corti, niente'); return; }
+  const grezzo = path.join(WORK, 'ambiente.wav'), giro = path.join(WORK, 'ambiente-giro.wav');
+  try {
+    const fc = pezzi.map(([a, b], i) => `[0:a]atrim=${a}:${b},asetpts=N/SR/TB,afade=t=in:d=0.03,afade=t=out:st=${(b - a - 0.03).toFixed(3)}:d=0.03[p${i}]`).join(';')
+      + `;${pezzi.map((_, i) => `[p${i}]`).join('')}concat=n=${pezzi.length}:v=0:a=1[o]`;
+    run('ffmpeg', ['-y', '-v', 'error', '-i', path.join(MEDIA, file), '-filter_complex', fc, '-map', '[o]', '-ac', '1', '-ar', '48000', grezzo]);
+    run('ffmpeg', ['-y', '-v', 'error', '-stream_loop', '20', '-i', grezzo, '-t', '10', '-ac', '1', '-ar', '48000', giro]);
+    const misura = volumeFinale(giro);
+    if (!misura || !(misura.lufs > -70)) { log('fondo della stanza: silenzio digitale, niente'); return; }
+    const gain = Math.min(0, LIVELLO_STANZA - misura.lufs);
+    run('ffmpeg', ['-y', '-v', 'error', '-i', giro, '-af', `volume=${gain.toFixed(1)}dB`, '-ac', '2', '-ar', '48000', '-c:a', 'aac', '-b:a', '128k', path.join(MEDIA, 'ambiente.m4a')]);
+    piano.ambiente = { file: 'media/ambiente.m4a' };
+    log(`fondo della stanza: ${pezzi.length} silenzi, ${Math.min(misura.lufs + gain, misura.lufs).toFixed(0)} LUFS`);
+  } catch (e) { log('fondo della stanza non preparato', String(e.message).split('\n')[0]); }
+}
+
 function voceStile(piano) {
   const pulita = piano.grafica?.voce === 'pulita' || chiedeVocePulita(BRIEF_PIENO);
   if (piano.grafica?.voce !== 'podcast' && !pulita) return;
@@ -3731,6 +3759,7 @@ async function main() {
     if (!pezzi) await misuraViso(piano, solo);
     tappa('prima del render');
     voceStile(piano);
+    preparaAmbiente(piano);
     // prima di cancellarli, gli originali devono essere su Drive; se la copia fallisce il video si consegna lo stesso
     if (copiaOriginali) {
       try {

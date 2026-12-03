@@ -254,6 +254,24 @@ export const MusicaSotto: React.FC<{ piano: Piano }> = ({ piano }) => {
   );
 };
 
+// 🌫️ fondo della stanza (3/12): in loop per tutto il video, a metà volume mentre si parla (rampe di 0,3 s, Style Guide 5.3),
+// pieno nelle pause e sui tagli. Alla fine non si taglia con la musica: la frase finale resta nella sua stanza
+export const Ambiente: React.FC<{ piano: Piano }> = ({ piano }) => {
+  const a = piano.ambiente;
+  if (!a) return null;
+  const rampa = f(0.3);
+  const parlato = (piano.parole || []).map((p) => [f(p.at), f(p.at + p.dur)] as const);
+  const quanto = (fr: number) => {
+    let v = 0;
+    for (const [da, al] of parlato) {
+      if (fr < da - rampa) break;
+      v = Math.max(v, Math.max(0, Math.min((fr - (da - rampa)) / rampa, ((al + rampa) - fr) / rampa, 1)));
+    }
+    return v;
+  };
+  return <Audio src={staticFile(a.file)} loop volume={(fr) => 1 - 0.5 * quanto(fr)} />;
+};
+
 // ---------- inserti: schede arrotondate sopra l'inquadratura ----------
 // Mentre Denis parla di qualcosa che c'è in un file (registrazione dello schermo, screenshot, foto,
 // B-roll del prodotto) la scheda entra dal basso, resta sospesa sopra l'inquadratura ed esce verso

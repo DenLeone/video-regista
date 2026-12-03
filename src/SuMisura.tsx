@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Audio, continueRender, delayRender, Easing, interpolate, Sequence, staticFile, useCurrentFrame } from 'remotion';
-import { aMano, visoPerTitolo, Clips, Luci, f, Inserti, Ritagli, schedeInserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { aMano, Ambiente, visoPerTitolo, Clips, Luci, f, Inserti, Ritagli, schedeInserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { IconeConcetto } from './iconeConcetto';
 import { PaginaProfiloFondo, ScalaVideo, SchedaEditorFondo } from './schedaEditor';
 import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
@@ -528,6 +528,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       <IconeConcetto piano={piano} sfx={sfx} />
       <Mattoni piano={piano} g={g} totale={totale} sfx={sfx} />
       <MusicaSotto piano={piano} />
+      <Ambiente piano={piano} />
 
       {g.chiusura && totale > CHIUSURA * 2 ? (
         <Sequence from={totale - CHIUSURA} durationInFrames={CHIUSURA}><Chiusura nome={g.chiusura} g={g} /></Sequence>

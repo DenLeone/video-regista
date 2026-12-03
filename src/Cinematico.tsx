@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/SofiaSans';
 import { loadFont as loadTitoli } from '@remotion/google-fonts/SofiaSansExtraCondensed';
-import { ANTICIPO_GANCIO, aMano, visoPerTitolo, Clips, Luci, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { Ambiente, ANTICIPO_GANCIO, aMano, visoPerTitolo, Clips, Luci, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
 import { topInZona, ZONA } from './zone';
@@ -142,6 +142,7 @@ export const Cinematico: React.FC<Piano> = (piano) => {
       <Inserti piano={piano} sfx={sfx} sopra={CENTRO_PAROLE - 80} titoli={titoli.map((k) => ({ from: f(k.at), len: f(k.dur) }))} />
       <Icone piano={piano} sfx={sfx} />
       <MusicaSotto piano={piano} />
+      <Ambiente piano={piano} />
 
       {gruppi.map((g, i) => (
         <Sequence key={`p${i}`} from={f(g.at)} durationInFrames={Math.max(2, f(g.fine) - f(g.at))}>

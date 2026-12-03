@@ -272,3 +272,20 @@ export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin =
     };
   });
 }
+
+// 🌫️ Fondo della stanza (room tone, 3/12): i silenzi veri tra una frase e l'altra della voce principale (almeno `minimo` s,
+// tolti `margine` s per lato per non prendere code e attacchi di parola). Sotto il montaggio riempie i tagli: senza, a ogni
+// stacco la stanza «si spegne» per due fotogrammi (sfuma in src/comune.tsx) e si sente il buco digitale.
+export function silenziStanza(frasiVoce, { minimo = 0.5, margine = 0.12, max = 6 } = {}) {
+  const ordinate = [...(frasiVoce || [])].sort((a, b) => a.inizio - b.inizio);
+  const out = [];
+  let tot = 0;
+  for (let i = 1; i < ordinate.length && tot < max; i++) {
+    const da = ordinate[i - 1].fine + margine, a = ordinate[i].inizio - margine;
+    if (a - da < minimo - 2 * margine || a - da <= 0) continue;
+    const dur = Math.min(a - da, max - tot);
+    out.push([+da.toFixed(3), +(da + dur).toFixed(3)]);
+    tot += dur;
+  }
+  return out;
+}

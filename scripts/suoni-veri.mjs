@@ -73,6 +73,15 @@ function durata(run, file) {
 
 export const suoniVeriAccesi = () => process.env.REGISTA_SUONI_VERI === '1' || (process.env.REGISTA_SUONI_VERI !== '0' && process.env.GITHUB_ACTIONS === 'true');
 
+// filtri ffmpeg di un suono del kit. 🔉 L'impatto del gancio suona sopra la prima parola (Style Guide 5.5: «impatto basso,
+// corto»): passa basso a 165 Hz (3/12), resta il colpo nel petto e la voce davanti resta pulita. Il «colpo» delle cifre no:
+// per la guida è un click secco, tagliato a 165 Hz diventerebbe un tonfo.
+export const PASSA_BASSO_IMPATTO = 'lowpass=f=165';
+export function filtriRuolo(ruolo, d, tieni, coda) {
+  if (ruolo === 'riser') return [`atrim=start=${Math.max(0, d - tieni).toFixed(3)}`, 'asetpts=N/SR/TB', 'afade=t=in:d=0.08'];
+  return ['silenceremove=start_periods=1:start_threshold=-50dB', `atrim=end=${tieni}`, 'asetpts=N/SR/TB', `afade=t=out:st=${(tieni - coda).toFixed(2)}:d=${coda.toFixed(2)}`,
+    ...(ruolo === 'impatto' ? [PASSA_BASSO_IMPATTO] : [])];
+}
 export function preparaSuoni({ ROOT, WORK, rclone, remote, run, log, seme }) {
   if (!suoniVeriAccesi()) return {};
   const t0 = Date.now();
@@ -116,9 +125,7 @@ export function preparaSuoni({ ROOT, WORK, rclone, remote, run, log, seme }) {
         const pulito = path.join(dir, `${ruolo}.wav`);
         const tieni = DURATA[ruolo] || 1.2;
         const coda = Math.min(0.25, tieni / 3);
-        const filtri = ruolo === 'riser'
-          ? [`atrim=start=${Math.max(0, d - tieni).toFixed(3)}`, 'asetpts=N/SR/TB', 'afade=t=in:d=0.08']
-          : ['silenceremove=start_periods=1:start_threshold=-50dB', `atrim=end=${tieni}`, 'asetpts=N/SR/TB', `afade=t=out:st=${(tieni - coda).toFixed(2)}:d=${coda.toFixed(2)}`];
+        const filtri = filtriRuolo(ruolo, d, tieni, coda);
         run('ffmpeg', ['-y', '-v', 'error', '-i', grezzo, '-af', [...filtri, 'aresample=48000'].join(','), '-ac', '2', '-ar', '48000', pulito]);
         const p = livelli(pulito);
         // mai più forte del sintetico né nel picco né nel volume medio (prende il guadagno più basso dei due)
