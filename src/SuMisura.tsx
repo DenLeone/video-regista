@@ -438,7 +438,9 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   const titoloGancio = gancioVisto && g.apertura !== 'grande' && !gancioStrati ? { ...gancioVisto, top: gancioVisto.top ?? Y[g.posizione] - 110 } : null;
   const grandi = paroleGrandi(piano.parole, forti);
   const dopoApertura = (piano.parole || []).filter((p) => p.at >= fineApertura - 0.01);
-  const occupato = [...titoli, ...frasi, ...forti, ...(gancioVisto ? [gancioVisto] : [])];
+  // anche il titolo prodotto (Mattoni, «Titolo prodotto: marca e modello»): mentre c'è, si legge lui (3/12)
+  const tp = g.titoloProdotto && piano.titoloProdotto ? [{ at: piano.titoloProdotto.at, dur: piano.titoloProdotto.dur, word: '' }] : [];
+  const occupato = [...titoli, ...frasi, ...forti, ...(gancioVisto ? [gancioVisto] : []), ...tp];
   const pezzi = g.sottotitoli === 'nessuno' || g.sottotitoli === 'blocchi' || strati ? []
     : g.sottotitoli === 'parola' ? gruppiParole(dopoApertura, occupato, Boolean(g.minuscolo))
     : frasiBrevi(dopoApertura).filter((p) => !occupato.some((t) => p.at >= t.at - 0.05 && p.at < t.at + t.dur));

@@ -318,6 +318,8 @@ export function durataChiesta(testo = '') {
   return null;
 }
 let DURATA_BRIEF = null;
+// 🎥 «camera fissa» nel brief: niente avanzamento lento sulle clip parlate (src/camera.ts, piano.microPush)
+export const vuoleCameraFissa = (testo = '') => /camera\s+fissa|senza\s+(micro[\s-]?)?(push|zoom\s+lento)/i.test(testo);
 let BRIEF_PIENO = ''; // il brief con le durate (le regole dei numeri all'AI arrivano senza: vedi sceltaDurata)
 // quanto parlato deve restare perché il taglio dell'AI valga (sotto si torna al discorso intero): il 70%; se il
 // brief chiede un video più corto del discorso, basta 3/4 della durata minima chiesta (28–45 s → 21 s)
@@ -3637,6 +3639,7 @@ async function main() {
       // non valgono (12K Quality rifatto sulla regia del Narrativo, 19/10: un pezzo era uscito in b/n)
       if (!stileSuMisura || stileSuMisura.grafica.biancoNero === 'no') for (const c of piano.clips) delete c.bn;
       regolaPiano(piano);
+      if (vuoleCameraFissa(BRIEF_PIENO)) piano.microPush = false; // 🎥 src/camera.ts
       // ✏️ solo grafica: stessi tagli (file, inizio e fine sul girato) del piano.json salvato in _regista
       if (SOLO_GRAFICA && pianoPrecedente?.clips?.length) {
         const durata = (cs) => cs.reduce((t, c) => t + (c.end - c.start), 0);

@@ -2,6 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Audio, Easing, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from 'remotion';
 import { Clip, durataClip, fpsDi, Piano } from './piano';
 import { Box, postoScheda, visoTra } from './viso';
+import { microPush } from './camera';
 import { ZONA } from './zone';
 
 // Pezzi comuni a tutti gli stili: le clip con la voce, gli effetti sonori.
@@ -185,6 +186,7 @@ export const Clips: React.FC<{ piano: Piano; fondo?: string; filtro?: string; mu
   const zoomHook = piano.clips.some((x) => x.ritaglio) ? 1 : interpolate(fr, [0, f(3)], [1, 1.06], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const split = splitHook(piano);
   const concetti = momentiConcetto(piano);
+  const push = piano.microPush !== false && !piano.clips.some((x) => x.ritaglio);
   let cursor = 0;
   return (
     <>
@@ -203,7 +205,7 @@ export const Clips: React.FC<{ piano: Piano; fondo?: string; filtro?: string; mu
             ) : null}
             <Sequence from={from} durationInFrames={len}>
               {!c.broll ? (
-                <AbsoluteFill style={{ transform: `translateY(${i === 0 && fr < split ? SPLIT_Y : 0}px) scale(${(from < f(3) ? zoomHook : 1) * zoomConcetto(fr, concetti, from, from + len)})`, transformOrigin: '50% 40%' }}>
+                <AbsoluteFill style={{ transform: `translateY(${i === 0 && fr < split ? SPLIT_Y : 0}px) scale(${(from < f(3) ? zoomHook : microPush(fr, from, len, push)) * zoomConcetto(fr, concetti, from, from + len)})`, transformOrigin: '50% 40%' }}>
                   <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />
                 </AbsoluteFill>
               ) : <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />}
@@ -422,10 +424,11 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?
       <AbsoluteFill>
         <div style={{
           position: 'absolute', left: sinistra ? 60 : 1080 - 60 - lw, top: 360 + (LH - lh) / 2, width: lw, height: lh, borderRadius: 26, overflow: 'hidden',
-          border: '4px solid rgba(255,255,255,0.9)', boxShadow: '0 24px 60px rgba(0,0,0,0.5)', backgroundColor: '#111', opacity: vis,
+          border: '4px solid rgba(255,255,255,0.9)', boxShadow: '0 24px 60px rgba(0,0,0,0.5), 0 2px 4px rgba(0,0,0,0.45)', backgroundColor: '#111', opacity: vis,
           transform: `translateX(${verso * ((1 - entra) * 120 + esce * 60)}px) scale(${0.96 + 0.04 * entra}) rotate(${verso * (4 - 2 * (1 - entra))}deg)`,
         }}>
           {contenuto}
+          <RifinituraScheda />
         </div>
       </AbsoluteFill>
     );
@@ -437,14 +440,26 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; sopra?: number; alto?
       <div style={{
         position: 'absolute', left: posto ? posto.left : (1080 - w) / 2, top: posto ? posto.top : top, width: posto ? posto.w : w, height: posto ? posto.h : h,
         borderRadius: (posto ? posto.h : h) < 700 ? 30 : 46, overflow: 'hidden',
-        border: '3px solid rgba(255,255,255,0.18)', boxShadow: '0 40px 90px rgba(0,0,0,0.55), 0 8px 24px rgba(0,0,0,0.35)', backgroundColor: '#111',
+        border: '3px solid rgba(255,255,255,0.18)', boxShadow: OMBRA_SCHEDA, backgroundColor: '#111',
         opacity: vis, transform: `translateY(${(1 - entra) * 120 - esce * 60}px) scale(${0.94 + 0.06 * entra - 0.04 * esce}) rotate(${(1 - entra) * -2}deg)`,
       }}>
         {contenuto}
+        <RifinituraScheda />
       </div>
     </AbsoluteFill>
   );
 };
+
+// 🃏 Rifinitura delle schede (3/12, da agenzia): filo di luce di 1 px sul bordo alto e grana leggerissima (2,5%) SOLO sulla
+// scheda, mai sul girato (NO COLOR CORRECTION: il mezzobusto resta com'è). La grana è rumore SVG fisso, non cambia i colori.
+const GRANA = `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>')}")`;
+export const OMBRA_SCHEDA = '0 40px 90px rgba(0,0,0,0.55), 0 8px 24px rgba(0,0,0,0.35), 0 2px 4px rgba(0,0,0,0.45)'; // lontana, media e di contatto
+export const RifinituraScheda: React.FC = () => (
+  <>
+    <AbsoluteFill style={{ backgroundImage: GRANA, opacity: 0.025, pointerEvents: 'none' }} />
+    <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 1, backgroundColor: 'rgba(255,255,255,0.18)' }} />
+  </>
+);
 
 type Cornice = 'scheda' | 'tv' | 'reazione' | 'laterale';
 // `evita` (fotogrammi): momenti in cui la fascia è già occupata (es. le schermate di Ultron): lì niente scheda

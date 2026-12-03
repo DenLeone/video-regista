@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/SofiaSans';
 import { loadFont as loadTitoli } from '@remotion/google-fonts/SofiaSansExtraCondensed';
-import { aMano, visoPerTitolo, Clips, Luci, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { ANTICIPO_GANCIO, aMano, visoPerTitolo, Clips, Luci, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
 import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
 import { topInZona, ZONA } from './zone';
@@ -57,11 +57,13 @@ export function gruppiParole(parole: Piano['parole'] = [], titoli: Keyword[] = [
     const dopo = out[k + 1];
     g.fine = dopo && dopo.at - g.fine < 0.5 ? dopo.at : g.fine + 0.2;
   });
+  // il gancio entra ANTICIPO_GANCIO prima della sua parola (tempiScritta): anche lì i sottotitoli tacciono (3/12)
+  const da = (t: Keyword) => t.at - (t.gancio ? ANTICIPO_GANCIO : 0);
   return out
-    .filter((g) => !titoli.some((t) => g.at >= t.at - 0.05 && g.at < t.at + t.dur))
+    .filter((g) => !titoli.some((t) => g.at >= da(t) - 0.05 && g.at < t.at + t.dur))
     .map((g) => {
-      const t = titoli.find((x) => x.at > g.at && x.at < g.fine);
-      return t ? { ...g, fine: t.at } : g;
+      const t = titoli.find((x) => da(x) > g.at && da(x) < g.fine);
+      return t ? { ...g, fine: da(t) } : g;
     })
     .filter((g) => g.fine - g.at >= 0.1);
 }
