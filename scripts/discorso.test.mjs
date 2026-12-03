@@ -165,3 +165,36 @@ test('«solo silenzi» (Denis, 30/11): conta come «senza tagli» e tiene tutte 
   assert.equal(modoDiscorso(3, 'Solo silenzi'), true);
   assert.equal(soloSilenzi('Stile: Elaborato. Senza tagli.'), false);
 });
+
+// ⏸️ Pausa prima del dato (Style Guide 4, 3/12): prima di un numero o di un prezzo resta un respiro fino a 300 ms,
+// preso solo dal silenzio vero del girato. Le altre pause non cambiano, e nel gancio (primi 3 s) niente.
+test('pausa prima del dato: la frase col numero parte un po\' prima, solo nel silenzio, mai nel gancio', async () => {
+  const { apreConDato, PAUSA_DATO, risolviRegia } = await import('./regia.mjs');
+  assert.ok(apreConDato('Novanta euro, non di più.'));
+  assert.ok(apreConDato('Costa 90 €.'));
+  assert.ok(apreConDato('40% in meno.'));
+  assert.ok(!apreConDato('Uno dei migliori.'));
+  assert.ok(!apreConDato('Il cinturino è comodo.'));
+  const frase = (id, inizio, testo) => {
+    const w = testo.split(' ').map((x, i) => ({ w: x, s: +(inizio + 0.05 + i * 0.35).toFixed(2), e: +(inizio + 0.05 + i * 0.35 + 0.3).toFixed(2) }));
+    return { f: { id, principale: 'A', inizio, fine: +(w.at(-1).e + 0.1).toFixed(2), testo }, w };
+  };
+  const tutte = [frase('F001', 0, 'Ecco il nuovo orologio.'), frase('F002', 3, 'La batteria dura tanto.'), frase('F003', 6, 'Lo schermo si vede.'),
+    frase('F004', 9, 'Costa novanta euro.'), frase('F005', 12, 'Novanta euro davvero.')];
+  const an = { fps: 30, cartella: 'P', frasi: tutte.map((x) => x.f),
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 20, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w) }] };
+  const seq = (ids) => ({ titolo: 'P', sequenza: ids.map((frase) => ({ frase, camera: 'A' })) });
+  const inizi = (r) => r.piano.clips.map((c) => c.start);
+  // F004 dopo F003: tra le parole c'erano 0,15 s → parte prima, fino a 0,30 s di respiro
+  const r = risolviRegia(seq(['F001', 'F002', 'F003', 'F004']), an);
+  assert.deepEqual(inizi(r).slice(0, 3), [0, 3, 6], 'le frasi senza dato restano dove sono');
+  const c4 = r.piano.clips[3];
+  assert.ok(c4.start < 9 && c4.start >= 9 - PAUSA_DATO, `F004 parte a ${c4.start}`);
+  const respiro = (r.piano.clips[2].end - tutte[2].w.at(-1).e) + (tutte[3].w[0].s - c4.start);
+  assert.ok(respiro <= PAUSA_DATO + 1 / 30 + 1e-9 && respiro >= 0.25, `respiro ${respiro}`);
+  // nel gancio no: F005 subito dopo F001 cade a ~1,8 s
+  assert.deepEqual(inizi(risolviRegia(seq(['F001', 'F005']), an)), [0, 12]);
+  // mai sopra la frase prima nel file: F002 finisce a 4,4, F004 non può partire prima
+  const stretta = { ...an, frasi: an.frasi.map((f) => (f.id === 'F003' ? { ...f, fine: 8.97 } : f)) };
+  assert.ok(risolviRegia(seq(['F001', 'F002', 'F003', 'F004']), stretta).piano.clips[3].start === 9, 'nessun silenzio libero: resta dov\'è');
+});

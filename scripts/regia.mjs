@@ -212,6 +212,7 @@ export function risolviRegia(regia, analisi) {
   const testo = [];
   const parole = []; // parole del montaggio sulla timeline finale (sottotitoli parola per parola)
   let t = 0;
+  let vocePrima = null; // l'ultima frase montata (per la pausa prima di un dato)
 
   sequenza.forEach((it, idx) => {
     let clip = null;
@@ -223,8 +224,9 @@ export function risolviRegia(regia, analisi) {
       // tagli dentro il pezzo chiesti dall'AI (da_parola / fino_a): inciampi e autocorrezioni
       const corta = accorciaFrase(intera, it, voce);
       if (corta.avviso) avvisi.push(corta.avviso);
-      const f = corta.f;
-      const taglio = f === intera ? fineTaglio.get(idx) : null;
+      const taglio = corta.f === intera ? fineTaglio.get(idx) : null;
+      const f = respiroPrimaDelDato(corta.f, { prima: vocePrima, voce, frasiVoce: analisi.frasi, t });
+      vocePrima = { f, taglio, voce };
       const dur = q((taglio ? taglio.t : f.fine) - f.inizio);
       testo.push(taglio ? f.testo.trim().split(/\s+/).slice(0, -taglio.parole).join(' ') : f.testo);
       paroleF = paroleFrase(voce, f, taglio);
@@ -766,6 +768,30 @@ export function accorciaFrase(f, it, voce) {
   if (fine - inizio < 0.5) return { f, avviso: `${f.id}: taglio dentro la frase troppo corto, pezzo intero` };
   const tolte = [...testo.slice(0, da), ...testo.slice(a + 1)].join(' ');
   return { f: { ...f, inizio: +inizio.toFixed(3), fine: +fine.toFixed(3), testo: testo.slice(da, a + 1).join(' ') }, avviso: `${f.id}: tolto «${tolte}»` };
+}
+
+// ⏸️ Pausa prima del dato (Style Guide 4: «le pause intenzionali prima di un dato forte restano, al massimo 300 ms»).
+// Una frase che apre con un numero o un prezzo («novanta euro», «40%») dopo un'altra frase della stessa voce: se tra le
+// due parole il montaggio lascia meno di PAUSA_DATO, la frase parte un po' prima sul girato, solo dentro il silenzio vero
+// (mai sulla frase che viene prima nel file). Non nel gancio (primi 3 s: zero pause). Le altre pause non si toccano:
+// le tiene già strette frasi() in audio.mjs (testa 0,1 + coda 0,2 s), stringerle sui tempi di Whisper mozza le parole.
+export const PAUSA_DATO = 0.3;
+export function apreConDato(testo) {
+  if (/^\s*[€$]?\d/.test(String(testo || ''))) return true;
+  // un numero detto nelle prime due parole («novanta euro», «costa trenta»), ma non l'articolo «uno»
+  return paroleDi(testo).slice(0, 2).some((w) => w !== 'uno' && numeroDetto(w) != null);
+}
+export function respiroPrimaDelDato(f, { prima, voce, frasiVoce = [], t = 0 }) {
+  if (!prima || t < 3 || prima.f.principale !== f.principale || !apreConDato(f.testo)) return f;
+  const ultima = paroleFrase(prima.voce, prima.f, prima.taglio).at(-1);
+  const prima1 = paroleFrase(voce, f, null)[0];
+  if (!ultima || !prima1) return f;
+  const fineUsata = prima.taglio ? prima.taglio.t : prima.f.fine;
+  const ora = Math.max(0, fineUsata - ultima.e) + Math.max(0, prima1.s - f.inizio);
+  // il girato prima della frase: fino alla fine della frase che la precede nello stesso file
+  const limite = frasiVoce.filter((g) => g.principale === f.principale && g.id !== f.id && g.fine <= f.inizio + 0.01).reduce((m, g) => Math.max(m, g.fine), 0);
+  const piu = q(Math.min(PAUSA_DATO - ora, f.inizio - limite - 0.05));
+  return piu >= 0.04 ? { ...f, inizio: q(f.inizio - piu) } : f;
 }
 
 // le parole di Whisper della frase `f` (quelle del suo testo, nello stesso ordine), senza le
