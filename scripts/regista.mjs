@@ -48,6 +48,7 @@ import { costruisciMento } from './persona-misure.mjs';
 import { generaSchermateAI } from './schermate-ai.mjs';
 import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
+import { guardiaZone } from './guardia-zone.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
 import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalisi } from './cache-analisi.mjs';
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
@@ -3757,6 +3758,7 @@ async function main() {
     tappa('ritagli persona');
     if (!pezzi) await ritagliPersona(piano, solo);
     if (!pezzi) await misuraViso(piano, solo);
+    { const g = guardiaZone(piano, { conViso: !PEZZO }); if (g.rientrate || g.spostate) log(`guardia zone: ${g.rientrate} scritte rientrate nella zona, ${g.spostate} spostate fuori dalla faccia (su ${g.controllate})`); }
     tappa('prima del render');
     voceStile(piano);
     preparaAmbiente(piano);
