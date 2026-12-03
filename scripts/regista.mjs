@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 import { clipDelTratto, dividi, fotogrammiClip, sceltePerCopertina } from './pezzi.mjs';
 import path from 'node:path';
 import { audioMuto, frasi, inviluppo, sincronizza, sogliaVoce } from './audio.mjs';
-import { DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
+import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
 import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
@@ -3151,7 +3151,7 @@ async function preparaSolo() {
   const analisi = await analizza(nome, brief, null);
   const fuori = path.join(WORK, 'materiale-anticipato.json');
   fs.writeFileSync(fuori, JSON.stringify(analisi, null, 1));
-  try { rclone('mkdir', remote(IN_DIR, nome, CACHE)); } catch (e) { log('cartella analisi non creata', String(e.message).split('\n')[0]); }
+  try { assicuraCartellaDrive(rclone, remote(IN_DIR, nome, CACHE)); } catch (e) { log('cartella analisi non creata', String(e.message).split('\n')[0]); }
   rclone('copyto', fuori, remote(IN_DIR, nome, CACHE, 'materiale-anticipato.json'));
   log(`analisi anticipata salvata (${analisi.frasi.length} frasi), R2 lasciato per il montaggio`);
   await notifica('🎞 analisi pronta', nome, 'Trascrizione e sync sono pronte. Quando monti, parto da qui. Il video non è ancora stato montato.', { ok: true });
@@ -3643,7 +3643,7 @@ async function main() {
       // la cartella _regista si crea PRIMA, una volta sola: due copie partite insieme la creavano due volte
       // (su Drive due cartelle con lo stesso nome) e le macchine dei pezzi leggevano quella senza regia.json
       // («regia salvata non trovata», 6 pezzi su 6 falliti e render su una macchina sola: Ajazz AJ159 V2, 12/11)
-      try { rclone('mkdir', remote(SRC_DIR, nome, CACHE)); } catch (e) { log('cartella della regia non creata in anticipo', String(e.message).split('\n')[0]); }
+      try { assicuraCartellaDrive(rclone, remote(SRC_DIR, nome, CACHE)); } catch (e) { log('cartella della regia non creata in anticipo', String(e.message).split('\n')[0]); }
       conFonti();
       const salva = Promise.all(['regia.json', 'materiale.json'].filter((f) => fs.existsSync(path.join(WORK, f)))
         .map((f) => inSottofondo('rclone', ['copyto', path.join(WORK, f), remote(SRC_DIR, nome, CACHE, f)])))
