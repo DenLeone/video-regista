@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CATENA_PODCAST, LOOK_FFMPEG, leggiStile, promptSuMisura } from './stile-su-misura.mjs';
 
-// 📱 documentario verticale (16/11): colore caldo e sfondo un po' più scuro SOLO con «Colore su misura: sì»
+// 📱 documentario verticale (16/11). Dal 3/12 «Colore su misura: sì» non tocca più il girato (NO COLOR CORRECTION,
+// Style Guide 5.1): look naturale e niente risalto anche qui; voce e schermate restano
 const STILE = `Nome: Documentario verticale
 Sottotitoli: frase
 Maiuscolo sottotitoli: sì
@@ -12,26 +13,22 @@ Colore su misura: sì
 Voce: podcast
 Schermate: sopra`;
 
-test('con «Colore su misura: sì» valgono look caldo naturale, risalto naturale e voce podcast', () => {
+test('con «Colore su misura: sì» il girato resta naturale; voce podcast e schermate valgono', () => {
   const { grafica: g } = leggiStile(STILE, 'Documentario verticale');
-  assert.equal(g.look, 'caldo naturale');
-  assert.equal(g.risalto, 'naturale');
-  assert.equal(g.risaltoLuce, 0.8);
+  assert.equal(g.look, 'naturale');
+  assert.equal(g.risalto, false);
   assert.equal(g.voce, 'podcast');
   assert.equal(g.schermate, 'sopra');
   assert.equal(g.sfoca, false);
   assert.equal(g.vignetta, 0);
   assert.ok(LOOK_FFMPEG['caldo naturale'].filtro.includes('colorbalance'));
   assert.ok(CATENA_PODCAST.includes('acompressor') && CATENA_PODCAST.includes('loudnorm'));
-  const meno30 = leggiStile(STILE.replace('-20%', '-30%'), 'x').grafica;
-  assert.equal(meno30.risaltoLuce, 0.7);
 });
 
 test('senza «Colore su misura» la regola dei colori naturali resta (25/10)', () => {
   const { grafica: g } = leggiStile(STILE.replace('Colore su misura: sì\n', ''), 'x');
   assert.equal(g.look, 'naturale');
   assert.equal(g.risalto, false);
-  // anche con l'eccezione, un look diverso dal caldo naturale non passa
   assert.equal(leggiStile(STILE.replace('caldo naturale', 'teal e arancio'), 'x').grafica.look, 'naturale');
 });
 

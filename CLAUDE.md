@@ -21,7 +21,8 @@ numeri altrove); Ultron mette le fasce sopra la testa, o se non ci stanno accant
 ## Colori (REGOLA DI DENIS, 19/11)
 NO COLOR CORRECTION: i colori del girato non si toccano mai, a meno che il brief dica che è in log («i-Log», «s-Log»).
 Niente riconoscimento automatico del log, niente curve d'esposizione automatiche. Resta solo la conversione tecnica
-HDR → SDR (senza, l'HDR su Instagram esce slavato) e il look che uno stile su misura dichiara esplicitamente.
+HDR → SDR (senza, l'HDR su Instagram esce slavato). Dal 3/12 anche «Colore su misura: sì» non tocca il girato: i colori
+su misura valgono solo per box, titoli e grafiche (`scripts/stile-su-misura.mjs`, test `stile-viral.test.mjs`).
 
 ## Archivio unico (REGOLA DI DENIS, 23/11)
 Un file vero del girato sta solo in `05 · Archivio/<Prodotto>` (al primo livello il nuovo, `B-roll/` riusati da ogni video del

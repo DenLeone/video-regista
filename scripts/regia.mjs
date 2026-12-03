@@ -1051,3 +1051,42 @@ export function usaTuttoIlMateriale(regia, analisi) {
   });
   return { ...regia, sequenza };
 }
+
+// ✏️ Correzione «solo grafica» (3/12, Honor Watch X5i: «solo le scritte» e il video è passato da 23 a 37 s).
+// Se Denis chiede di cambiare solo scritte, titoli, card, schermate o sottotitoli, i tagli restano quelli di prima:
+// stessa sequenza della regia salvata e stessi tempi delle clip del piano.json salvato; si rifanno solo gli strati grafici.
+// Nel dubbio (parla anche di frasi, durata, B-roll, musica…) è una correzione normale.
+const GRAFICA = /\b(scritt[ae]|titol[oi]|card|sched[ae]|schermat[ae]|sottotitol[oi]|grafic[ahe]+|testi|font|caratter[ei]|box|etichett[ae]|icon[ae]|logo|keywords?|parol[ae] chiave|emoji|frecc[ei]a|colore delle scritte)\b/i;
+const MONTAGGIO = /\b(tagl\w*|durat\w*|dura|second[io]|accorc\w*|allung\w*|fras[ei]|ordine|parlato|b-?roll|clip|ritmo|musica|audio|voce|veloc\w*|zoom|inquadratur\w*|stacc\w*|sequenza|pezz[oi]|finale|inizio|apertura|chiusura|gancio)\b/i;
+// «non toccare i tagli», «tieni la musica», «lascia la stessa durata»: chiedono di NON cambiare il montaggio
+const NON_TOCCARE = /\b(senza|non|lascia\w*|tieni|mantieni)\s+(toccare\s+|cambiare\s+)?(i |il |la |le |lo |l')?(stess[aoie]\s+)?(tagl\w*|durat\w*|montaggio|parlato|sequenza|ritmo|musica|audio|voce)\b/gi;
+export function correzioneSoloGrafica(testo) {
+  const t = String(testo || '').replace(NON_TOCCARE, ' ');
+  return GRAFICA.test(t) && !MONTAGGIO.test(t);
+}
+
+// la regia corretta dall'AI con la sequenza (frasi, camere, B-roll) della regia salvata: le grafiche si ricalcolano
+// sulla stessa linea del tempo di prima
+export function conSequenzaDi(regia, precedente) {
+  const r = { ...regia, sequenza: precedente.sequenza };
+  for (const k of ['discorso', 'senzaTagli']) { if (k in precedente) r[k] = precedente[k]; else delete r[k]; }
+  return r;
+}
+
+// clip del piano.json salvato (già tagliate: seg_NNN.mp4 con sorgente e daSorgente) → stessi tempi sul girato.
+// Se la clip nuova allo stesso posto viene dalla stessa ripresa ne tiene il resto (inserto, punch, lento), altrimenti
+// riprende la clip salvata senza i dati del taglio
+export function bloccaClip(clips, salvate, sorgenti) {
+  const perId = new Map((sorgenti || []).map((s) => [s.id, s]));
+  return salvate.map((v, i) => {
+    const file = v.sorgente != null ? perId.get(v.sorgente)?.file || v.file : v.file;
+    const start = v.sorgente != null ? Number(v.daSorgente) : Number(v.start);
+    const dur = Number(v.end) - Number(v.start);
+    let base = clips[i];
+    if (!base || base.file !== file) {
+      const { sorgente, daSorgente, anticipo, inserto, ...resto } = v;
+      base = resto;
+    }
+    return { ...base, file, start: +start.toFixed(3), end: +(start + dur).toFixed(3) };
+  });
+}

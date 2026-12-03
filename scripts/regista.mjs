@@ -31,7 +31,7 @@ import { archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, ordinaArchivio, prodo
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
 import { HDR, curvaChiara, curvaEsposizione, filtroTecnico, misuraPezzo, perFiltro, probe, riconosciLog } from './colore.mjs';
-import { chiaveStock, materialePerAI, normFrase, RIMANDO, risolviRegia, senzaBuchi, sequenzaDiscorso, successiva, usaTuttoIlMateriale } from './regia.mjs';
+import { bloccaClip, chiaveStock, conSequenzaDi, correzioneSoloGrafica, materialePerAI, normFrase, RIMANDO, risolviRegia, senzaBuchi, sequenzaDiscorso, successiva, usaTuttoIlMateriale } from './regia.mjs';
 import { movimento, syncMovimento } from './sync-visivo.mjs';
 import { CATENA_PODCAST, LOOK_FFMPEG, leggiStile, promptSuMisura } from './stile-su-misura.mjs';
 import { completaPianoElaborato } from './piano-elaborato.mjs';
@@ -56,6 +56,8 @@ const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
 const IN_DIR = DIR_EDITARE;
 const OUT_DIR = DIR_FATTI;
 const CORREZIONE = (process.env.CORREZIONE || '').trim();
+// ✏️ correzione che tocca solo scritte, titoli, card, schermate o sottotitoli: tagli e durata restano quelli di prima (3/12)
+const SOLO_GRAFICA = Boolean(CORREZIONE) && correzioneSoloGrafica(CORREZIONE);
 const RIRENDER = process.env.AZIONE === 'render' || process.env.AZIONE === 'kit'; // rifà solo il render con la regia salvata (origine 98)
 // 🎣🎣🎣 «3 ganci» (19/11, solo se Denis lo scrive nel brief): dopo il video, due varianti con aperture diverse.
 // Ogni variante è un «render» con «Gancio: F012» nel brief; le varianti partono una dopo l'altra («Ganci dopo»),
@@ -1426,7 +1428,15 @@ export function sceltaDurata(brief = '', { stile = '', formula = '' } = {}) {
   for (const [da, t] of fonti) { const d = durataChiesta(t); if (d) return { durata: d, da }; }
   return { durata: null, da: durataLibera(stile) ? 'stile (durata libera)' : '' };
 }
-export const briefPerAI = (brief = '') => { const { proprio, numeri } = separaNumeri(brief); return numeri ? `${proprio}${senzaDurate(numeri)}` : String(brief); };
+// 3/12: le regole dell'Analista non stanno più nel brief che legge l'AI (valevano quanto le parole di Denis): arrivano nella
+// sezione «Regole dai numeri» del prompt, sotto brief e stile (sezioneAnalista). Nel brief pieno restano solo per la durata
+export const briefPerAI = (brief = '') => separaNumeri(brief).proprio.trimEnd();
+// 📊 le regole generali dell'Analista (00 · Preparazione/_analista-regista.md) nel prompt di regia di OGNI montaggio nuovo
+// (bot Regista, Ultron, Squadra), come il DNA: senza durate (la durata arriva solo come numero, sceltaDurata) e sotto brief e stile
+export function sezioneAnalista(regole = '') {
+  const t = senzaDurate(String(regole).replace(/^.*Dai numeri dei social.*$/im, '')).trim();
+  return t ? `\n\n## Regole dai numeri dei social (📊 Analista)\nRicavate da retention e numeri dei video di Denis: valgono per tutti gli stili, per le scelte che il brief e lo stile lasciano libere (gancio, ritmo, quali frasi tenere, finale). Se vanno contro il brief di Denis o lo stile, vincono brief e stile.\n${t}` : '';
+}
 
 // 27/11: una formula da 1-2 video è un caso, non una regola, e guida OGNI montaggio dello stile (durata compresa: per
 // Kal, Ultra e Cinematico vince su tutto tranne il brief). L'Analista scrive in testa «Da N video»: sotto 3 si ignora
@@ -1447,6 +1457,8 @@ function formulaStile() {
   return formule.get(chiave);
 }
 
+// per i test: il prompt di regia vero, con Drive finto (scripts/analista-regia.test.mjs)
+export const _promptPerTest = (o) => promptRegia(o);
 function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   let p = fs.readFileSync(path.join(ROOT, 'scripts', 'prompt-regista.md'), 'utf8')
     .replace('{{GRAFICA}}', stileSuMisura ? promptSuMisura(stileSuMisura.grafica, stileSuMisura.testoAI, { stock: fontiStock().length > 0 && !(analisiCorrente && materialeProprio(analisiCorrente)),
@@ -1459,7 +1471,7 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   const guida = (() => { try { return fs.readFileSync(path.join(ROOT, 'STYLE-GUIDE.md'), 'utf8'); } catch { return ''; } })();
   if (guida) p += `\n\n## STYLE GUIDE DI DENIS (vale per ogni video)\nSeguila in tutto quello che decidi tu: struttura e hook (sulla prima frase, se c'è, una PROVA VISIVA come \`inserto\`: notizia, screenshot, grafico, foto del prodotto col prezzo), ritmo, B-roll che mostrano esattamente quello che Denis dice, testi con le sue parole e le cifre in numeri. Le parti su colore, audio, font ed export le applica lo script. Se una regola dello stile qui sopra dice altro sulla grafica, vince lo stile.\n\n${guida.replace(/^# .*\n/, '')}`;
   if (regiaPrecedente) {
-    p += `\n\n## MODALITÀ CORREZIONE\nEsiste già un montaggio, questa è la sua regia:\n\`\`\`json\n${JSON.stringify(regiaPrecedente, null, 1)}\n\`\`\`\nDenis l'ha guardato e chiede queste modifiche:\n\n> ${CORREZIONE.replace(/\n/g, '\n> ')}\n\nParti da questa regia e applica SOLO quello che chiede, lasciando invariato il resto. I tempi li ricalcola lo script. Nella \`note\` elenca in breve cosa hai cambiato.`;
+    p += `\n\n## MODALITÀ CORREZIONE\nEsiste già un montaggio, questa è la sua regia:\n\`\`\`json\n${JSON.stringify(regiaPrecedente, null, 1)}\n\`\`\`\nDenis l'ha guardato e chiede queste modifiche:\n\n> ${CORREZIONE.replace(/\n/g, '\n> ')}\n\nParti da questa regia e applica SOLO quello che chiede, lasciando invariato il resto. I tempi li ricalcola lo script. Nella \`note\` elenca in breve cosa hai cambiato.${SOLO_GRAFICA ? '\n\nÈ una correzione SOLO GRAFICA: la `sequenza` (frasi, camere, B-roll, ordine) resta identica, lo script la rimette comunque com\'era. Cambia solo scritte, titoli, card, schermate e sottotitoli.' : ''}`;
   }
   // video senza voce con la sequenza dell'originale nello stile (Copiatore): si copia inquadratura per
   // inquadratura, stesse durate e stessa azione (Denis, 14/11: «nei video senza parlato copia frame per frame»)
@@ -1488,6 +1500,8 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   if (dna && !regiaPrecedente) p += `\n\n## Gusto di Denis (DNA)\nImparato dai video che ha votato. Vale per TUTTI gli stili: usalo per le scelte che lo stile e il brief lasciano libere (inquadrature, ritmo, quali frasi tenere, scritte, musica). Se va contro lo stile o il brief, vincono stile e brief.\n${dna}`;
   const formula = regiaPrecedente ? '' : formulaStile();
   if (formula) p += `\n\n## Formula di questo stile (dai numeri dei video di Denis)\nL'📊 Analista l'ha ricavata da retention, punti di abbandono e numeri dei suoi video migliori in questo stile: seguila per gancio, struttura, ritmo, durata e schermate, dentro le regole dello stile. Se va contro il brief, vince il brief.\n${formula}`;
+  // 📊 regole generali dell'Analista (3/12): lette da Drive come il DNA, ignorate se il file non c'è; non nelle correzioni
+  if (!regiaPrecedente) p += sezioneAnalista(regoleNumeri());
   // discorso: fogli provino solo dei B-roll, se ci sono
   const fogliDaLeggere = !discorso || discorso.conBroll;
   p += modo === 'claude'
@@ -2552,7 +2566,7 @@ async function provaDiLetturaInterna(regia, piano, avvisi, analisi, brief) {
   const note = [];
   const primo = pezzi[0].id;
   const togli = [...new Set((esito.togli || []).map(normFrase))].filter((id) => id !== primo && pezzi.some((x) => x.id === id)).slice(0, 3);
-  if (!SENZA_TAGLI && togli.length && pezzi.length - togli.length >= 3) {
+  if (!SENZA_TAGLI && !SOLO_GRAFICA && togli.length && pezzi.length - togli.length >= 3) {
     const nuova = { ...regia, sequenza: (regia.sequenza || []).filter((it) => !togli.includes(normFrase(it.frase))) };
     const dopo = (perRegia(nuova).sequenza || []).filter((it) => it.frase).map((it) => normFrase(it.frase));
     // nei discorsi, sotto il 70% del parlato il Regista torna al discorso INTERO: togliere allungherebbe il video
@@ -3406,7 +3420,7 @@ async function main() {
       log(`regia pronta, parto (${trascorso()})`);
     }
     // cache del giro precedente (trascrizioni già fatte, regia da correggere)
-    let cache = null, regiaPrecedente = null;
+    let cache = null, regiaPrecedente = null, pianoPrecedente = null;
     // Le macchine dei pezzi riprovano per un minuto: la cartella _regista appena creata dalla prima
     // macchina a volte su Drive non si vede ancora per qualche secondo (Moero, 11/11: «directory not
     // found» un secondo dopo «regia salvata», 6 pezzi su 6 falliti e render tutto su una macchina)
@@ -3429,6 +3443,7 @@ async function main() {
         cache = scegliCacheAnalisi(ufficiale, anticipato, bytePerId);
         if (cache && anticipato && cache === anticipato) log('uso l\'analisi fatta prima del tap');
         regiaPrecedente = leggiCache('regia.json');
+        if (SOLO_GRAFICA) pianoPrecedente = leggiCache('piano.json');
         if (VARIANTE && regiaPrecedente?.sequenza && cache?.frasi) {
           const g = spostaGancio(regiaPrecedente.sequenza.map((x) => ({ ...x, frase: normFrase(x.frase) })), { gancio: VARIANTE.gancio, sequenza: regiaPrecedente.sequenza }, cache.frasi);
           regiaPrecedente = { ...regiaPrecedente, sequenza: g.seq };
@@ -3544,6 +3559,12 @@ async function main() {
       regia = fatto.regia;
       if (CORREZIONE && regiaPrecedente?.parole_corrette?.length && !regia.parole_corrette) regia.parole_corrette = regiaPrecedente.parole_corrette;
       ({ piano, avvisi } = fatto.risultato);
+      // ✏️ solo grafica: la sequenza torna quella salvata (anche se l'AI o la rilettura del racconto l'hanno cambiata)
+      if (SOLO_GRAFICA && regiaPrecedente?.sequenza) {
+        regia = conSequenzaDi(regia, regiaPrecedente);
+        ({ piano, avvisi } = risolviRegia(perRegia(regia), analisi));
+        log('correzione solo grafica: sequenza della regia salvata');
+      }
       // B-roll di repertorio: si scaricano le ricerche dell'AI e si rifà il piano con quei video
       if (stileSuMisura?.grafica.stock && await scaricaStock(conSequenza(regia), analisi)) ({ piano, avvisi } = risolviRegia(perRegia(regia), analisi));
       // le parole corrette dalla prova di lettura stanno nella regia: "Solo render" e le macchine dei pezzi rifanno
@@ -3575,6 +3596,14 @@ async function main() {
       // non valgono (12K Quality rifatto sulla regia del Narrativo, 19/10: un pezzo era uscito in b/n)
       if (!stileSuMisura || stileSuMisura.grafica.biancoNero === 'no') for (const c of piano.clips) delete c.bn;
       regolaPiano(piano);
+      // ✏️ solo grafica: stessi tagli (file, inizio e fine sul girato) del piano.json salvato in _regista
+      if (SOLO_GRAFICA && pianoPrecedente?.clips?.length) {
+        const durata = (cs) => cs.reduce((t, c) => t + (c.end - c.start), 0);
+        const nuova = durata(piano.clips), prima = durata(pianoPrecedente.clips);
+        if (Math.abs(nuova - prima) > 0.1) log(`correzione solo grafica: la regia rifatta durava ${nuova.toFixed(1)} s, rimetto i tagli di prima (${prima.toFixed(1)} s)`);
+        piano.clips = bloccaClip(piano.clips, pianoPrecedente.clips, analisi.sorgenti);
+        piano.note = ['✏️ Correzione solo grafica: tagli e durata come prima', piano.note].filter(Boolean).join(' · ');
+      } else if (SOLO_GRAFICA) log('correzione solo grafica: piano.json salvato non trovato, blocco solo la sequenza della regia');
     }
     if (confronto) log('testo montato:', piano.testo);
     // Regia e trascrizione salvate subito, dove le cerca il giro dopo (09/11). Prima finivano su Drive

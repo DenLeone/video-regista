@@ -159,11 +159,14 @@ export function leggiStile(testo, nomeCartella) {
       continue;
     }
     const chiave = norm(m[1]);
-    const valore = m[2].replace(/\s+#(?![0-9a-f]{6}\b).*$/i, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const pieno = m[2].replace(/\s+#(?![0-9a-f]{6}\b).*$/i, '').trim();
+    // la parentesi in fondo alla riga: un campo di grafica la ignora (un colore o un «sì» devono restare leggibili),
+    // l'AI la legge intera (3/12, itsblackden Viral: «… (mai sul viso)» arrivava all'AI troncato)
+    const valore = pieno.replace(/\s*\([^)]*\)\s*$/, '').trim();
     continua = false;
     if (GRAFICA.includes(chiave) && !(inRegia && chiave in campi)) campi[chiave] = valore;
     // un campo di regia col valore sulle righe sotto (es. «Sequenza dell'originale:») non va perso
-    else if (!/^per usarlo$/.test(chiave)) { perAI.push(`${m[1].trim()}: ${valore}`.trimEnd()); continua = true; }
+    else if (!/^per usarlo$/.test(chiave)) { perAI.push(`${m[1].trim()}: ${pieno}`.trimEnd()); continua = true; }
   }
   const g = structuredClone(BASE);
   g.nome = campi.nome || nomeCartella || BASE.nome;
@@ -257,21 +260,13 @@ export function leggiStile(testo, nomeCartella) {
   else if (/pulit/.test(norm(campi.voce || ''))) g.voce = 'pulita';
   // schermate animate nella fascia alta, sopra la persona (documentario verticale, 16/11)
   if (campi.schermate && !/^no\b/.test(norm(campi.schermate))) g.schermate = 'sopra';
-  // colori sempre naturali, qualunque cosa dica lo stile (Denis, 25/10: "non voglio modifiche"):
-  // niente look, risalto, sfocatura, vignetta né "prima e dopo". Resta solo la conversione tecnica (I-Log, S-Log3).
-  // Eccezione SOLO per gli stili con «Colore su misura: sì» (Denis, 16/11, documentario verticale: «più caldo il
-  // color grading, con il back leggermente più scuro»): look «caldo naturale» e risalto «naturale» (sfondo un po'
-  // più scuro, niente petrolio, es. «naturale -20%»). Tutto il resto resta spento anche lì.
-  if (si(campi['colore su misura'] || '')) {
-    if (g.look !== 'caldo naturale') g.look = 'naturale';
-    const r = norm(campi['soggetto in risalto'] || '');
-    const pct = /(\d{1,2})\s*%/.exec(r);
-    g.risalto = /natur/.test(r) ? 'naturale' : false;
-    if (g.risalto) g.risaltoLuce = pct ? +(1 - Number(pct[1]) / 100).toFixed(2) : 0.8;
-  } else {
-    g.look = 'naturale';
-    g.risalto = false;
-  }
+  // colori sempre naturali, qualunque cosa dica lo stile (Denis, 25/10: "non voglio modifiche"; 19/11: NO COLOR CORRECTION;
+  // Style Guide 5.1): niente look, risalto, sfocatura, vignetta né "prima e dopo" sul girato. Resta solo la conversione
+  // tecnica (HDR → SDR, I-Log, S-Log3). «Colore su misura: sì» (16/11) scaldava il girato e scuriva lo sfondo: dal 3/12
+  // (Denis, itsblackden Viral) non tocca più il girato; i colori su misura restano quelli di box, titoli e grafiche
+  // (Colore titoli, Colore accento, Colore apertura, palette).
+  g.look = 'naturale';
+  g.risalto = false;
   g.sfoca = false;
   g.rivela = false;
   g.vignetta = 0;

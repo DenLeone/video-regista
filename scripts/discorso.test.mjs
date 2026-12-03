@@ -152,9 +152,10 @@ test('la durata per tipo di video: brief > stile > formula dello stile > numeri 
   assert.deepEqual(sceltaDurata(brief, { stile: 'Durata: 60–90 secondi' }).durata, [60, 90]);
   // quella scritta da Denis nel brief vince su tutto
   assert.deepEqual(sceltaDurata(`Stile: Impact, 45-60 secondi\n${brief.slice(13)}`, { stile: 'Durata: libera' }).durata, [45, 60]);
-  // all'AI le regole dei numeri arrivano senza la durata (la durata arriva solo come numero)
-  assert.doesNotMatch(briefPerAI(brief), /40 secondi/);
-  assert.match(briefPerAI(brief), /Taglia i respiri/);
+  // all'AI le regole dei numeri non arrivano nel brief (3/12: stanno nella loro sezione del prompt, sotto brief e stile,
+  // vedi analista-regia.test.mjs) e la durata arriva solo come numero
+  assert.doesNotMatch(briefPerAI(brief), /40 secondi|Taglia i respiri|Analista/);
+  assert.match(briefPerAI(brief), /^Stile: Ultra$/);
 });
 
 test('«solo silenzi» (Denis, 30/11): conta come «senza tagli» e tiene tutte le frasi', async () => {
