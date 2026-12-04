@@ -53,3 +53,14 @@ export function topLontanoDalViso(box: Box | null, top: number, alto: number, z:
   const copre = (t: number) => Math.max(0, Math.min(t + alto, box.basso) - Math.max(t, box.alto));
   return copre(z.sicura.y0) <= copre(fondo - alto) ? z.sicura.y0 : fondo - alto;
 }
+
+// icone (4/12, Denis: «icone e inserti fuori dal viso»): di solito al centro in alto (540, 440, lato 260); se lì copre il viso
+// va nel posto libero più grande intorno alla testa (come le schede), dentro la zona e sopra `fondo`. Senza viso misurato, o
+// senza un posto largo almeno 140 px, resta dov'era
+export const ICONA = { cx: 540, cy: 440, lato: 260 };
+export function postoIcona(box: Box | null, z: Zona, fondo = z.sicura.y1) {
+  const { cx, cy, lato } = ICONA;
+  if (!box || cy + lato / 2 <= box.alto || cy - lato / 2 >= box.basso || cx + lato / 2 <= box.sx || cx - lato / 2 >= box.dx) return { ...ICONA };
+  const p = postoScheda(box, 1, z, fondo, { w: lato, h: lato }, 140);
+  return p ? { cx: p.left + p.w / 2, cy: p.top + p.h / 2, lato: p.w } : { ...ICONA };
+}

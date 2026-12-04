@@ -390,6 +390,7 @@ Come si accende ogni cosa (brief o `stile.txt`) e dove sta il codice.
 | 🗞️ Documento evidenziato, 🗺️ mappa, 📊 grafico | sempre negli stili Cinematico e su misura (Viral, Impact, Ultron…), se l'AI li scrive nella regia | `scripts/prove-visive.mjs`, `scripts/mappe-verticali.mjs`, `src/ProveVisive.tsx` e i tre componenti |
 | 🎙️ Voce broadcast | «Voce: broadcast» | `scripts/voce-pulita.mjs` (`CATENA_BROADCAST`) |
 | 🌊 Alzate della musica nelle pause | sempre, con la musica | `src/volumi.ts` |
+| 🎚️ Sidechain sulla voce + limiter −1 dBTP | sempre (senza musica solo il limiter) | `scripts/mix-finale.mjs` |
 | 🥁 Stacchi verso i B-roll sulla battuta | sempre, con la musica | `scripts/beat.mjs` `tagliABattuta` |
 | 🛑 Critico del gancio | sempre (solo avvisi con camera fissa e Kal) | `scripts/controlli-video.mjs` |
 | 🎣 Hook Matrix (3 aperture) | «3 ganci» nel brief o «Ganci: 3» nello stile | `scripts/ganci-matrice.mjs` |
@@ -405,8 +406,14 @@ Come si accende ogni cosa (brief o `stile.txt`) e dove sta il codice.
   (zone e mai sul viso; senza viso misurato la fascia y 240–780). Mappe: prima del render `preparaMappe` cerca i luoghi
   (OpenStreetMap) e ritaglia i confini Natural Earth (`confini-50m.geojson` in work); Remotion non va in rete. Inclinazione del
   documento 3° → 1,5° (la guida dice ±2–3°), evidenziatore ambra in multiply mentre Denis dice le parole.
-- **Musica**: sotto la voce al 40%; nelle pause > 1,2 s +6 dB (mai oltre 1), giù 150 ms prima della voce; zero 0,4 s prima della
-  frase finale (o 1,5 s prima della fine). Con la musica i B-roll si tagliano 0,4 s più lunghi davanti e lo stacco va sulla battuta
+- **Musica** (dal 4/12 con sidechain vero): Remotion rende senza musica (`piano.musica.sidechain`); dopo il render
+  `scripts/mix-finale.mjs` la mette con ffmpeg: curva di `src/volumi.ts` (livello, nelle pause > 1,2 s +6 dB mai oltre 1, giù 150 ms
+  prima della voce, zero 0,4 s prima della frase finale o 1,5 s prima della fine), poi `sidechaincompress` guidato dall'audio del
+  render (attacco 30 ms, rilascio 350 ms, soglia 0,05, 3:1, ginocchio morbido: con la voce a −14 LUFS la musica scende di ~8 dB come
+  prima) e `alimiter` sovracampionato ×4 a −1 dBTP (−1,5 dentro: l'AAC rialza i picchi). Video copiato, non ricodificato. Se il
+  sidechain non va: musica fissa a −8 dB. Il compressore sente tutto l'audio del render (voce, effetti, fondo della stanza a ≤ −34
+  LUFS, sotto soglia): gli effetti forti abbassano la musica per un attimo. I piani di prima del 4/12 (senza `sidechain`) restano
+  com'erano, col solo limiter. Con la musica i B-roll si tagliano 0,4 s più lunghi davanti e lo stacco va sulla battuta
   dentro quella finestra (se no 0,2 s come sempre).
 - **Hook Matrix**: il principale è l'apertura 1 (cifra). Si rendono solo i primi 3 s delle aperture 2 (prima prova visiva a 0 s) e
   3 (`gancio_domanda` della regia, o il titolo della copertina) e si attaccano al corpo del principale (`argomentiUnione`: video
@@ -414,7 +421,11 @@ Come si accende ogni cosa (brief o `stile.txt`) e dove sta il codice.
 - **Critico del gancio**: gancio a schermo entro 0,1 s, 2 cambi nei primi 2,5 s, niente faccia ferma > 2,2 s nei primi 3 s, prima
   frase ≤ 14 parole. Corregge con micro-salti di zoom 108% (`punch` numerico) e anticipando a 2,3 s una grafica che entra poco dopo.
 - **Contro la Style Guide (a richiesta, da confermare con Denis)**: Camera Impact (1.3: niente finto camera shake) e luce anamorfica
-  (1.3: niente bagliori sul testo) solo con «Hollywood: sì»; voce broadcast a −16 LUFS sulla traccia mono (≈ −13 nel video; la guida
-  5.4 dice −14) e passa-alto 75 Hz (guida 80) solo con «Voce: broadcast»; stacco sulla battuta fino a 0,4 s prima (guida 2.x: J-cut
+  (1.3: niente bagliori sul testo) solo con «Hollywood: sì»; stacco sulla battuta fino a 0,4 s prima (guida 2.x: J-cut
   4–6 fotogrammi) solo con la musica; il rack focus sfoca anche il viso quando la persona non è ritagliata.
-- **Prove**: `prove-visive`, `volumi`, `gancio`, `hollywood`, `voce-pulita` test; fotogrammi veri con `npx remotion still` (piano finto).
+- **Voce broadcast** (4/12, allineata alla Style Guide 5.4): passa-alto 80 Hz e −17 LUFS sulla traccia mono = −14 nel video, come la
+  voce pulita (prima 75 Hz e −16, cioè ≈ −13 nel video). Luce anamorfica e Camera Impact restano spente senza «Hollywood: sì»
+  (test `hollywood`: ogni `<LuceAnamorfica>` legata a `piano.hollywood`).
+- **Viso** (4/12): le icone (`Icone`, `postoIcona` in `src/viso.ts`) escono dal viso come le schede; `misuraViso` misura anche sotto
+  le icone. Le schede di Cinematico lo facevano già (`postoScheda`, fondo `CENTRO_PAROLE − 80`).
+- **Prove**: `prove-visive`, `volumi`, `gancio`, `hollywood`, `voce-pulita`, `mix-finale` (ffmpeg vero), `movimento` test; fotogrammi veri con `npx remotion still` (piano finto).

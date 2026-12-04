@@ -81,3 +81,27 @@ test('atti e vuoto dalla regia; «Hollywood: sì» dal brief o dallo stile', () 
   assert.equal(vuoleHollywood('Stile: Ultron'), false);
   assert.equal(vuoleHollywood('', leggiStile('Nome: X\nHollywood: sì', 'X').grafica), true);
 });
+
+// 4/12: Style Guide 1.3 (niente finto camera shake, niente bagliori sul testo): scossa e luce solo con «Hollywood: sì»
+test('senza «Hollywood: sì» scossa di camera e luce anamorfica restano spente, in ogni stile', () => {
+  for (const b of ['', 'Stile: Cinematico', 'Hollywood: no', 'Hollywood: off', 'stile da film di Hollywood', 'Hollywood: sinistra']) assert.equal(vuoleHollywood(b), false, b);
+  assert.equal(vuoleHollywood('', leggiStile('Nome: X\nHollywood: no', 'X').grafica), false);
+  assert.equal(vuoleHollywood('', leggiStile('Nome: X', 'X').grafica), false);
+  // la scossa: senza cambi d'atto (piano.hollywood spento → nessun cambio) la camera non si muove mai
+  for (let fr = 0; fr < 60; fr++) assert.deepEqual(impatto(fr, []), { scala: 1, gradi: 0 });
+  const src = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  assert.match(src('Hollywood.tsx'), /const cambi = piano\.hollywood \? .* : \[\];/, 'Obiettivo: i cambi d\'atto solo con piano.hollywood');
+  assert.match(src('Hollywood.tsx'), /piano\.hollywood && sfx > 0/, 'colpo sotto solo con piano.hollywood');
+  // ogni luce anamorfica nei componenti è accesa solo da piano.hollywood (direttamente o passata come `luce`)
+  const usi = [];
+  for (const f of fs.readdirSync(new URL('../src/', import.meta.url)).filter((x) => /\.tsx$/.test(x) && x !== 'LuceAnamorfica.tsx')) {
+    src(f).split('\n').forEach((riga, i) => { if (riga.includes('<LuceAnamorfica')) usi.push([`${f}:${i + 1}`, riga]); });
+  }
+  assert.ok(usi.length >= 4, `trovate ${usi.length}`);
+  for (const [dove, riga] of usi) assert.ok(/piano\.hollywood &&|attiva=\{piano\.hollywood\}|attiva=\{luce\}/.test(riga), `${dove}: luce non legata a «Hollywood: sì»`);
+  assert.match(src('comune.tsx'), /luce=\{piano\.hollywood\}/, 'le schede ricevono la luce solo da piano.hollywood');
+  // e piano.hollywood lo accende solo vuoleHollywood
+  const regista = fs.readFileSync(new URL('./regista.mjs', import.meta.url), 'utf8');
+  assert.deepEqual(regista.match(/piano\.hollywood\s*=[^=].*/g), ['piano.hollywood = true;']);
+  assert.match(regista, /if \(vuoleHollywood\(BRIEF_PIENO, stileSuMisura\?\.grafica\)\) piano\.hollywood = true;/);
+});

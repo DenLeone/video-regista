@@ -82,7 +82,7 @@ export type Piano = {
   miniatureProfilo?: string[];
   // musica sotto la voce, solo se Denis la chiede (scripts/musica.mjs): da = secondo del brano da cui
   // partire, volume = nelle pause; mentre parla (parlato, sulla timeline) scende
-  musica?: { file: string; nome?: string; da: number; volume: number; parlato: [number, number][] };
+  musica?: { file: string; nome?: string; da: number; volume: number; parlato: [number, number][]; sidechain?: boolean }; // sidechain: mixata dopo il render (scripts/mix-finale.mjs)
   // stile Beat: montaggio a tempo di musica (src/Beat.tsx); scintille = secondo del colpo forte
   beat?: { battuta: number; bpm: number; scintille: number | null };
   // schede informative di vetro (stile reazione): scritte dall'AI su quello che Denis spiega

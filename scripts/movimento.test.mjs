@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { accentoDelTitolo, finisceSuPausa, frazioneAccento, numeroDetto } from './regia.mjs';
-import { postoScheda, topLontanoDalViso, visoTra } from '../src/viso.ts';
+import { ICONA, postoIcona, postoScheda, topLontanoDalViso, visoTra } from '../src/viso.ts';
 import Z from '../zone.json' with { type: 'json' };
 
 // 🎞️ movimento da montatore (30/11): titoli sull'accento, uscite sulle pause, schede lontane dal viso
@@ -56,4 +56,30 @@ test('le scritte sono parole dette da Denis (o il prodotto); le etichette da sch
   assert.equal(detto('davvero', frase), false);
   assert.equal(detto('HONOR WATCH', frase, 'HONOR WATCH X5I'), true);
   assert.equal(detto('batterie', frase), true); // flessa
+});
+
+// 4/12: Cinematico (sottotitoli a y 1100, schede e icone sopra 1020) con le misure del viso
+const copre = (q, v) => q.l < v.dx && q.r > v.sx && q.t < v.basso && q.b > v.alto;
+const dentro = (q, fondo) => q.l >= Z.sicura.x0 && q.r <= Z.sicura.x1 && q.t >= Z.sicura.y0 && q.b <= fondo && (q.b <= Z.tasti.y0 || q.r <= Z.tasti.x0);
+test('Cinematico: la scheda 16:9 esce dal viso (non più a quota fissa) e resta in zona sopra i sottotitoli', () => {
+  for (const [x, y, s] of [[0.5, 0.3, 0.14], [0.5, 0.42, 0.16], [0.35, 0.35, 0.15], [0.62, 0.28, 0.12]]) {
+    const viso = visoTra([[2, x, y, s]], 1.8, 3);
+    const p = postoScheda(viso, 16 / 9, Z, 1020);
+    assert.ok(p, `viso ${x},${y}`);
+    const q = { l: p.left, r: p.left + p.w, t: p.top, b: p.top + p.h };
+    assert.equal(copre(q, viso), false, `viso ${x},${y}: ${JSON.stringify(p)}`);
+    assert.ok(dentro(q, 1020), `fuori zona ${JSON.stringify(p)}`);
+  }
+});
+
+test('icone: fuori dal viso quando lo coprirebbero, dentro zone.json; senza viso o lontano dal viso restano al centro in alto', () => {
+  assert.deepEqual(postoIcona(null, Z, 1020), ICONA);
+  assert.deepEqual(postoIcona(visoTra([[2, 0.5, 0.62, 0.15]], 1.8, 3), Z, 1020), ICONA, 'viso basso: l\'icona non lo tocca');
+  for (const [x, y, s] of [[0.5, 0.25, 0.14], [0.5, 0.3, 0.2], [0.4, 0.22, 0.12], [0.55, 0.35, 0.16]]) {
+    const viso = visoTra([[2, x, y, s]], 1.8, 3);
+    const i = postoIcona(viso, Z, 1020);
+    const q = { l: i.cx - i.lato / 2, r: i.cx + i.lato / 2, t: i.cy - i.lato / 2, b: i.cy + i.lato / 2 };
+    assert.equal(copre(q, viso), false, `viso ${x},${y}: ${JSON.stringify(i)}`);
+    assert.ok(dentro(q, 1020) && i.lato >= 140 && i.lato <= ICONA.lato, `viso ${x},${y}: ${JSON.stringify(i)}`);
+  }
 });

@@ -1,7 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, Audio, Easing, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from 'remotion';
 import { Clip, durataClip, fpsDi, Piano } from './piano';
-import { Box, postoScheda, visoTra } from './viso';
+import { Box, ICONA, postoIcona, postoScheda, visoTra } from './viso';
 import { microPush } from './camera';
 import { ZONA } from './zone';
 import { volumeAmbiente, volumeMusica } from './volumi';
@@ -234,7 +234,8 @@ export const Sfx: React.FC<{ nome: string; da: number; volume: number }> = ({ no
 // (~ -8 dB) con rampe di 0,3 s, nelle pause e sui B-roll senza parlato torna su
 export const MusicaSotto: React.FC<{ piano: Piano }> = ({ piano }) => {
   const m = piano.musica;
-  if (!m) return null;
+  // sidechain (4/12): la musica la mette scripts/mix-finale.mjs dopo il render, abbassata dalla voce vera
+  if (!m || m.sidechain) return null;
   const totale = piano.clips.reduce((t, c) => t + durataClip(c), 0);
   const sec = f(1);
   // Style Guide 5.3 (1/12): entra già al suo livello e si TAGLIA secca 1,5 s prima della fine (o al vuoto, src/volumi.ts):
@@ -514,28 +515,27 @@ export const Ritagli: React.FC<{ piano: Piano; filtro?: string }> = ({ piano, fi
 // nomino"): l'icona entra a scatto (scala con rimbalzo, sfocatura che si scioglie, mezzo giro),
 // un anello di luce si allarga, poi resta ferma con un bagliore che pulsa piano ed esce sfumando.
 // Nel terzo alto, sopra la testa, dentro la zona sicura di TikTok
-const IconaView: React.FC<{ file: string; len: number }> = ({ file, len }) => {
+const IconaView: React.FC<{ file: string; len: number; posto?: { cx: number; cy: number; lato: number } }> = ({ file, len, posto = ICONA }) => {
   const fr = useCurrentFrame();
   const entra = interpolate(fr, [0, 12], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.back(1.8)) });
   const v = interpolate(fr, [0, 7], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const esce = interpolate(fr, [len - 6, len], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const anello = interpolate(fr, [2, 18], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic) });
   const pulsa = 0.6 + 0.2 * Math.sin(fr / 6);
-  // sopra la testa: nei talking head gli occhi stanno a ~35–40% dell'altezza (670–770 px)
-  const lato = 260;
-  const cy = 440;
+  // sopra la testa: nei talking head gli occhi stanno a ~35–40% dell'altezza (670–770 px); col viso misurato fuori dal viso (postoIcona)
+  const { cx, cy, lato } = posto;
   const scala = (0.3 + 0.7 * entra) * (1 - 0.15 * esce);
   return (
     <AbsoluteFill style={{ opacity: v * (1 - esce) }}>
       {/* alone dietro l'icona */}
-      <div style={{ position: 'absolute', left: 540 - lato, top: cy - lato, width: lato * 2, height: lato * 2, borderRadius: '50%',
+      <div style={{ position: 'absolute', left: cx - lato, top: cy - lato, width: lato * 2, height: lato * 2, borderRadius: '50%',
         background: `radial-gradient(circle, rgba(255,255,255,${(0.8 * pulsa).toFixed(3)}) 0%, rgba(255,255,255,0.22) 40%, rgba(255,255,255,0) 68%)`,
         transform: `scale(${scala})` }} />
       {/* anello di luce all'entrata */}
-      <div style={{ position: 'absolute', left: 540 - lato / 2, top: cy - lato / 2, width: lato, height: lato, borderRadius: '50%',
+      <div style={{ position: 'absolute', left: cx - lato / 2, top: cy - lato / 2, width: lato, height: lato, borderRadius: '50%',
         border: '6px solid rgba(255,255,255,0.9)', boxShadow: '0 0 30px rgba(255,255,255,0.8)',
         opacity: (1 - anello) * 0.9, transform: `scale(${0.8 + anello * 1.1})` }} />
-      <Img src={staticFile(`media/${file}`)} style={{ position: 'absolute', left: 540 - lato / 2, top: cy - lato / 2 + Math.sin(fr / 14) * 6, width: lato, height: lato,
+      <Img src={staticFile(`media/${file}`)} style={{ position: 'absolute', left: cx - lato / 2, top: cy - lato / 2 + Math.sin(fr / 14) * 6, width: lato, height: lato,
         objectFit: 'contain', borderRadius: '22%',
         filter: `blur(${((1 - entra) * 14 + esce * 8).toFixed(2)}px) drop-shadow(0 0 ${Math.round(30 + 24 * pulsa)}px rgba(255,255,255,${(0.95 * pulsa).toFixed(3)})) drop-shadow(0 10px 24px rgba(0,0,0,0.45))`,
         transform: `scale(${scala}) rotate(${(-12 * (1 - entra)).toFixed(2)}deg)` }} />
@@ -543,13 +543,14 @@ const IconaView: React.FC<{ file: string; len: number }> = ({ file, len }) => {
   );
 };
 
-export const Icone: React.FC<{ piano: Piano; sfx?: number }> = ({ piano, sfx = 0 }) => (
+// `sopra`: le icone restano sopra questa riga (i sottotitoli), come le schede
+export const Icone: React.FC<{ piano: Piano; sfx?: number; sopra?: number }> = ({ piano, sfx = 0, sopra = 1240 }) => (
   <>
     {(piano.icone || []).map((ic, i) => {
       const len = Math.max(8, f(ic.dur));
       return (
         <Sequence key={`ic${i}`} from={f(ic.at)} durationInFrames={len}>
-          <IconaView file={ic.file} len={len} />
+          <IconaView file={ic.file} len={len} posto={postoIcona(visoTra(piano.viso, ic.at, ic.at + ic.dur), ZONA, sopra)} />
           {sfx > 0 ? <Sfx nome="ui_in" da={0} volume={0.5 * sfx} /> : null}
         </Sequence>
       );

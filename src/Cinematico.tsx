@@ -144,7 +144,7 @@ export const Cinematico: React.FC<Piano> = (piano) => {
 
       <Inserti piano={piano} sfx={sfx} sopra={CENTRO_PAROLE - 80} titoli={titoli.map((k) => ({ from: f(k.at), len: f(k.dur) }))} />
       <ProveVisive piano={piano} />
-      <Icone piano={piano} sfx={sfx} />
+      <Icone piano={piano} sfx={sfx} sopra={CENTRO_PAROLE - 80} />
       <MusicaSotto piano={piano} />
       <Ambiente piano={piano} />
 

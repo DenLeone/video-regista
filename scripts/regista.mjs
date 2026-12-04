@@ -52,6 +52,7 @@ import { guardiaZone } from './guardia-zone.mjs';
 import { preparaMappe } from './mappe-verticali.mjs';
 import { correggiGancio } from './controlli-video.mjs';
 import { vuoleHollywood } from './hollywood.mjs';
+import { mixFinale } from './mix-finale.mjs';
 import { argomentiUnione, FINE_APERTURA, pianiAperture, vuoleMatrice } from './ganci-matrice.mjs';
 import { PROMPT_PROVE, stileConProve } from './prove-visive.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
@@ -1128,7 +1129,8 @@ const RITAGLI_INSIEME = Math.max(1, Math.min(3, os.availableParallelism() - 1));
 // Se non riesce, le schede restano dove stavano.
 async function misuraViso(piano, solo = null) {
   // 1/12: anche sotto i titoli (gancio compreso), che col viso misurato vanno sopra la testa o sotto il mento
-  const titoli = (piano.keywords || []).map((k) => [k.at, k.at + k.dur]);
+  // 4/12: anche sotto le icone, che col viso misurato si spostano fuori dalla faccia (src/viso.ts postoIcona)
+  const titoli = [...(piano.keywords || []), ...(piano.icone || [])].map((k) => [k.at, k.at + k.dur]);
   let t1 = 0;
   const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
   if (/^Kal/.test(stileCorrente) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
@@ -3803,6 +3805,8 @@ async function main() {
     if (musicaChiesta && !piano.beat) {
       try {
         piano.musica = preparaMusica(piano, regia, musicaChiesta);
+        // 🎚️ sidechain (4/12): Remotion rende senza musica, la mette scripts/mix-finale.mjs dopo il render
+        if (piano.musica) piano.musica.sidechain = true;
         if (piano.musica) piano.note = [`🎵 musica: ${piano.musica.nome}`, piano.note].filter(Boolean).join(' · ');
         if (piano.musica) {
           // battute del brano come suona sotto il montaggio (da `da` in poi): gli stacchi verso i B-roll ci cadono sopra
@@ -3867,6 +3871,14 @@ async function main() {
     } else {
       await pacchettoPronto;
       renderizza(outFile, stile);
+    }
+    // 🎚️ mix finale (4/12, scripts/mix-finale.mjs): musica con sidechain sulla voce + limiter −1 dBTP; senza musica solo il limiter
+    {
+      const m = piano.musica?.sidechain ? { ...piano.musica, file: path.join(ROOT, 'public', piano.musica.file) } : null;
+      const totale = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', outFile]).trim()) || 0;
+      const come = mixFinale(outFile, { musica: m, totale, vuoto: piano.vuoto?.at, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log });
+      if (m && !come) piano.note = ['⚠️ musica non mixata: video senza musica', piano.note].filter(Boolean).join(' · ');
+      if (come) dichiaraColori(outFile);
     }
     // ✨ Ultron (17/11): con «Motion graphic: sì» nello stile (o nel brief) le motion graphic si creano sul parlato
     // del video montato e si sovrappongono sulle parole giuste. Se non riesce, il video resta com'era

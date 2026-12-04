@@ -38,10 +38,12 @@ export function quantoAlzata(t: number, pause: readonly Tratto[]): number {
   return v;
 }
 
-export function volumeMusica(t: number, m: { volume: number; parlato: readonly Tratto[] }, totale: number, vuoto?: number): number {
+// sidechain (4/12): la musica si mixa dopo il render (scripts/mix-finale.mjs) e la abbassa un compressore guidato dalla voce;
+// qui restano livello, alzate, ingresso e tagli (la curva che mix-finale.mjs rifà in ffmpeg)
+export function volumeMusica(t: number, m: { volume: number; parlato: readonly Tratto[]; sidechain?: boolean }, totale: number, vuoto?: number): number {
   const stop = vuoto != null ? Math.min(vuoto - VUOTO, totale - 1.5) : totale - 1.5;
   if (t >= stop) return 0;
-  const sotto = m.volume * (1 - (1 - SOTTO_VOCE) * quantoParla(t, m.parlato));
+  const sotto = m.sidechain ? m.volume : m.volume * (1 - (1 - SOTTO_VOCE) * quantoParla(t, m.parlato));
   const alzato = Math.min(1, sotto * (1 + (ALZATA.guadagno - 1) * quantoAlzata(t, alzate(m.parlato))));
   return alzato * Math.min(1, t / 0.2);
 }
