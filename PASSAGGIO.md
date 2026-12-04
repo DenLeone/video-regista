@@ -1,6 +1,6 @@
 # PASSAGGIO — tutto il progetto "Regista" in un file
 
-> Scritto da Claude il 30/10/2026 per passare il progetto a un'altra AI (Grok o altre). Aggiornato il 09/11/2026 (§5-ter).
+> Scritto da Claude il 30/10/2026 per passare il progetto a un'altra AI (Grok o altre). Aggiornato il 09/11/2026 (§5-ter); §3 e §5 chiarite il 04/12/2026.
 > **Leggi questo file per primo.** Lo storico completo, giorno per giorno, è in `PROGRESSO.md`.
 > Codice: https://github.com/DenLeone/video-regista (repo pubblico, ramo `main`).
 
@@ -120,7 +120,11 @@ Variabili utili:
 
 ---
 
-## 3. Ramo A — video corti 9:16 nel cloud (funziona, in pausa)
+## 3. Ramo A — video corti 9:16 nel cloud (ATTIVO: è il flusso principale)
+
+> **4/12:** non è più in pausa. Da novembre quasi tutto il lavoro è qui (bot Telegram + GitHub Actions): le novità vere
+> sono in §5-ter e nelle sezioni datate in fondo (Struttura 3/12, Hollywood Layer 3/12). Montaggio su più macchine
+> (`monta` → `pezzo` × N → `unisci` in `regista.yml`), anche con l'immagine Docker (`USA_IMMAGINE=1`) dal 4/12.
 
 ### Pezzi
 - **Bot Telegram** = Cloudflare Worker `regista-telegram` (`telegram/`).
@@ -189,7 +193,10 @@ Montaggio a tempo di musica (`scripts/beat.mjs`, `src/Beat.tsx`), tagli a battut
 
 ---
 
-## 5. STATO ATTUALE (30/10) e prossimo passo
+## 5. STORICO (30/10): Austria sul PC — non è lo stato attuale
+
+> **4/12:** questa sezione è ferma al 30/10 e parla solo del flusso PC (Ramo B). Lo stato vero è nelle sezioni più recenti
+> di questo file (dalla §5-ter in giù) e nel diario `SQUADRA.md` del repo privato den. Non ripartire da qui.
 
 ### Austria (il primo video YouTube)
 - Il **primo montaggio di Austria** è piaciuto molto a Denis ("davvero molto soddisfatto"). Era fatto con il piano scritto a mano con Claude: 7 capitoli, circa 15–17 min, gancio sulla SD persa.

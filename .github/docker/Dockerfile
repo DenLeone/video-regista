@@ -50,14 +50,16 @@ RUN curl -fL --retry 3 --retry-all-errors --retry-delay 2 -o /tmp/ffmpeg.tar.xz 
     && curl -fL --retry 3 --retry-all-errors -o /usr/local/share/ffmpeg/std.rnnn \
          https://github.com/richardpl/arnndn-models/raw/master/std.rnnn
 
-# Montserrat e Source Sans 3 non sono pacchetti di Ubuntu.
+# Caratteri BlackDen (Style Guide, 1/12): Sofia Sans e Sofia Sans Extra Condensed, non sono pacchetti di Ubuntu.
 RUN mkdir -p /usr/local/share/fonts/regista \
-    && curl -fL --retry 3 --retry-all-errors -o '/usr/local/share/fonts/regista/Montserrat[wght].ttf' \
-         'https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf' \
-    && curl -fL --retry 3 --retry-all-errors -o '/usr/local/share/fonts/regista/Montserrat-Italic[wght].ttf' \
-         'https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat-Italic%5Bwght%5D.ttf' \
-    && curl -fL --retry 3 --retry-all-errors -o '/usr/local/share/fonts/regista/SourceSans3[wght].ttf' \
-         'https://github.com/google/fonts/raw/main/ofl/sourcesans3/SourceSans3%5Bwght%5D.ttf' \
+    && curl -fL --retry 3 --retry-all-errors -o '/usr/local/share/fonts/regista/SofiaSans[wght].ttf' \
+         'https://github.com/google/fonts/raw/main/ofl/sofiasans/SofiaSans%5Bwght%5D.ttf' \
+    && curl -fL --retry 3 --retry-all-errors -o '/usr/local/share/fonts/regista/SofiaSans-Italic[wght].ttf' \
+         'https://github.com/google/fonts/raw/main/ofl/sofiasans/SofiaSans-Italic%5Bwght%5D.ttf' \
+    && curl -fL --retry 3 --retry-all-errors -o '/usr/local/share/fonts/regista/SofiaSansExtraCondensed[wght].ttf' \
+         'https://github.com/google/fonts/raw/main/ofl/sofiasansextracondensed/SofiaSansExtraCondensed%5Bwght%5D.ttf' \
+    && curl -fL --retry 3 --retry-all-errors -o '/usr/local/share/fonts/regista/SofiaSansExtraCondensed-Italic[wght].ttf' \
+         'https://github.com/google/fonts/raw/main/ofl/sofiasansextracondensed/SofiaSansExtraCondensed-Italic%5Bwght%5D.ttf' \
     && fc-cache -f
 
 # rclone e gh (il rilancio del workflow, dentro al container, non ha il gh del runner).
@@ -118,9 +120,9 @@ RUN set -euo pipefail \
     && node -v \
     && rclone version \
     && gh --version \
-    && python3 -c 'import telethon, cv2, cryptg' \
-    && fc-list : family | grep -qi montserrat \
-    && fc-list : family | grep -qi 'source sans 3' \
+    && python3 -c 'import telethon, cv2, cryptg, onnxruntime' \
+    && fc-list : family | grep -qi 'sofia sans extra condensed' \
+    && fc-list : family | grep -Eqi '(^|,)sofia sans(,|$)' \
     && fc-list : family | grep -qi 'noto color emoji' \
     && test -d /opt/regista-npm/node_modules/remotion \
     && test -d /opt/regista-npm/node_modules/.remotion \

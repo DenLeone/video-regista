@@ -443,16 +443,6 @@ jobs:
           df -h / /mnt | sed 's/^/  /'
           # Claude Code si installa da solo solo se serve (Gemini è l'AI principale)
 
-      - name: Prova dei tagli in parallelo
-        # Stesso test del bot. Lì ffmpeg non c'è e il test si salta; qui c'è e non deve saltare.
-        if: steps.check.outputs.cartella != '' && inputs.azione != 'regia' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
-        run: |
-          node --experimental-strip-types --import ./telegram/test/register.mjs --test --test-reporter=tap telegram/test/tagli-paralleli.test.ts | tee /tmp/tagli-prova.tap
-          if grep -q '# SKIP' /tmp/tagli-prova.tap; then
-            echo "::error::la prova dei tagli è stata saltata: serve ffmpeg con libx264"
-            exit 1
-          fi
-
       - name: Monta
         id: monta
         if: steps.check.outputs.cartella != ''
@@ -490,11 +480,11 @@ jobs:
           AZIONE: ${{ inputs.azione }}
           PROVA_SECONDI: ${{ inputs.secondi }}
           STILI_SCELTA: ${{ inputs.stili }}
-          # più macchine (10/11): solo video intero, senza prove, correzioni, confronto né immagine Docker
+          # più macchine (10/11): solo video intero, senza prove, correzioni né confronto; dal 4/12 anche con l'immagine Docker
           # 🎯 allineamento forzato delle parole (scripts/allinea.mjs): vuote = tempi di Groq
           ALLINEA_MODELLO_URL: ${{ vars.ALLINEA_MODELLO_URL }}
           ALLINEA_DIZIONARIO_URL: ${{ vars.ALLINEA_DIZIONARIO_URL }}
-          PREPARA: ${{ (inputs.azione == '' || inputs.azione == 'monta' || inputs.azione == 'render') && inputs.secondi == '' && inputs.stili == '' && inputs.correzione == '' && inputs.macchine != '' && inputs.macchine != '1' && vars.USA_IMMAGINE != '1' && '1' || '' }}
+          PREPARA: ${{ (inputs.azione == '' || inputs.azione == 'monta' || inputs.azione == 'render') && inputs.secondi == '' && inputs.stili == '' && inputs.correzione == '' && inputs.macchine != '' && inputs.macchine != '1' && '1' || '' }}
         run: |
           # l'archivio non installa i pacchetti: la cartella sul disco grande va creata lo stesso
           sudo mkdir -p /mnt/regista && sudo chown "$USER" /mnt/regista
@@ -604,7 +594,7 @@ jobs:
       # niente pezzi (prova, correzione, ripiego su una macchina, errore): le macchine dei pezzi, partite
       # insieme a questa, smettono di aspettare
       - name: Libera le macchine dei pezzi
-        if: always() && steps.monta.outputs.pezzi_cartella == '' && ((inputs.azione == '' || inputs.azione == 'monta' || inputs.azione == 'render') && inputs.secondi == '' && inputs.stili == '' && inputs.correzione == '' && inputs.macchine != '' && inputs.macchine != '1' && vars.USA_IMMAGINE != '1')
+        if: always() && steps.monta.outputs.pezzi_cartella == '' && ((inputs.azione == '' || inputs.azione == 'monta' || inputs.azione == 'render') && inputs.secondi == '' && inputs.stili == '' && inputs.correzione == '' && inputs.macchine != '' && inputs.macchine != '1')
         run: |
           printf '{}' > /tmp/fine.json
           rclone copyto /tmp/fine.json "gdrive:$DIR_FATTI/_giri/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/fine.json" || true
@@ -628,9 +618,14 @@ jobs:
   # il giro normale: il video esce comunque, solo più tardi.
   pezzo:
     # parte insieme a «monta»: installa, aspetta di sapere quale video, scarica e poi aspetta la regia
-    if: (inputs.azione == '' || inputs.azione == 'monta' || inputs.azione == 'render') && inputs.secondi == '' && inputs.stili == '' && inputs.correzione == '' && inputs.macchine != '' && inputs.macchine != '1' && vars.USA_IMMAGINE != '1'
+    if: (inputs.azione == '' || inputs.azione == 'monta' || inputs.azione == 'render') && inputs.secondi == '' && inputs.stili == '' && inputs.correzione == '' && inputs.macchine != '' && inputs.macchine != '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    # nell'immagine come «monta» quando USA_IMMAGINE=1 (4/12); bash anche dentro l'immagine
+    defaults:
+      run:
+        shell: bash
+    container: ${{ fromJSON(vars.USA_IMMAGINE == '1' && '{"image":"ghcr.io/denleone/video-regista-runner:latest","volumes":["/mnt:/mnt"],"options":"--shm-size=2g"}' || '{"image":null}') }}
     strategy:
       fail-fast: false
       matrix:
@@ -638,10 +633,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
+        if: vars.USA_IMMAGINE != '1'
         with:
           node-version: 22
           cache: npm
       - name: Cache strumenti
+        if: vars.USA_IMMAGINE != '1'
         uses: actions/cache@v5
         with:
           path: ~/opt/regista-strumenti
@@ -653,11 +650,18 @@ jobs:
           key: pacchetto-v2-${{ hashFiles('src/**', 'package-lock.json', 'tsconfig.json') }}
       - name: Dipendenze
         timeout-minutes: 16
+        env:
+          USA_IMMAGINE: ${{ vars.USA_IMMAGINE }}
         run: |
-          bash scripts/programma-video.sh fonts-noto-color-emoji libegl1 libgles2
-          npm ci || npm install
+          if [ "$USA_IMMAGINE" = "1" ]; then
+            bash scripts/collega-immagine.sh
+          else
+            bash scripts/programma-video.sh fonts-noto-color-emoji libegl1 libgles2
+            npm ci || npm install
+          fi
           sudo mkdir -p /mnt/regista && sudo chown "$USER" /mnt/regista
       - name: Cache rclone
+        if: vars.USA_IMMAGINE != '1'
         uses: actions/cache@v5
         with:
           path: ~/.cache/regista-rclone
@@ -678,8 +682,16 @@ jobs:
           printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
       - name: Aspetta di sapere quale video
         id: quale
+        env:
+          # per chiedere a GitHub se «monta» è già finito
+          GH_TOKEN: ${{ github.token }}
         run: |
           giro="gdrive:$DIR_FATTI/_giri/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          monta_finito() {
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
+              --jq '.jobs[] | select(.name == "monta") | .status' 2>/dev/null | head -1)" = "completed" ]
+          }
+          finito=0
           for i in $(seq 1 300); do
             if rclone cat "$giro/cartella.json" > /tmp/cartella.json 2>/dev/null && [ -s /tmp/cartella.json ]; then
               {
@@ -691,6 +703,10 @@ jobs:
               exit 0
             fi
             if rclone lsf "$giro" --files-only 2>/dev/null | grep -qx 'fine.json'; then echo "montaggio su una macchina sola: questo pezzo non serve"; exit 0; fi
+            # «monta» fallito prima di Drive (chiavi, rclone): nessuno scrive fine.json, non si aspettano 20 minuti.
+            # Un giro ancora di Drive dopo averlo visto finito, per non perdere un cartella.json scritto all'ultimo.
+            if [ "$finito" = "1" ]; then echo "::warning::«monta» è finito senza dire quale video: questo pezzo non serve"; exit 0; fi
+            if [ $((i % 8)) = 0 ] && monta_finito; then finito=1; continue; fi
             sleep 4
           done
           echo "::warning::nessuna cartella in 20 minuti"
@@ -728,13 +744,20 @@ jobs:
     if: ${{ !cancelled() && needs.monta.outputs.pezzi_cartella != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # nell'immagine come «monta» quando USA_IMMAGINE=1 (4/12); bash anche dentro l'immagine
+    defaults:
+      run:
+        shell: bash
+    container: ${{ fromJSON(vars.USA_IMMAGINE == '1' && '{"image":"ghcr.io/denleone/video-regista-runner:latest","volumes":["/mnt:/mnt"],"options":"--shm-size=2g"}' || '{"image":null}') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
+        if: vars.USA_IMMAGINE != '1'
         with:
           node-version: 22
           cache: npm
       - name: Cache strumenti
+        if: vars.USA_IMMAGINE != '1'
         uses: actions/cache@v5
         with:
           path: ~/opt/regista-strumenti
@@ -746,11 +769,18 @@ jobs:
           key: pacchetto-v2-${{ hashFiles('src/**', 'package-lock.json', 'tsconfig.json') }}
       - name: Dipendenze
         timeout-minutes: 16
+        env:
+          USA_IMMAGINE: ${{ vars.USA_IMMAGINE }}
         run: |
-          bash scripts/programma-video.sh fonts-noto-color-emoji libegl1 libgles2
-          npm ci || npm install
+          if [ "$USA_IMMAGINE" = "1" ]; then
+            bash scripts/collega-immagine.sh
+          else
+            bash scripts/programma-video.sh fonts-noto-color-emoji libegl1 libgles2
+            npm ci || npm install
+          fi
           sudo mkdir -p /mnt/regista && sudo chown "$USER" /mnt/regista
       - name: Cache rclone
+        if: vars.USA_IMMAGINE != '1'
         uses: actions/cache@v5
         with:
           path: ~/.cache/regista-rclone

@@ -8,7 +8,8 @@ on:
   push:
     branches: [main]
     paths: ['src/**', 'scripts/banco.mjs', 'scripts/banco/**', 'scripts/fotogrammi.mjs', 'scripts/regolatore.mjs',
-      'scripts/stile-su-misura.mjs', 'package-lock.json', '.github/workflows/banco.yml']
+      'scripts/stile-su-misura.mjs', 'scripts/prova-tagli.mjs', 'telegram/test/tagli-paralleli.test.ts', 'package-lock.json',
+      '.github/workflows/banco.yml']
   workflow_dispatch:
 
 concurrency:
@@ -38,6 +39,14 @@ jobs:
         run: |
           bash scripts/programma-video.sh fonts-noto-color-emoji libegl1 libgles2
           npm ci --ignore-scripts
+      - name: Prova dei tagli in parallelo
+        # Stesso test del bot (lì ffmpeg non c'è e si salta). Qui c'è e non deve saltare; prima girava a ogni montaggio (4/12)
+        run: |
+          node --experimental-strip-types --import ./telegram/test/register.mjs --test --test-reporter=tap telegram/test/tagli-paralleli.test.ts | tee /tmp/tagli-prova.tap
+          if grep -q '# SKIP' /tmp/tagli-prova.tap; then
+            echo "::error::la prova dei tagli è stata saltata: serve ffmpeg con libx264"
+            exit 1
+          fi
       - name: Fotogrammi dei tre stili
         run: node scripts/banco.mjs
       - name: Foglio
