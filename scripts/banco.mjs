@@ -98,7 +98,7 @@ export const CASI = {
       voltoAlto(0, 3, { inserto: img('banco_img_v.jpg', 9 / 16) })],
       keywords: conGancio([{ at: 0.5, dur: 2.5, word: 'PRODOTTO X', note: 'che uso tutti i giorni' }, { at: 3.6, dur: 2.5, word: '40 €', tag: 'costa' },
         { at: 8.6, dur: 2.4, word: '2 settimane', tag: 'la batteria dura' }]) }),
-    secondi: [0, 1.5, 2.6, 4.5, 7, 9.5, 12.5],
+    secondi: [0, 1.5, 4.5, 7, 9.5, 12.5], // 6 come gli altri stili: il foglio unico li mette uno sotto l'altro
   },
   Kal: {
     id: 'Kal',
