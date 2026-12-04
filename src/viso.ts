@@ -46,8 +46,9 @@ export function postoScheda(box: Box, ar: number, z: Zona, fondo = z.sicura.y1, 
 // card e immagini sul parlato (Denis 4/12, «seduto nel baule»: card e scritte sopra la persona): solo nella fascia alta
 // (zone.json fasciaAlta, da y 240 a 520) e sopra la testa, mai sul viso né sul busto; larga quanto ci sta (forma ar).
 // null = non ci sta (fascia troppo bassa per la testa, o scheda più stretta di `minimo`): chi chiama la mette a tutto schermo
+const ARIA_TESTA = 60; // aria pulita tra il bordo basso della card (e la sua ombra) e i capelli (banco 4/12: con 30 px l'ombra toccava)
 export function postoFasciaAlta(box: Box | null, ar: number, z: Zona, minimo = 200) {
-  const y0 = z.sicura.y0, y1 = Math.min(z.fasciaAlta.y1, box ? box.alto - MARGINE : Infinity);
+  const y0 = z.sicura.y0, y1 = Math.min(z.fasciaAlta.y1, box ? box.alto - ARIA_TESTA : Infinity);
   const lw = z.sicura.x1 - z.sicura.x0, lh = y1 - y0;
   if (lh <= 0) return null;
   const w = Math.floor(Math.min(960, lw, lh * ar));
@@ -59,13 +60,14 @@ export function postoFasciaAlta(box: Box | null, ar: number, z: Zona, minimo = 2
 
 // schermate (Denis 4/12, «seduto nel baule»: schermate sopra la persona): disegnate per `area` (y 240–640), sul parlato stanno
 // nella fascia alta (zone.json fasciaAlta) e sopra la testa misurata, rimpicciolite quanto serve (al massimo `massima`); sotto
-// ×0,6 non si leggono più e vanno a tutto schermo come inserto staccato (fondo scuro, schermata intera al centro della zona)
+// ×0,6 non si leggono più e vanno a tutto schermo come inserto staccato (fondo scuro, schermata intera, sopra i sottotitoli)
 export const SCALA_MIN_SCHERMATE = 0.6;
-export function postoSchermata(box: Box | null, z: Zona, area: { top: number; bottom: number }, massima = 1) {
-  const fondo = Math.min(z.fasciaAlta.y1, box ? box.alto - MARGINE : Infinity);
+export function postoSchermata(box: Box | null, z: Zona, area: { top: number; bottom: number }, massima = 1, pieno = { da: 240, a: 1240 }) {
+  const fondo = Math.min(z.fasciaAlta.y1, box ? box.alto - ARIA_TESTA : Infinity);
   const scala = Math.min(massima, (fondo - area.top) / (area.bottom - area.top));
   if (scala >= SCALA_MIN_SCHERMATE) return { scala: +scala.toFixed(3), dy: 0, pieno: false };
-  return { scala: 1, dy: Math.round((z.sicura.y0 + z.sicura.y1 - area.top - area.bottom) / 2), pieno: true };
+  // a tutto schermo: al centro della striscia sopra i sottotitoli in basso (y 240–1240), non sopra la loro riga
+  return { scala: 1, dy: Math.round((pieno.da + pieno.a - area.top - area.bottom) / 2), pieno: true };
 }
 
 // titoli lontani dal viso (1/12): il titolo alto `alto` px voluto a `top`; se copre il viso va sopra la testa, se lì non ci

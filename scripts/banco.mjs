@@ -35,11 +35,23 @@ function preparaMedia() {
         'drawbox=x=570:y=640:w=40:h=24:color=0x222222:t=fill'].join(','),
       '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', f('banco_volto.mp4'));
   }
+  // 4/12: la stessa sagoma con la testa in alto (capelli a ~280): sopra non c'è posto, la scheda va a tutto schermo
+  if (!fs.existsSync(f('banco_volto_alto.mp4'))) {
+    ff('-f', 'lavfi', '-i', 'color=c=0x2b3340:s=1080x1920:r=30:d=12', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=12',
+      '-vf', ['drawbox=x=0:y=1500:w=1080:h=420:color=0x3d3328:t=fill', 'drawbox=x=300:y=660:w=480:h=1060:color=0x6b7280:t=fill',
+        'drawbox=x=420:y=280:w=240:h=320:color=0xd9b99b:t=fill', 'drawbox=x=470:y=400:w=40:h=24:color=0x222222:t=fill',
+        'drawbox=x=570:y=400:w=40:h=24:color=0x222222:t=fill'].join(','),
+      '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', f('banco_volto_alto.mp4'));
+  }
   if (!fs.existsSync(f('banco_broll.mp4'))) {
     ff('-f', 'lavfi', '-i', 'testsrc2=s=1080x1920:r=30:d=12', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-an', f('banco_broll.mp4'));
   }
   if (!fs.existsSync(f('banco_img_q.jpg'))) {
     ff('-f', 'lavfi', '-i', 'color=c=0x0f766e:s=1000x1000', '-vf', 'drawbox=x=200:y=200:w=600:h=600:color=0xf59e0b:t=fill', '-frames:v', '1', f('banco_img_q.jpg'));
+  }
+  // verticale con i bordi chiari: se a tutto schermo venisse tagliata ai lati, il bordo sparirebbe
+  if (!fs.existsSync(f('banco_img_v.jpg'))) {
+    ff('-f', 'lavfi', '-i', 'color=c=0xe5e7eb:s=900x1600', '-vf', 'drawbox=x=40:y=40:w=820:h=1520:color=0x7c3aed:t=fill', '-frames:v', '1', f('banco_img_v.jpg'));
   }
   if (!fs.existsSync(f('banco_img_l.jpg'))) {
     ff('-f', 'lavfi', '-i', 'color=c=0x1e3a8a:s=1600x900', '-vf', 'drawbox=x=100:y=100:w=700:h=700:color=0xe5e7eb:t=fill', '-frames:v', '1', f('banco_img_l.jpg'));
@@ -52,6 +64,7 @@ const FRASE = ('questo è il prodotto che uso tutti i giorni costa quaranta euro
 const parole = FRASE.map((w, i) => ({ at: +(0.2 + i * 0.36).toFixed(2), dur: 0.34, w }));
 const base = { titolo: 'Banco di prova', tavola: '', soggetto: 'BANCO', flickers: [], sponsor: null, parole, fps: 30 };
 const volto = (start, end, extra = {}) => ({ file: 'banco_volto.mp4', start, end, ...extra });
+const voltoAlto = (start, end, extra = {}) => ({ file: 'banco_volto_alto.mp4', start, end, ...extra });
 const broll = (start, end) => ({ file: 'banco_broll.mp4', start, end, broll: true, muto: true });
 const img = (file, ar) => ({ file, tipo: 'immagine', ar });
 // 🎣 le scritte come le dà l'AI, passate dalla regia (30/11): sull'accento della parola detta, fuori su una pausa, poi il gancio
@@ -68,7 +81,7 @@ const visoBanco = (clips) => {
   let t0 = 0;
   for (const c of clips) {
     const d = c.end - c.start;
-    if (!c.broll) for (let t = 0; t <= d; t += 0.5) punti.push([+(t0 + t).toFixed(2), 0.5, 0.3646, 0.1389]);
+    if (!c.broll) for (let t = 0; t <= d; t += 0.5) punti.push([+(t0 + t).toFixed(2), 0.5, c.file === 'banco_volto_alto.mp4' ? 0.24 : 0.3646, 0.1389]);
     t0 += d;
   }
   return punti;
@@ -79,10 +92,13 @@ export const CASI = {
     id: 'Cinematico',
     // la scheda sul volto (6–9 s) va accanto alla testa e aspetta che finisca il titolo «40 €» (punto 4, 30/11)
     // la prova visiva sulla prima frase (immagine 16:9, come uno screenshot di una notizia): split-screen dell'hook (Style Guide 2.2)
-    piano: () => conViso({ ...base, clips: [volto(0, 3, { inserto: img('banco_img_l.jpg', 16 / 9) }), broll(0, 3), volto(3, 6, { inserto: img('banco_img_q.jpg', 1) }), broll(3, 5)],
+    // 4/12: la scheda sul volto (7 s) sta sopra la testa con aria pulita; con la testa alta (12,5 s) va a tutto schermo, intera e
+    // sopra i sottotitoli
+    piano: () => conViso({ ...base, clips: [volto(0, 3, { inserto: img('banco_img_l.jpg', 16 / 9) }), broll(0, 3), volto(3, 6, { inserto: img('banco_img_q.jpg', 1) }), broll(3, 5),
+      voltoAlto(0, 3, { inserto: img('banco_img_v.jpg', 9 / 16) })],
       keywords: conGancio([{ at: 0.5, dur: 2.5, word: 'PRODOTTO X', note: 'che uso tutti i giorni' }, { at: 3.6, dur: 2.5, word: '40 €', tag: 'costa' },
         { at: 8.6, dur: 2.4, word: '2 settimane', tag: 'la batteria dura' }]) }),
-    secondi: [0, 1.5, 2.6, 4.5, 7, 9.5],
+    secondi: [0, 1.5, 2.6, 4.5, 7, 9.5, 12.5],
   },
   Kal: {
     id: 'Kal',

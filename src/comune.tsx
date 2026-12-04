@@ -376,7 +376,7 @@ const MetaAlta: React.FC<{ s: Scheda; len: number }> = ({ s, len }) => {
   );
 };
 
-const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; n?: number; viso?: Box | null; luce?: boolean }> = ({ s, cornice, n = 0, viso, luce }) => {
+const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; n?: number; viso?: Box | null; luce?: boolean; pieno?: Striscia }> = ({ s, cornice, n = 0, viso, luce, pieno = PIENO }) => {
   const fr = useCurrentFrame();
   // slancio (30/11): arriva veloce e si posa, senza il rimbalzo di prima; esce accelerando
   const entra = slancio(fr, 0, 14);
@@ -390,12 +390,13 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; n?: number; viso?: Bo
   const forma = ar ?? (orizz ? 16 / 9 : 9 / 16);
   // 🙂 Denis 4/12 («seduto nel baule»: card sopra la persona): sul parlato la scheda sta solo nella fascia alta (zone.json
   // fasciaAlta, y 240–520) sopra la testa, mai sul viso né sul busto. Se lì non ci sta, a tutto schermo come inserto
-  // staccato: fondo scuro pieno, scheda grande al centro della zona sicura (prima: posto libero intorno alla testa,
-  // di lato o sotto il mento, oppure al centro sopra la persona)
+  // staccato: fondo scuro pieno, scheda intera (stessa forma dell'immagine, niente tagli ai lati) nella striscia `pieno`, che
+  // finisce prima della riga dei sottotitoli dello stile (prima: posto libero intorno alla testa, di lato o sotto il mento)
   const posto = postoFasciaAlta(viso ?? null, forma, ZONA);
-  const w = Math.round(Math.min(960, 1138 * forma));
+  const alta = pieno.a - pieno.da;
+  const w = Math.round(Math.min(960, alta * forma));
   const h = Math.round(w / forma);
-  const top = Math.round((ZONA.sicura.y0 + ZONA.sicura.y1 - h) / 2);
+  const top = Math.round(pieno.da + (alta - h) / 2);
   const zoom = 1 + 0.05 * (fr / Math.max(1, s.len)); // le immagini si muovono piano
   const contenuto = s.pezzi.map((p, i) => (
     <Sequence key={i} from={p.from - s.from} durationInFrames={p.len} layout="none">
@@ -462,7 +463,10 @@ export const RifinituraScheda: React.FC = () => (
 type Cornice = 'scheda' | 'tv' | 'reazione' | 'laterale';
 // `evita` (fotogrammi): momenti in cui la fascia è già occupata (es. le schermate di Ultron): lì niente scheda
 // `titoli` (fotogrammi): dove ci sono scritte grandi; lì la scheda non c'è (fuoriDaiTitoli)
-export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; evita?: { from: number; len: number }[]; titoli?: { from: number; len: number }[] }> = ({ piano, sfx = 0, cornice, evita = [], titoli = [] }) => {
+// `pieno`: dove sta la scheda quando va a tutto schermo (da/a in y), sopra la riga dei sottotitoli dello stile
+type Striscia = { da: number; a: number };
+const PIENO: Striscia = { da: 240, a: 1240 };
+export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; evita?: { from: number; len: number }[]; titoli?: { from: number; len: number }[]; pieno?: Striscia }> = ({ piano, sfx = 0, cornice, evita = [], titoli = [], pieno }) => {
   // la scheda della prima frase, con lo split-screen dell'hook, sta nella metà alta già dal fotogramma 0 (anche sotto il gancio)
   const split = cornice && cornice !== 'scheda' ? 0 : splitHook(piano);
   const tutte = schedeInserti(piano).filter((s) => !evita.some((e) => s.from < e.from + e.len && e.from < s.from + s.len));
@@ -474,7 +478,7 @@ export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; 
     {prima ? <Sequence from={0} durationInFrames={split}><MetaAlta s={prima} len={split} /></Sequence> : null}
     {schede.map((s, i) => (
       <Sequence key={`in${i}`} from={s.from} durationInFrames={Math.max(2, s.len)}>
-        <SchedaView s={s} cornice={cornice} n={i} viso={visoTra(piano.viso, s.from / sec, (s.from + s.len) / sec)} luce={piano.hollywood} />
+        <SchedaView s={s} cornice={cornice} pieno={pieno} n={i} viso={visoTra(piano.viso, s.from / sec, (s.from + s.len) / sec)} luce={piano.hollywood} />
       </Sequence>
     ))}
     {/* 1/12: le schede entrano senza soffio (prima uno a ogni scheda, il suono da modello pronto) */}

@@ -457,7 +457,8 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   const profondita = g.dietro && !reazione && piano.clips.some((c) => c.ritaglio);
   const insertiEl = <Inserti piano={piano} sfx={sfx} cornice={g.cornice}
         // le schede stanno nella fascia alta sopra la testa o a tutto schermo (src/comune.tsx, 4/12), mai sulla faccia,
-        // e non quando c'è già una schermata
+        // e non quando c'è già una schermata; a tutto schermo sopra i sottotitoli (sotto, se lo stile li ha in alto)
+        pieno={g.posizione === 'alto' ? { da: Y.alto + 80, a: 1450 } : { da: 240, a: Y[g.posizione] - 80 }}
         evita={carteAlte ? [{ from: 0, len: f(3) }, ...animate] : g.schermate === 'sopra' ? animate : []}
         titoli={[...titoli, ...frasi, ...(titoloGancio ? [titoloGancio] : []), ...(gancioVisto && g.apertura === 'grande' ? [gancioVisto] : [])].map((k) => ({ from: f(k.at), len: f(k.dur) }))} />;
   const titoliEl = [...titoli, ...(titoloGancio ? [titoloGancio] : [])].map((k, i) => {

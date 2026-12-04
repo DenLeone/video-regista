@@ -143,7 +143,7 @@ export const Cinematico: React.FC<Piano> = (piano) => {
       <AbsoluteFill style={{ backgroundColor: '#FF8A2A', mixBlendMode: 'soft-light', opacity: 0.1 }} />
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse 100% 80% at 50% 50%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.28) 100%)' }} />
 
-      <Inserti piano={piano} sfx={sfx} titoli={titoli.map((k) => ({ from: f(k.at), len: f(k.dur) }))} />
+      <Inserti piano={piano} sfx={sfx} pieno={{ da: 240, a: CENTRO_PAROLE - 80 }} titoli={titoli.map((k) => ({ from: f(k.at), len: f(k.dur) }))} />
       <ProveVisive piano={piano} />
       <Icone piano={piano} sfx={sfx} sopra={CENTRO_PAROLE - 80} />
       <MusicaSotto piano={piano} />
