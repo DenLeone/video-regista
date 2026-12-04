@@ -70,12 +70,12 @@ RUN curl -fsSL https://rclone.org/install.sh | bash \
     && rm -rf /tmp/gh.tar.gz /tmp/gh_${GH_VERSION}_linux_amd64 \
     && rclone version && gh --version
 
-# PySceneDetect, opencv headless, auto-editor, Telethon e cryptg.
+# PySceneDetect, opencv headless (anche Hero Frame), auto-editor, Telethon, cryptg e onnxruntime (allineamento forzato, scripts/allinea.py).
 # I compilatori servono solo a cryptg e si tolgono nello stesso strato.
 RUN apt-get update && apt-get install -y --no-install-recommends gcc g++ python3-dev libffi-dev \
     && python3 -m venv /opt/regista-python \
     && /opt/regista-python/bin/pip install --no-cache-dir --disable-pip-version-check \
-         'scenedetect>=0.6,<0.7' opencv-python-headless 'auto-editor' telethon cryptg \
+         'scenedetect>=0.6,<0.7' opencv-python-headless 'auto-editor' telethon cryptg onnxruntime \
     && { /opt/regista-python/bin/pip uninstall -y opencv-python >/dev/null 2>&1 || true; } \
     && mkdir -p /opt/regista-bin \
     && printf '%s\n' \

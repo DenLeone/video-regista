@@ -164,12 +164,14 @@ function trovaPause(db, soglia, min) {
 }
 
 const finePeriodo = (testo) => /[.!?…]$/.test(testo);
+export const ATTACCO_ALLINEATO = 0.04, CODA_ALLINEATA = 0.08;
 
 // parole: [{w, s, e}] nel tempo dell'audio principale. Restituisce frasi di circa
 // 1,5–5 s con inizio/fine del taglio (dentro le pause, con un respiro) e testo.
 // pausaMax: oltre questa pausa una frase non continua (0,8 s; nella modalità discorso 0,5 s, così i
 // silenzi tra un pensiero e l'altro escono dal video)
-export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin = 0.1, pausaMax = 0.8 } = {}) {
+// allineate (4/12, scripts/allinea.mjs): con le parole riagganciate all'audio i bordi si stringono verso le parole vere
+export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin = 0.1, pausaMax = 0.8, allineate = false } = {}) {
   if (!parole.length) return [];
   const { fondo, voce } = sogliaVoce(db);
   const soglia = fondo + (voce - fondo) * 0.35;
@@ -262,9 +264,17 @@ export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin =
   //    Niente strette verso i tempi di Whisper: sbagliano proprio ai bordi e tornerebbero a mozzare le parole.
   return unite.map((gr, k) => {
     const primo = gr[0], ultimo = gr[gr.length - 1];
-    const inizio = Math.max(0, primo.da - Math.min(0.1, (primo.prima.a - primo.prima.da) / 2));
+    let inizio = Math.max(0, primo.da - Math.min(0.1, (primo.prima.a - primo.prima.da) / 2));
     // coda 0,2 s: le finali sussurrate di Denis stanno sotto la soglia della voce
-    const fine = Math.min(durata, ultimo.a + Math.min(0.2, (ultimo.dopo.a - ultimo.dopo.da) / 2));
+    let fine = Math.min(durata, ultimo.a + Math.min(0.2, (ultimo.dopo.a - ultimo.dopo.da) / 2));
+    // parole allineate: respiro 0,04 s prima (non 0,1) e 0,08 s dopo (non 0,2), contati dal bordo più largo tra la voce
+    // sopra soglia e la parola allineata (le finali sussurrate il modello le sente anche sotto la soglia): mai dentro una
+    // parola, mai più largo di prima
+    const p0 = gr[0].parole[0], pN = gr.at(-1).parole.at(-1);
+    if (allineate && p0 && pN) {
+      inizio = Math.max(inizio, Math.max(0, Math.min(primo.da, p0.s) - ATTACCO_ALLINEATO));
+      fine = Math.min(fine, Math.min(durata, Math.max(ultimo.a, pN.e) + CODA_ALLINEATA));
+    }
     return {
       id: `F${String(k + 1).padStart(3, '0')}`,
       inizio: +inizio.toFixed(3), fine: +fine.toFixed(3),

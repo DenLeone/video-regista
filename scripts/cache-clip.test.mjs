@@ -19,6 +19,10 @@ test('datiClip: solo quello che vale per il file (parole solo della voce princip
   assert.deepEqual(datiClip({ id: 'A', tipo: 'video', durata: 9, parlato: true, livello: -20, principale: true, parole: [{ w: 'ciao', s: 0, e: 0.3 }], sync: { con: 'B' } }),
     { tipo: 'video', durata: 9, parlato: true, livello: -20, parole: [{ w: 'ciao', s: 0, e: 0.3 }] });
   assert.equal(datiClip({ tipo: 'video', durata: 9, parole: [{ w: 'x' }] }).parole, undefined, 'camera agganciata: le parole non sono sue');
+  // 4/12: parole allineate (scripts/allinea.mjs) segnate, così la clip non si riallinea; hero frame dei B-roll (scripts/hero-frame.mjs)
+  assert.equal(datiClip({ tipo: 'video', durata: 9, principale: true, allineate: true, parole: [{ w: 'a', s: 0, e: 1 }] }).allineate, true);
+  assert.equal(datiClip({ tipo: 'video', durata: 9, principale: true, parole: [{ w: 'a', s: 0, e: 1 }] }).allineate, undefined);
+  assert.deepEqual(datiClip({ tipo: 'video', durata: 9, hero: { migliori: [[1, 4]], evita: [], fino: 9 } }).hero, { migliori: [[1, 4]], evita: [], fino: 9 });
 });
 
 test('scarica e salva: un agente scrive solo il suo campo, quelli degli altri restano', () => {

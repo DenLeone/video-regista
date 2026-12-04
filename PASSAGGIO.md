@@ -428,4 +428,20 @@ Come si accende ogni cosa (brief o `stile.txt`) e dove sta il codice.
   (test `hollywood`: ogni `<LuceAnamorfica>` legata a `piano.hollywood`).
 - **Viso** (4/12): le icone (`Icone`, `postoIcona` in `src/viso.ts`) escono dal viso come le schede; `misuraViso` misura anche sotto
   le icone. Le schede di Cinematico lo facevano già (`postoScheda`, fondo `CENTRO_PAROLE − 80`).
-- **Prove**: `prove-visive`, `volumi`, `gancio`, `hollywood`, `voce-pulita`, `mix-finale` (ffmpeg vero), `movimento` test; fotogrammi veri con `npx remotion still` (piano finto).
+- **🎯 Allineamento forzato in cloud** (4/12, `scripts/allinea.mjs` + `allinea.py`): dopo Groq le parole della voce principale
+  si riagganciano all'audio con MMS forced-aligner in ONNX (onnxruntime su CPU, Viterbi CTC in numpy, niente torch; ~0,4 s di
+  Viterbi per 90 s). Si accende con la variabile del repo `ALLINEA_MODELLO_URL` (uno o più indirizzi `.onnx` separati da spazi,
+  prima l'int8: vince il primo che si scarica; `ALLINEA_DIZIONARIO_URL` se il vocabolario non è quello di MMS_FA). Il modello sta
+  nella cache di GitHub (`~/.cache/regista-allinea`); onnxruntime nell'immagine Docker, se no `pip install` al primo uso. Controllo
+  del grafo (1 ingresso float (1, campioni), uscita (1, fotogrammi, vocabolario) grande come il dizionario): i nomi vanno nel log al
+  primo giro; se non torna, o se meno di metà delle parole si ritrova entro 1 s da Groq, restano i tempi di Groq. Una clip si
+  allinea una volta sola (`allineate` nella cache per clip). Con le parole allineate `frasi()` (audio.mjs) taglia a 0,04 s prima e
+  0,08 s dopo (invece di 0,1 e 0,2), dal bordo più largo tra voce sopra soglia e parola: mai dentro una parola. Da verificare al
+  primo giro vero: il modello int8 esiste? (Hugging Face non era raggiungibile dalla sessione che l'ha scritto)
+- **🦸 Hero Frame dei B-roll** (4/12, `scripts/hero-frame.mjs` + `hero-frame.py`): per ogni secondo nitidezza (varianza del
+  Laplaciano) e moto/scossa (Farneback a 256 px, 4 fotogrammi/s; la scossa distingue il tremolio dalla panoramica lenta).
+  Nel materiale: «TRATTI MIGLIORI (nitidi e fermi): 2–6 s … · evita 8–12 s (mosso)». Solo i primi 45 s di ogni clip (~8 s di CPU
+  per 45 s di 4K h264). Una volta per clip (`hero` nella cache per clip). Soglie (`SOGLIE`) tarate su un video sintetico: da
+  rivedere sul girato vero.
+- **Prove**: `prove-visive`, `volumi`, `gancio`, `hollywood`, `voce-pulita`, `mix-finale` (ffmpeg vero), `movimento`, `allinea`,
+  `frasi-allineate`, `hero-frame` test; fotogrammi veri con `npx remotion still` (piano finto).

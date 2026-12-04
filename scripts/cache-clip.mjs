@@ -58,7 +58,8 @@ export function datiClip(s) {
   if (s.parlato != null) d.parlato = Boolean(s.parlato);
   if (s.livello != null) d.livello = s.livello;
   if (s.audioMuto) d.audioMuto = true;
-  if (s.principale && s.parole?.length) d.parole = s.parole;
+  if (s.principale && s.parole?.length) { d.parole = s.parole; if (s.allineate) d.allineate = true; } // allineate: scripts/allinea.mjs
   if (s.volto) d.volto = s.volto;
+  if (s.hero) d.hero = s.hero; // tratti nitidi e fermi dei B-roll (scripts/hero-frame.mjs)
   return d;
 }

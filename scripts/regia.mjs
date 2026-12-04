@@ -2,6 +2,7 @@
 // esegue (tempi esatti). L'AI non fa mai conti sui tempi: sceglie cosa dire e
 // cosa mostrare, i secondi li calcola questo file.
 
+import { rigaHero } from './hero-frame.mjs';
 import { iconeConcettoDa } from './icone-concetto.mjs';
 import { schedeEditorDa } from './scheda-editor.mjs';
 
@@ -982,6 +983,8 @@ export function materialePerAI(analisi) {
     else if (s.tipo === 'video') parti.push(s.parlato ? 'ha parlato non sincronizzabile: usala solo come B-roll'
       : s.audioMuto ? 'audio muto, NON sincronizzata: solo B-roll, e mai nei momenti in cui si vede qualcuno parlare (il labiale non tornerebbe)'
         : 'B-roll (non sincronizzata): mettila sopra la voce con "broll" + "da"');
+    // 🦸 Hero Frame (4/12, scripts/hero-frame.mjs): dove la clip è nitida e ferma, e dove no
+    if (s.hero) { const h = rigaHero(s.hero, s.durata); if (h) parti.push(h); }
     if (s.tipo === 'video' && !s.principale && !s.sync && fattoreLento(s, analisi.fps || 30) > 1) parti.push(`girata a ${Math.round(s.fps)} fps: puoi usarla al RALLENTATORE con "lento": true (×${fattoreLento(s, analisi.fps || 30).toFixed(1)} più lenta)`);
     if (s.fogli?.length) parti.push(`fogli: ${s.fogli.join(', ')} (un riquadro ogni ${s.passoFogli} s; tempi ${s.sync || s.principale ? 'nel tempo della voce' : 'della clip, da usare in "da"'})`);
     r.push(parti.join(' · '));

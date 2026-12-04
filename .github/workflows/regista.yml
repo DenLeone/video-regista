@@ -408,6 +408,15 @@ jobs:
           path: ~/.cache/regista-pacchetto
           key: pacchetto-v2-${{ hashFiles('src/**', 'package-lock.json', 'tsconfig.json') }}
 
+      # 🎯 modello dell'allineamento forzato (4/12, scripts/allinea.mjs): ~300 MB–1,2 GB, scaricato una volta e poi rimesso da qui.
+      # Si accende con la variabile ALLINEA_MODELLO_URL (uno o più indirizzi .onnx, prima l'int8); vuota = tempi di Groq
+      - name: Cache modello allineamento
+        if: vars.ALLINEA_MODELLO_URL != '' && steps.check.outputs.cartella != '' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/regista-allinea
+          key: allinea-v1-${{ vars.ALLINEA_MODELLO_URL }}-${{ vars.ALLINEA_DIZIONARIO_URL }}
+
       - name: Dipendenze
         id: dipendenze
         # la prova della sola regia non tocca video: niente ffmpeg né Remotion
@@ -482,6 +491,9 @@ jobs:
           PROVA_SECONDI: ${{ inputs.secondi }}
           STILI_SCELTA: ${{ inputs.stili }}
           # più macchine (10/11): solo video intero, senza prove, correzioni, confronto né immagine Docker
+          # 🎯 allineamento forzato delle parole (scripts/allinea.mjs): vuote = tempi di Groq
+          ALLINEA_MODELLO_URL: ${{ vars.ALLINEA_MODELLO_URL }}
+          ALLINEA_DIZIONARIO_URL: ${{ vars.ALLINEA_DIZIONARIO_URL }}
           PREPARA: ${{ (inputs.azione == '' || inputs.azione == 'monta' || inputs.azione == 'render') && inputs.secondi == '' && inputs.stili == '' && inputs.correzione == '' && inputs.macchine != '' && inputs.macchine != '1' && vars.USA_IMMAGINE != '1' && '1' || '' }}
         run: |
           # l'archivio non installa i pacchetti: la cartella sul disco grande va creata lo stesso

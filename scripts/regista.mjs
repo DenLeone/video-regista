@@ -58,6 +58,8 @@ import { PROMPT_PROVE, stileConProve } from './prove-visive.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
 import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalisi } from './cache-analisi.mjs';
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
+import { allineaParole } from './allinea.mjs';
+import { heroFrame } from './hero-frame.mjs';
 import { chiedeVoceBroadcast, chiedeVocePulita, pulisciVoce, volumeFinale } from './voce-pulita.mjs';
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
@@ -2858,11 +2860,19 @@ export async function analizza(nome, brief, cache) {
     const byteDiverso = (cache?.sorgenti || []).some((x) => x.id === p.id && x.byte != null && x.byte !== p.byte);
     let parole = cCache?.parole || (!byteDiverso ? (parolePrecedenti(p.file) || parolePrecedenti(p.voce)) : undefined);
     if (cCache?.parole) log(`${p.id}: trascrizione dalla cache`);
-    if (!parole && daClip(p.originale)?.parole?.length) { parole = daClip(p.originale).parole; log(`${p.id}: trascrizione dalla cache per clip`); }
+    let allineate = Boolean(cCache?.parole && cCache.allineate);
+    if (!parole && daClip(p.originale)?.parole?.length) { parole = daClip(p.originale).parole; allineate = Boolean(daClip(p.originale).allineate); log(`${p.id}: trascrizione dalla cache per clip${allineate ? ' (già allineata)' : ''}`); }
     if (!parole && process.env.GROQ_API_KEY) {
       parole = await trascrivi(path.join(MEDIA, p.voce), 'it', nomiDelVideo(brief, nome));
       consumi.groqSec += p.durata;
     }
+    // 🎯 allineamento forzato (4/12, scripts/allinea.mjs): una volta per clip, poi nella cache per clip; se non va, tempi di Groq
+    if (parole?.length && !allineate) {
+      const a = allineaParole(path.join(MEDIA, p.voce), parole, { dir: WORK, log });
+      if (a.allineate) { parole = a.parole; allineate = true; }
+      log(`${p.id}: allineamento ${a.allineate ? 'fatto' : 'saltato'} (${a.motivo})`);
+    }
+    p.allineate = allineate;
     p.parole = correggiNomi(parole || [], nomiDelVideo(brief, nome));
     // vento, musica, rumore scambiati per voce: meno di 10 parole al minuto = B-roll
     if (p.parole.length < Math.max(3, (p.durata / 60) * 10)) {
@@ -2879,7 +2889,7 @@ export async function analizza(nome, brief, cache) {
     }
     // discorso: pezzi corti (un respiro l'uno), così l'AI può togliere un'autocorrezione o un giro di
     // parole in mezzo a una frase (10/11: «nel receiver, nel ricevitore» stava in un blocco solo)
-    for (const f of frasi(p.parole, db.get(p.id), p.durata, DISCORSO ? { pausaMax: 0.5, maxDur: 3, minDur: 0.6 } : {})) tutteFrasi.push({ ...f, principale: p.id });
+    for (const f of frasi(p.parole, db.get(p.id), p.durata, { ...(DISCORSO ? { pausaMax: 0.5, maxDur: 3, minDur: 0.6 } : {}), allineate: p.allineate })) tutteFrasi.push({ ...f, principale: p.id });
   }
   // clip "audio …" (stile reazione): cosa dice l'altro e quando, per scegliere il pezzo giusto da far sentire
   for (const s of sorgenti.filter((x) => x.audioClip && !x.testoClip)) {
@@ -2963,7 +2973,17 @@ export async function analizza(nome, brief, cache) {
   if (/\bi-?log\b/i.test(brief || '') && !/\b(senza|no)\s+i-?log\b/i.test(brief || '') && !sorgenti.some((s) => s.colore?.log)) {
     avvisi.push('nel brief c\'è "i-Log" ma nessuna clip è riconosciuta come Insta360: colori lasciati come sono');
   }
-  const nuove = sorgenti.filter((s) => { const c = daClip(s.originale); return !c || (s.parole?.length && !c.parole?.length); })
+  // 🦸 Hero Frame (4/12, scripts/hero-frame.mjs): sui B-roll i tratti nitidi e fermi per la regia; una volta per clip (cache)
+  const broll = sorgenti.filter((s) => s.tipo === 'video' && !s.principale && !s.sync && !s.schermo && !s.reazione);
+  let heroFatti = 0;
+  for (const s of broll) {
+    const c = daClip(s.originale)?.hero;
+    if (c) { s.hero = c; continue; }
+    const h = fs.existsSync(String(s.originale)) ? heroFrame(s.originale, { dir: WORK, log }) : null;
+    if (h) { s.hero = h; heroFatti++; }
+  }
+  if (broll.length) log(`hero frame: ${broll.filter((s) => s.hero).length}/${broll.length} B-roll con i tratti migliori (${heroFatti} misurati ora)`);
+  const nuove = sorgenti.filter((s) => { const c = daClip(s.originale); return !c || (s.parole?.length && !c.parole?.length) || (s.allineate && !c.allineate) || (s.hero && !c.hero); })
     .map((s) => [CHIAVE_CLIP.get(path.basename(String(s.originale))), datiClip(s)]);
   const scritte = salvaCacheClip({ rclone, R: REMOTE, dir: dirClip, chi: 'regista', nuove, voci: clipCache });
   if (scritte) log(`cache per clip: ${scritte} file salvati`);
