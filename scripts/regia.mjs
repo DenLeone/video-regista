@@ -54,6 +54,7 @@ export function risolviRegia(regia, analisi) {
   // (stessa voce, senza punto né pausa) aggiungo le frasi che servono ad arrivare a un punto,
   // al massimo 4 e 12 s in più; se il punto non arriva non aggiungo niente e lo segnalo
   const sequenza = [...(regia.sequenza || [])];
+  if (!intatto) for (const id of ricuciTesto(sequenza, analisi.frasi, regia.testo_montato)) avvisi.push(`${id}: era nel testo montato ma non nei pezzi della regia, rimessa`);
   const ultimo = sequenza.map((it) => Boolean(it.frase)).lastIndexOf(true);
   // una frase chiude il discorso se ha il punto, oppure se dopo non c'è altro detto di seguito
   // (fine della ripresa o pausa lunga): Whisper spesso non mette il punto all'ultima frase
@@ -1224,4 +1225,30 @@ export function chiusuraScoperta(piano) {
     return da - s.at >= 1 ? [{ ...s, dur: +(da - s.at).toFixed(3) }] : [];
   });
   return n;
+}
+
+// 🧵 testo_montato ↔ sequenza (Gita 4/12: «Non sono pagati loro, ma è pagato il viaggio» scritta nel testo finale della regia ma
+// mancante tra i pezzi, il video passava da «invitati ad Israele» a «Completamente»). Una frase (almeno 3 parole) che il testo
+// contiene parola per parola più volte di quante la contengano i pezzi rientra, dopo l'ultimo pezzo detto prima di lei.
+// Niente doppioni: una frase già nei pezzi (anche divisa o accorciata) non rientra, una ridetta uguale (F013 = F014) conta una
+// volta, una parafrasata non combacia e resta fuori. Modifica `sequenza` e ritorna gli id rimessi.
+export function ricuciTesto(sequenza, frasiTutte, testo) {
+  if (typeof testo !== 'string' || !testo.trim()) return [];
+  const T = paroleDi(testo);
+  const quante = (arr, pat) => { let n = 0; for (let i = 0; i + pat.length <= arr.length; i++) if (pat.every((p, k) => arr[i + k] === p)) n++; return n; };
+  const perId = new Map(frasiTutte.map((f) => [f.id, f]));
+  const fraseDi = (it) => perId.get(normFrase(it.frase));
+  const rimesse = [];
+  for (const f of [...frasiTutte].sort((a, b) => a.inizio - b.inizio)) {
+    const w = paroleDi(f.testo);
+    if (w.length < 3 || sequenza.some((it) => fraseDi(it)?.id === f.id)) continue;
+    const S = sequenza.flatMap((it) => paroleDi(fraseDi(it)?.testo || ''));
+    if (quante(T, w) <= quante(S, w)) continue;
+    let dopo = -1;
+    sequenza.forEach((it, k) => { const g = fraseDi(it); if (g && g.principale === f.principale && g.inizio < f.inizio) dopo = k; });
+    const vicino = sequenza[dopo] || sequenza.find((it) => it.camera);
+    sequenza.splice(dopo + 1, 0, { frase: f.id, ...(vicino?.camera ? { camera: vicino.camera } : {}) });
+    rimesse.push(f.id);
+  }
+  return rimesse;
 }

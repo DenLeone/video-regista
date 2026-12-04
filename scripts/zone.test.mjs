@@ -108,3 +108,15 @@ test('card sul parlato: solo nella fascia alta sopra la testa, altrimenti tutto 
   const enorme = visoTra([[1, 0.5, 0.42, 0.45]], 0.5, 2); // faccia enorme: niente posto per 300 px
   assert.equal(topLontanoDalViso(enorme, 820, 300, ZONA), null);
 });
+
+// Gita (4/12): sulla lista a tutto schermo il velo scuro copriva i sottotitoli («Completamente», «Vitto alloggio»)
+test('a tutto schermo: il velo sta sotto i sottotitoli, la schermata sopra', () => {
+  const su = fs.readFileSync(new URL('../src/SuMisura.tsx', import.meta.url), 'utf8');
+  const velo = su.indexOf('<VeliSchermate'), strati = su.indexOf('<BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} medie='),
+    schermate = su.indexOf('<SchermateSopra'), pezzi = su.indexOf('<Sottotitolo testo=');
+  assert.ok(velo > 0 && velo < strati && strati < schermate && schermate < pezzi, JSON.stringify({ velo, strati, schermate, pezzi }));
+  const sopra = fs.readFileSync(new URL('../src/SchermateSopra.tsx', import.meta.url), 'utf8');
+  const alPosto = sopra.slice(sopra.indexOf('const SchermataAlPosto'), sopra.indexOf('type Compatta'));
+  assert.doesNotMatch(alPosto, /backgroundColor/, 'la schermata non porta più il suo velo');
+  assert.match(sopra, /export const VeliSchermate/);
+});

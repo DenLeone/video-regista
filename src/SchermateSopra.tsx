@@ -603,19 +603,35 @@ const Una: React.FC<{ s: SchermataSopra; len: number; creator?: boolean; grande?
 };
 
 // `compatta` (Elaborato): le schermate più piccole (al massimo ×0,82, ancorate in alto), così restano sopra il berretto
-const SchermataAlPosto: React.FC<{ s: SchermataSopra; len: number; creator: boolean; posto: ReturnType<typeof postoSchermata> }> = ({ s, len, creator, posto }) => {
+// il velo scuro a tutto schermo sta in un livello a parte (VeliSchermate), sotto i sottotitoli: Gita 4/12, sulla lista
+// «Completamente» e «Vitto alloggio» finivano sotto il velo e non si leggevano
+const SchermataAlPosto: React.FC<{ s: SchermataSopra; len: number; creator: boolean; posto: ReturnType<typeof postoSchermata> }> = ({ s, len, creator, posto }) => (
+  <div style={{ position: 'absolute', inset: 0, transform: `translateY(${posto.dy}px) scale(${posto.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} creator={creator} /></div>
+);
+
+type Compatta = { scala: number } | boolean | undefined;
+const scalaDi = (compatta: Compatta) => (compatta === true ? { scala: 0.82 } : compatta || null);
+const sopraLaVoce = (piano: Piano) => (piano.schermate || []).filter((s) => TIPI_SOPRA.has(s.tipo));
+const postoDi = (piano: Piano, s: SchermataSopra, compatta: Compatta) => postoSchermata(visoTra(piano.viso, s.at, s.at + (s.dur || 3)), ZONA, AREA, scalaDi(compatta)?.scala ?? 1);
+
+const Velo: React.FC<{ len: number }> = ({ len }) => {
   const fr = useCurrentFrame();
-  return (
-    <>
-      {posto.pieno ? <AbsoluteFill style={{ backgroundColor: 'rgba(10,10,10,0.86)', opacity: veloPieno(fr, len) }} /> : null}
-      <div style={{ position: 'absolute', inset: 0, transform: `translateY(${posto.dy}px) scale(${posto.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} creator={creator} /></div>
-    </>
-  );
+  return <AbsoluteFill style={{ backgroundColor: 'rgba(10,10,10,0.86)', opacity: veloPieno(fr, len) }} />;
 };
+// i veli delle schermate a tutto schermo: chi le usa li mette PRIMA dei sottotitoli, le schermate (SchermateSopra) dopo
+export const VeliSchermate: React.FC<{ piano: Piano; compatta?: Compatta }> = ({ piano, compatta }) => (
+  <>
+    {sopraLaVoce(piano).map((s, i) => {
+      if (s.gancio || !postoDi(piano, s, compatta).pieno) return null;
+      const { from, len } = tempiScritta(s, 12);
+      return <Sequence key={`vs${i}`} from={from} durationInFrames={len}><Velo len={len} /></Sequence>;
+    })}
+  </>
+);
 
 export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { scala: number } | boolean }> = ({ piano, sfx, compatta }) => {
-  const cp = compatta === true ? { scala: 0.82 } : compatta || null;
-  const schermate = (piano.schermate || []).filter((s) => TIPI_SOPRA.has(s.tipo));
+  const cp = scalaDi(compatta);
+  const schermate = sopraLaVoce(piano);
   return (
     <AbsoluteFill style={{ pointerEvents: 'none' }}>
       {schermate.map((s, i) => {
@@ -625,7 +641,7 @@ export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { 
           <Sequence key={`ss${i}`} from={from} durationInFrames={len}>
             {/* Denis, 2/12: il gancio grande e in alto (y 240), mai rimpicciolito né spostato sotto il mento con le schede */}
             {cp && s.gancio ? <Una s={s} len={len} creator grande />
-              : s.gancio ? <Una s={s} len={len} /> : <SchermataAlPosto s={s} len={len} creator={Boolean(cp)} posto={postoSchermata(visoTra(piano.viso, s.at, s.at + (s.dur || 3)), ZONA, AREA, cp?.scala ?? 1)} />}
+              : s.gancio ? <Una s={s} len={len} /> : <SchermataAlPosto s={s} len={len} creator={Boolean(cp)} posto={postoDi(piano, s, compatta)} />}
           </Sequence>
         );
       })}

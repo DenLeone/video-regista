@@ -4,7 +4,7 @@ import { aMano, Ambiente, ANTICIPO_GANCIO, visoPerTitolo, Clips, Luci, f, Insert
 import { IconeConcetto } from './iconeConcetto';
 import { PaginaProfiloFondo, ScalaVideo, SchedaEditorFondo } from './schedaEditor';
 import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
-import { SchermateSopra } from './SchermateSopra';
+import { SchermateSopra, VeliSchermate } from './SchermateSopra';
 import { ProveVisive } from './ProveVisive';
 import { ColpiAtto, Obiettivo, Profondita } from './Hollywood';
 import { LuceAnamorfica } from './LuceAnamorfica';
@@ -509,6 +509,8 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       {g.fumo && g.transizione === 'pellicola' && g.pellicola ? <Pellicole piano={piano} file={g.pellicola.file} durata={g.pellicola.durata} /> : null}
       {g.fumo && g.transizione !== 'sfocata' && !(g.transizione === 'pellicola' && g.pellicola) ? <Fumi piano={piano} /> : null}
       {g.fumo && g.transizione === 'sfocata' ? <Sfocature piano={piano} /> : null}
+      {/* velo delle schermate a tutto schermo sotto i sottotitoli (Gita 4/12: li copriva), le schermate più giù */}
+      {animate.length ? <VeliSchermate piano={piano} compatta={carteAlte ? { scala: scalaSchermate } : undefined} /> : null}
       {strati ? <BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} medie={piano.enfasiMedia} solo={g.dietro ? 'piccole' : 'tutte'} /> : <BlocchiMotion blocchi={blocchi} g={g} />}
       </ScalaVideo>
       {g.tessere ? (g.dietro ? <MosaicoSagoma piano={piano} filtro={LOOK[g.look]} /> : <TessereVetro />) : null}

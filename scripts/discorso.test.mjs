@@ -319,3 +319,37 @@ test('chiusura a volto scoperto: sull\'ultima frase niente card né schermate (G
   chiusuraScoperta(p3);
   assert.deepEqual(p3.schermate.map((s) => [s.at, s.dur]), [[10, 3]]);
 });
+
+test('testo montato ↔ pezzi: la frase scritta nel testo ma mancante tra i pezzi rientra al suo posto, senza doppioni (Gita, 4/12)', async () => {
+  const { ricuciTesto, risolviRegia } = await import('./regia.mjs');
+  // frasi, pezzi e testo veri del giro di Gita che aveva perso F008
+  const frasi = [['F001', 1.445, 'E il dipinto più bello del 2026 raffigura 13 persone a cena.'], ['F002', 5.995, "Non è l'ultima cena, in questo caso,"],
+    ['F003', 8.64, 'ma sono 13 influencer della stessa area politica che'], ['F004', 12.15, 'vengono invitati ad Israele e ci'],
+    ['F005', 15.31, 'tengono a sottolineare che non è pagato'], ['F006', 17.93, 'il viaggio, ma è completo...'], ['F007', 20.93, 'che'],
+    ['F008', 22.515, 'non sono pagati loro, ma è pagato il viaggio.'], ['F009', 26.21, 'Completamente. Ditto alloggio. Più trasferimento.'],
+    ['F010', 30, "Di persone che già erano d'accordo con le opinioni espresse."],
+    ['F011', 35.075, "Piccolo conflitto di interessi, però non c'è scritto invited by, non è obbligatorio, vero?"],
+    ['F012', 42.085, 'Comunque sì è abbastanza divertente.'], ['F013', 49.87, "E il parallelo con l'ultima cena ci sta."],
+    ['F014', 51.765, "E il parallelo con l'ultima cena ci sta."], ['F015', 56.66, "L'unico problema è che lì almeno i 30 denari erano dichiarati qua."]]
+    .map(([id, inizio, testo]) => ({ id, inizio, fine: inizio + 2, testo, principale: 'A' }));
+  const testo = "E il dipinto più bello del 2026 raffigura 13 persone a cena. Non è l'ultima cena, in questo caso, ma sono 13 influencer della stessa area politica che vengono invitati ad Israele. Non sono pagati loro, ma è pagato il viaggio. Completamente. Vitto alloggio. Più trasferimento. Di persone che già erano d'accordo con le opinioni espresse. Piccolo conflitto di interessi, però non c'è scritto invited by, non è obbligatorio, vero? E il parallelo con l'ultima cena ci sta. L'unico problema è che lì almeno i 30 denari erano dichiarati qua.";
+  const seq = (ids) => ids.map((frase) => ({ frase }));
+  const s = seq(['F001', 'F002', 'F003', 'F004', 'F009', 'F010', 'F011', 'F014', 'F015']);
+  assert.deepEqual(ricuciTesto(s, frasi, testo), ['F008'], 'F013 (uguale a F014, detta una volta nel testo) non rientra');
+  assert.deepEqual(s.map((x) => x.frase), ['F001', 'F002', 'F003', 'F004', 'F008', 'F009', 'F010', 'F011', 'F014', 'F015']);
+  // già presente, anche divisa in due pezzi: niente doppione
+  const divisa = [...seq(['F001', 'F002', 'F003', 'F004']), { frase: 'F008', aIdx: 2 }, { frase: 'F008', daIdx: 4 }, ...seq(['F009', 'F010', 'F011', 'F014', 'F015'])];
+  assert.deepEqual(ricuciTesto(divisa, frasi, testo), []);
+  // parafrasata nel testo («pagano il viaggio»): non combacia, resta fuori
+  const s2 = seq(['F004', 'F009']);
+  assert.deepEqual(ricuciTesto(s2, frasi, 'vengono invitati ad Israele. Non pagano loro, pagano il viaggio. Completamente.'), []);
+  // senza testo montato o «senza tagli»: niente
+  assert.deepEqual(ricuciTesto(seq(['F004']), frasi, undefined), []);
+  // dentro risolviRegia: la frase torna e c'è l'avviso
+  const parole = frasi.flatMap((f) => f.testo.split(' ').map((x, i) => ({ w: x, s: +(f.inizio + 0.05 + i * 0.12).toFixed(2), e: +(f.inizio + 0.05 + i * 0.12 + 0.1).toFixed(2) })));
+  const an = { fps: 30, cartella: 'G', frasi: frasi.map((f) => ({ ...f, fine: +(f.inizio + 0.05 + f.testo.split(' ').length * 0.12).toFixed(2) })),
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 62, orient: 'v', voce: 'a.wav', parole }] };
+  const r = risolviRegia({ titolo: 'G', testo_montato: testo, sequenza: seq(['F001', 'F004', 'F009', 'F015']) }, an);
+  assert.ok(r.avvisi.some((a) => /F008: era nel testo montato/.test(a)), r.avvisi.join(' | '));
+  assert.ok(r.piano.clips.some((c) => Math.abs(c.audio.start - 22.515) < 0.3), 'il pezzo di F008 c\'è');
+});
