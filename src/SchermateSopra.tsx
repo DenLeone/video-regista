@@ -4,7 +4,7 @@ import { loadFont } from '@remotion/google-fonts/SofiaSans'; // caratteri BlackD
 import { loadFont as loadMono } from '@remotion/google-fonts/JetBrainsMono';
 import { f, Sfx, SuoniScritte, tempiScritta } from './comune';
 import { Piano } from './piano';
-import { postoSchermata, visoTra } from './viso';
+import { postoSchermata, veloPieno, visoTra } from './viso';
 import { ZONA } from './zone';
 
 // 📱 Documentario verticale (16/11): Denis parla nella metà bassa, nella fascia alta (sopra la testa: dal
@@ -603,12 +603,15 @@ const Una: React.FC<{ s: SchermataSopra; len: number; creator?: boolean; grande?
 };
 
 // `compatta` (Elaborato): le schermate più piccole (al massimo ×0,82, ancorate in alto), così restano sopra il berretto
-const SchermataAlPosto: React.FC<{ s: SchermataSopra; len: number; creator: boolean; posto: ReturnType<typeof postoSchermata> }> = ({ s, len, creator, posto }) => (
-  <>
-    {posto.pieno ? <AbsoluteFill style={{ backgroundColor: '#0A0A0A' }} /> : null}
-    <div style={{ position: 'absolute', inset: 0, transform: `translateY(${posto.dy}px) scale(${posto.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} creator={creator} /></div>
-  </>
-);
+const SchermataAlPosto: React.FC<{ s: SchermataSopra; len: number; creator: boolean; posto: ReturnType<typeof postoSchermata> }> = ({ s, len, creator, posto }) => {
+  const fr = useCurrentFrame();
+  return (
+    <>
+      {posto.pieno ? <AbsoluteFill style={{ backgroundColor: 'rgba(10,10,10,0.86)', opacity: veloPieno(fr, len) }} /> : null}
+      <div style={{ position: 'absolute', inset: 0, transform: `translateY(${posto.dy}px) scale(${posto.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} creator={creator} /></div>
+    </>
+  );
+};
 
 export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { scala: number } | boolean }> = ({ piano, sfx, compatta }) => {
   const cp = compatta === true ? { scala: 0.82 } : compatta || null;

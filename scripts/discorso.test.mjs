@@ -267,3 +267,55 @@ test('regia: false partenze tolte, pezzo dopo la virgola rimesso, ultima parola 
   // l'ultima clip non va oltre la fine del file
   assert.ok(r.piano.clips.at(-1).end <= 19.95 + 1e-9);
 });
+
+test('ripetizione nascosta da Whisper: parola corta lunga più di 0,8 s (Gita, 4/12), mai le pause tra le parole', async () => {
+  const { parolaBuco } = await import('./controlli-video.mjs');
+  const w = (x, s, e) => ({ w: x, s, e });
+  // la «E» di Gita: 1,54 s, dentro c'era «il parallelo con l'ultima,» ridetto
+  assert.equal(parolaBuco([w('E', 51.86, 53.4), w('il', 53.4, 53.5), w('parallelo', 53.5, 53.96)]), 0);
+  assert.equal(parolaBuco([w('Completamente.', 19.37, 20.41)]), -1, 'parola lunga di suo: resta');
+  assert.equal(parolaBuco([w('ci', 1, 1.2), w('sta.', 3.5, 3.7)]), -1, 'una pausa tra due parole non conta');
+  assert.equal(parolaBuco([w('30', 1, 2)]), -1, 'le cifre non sono parole corte');
+
+  const { risolviRegia } = await import('./regia.mjs');
+  // parole vere di Gita (F014 + F015)
+  const p14 = [w('E', 51.86, 53.4), w('il', 53.4, 53.5), w('parallelo', 53.5, 53.96), w('con', 53.96, 54.08), w("l'ultima", 54.08, 54.44),
+    w('cena', 54.44, 54.7), w('ci', 54.7, 55.12), w('sta.', 55.12, 55.44)];
+  const p15 = [w("L'unico", 56.8, 57.1), w('problema', 57.1, 57.46), w('è', 57.46, 57.54), w('che', 57.54, 57.64), w('lì', 57.64, 57.74),
+    w('almeno', 57.74, 58.02), w('i', 58.02, 58.14), w('30', 58.14, 58.46), w('denari', 58.46, 58.82), w('erano', 58.82, 58.98),
+    w('dichiarati', 58.98, 59.52), w('qua.', 59.52, 59.98)];
+  const an = { fps: 30, cartella: 'G', frasi: [
+    { id: 'F014', principale: 'A', inizio: 51.765, fine: 55.73, testo: "E il parallelo con l'ultima cena ci sta." },
+    { id: 'F015', principale: 'A', inizio: 56.66, fine: 59.92, testo: "L'unico problema è che lì almeno i 30 denari erano dichiarati qua." }],
+  sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 61.73, orient: 'v', voce: 'a.wav', parole: [...p14, ...p15, w('Grazie.', 61.82, 62.16)] }] };
+  const r = risolviRegia({ titolo: 'G', sequenza: [{ frase: 'F014', camera: 'A' }, { frase: 'F015', camera: 'A' }] }, an);
+  assert.ok(r.avvisi.some((a) => /F014: tolta «E» lunga 1\.5 s/.test(a)), r.avvisi.join(' | '));
+  const c = r.piano.clips[0];
+  assert.ok(c.start >= 53.4 - 0.05 && c.start < 53.5, `F014 parte a ${c.start}: dopo la «E» lunga, entro il primo «il»`);
+  assert.ok(r.piano.clips.at(-1).end >= 59.98 + 0.45 - 1 / 30, 'la chiusura tiene la sua coda');
+});
+
+test('chiusura a volto scoperto: sull\'ultima frase niente card né schermate (Gita, 4/12: «30 DENARI» sul nero)', async () => {
+  const { chiusuraScoperta } = await import('./regia.mjs');
+  const v = (start, dur, extra = {}) => ({ file: 'a.mp4', start: 0, end: dur, orient: 'v', audio: { file: 'a.wav', start }, ...extra });
+  // come Gita: …, F014 (con la card dell'Ultima Cena), F015 tagliata in due clip di seguito (56,65 + 1,75 = 58,40)
+  const piano = { clips: [v(0, 31.134), v(51.71, 4.033, { inserto: { file: 'img.jpg' } }), v(56.65, 1.75), v(58.4, 2.017)],
+    schermate: [{ at: 0, dur: 3, tipo: 'titolo', gancio: true }, { at: 19.43, dur: 2.8, tipo: 'lista' },
+      { at: 33, dur: 3, tipo: 'titolo' }, { at: 36.367, dur: 3, tipo: 'parola', testo: '30 DENARI *DICHIARATI*' }] };
+  const n = chiusuraScoperta(piano);
+  const da = 31.134 + 4.033; // l'ultima frase parte qui
+  assert.equal(n, 2);
+  assert.ok(!piano.schermate.some((s) => s.tipo === 'parola'), '«30 DENARI» sull\'ultima frase esce');
+  const t = piano.schermate.find((s) => s.at === 33);
+  assert.ok(Math.abs(t.at + t.dur - da) < 1e-6, 'quella che ci entra si accorcia fino all\'ultima frase');
+  assert.ok(piano.clips[1].inserto, 'la card della frase prima resta');
+  assert.equal(piano.schermate.filter((s) => s.gancio || s.tipo === 'lista').length, 2);
+  // card sull'ultima frase: esce; un B-roll in coda non conta come ultima frase
+  const p2 = { clips: [v(0, 3), v(3, 2, { inserto: { file: 'x.jpg' } }), { ...v(9, 2), broll: true, audio: undefined }], schermate: [] };
+  assert.equal(chiusuraScoperta(p2), 1);
+  assert.ok(!p2.clips[1].inserto);
+  // «senza tagli»: tutto il sonoro di seguito in una clip da 40 s → solo gli ultimi 6 s restano scoperti
+  const p3 = { clips: [v(0, 40)], schermate: [{ at: 10, dur: 3, tipo: 'lista' }, { at: 35, dur: 3, tipo: 'titolo' }] };
+  chiusuraScoperta(p3);
+  assert.deepEqual(p3.schermate.map((s) => [s.at, s.dur]), [[10, 3]]);
+});

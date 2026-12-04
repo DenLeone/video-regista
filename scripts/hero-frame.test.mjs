@@ -60,3 +60,23 @@ test('OpenCV su un video sintetico: trova i tratti giusti; oltre 45 s guarda sol
     assert.equal(heroFrame(path.join(dir, 'non-esiste.mp4'), { dir }), null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Gita (4/12): nel rifacimento da 02 l'analisi si riprendeva dalla cache e `analizza` usciva prima del passo Hero Frame:
+// il B-roll dell'archivio restava senza misure. Ora le misure salvate si ricopiano e si calcolano solo quelle che mancano.
+test('rifacimenti: anche con l\'analisi dalla cache i B-roll senza Hero Frame si misurano', () => {
+  const src = fs.readFileSync(new URL('./regista.mjs', import.meta.url), 'utf8');
+  const corpo = src.slice(src.indexOf('export async function analizza('), src.indexOf('async function analizzaEsempi('));
+  const ramoCache = corpo.slice(corpo.indexOf('const intera = riusoAnalisiIntera'), corpo.indexOf('modoDiscorso: DISCORSO'));
+  assert.match(ramoCache, /\.\.\.\(c\.hero \? \{ hero: c\.hero \} : \{\}\)/, 'la misura salvata del giro prima si ricopia');
+  assert.match(ramoCache, /if \(!RIRENDER\) heroBroll\(\);/, 'le mancanti si misurano prima di uscire');
+  const passo = corpo.slice(corpo.indexOf('const heroBroll = () =>'), corpo.indexOf('const heroBroll = () =>') + 900);
+  assert.match(passo, /if \(s\.hero\) continue;/, 'chi ha già la misura non si rimisura');
+  assert.match(passo, /heroFrame\(s\.originale/);
+});
+
+// Gita (4/12): il viso lo misurano le macchine dei pezzi (ognuna il suo tratto); chi riunisce lo rimette nel piano salvato
+test('render a pezzi: il viso misurato dai pezzi torna nel piano di chi riunisce', () => {
+  const src = fs.readFileSync(new URL('./regista.mjs', import.meta.url), 'utf8');
+  assert.match(src, /JSON\.stringify\(\{ \.\.\.mio, fatto: true, \.\.\.\(visoMio\.length \? \{ viso: visoMio \} : \{\}\) \}\)/);
+  assert.match(src, /pezzi = leggiPezzi\(qui, impronta\);\n\s+\{ const v = \(pezzi \|\| \[\]\)\.flatMap\(\(x\) => x\.viso \|\| \[\]\)/);
+});

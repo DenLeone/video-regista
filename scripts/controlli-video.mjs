@@ -135,3 +135,11 @@ export function falsaPartenza(tokens, { min = 2, max = 5 } = {}) {
 export function prefissoTroncato(a, b, { min = 2, max = 5 } = {}) {
   return a.length >= min && a.length <= max && b.length > a.length && a.every((t, k) => t && t === b[k]);
 }
+
+// 🕳️ ripetizione nascosta da Whisper (Gita, 4/12): «E [il parallelo con l'ultima,] il parallelo…» trascritto come una «E» lunga 1,5 s.
+// Si guarda solo la durata della singola parola (fine − inizio), mai il silenzio tra due parole: pause volute e respiri restano.
+// Parola corta = al massimo 3 lettere. Indice della prima parola così, o -1.
+export const BUCO_PAROLA = 0.8;
+export function parolaBuco(parole, { max = BUCO_PAROLA, lettere = 3 } = {}) {
+  return parole.findIndex((w) => { const n = (String(w.w).match(/\p{L}/gu) || []).length; return n > 0 && n <= lettere && w.e - w.s > max; });
+}

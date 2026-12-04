@@ -47,7 +47,8 @@ export function postoScheda(box: Box, ar: number, z: Zona, fondo = z.sicura.y1, 
 // (zone.json fasciaAlta, da y 240 a 520) e sopra la testa, mai sul viso né sul busto; larga quanto ci sta (forma ar).
 // null = non ci sta (fascia troppo bassa per la testa, o scheda più stretta di `minimo`): chi chiama la mette a tutto schermo
 const ARIA_TESTA = 60; // aria pulita tra il bordo basso della card (e la sua ombra) e i capelli (banco 4/12: con 30 px l'ombra toccava)
-export function postoFasciaAlta(box: Box | null, ar: number, z: Zona, minimo = 200) {
+// minimo 480 px (Gita 4/12: l'Ultima Cena a 375 px sopra la testa non si leggeva): una 16:9 senza viso ci sta (498), più stretta va a tutto schermo
+export function postoFasciaAlta(box: Box | null, ar: number, z: Zona, minimo = 480) {
   const y0 = z.sicura.y0, y1 = Math.min(z.fasciaAlta.y1, box ? box.alto - ARIA_TESTA : Infinity);
   const lw = z.sicura.x1 - z.sicura.x0, lh = y1 - y0;
   if (lh <= 0) return null;
@@ -60,8 +61,11 @@ export function postoFasciaAlta(box: Box | null, ar: number, z: Zona, minimo = 2
 
 // schermate (Denis 4/12, «seduto nel baule»: schermate sopra la persona): disegnate per `area` (y 240–640), sul parlato stanno
 // nella fascia alta (zone.json fasciaAlta) e sopra la testa misurata, rimpicciolite quanto serve (al massimo `massima`); sotto
-// ×0,6 non si leggono più e vanno a tutto schermo come inserto staccato (fondo scuro, schermata intera, sopra i sottotitoli)
-export const SCALA_MIN_SCHERMATE = 0.6;
+// ×0,7 non si leggono più e vanno a tutto schermo come inserto staccato (fondo scuro, schermata intera, sopra i sottotitoli)
+// a tutto schermo (Gita 4/12, fotogramma tutto nero a 19 s): il fondo era nero pieno dal primo fotogramma, mentre le strisce entrano
+// dopo ed escono 7 fotogrammi prima della fine. Ora è un velo scuro che entra in 4 fotogrammi ed esce negli ultimi 7, con la schermata
+export const veloPieno = (fr: number, len: number) => Math.max(0, Math.min(1, fr / 4, (len - fr) / 7));
+export const SCALA_MIN_SCHERMATE = 0.7; // Gita 4/12: sotto ×0,7 liste e titoli diventano miniature (prima 0,6)
 export function postoSchermata(box: Box | null, z: Zona, area: { top: number; bottom: number }, massima = 1, pieno = { da: 240, a: 1240 }) {
   const fondo = Math.min(z.fasciaAlta.y1, box ? box.alto - ARIA_TESTA : Infinity);
   const scala = Math.min(massima, (fondo - area.top) / (area.bottom - area.top));

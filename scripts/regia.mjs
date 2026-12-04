@@ -10,7 +10,7 @@ import { schedeEditorDa } from './scheda-editor.mjs';
 let fpsRegia = 30;
 import { proveDaSequenza } from './prove-visive.mjs';
 import { attiDaRegia, vuotoFinale } from './hollywood.mjs';
-import { CODA_CHIUSURA, CODA_PAROLA, falsaPartenza as paroleRidette, margini, prefissoTroncato, TESTA_APERTURA, TESTA_PAROLA } from './controlli-video.mjs';
+import { CODA_CHIUSURA, CODA_PAROLA, falsaPartenza as paroleRidette, margini, parolaBuco, prefissoTroncato, TESTA_APERTURA, TESTA_PAROLA } from './controlli-video.mjs';
 const q = (s) => +(Math.round(s * fpsRegia) / fpsRegia).toFixed(4);
 
 export const normFrase = (id) => {
@@ -154,15 +154,19 @@ export function risolviRegia(regia, analisi) {
     const voce = sorgenti.find((x) => x.id === f.principale);
     const w = paroleFrase(voce, f, null);
     if (w.length < 4 || w.length !== f.testo.trim().split(/\s+/).length) continue;
-    const r = paroleRidette(w.map((x) => paroleDi(x.w).join('')));
+    // 🕳️ oppure una parola corta lunga più di 0,8 s: lì dentro c'è parlato che Whisper non ha scritto (Gita, 4/12)
+    const ridette = paroleRidette(w.map((x) => paroleDi(x.w).join('')));
+    const buco = ridette ? -1 : parolaBuco(w);
+    const r = ridette || (buco >= 0 ? { da: buco, n: 1 } : null);
     if (!r) continue;
     const tolte = w.slice(r.da, r.da + r.n).map((x) => x.w).join(' ');
-    const dopo = { frase: it.frase, ...(it.camera ? { camera: it.camera } : {}), daIdx: r.da + r.n };
+    const cosa = ridette ? `la falsa partenza «${tolte}»` : `«${tolte}» lunga ${(w[buco].e - w[buco].s).toFixed(1)} s (ripetizione nascosta da Whisper)`;
+    const dopo = r.da + r.n < w.length ? { frase: it.frase, ...(it.camera ? { camera: it.camera } : {}), daIdx: r.da + r.n } : null;
     const prima = r.da > 0 ? { ...it, aIdx: r.da - 1 } : null;
     // se un pezzo resterebbe troppo corto (accorciaFrase lo rimetterebbe intero) non si tocca: niente audio doppio
-    if (accorciaFrase(f, dopo, voce).f === f || (prima && accorciaFrase(f, prima, voce).f === f)) { avvisi.push(`${f.id}: falsa partenza «${tolte}» lasciata (pezzo troppo corto)`); continue; }
-    if (prima) { sequenza.splice(i, 1, prima, dopo); i++; } else sequenza[i] = { ...it, daIdx: r.n };
-    avvisi.push(`${f.id}: tolta la falsa partenza «${tolte}»`);
+    if ((dopo && accorciaFrase(f, dopo, voce).f === f) || (prima && accorciaFrase(f, prima, voce).f === f)) { avvisi.push(`${f.id}: ${cosa} lasciata (pezzo troppo corto)`); continue; }
+    if (prima && dopo) { sequenza.splice(i, 1, prima, dopo); i++; } else sequenza[i] = prima || { ...it, daIdx: r.da + r.n };
+    avvisi.push(`${f.id}: tolta ${cosa}`);
   }
 
   // ripartenze dentro la stessa frase: "…in più versioni e quindi mi | E quindi mi interessava…"
@@ -1194,4 +1198,30 @@ export function bloccaClip(clips, salvate, sorgenti) {
     }
     return { ...base, file, start: +start.toFixed(3), end: +(start + dur).toFixed(3) };
   });
+}
+
+// 🎬 chiusura a volto scoperto (Denis 4/12, Gita: «30 DENARI DICHIARATI» a tutto schermo e la battuta finale detta sul nero):
+// sull'ultima frase niente card (inserto) e niente schermate, in ogni stile. L'ultima frase = le ultime clip del parlato
+// col sonoro di seguito (stessa voce, senza buchi), al massimo gli ultimi 6 s. Una schermata che ci entra si accorcia se ne resta almeno 1 s, se no esce;
+// il gancio resta (Denis 2/12). Ritorna quante cose ha tolto o accorciato.
+export const ULTIMA_FRASE_MAX = 6;
+export function chiusuraScoperta(piano) {
+  const clips = piano.clips || [];
+  let i = clips.length - 1;
+  while (i >= 0 && clips[i].broll) i--;
+  if (i < 0) return 0;
+  const dur = (c) => c.end - c.start;
+  const di = (c, d) => c?.audio && d?.audio && c.audio.file === d.audio.file && Math.abs(c.audio.start + dur(c) - d.audio.start) < 0.05;
+  while (i > 0 && !clips[i - 1].broll && di(clips[i - 1], clips[i])) i--;
+  // al massimo gli ultimi 6 s («senza tagli»: tutto il sonoro è di seguito e non deve sparire ogni schermata)
+  const totale = clips.reduce((t, c) => t + dur(c), 0);
+  const da = Math.max(clips.slice(0, i).reduce((t, c) => t + dur(c), 0), totale - ULTIMA_FRASE_MAX);
+  let n = 0, t = 0;
+  for (const c of clips) { if (t >= da - 0.05 && c.inserto && !c.broll) { delete c.inserto; n++; } t += dur(c); }
+  piano.schermate = (piano.schermate || []).flatMap((s) => {
+    if (s.gancio || s.at + (s.dur || 3) <= da + 0.05) return [s];
+    n++;
+    return da - s.at >= 1 ? [{ ...s, dur: +(da - s.at).toFixed(3) }] : [];
+  });
+  return n;
 }

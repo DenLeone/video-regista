@@ -90,7 +90,16 @@ test('card sul parlato: solo nella fascia alta sopra la testa, altrimenti tutto 
   assert.ok(sa.scala === 1 && sa.dy > 0);
   const si = postoSchermata(intera, ZONA, AREA, 0.55);
   assert.ok(si.scala <= 0.55 || si.pieno, 'la scala massima dello stile resta');
-  assert.ok(SCALA_MIN_SCHERMATE === 0.6);
+  assert.ok(SCALA_MIN_SCHERMATE === 0.7);
+
+  // Gita (4/12): l'Ultima Cena (1,84:1) sopra una testa da 504 px veniva larga 375 px, illeggibile → tutto schermo
+  const gita = visoTra([[1, 0.5, 0.33, 0.09]], 0.5, 2);
+  assert.equal(postoFasciaAlta(gita, 1.839, ZONA), null);
+  assert.ok(postoFasciaAlta(null, 16 / 9, ZONA).w >= 480, 'una 16:9 senza viso resta sopra, larga almeno 480');
+  // il velo a tutto schermo entra ed esce con la schermata: niente fotogramma nero prima che entrino le strisce
+  const { veloPieno } = await import('../src/viso.ts');
+  assert.equal(veloPieno(0, 84), 0);
+  assert.ok(veloPieno(2, 84) < 1 && veloPieno(4, 84) === 1 && veloPieno(84, 84) === 0 && veloPieno(80, 84) < 1);
 
   // keyword grandi («DENARI»): mai sopra la faccia; se non c'è posto né sopra né sotto, nessuna scritta (null)
   const viso = visoTra([[1, 0.5, 0.5, 0.2]], 0.5, 2); // faccia grande in mezzo: da ~672 a ~1190

@@ -31,7 +31,7 @@ import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fo
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
 import { HDR, curvaChiara, curvaEsposizione, filtroTecnico, misuraPezzo, perFiltro, probe, riconosciLog } from './colore.mjs';
-import { bloccaClip, chiaveStock, conSequenzaDi, correzioneSoloGrafica, materialePerAI, normFrase, RIMANDO, risolviRegia, senzaBuchi, sequenzaDiscorso, successiva, usaTuttoIlMateriale } from './regia.mjs';
+import { bloccaClip, chiaveStock, chiusuraScoperta, conSequenzaDi, correzioneSoloGrafica, materialePerAI, normFrase, RIMANDO, risolviRegia, senzaBuchi, sequenzaDiscorso, successiva, usaTuttoIlMateriale } from './regia.mjs';
 import { movimento, syncMovimento } from './sync-visivo.mjs';
 import { CATENA_PODCAST, LOOK_FFMPEG, leggiStile, promptSuMisura } from './stile-su-misura.mjs';
 import { completaPianoElaborato } from './piano-elaborato.mjs';
@@ -2691,6 +2691,20 @@ export async function analizza(nome, brief, cache) {
   const clipCache = RIRENDER ? new Map() : scaricaCacheClip({ rclone, R: REMOTE, chiavi: [...CHIAVE_CLIP.values()], dir: dirClip });
   const daClip = (file) => clipCache.get(CHIAVE_CLIP.get(path.basename(String(file || ''))))?.regista || null;
   if (clipCache.size) log(`cache per clip: ${clipCache.size} file già visti`);
+  // 🦸 Hero Frame (4/12, scripts/hero-frame.mjs): sui B-roll i tratti nitidi e fermi per la regia; una volta per clip (cache).
+  // Anche quando l'analisi si riusa dalla cache del giro prima (Gita 4/12: nei rifacimenti da 02 saltava): si misurano solo i mancanti
+  const heroBroll = () => {
+    const broll = sorgenti.filter((s) => s.tipo === 'video' && !s.principale && !s.sync && !s.schermo && !s.reazione);
+    let heroFatti = 0;
+    for (const s of broll) {
+      if (s.hero) continue;
+      const c = daClip(s.originale)?.hero;
+      if (c) { s.hero = c; continue; }
+      const h = fs.existsSync(String(s.originale)) ? heroFrame(s.originale, { dir: WORK, log }) : null;
+      if (h) { s.hero = h; heroFatti++; }
+    }
+    if (broll.length) log(`hero frame: ${broll.filter((s) => s.hero).length}/${broll.length} B-roll con i tratti migliori (${heroFatti} misurati ora)`);
+  };
   for (const f of fs.readdirSync(SCARICO).sort()) {
     const src = path.join(SCARICO, f);
     const ext = path.extname(f).toLowerCase();
@@ -2792,6 +2806,7 @@ export async function analizza(nome, brief, cache) {
         ...(c.audioMuto ? { audioMuto: true } : {}),
         ...(c.provataVisiva ? { provataVisiva: true } : {}),
         ...(c.testoClip ? { testoClip: c.testoClip } : {}),
+        ...(c.hero ? { hero: c.hero } : {}),
       });
       if (c.principale && c.voce) {
         s.voce = c.voce;
@@ -2799,6 +2814,7 @@ export async function analizza(nome, brief, cache) {
       }
     }
     log(`analisi dalla cache${RIRENDER ? ' (solo render: niente trascrizione né fogli)' : intera ? ' (stessi file, trascrizione e sync già fatti)' : ''}`);
+    if (!RIRENDER) heroBroll();
     if (RIRENDER) {
       for (const s of sorgenti) if (s.tipo === 'video') s.fogli = [];
     } else {
@@ -2974,16 +2990,7 @@ export async function analizza(nome, brief, cache) {
   if (/\bi-?log\b/i.test(brief || '') && !/\b(senza|no)\s+i-?log\b/i.test(brief || '') && !sorgenti.some((s) => s.colore?.log)) {
     avvisi.push('nel brief c\'è "i-Log" ma nessuna clip è riconosciuta come Insta360: colori lasciati come sono');
   }
-  // 🦸 Hero Frame (4/12, scripts/hero-frame.mjs): sui B-roll i tratti nitidi e fermi per la regia; una volta per clip (cache)
-  const broll = sorgenti.filter((s) => s.tipo === 'video' && !s.principale && !s.sync && !s.schermo && !s.reazione);
-  let heroFatti = 0;
-  for (const s of broll) {
-    const c = daClip(s.originale)?.hero;
-    if (c) { s.hero = c; continue; }
-    const h = fs.existsSync(String(s.originale)) ? heroFrame(s.originale, { dir: WORK, log }) : null;
-    if (h) { s.hero = h; heroFatti++; }
-  }
-  if (broll.length) log(`hero frame: ${broll.filter((s) => s.hero).length}/${broll.length} B-roll con i tratti migliori (${heroFatti} misurati ora)`);
+  heroBroll();
   const nuove = sorgenti.filter((s) => { const c = daClip(s.originale); return !c || (s.parole?.length && !c.parole?.length) || (s.allineate && !c.allineate) || (s.hero && !c.hero); })
     .map((s) => [CHIAVE_CLIP.get(path.basename(String(s.originale))), datiClip(s)]);
   const scritte = salvaCacheClip({ rclone, R: REMOTE, dir: dirClip, chi: 'regista', nuove, voci: clipCache });
@@ -3762,6 +3769,7 @@ async function main() {
       log(`critico del gancio: ${g.prima.ok ? 'ok' : g.prima.problemi.join(', ')} → ${g.dopo.ok ? 'ok' : g.dopo.problemi.join(', ')} (cambi ${g.dopo.numeri.cambi}, fermo ${g.dopo.numeri.fermo} s, prima frase ${g.dopo.numeri.parole} parole, ${g.salti} micro-salti${g.anticipata ? ', grafica anticipata' : ''})`);
       if (g.dopo.problemi.includes('frase')) piano.note = [`🛑 la prima frase ha ${g.dopo.numeri.parole} parole (meglio 14 al massimo)`, piano.note].filter(Boolean).join(' · ');
     }
+    if (!PROVA_SECONDI) { const n = chiusuraScoperta(piano); if (n) log(`chiusura a volto scoperto: ${n} tra card e schermate tolte o accorciate sull'ultima frase`); }
     if (PROVA_SECONDI) { troncaPiano(piano, PROVA_SECONDI, PROVA_DA); log(`render di prova: ${PROVA_DA ? `da ${PROVA_DA} s, ` : 'primi '}${PROVA_SECONDI} s (${piano.clips.length} tagli)`); }
     // i pezzi scelti, prima del render vero: la card dell'app distingue tagli e render
     await fase(nome, `✂️ Taglio ${piano.clips.length} pezzi`, 'tagli');
@@ -3785,6 +3793,7 @@ async function main() {
       const qui = path.join(WORK, 'pezzi');
       scaricaPezziDelGiro(qui, nome);
       pezzi = leggiPezzi(qui, impronta);
+      { const v = (pezzi || []).flatMap((x) => x.viso || []).sort((a, b) => a[0] - b[0]); if (v.length) { piano.viso = v; log(`viso dai pezzi: ${v.length} misure`); } }
       // la copertina si fa solo per il video intero: nelle prove non si taglia niente
       if (pezzi && !PROVA_SECONDI) {
         // le foto della copertina arrivano dai pezzi; se ne manca qualcuna si tagliano qui quelle clip
@@ -3866,7 +3875,9 @@ async function main() {
       }
       run(process.execPath, [path.join(ROOT, 'scripts', 'render-pezzi.mjs'), '--pezzo', PACCHETTO, stile, path.join(WORK, 'piano.json'),
         String(mio.tratto[0]), String(mio.tratto[1]), path.join(DIR_PEZZO, 'v.ts'), path.join(DIR_PEZZO, 'a.aac'), String(os.availableParallelism())], { cwd: ROOT, stdio: 'inherit' });
-      fs.writeFileSync(path.join(DIR_PEZZO, 'pezzo.json'), JSON.stringify({ ...mio, fatto: true }));
+      // 🙂 il viso misurato qui (solo il mio tratto) torna a chi riunisce: il piano salvato (guarda, controlli) lo deve avere (Gita, 4/12)
+      const visoMio = (piano.viso || []).filter(([t]) => t >= mio.tratto[0] / mio.fps && t < (mio.tratto[1] + 1) / mio.fps);
+      fs.writeFileSync(path.join(DIR_PEZZO, 'pezzo.json'), JSON.stringify({ ...mio, fatto: true, ...(visoMio.length ? { viso: visoMio } : {}) }));
       if (caricaPezzoSuR2(DIR_PEZZO, mio.i)) log(`pezzo ${mio.i + 1}/${mio.quanti} pronto su R2`);
       else {
         rclone('copy', DIR_PEZZO, remote(SRC_DIR, nome, CACHE, 'pezzi', GIRO_PEZZI, `pezzo-${mio.i}`), '--transfers', '4');
