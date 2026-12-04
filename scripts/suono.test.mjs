@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import { silenziStanza } from './audio.mjs';
 import { filtriRuolo, PASSA_BASSO_IMPATTO } from './suoni-veri.mjs';
 import { volumeFinale } from './voce-pulita.mjs';
+
+const conFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 
 // 🔉 Suono (3/12): impatto del gancio passa-basso, fondo della stanza dai silenzi veri della voce
 
@@ -24,7 +26,7 @@ test('silenzi della stanza: solo i buchi veri tra le frasi, senza code e attacch
   assert.deepEqual(silenziStanza([{ inizio: 0, fine: 3 }]), []);
 });
 
-test('il loop della stanza si misura (ffmpeg vero): rumore a −50 dB resta sotto −34 LUFS, niente guadagno', () => {
+test('il loop della stanza si misura (ffmpeg vero): rumore a −50 dB resta sotto −34 LUFS, niente guadagno', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanza-'));
   const f = path.join(dir, 'giro.wav');
   execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=c=pink:a=0.003:d=10', '-ac', '1', '-ar', '48000', f]);

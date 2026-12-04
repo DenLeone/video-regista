@@ -423,8 +423,8 @@ Come si accende ogni cosa (brief o `stile.txt`) e dove sta il codice.
 - **Contro la Style Guide (a richiesta, da confermare con Denis)**: Camera Impact (1.3: niente finto camera shake) e luce anamorfica
   (1.3: niente bagliori sul testo) solo con «Hollywood: sì»; stacco sulla battuta fino a 0,4 s prima (guida 2.x: J-cut
   4–6 fotogrammi) solo con la musica; il rack focus sfoca anche il viso quando la persona non è ritagliata.
-- **Voce broadcast** (4/12, allineata alla Style Guide 5.4): passa-alto 80 Hz e −17 LUFS sulla traccia mono = −14 nel video, come la
-  voce pulita (prima 75 Hz e −16, cioè ≈ −13 nel video). Luce anamorfica e Camera Impact restano spente senza «Hollywood: sì»
+- **Voce broadcast** (4/12, allineata alla Style Guide 5.4): passa-alto 80 Hz e −14 LUFS sulla traccia mono = −14 nel video, come la
+  voce pulita (il mono → stereo del render segue la pan law: il volume non sale di 3 dB; prova vera su P2 il 4/12, con −17 usciva −16,8). Luce anamorfica e Camera Impact restano spente senza «Hollywood: sì»
   (test `hollywood`: ogni `<LuceAnamorfica>` legata a `piano.hollywood`).
 - **Viso** (4/12): le icone (`Icone`, `postoIcona` in `src/viso.ts`) escono dal viso come le schede; `misuraViso` misura anche sotto
   le icone. Le schede di Cinematico lo facevano già (`postoScheda`, fondo `CENTRO_PAROLE − 80`).

@@ -32,7 +32,7 @@ test('si accende solo se chiesta: «Voce: pulita» nel brief o nello stile', () 
   assert.equal(leggiStile('Nome: X', 'X').grafica.voce, undefined);
 });
 
-test('senza DeepFilterNet: il filtro di ffmpeg toglie rumore e livella la voce a −17 LUFS (mono), la durata resta', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
+test('senza DeepFilterNet: il filtro di ffmpeg toglie rumore e livella la voce a −14 LUFS (mono), la durata resta', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voce-pulita-'));
   const vecchio = process.env.DEEPFILTER_BIN;
   try {
@@ -45,7 +45,7 @@ test('senza DeepFilterNet: il filtro di ffmpeg toglie rumore e livella la voce a
     assert.equal(pulisciVoce(f, { run, log: (t) => log.push(t), dir }), 'ffmpeg');
     assert.ok(snr() - prima.snr >= 3, `la voce deve stare sopra il rumore di almeno 3 dB in più (da ${prima.snr.toFixed(1)} a ${snr().toFixed(1)})`);
     const v = volumeFinale(f);
-    assert.ok(v && Math.abs(v.lufs + 17) <= 1, `volume ${v?.lufs} LUFS invece di circa −17`);
+    assert.ok(v && Math.abs(v.lufs + 14) <= 1, `volume ${v?.lufs} LUFS invece di circa −14`);
     assert.ok(Math.abs(durata(f) - prima.durata) < 0.01, 'la durata non cambia');
     assert.equal(pulisciVoce(f, { run, log: () => {}, dir }), null); // una volta sola
     assert.ok(log.some((t) => /non disponibile/.test(t)));
@@ -90,14 +90,14 @@ test('volumeFinale: misura LUFS e picco del video finito, senza cambiarlo', { sk
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('«Voce: broadcast»: catena da radio a −17 LUFS mono (= −14 nel video, Style Guide 5.4), passa-alto 80 Hz, durata identica al millisecondo', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
+test('«Voce: broadcast»: catena da radio a −14 LUFS mono (= −14 nel video: pan law, Style Guide 5.4), passa-alto 80 Hz, durata identica al millisecondo', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
   assert.equal(chiedeVoceBroadcast('Stile: Ultron. Voce: broadcast'), true);
   assert.equal(chiedeVoceBroadcast('Voce: pulita'), false);
   assert.equal(leggiStile('Nome: X\nVoce: broadcast', 'X').grafica.voce, 'broadcast');
   for (const pezzo of ['highpass=f=80', 'equalizer=f=130:t=q:w=1:g=2', 'equalizer=f=300:t=q:w=1.2:g=-2.5', 'equalizer=f=4500:t=q:w=1:g=2.5', 'deesser=', 'ratio=3']) {
     assert.ok(CATENA_BROADCAST.includes(pezzo), pezzo);
   }
-  assert.match(LIVELLO_BROADCAST, /I=-17:TP=-1\.5/);
+  assert.match(LIVELLO_BROADCAST, /I=-14:TP=-1\.5/);
   assert.equal(LIVELLO_BROADCAST.match(/I=-?\d+/)[0], LIVELLO_VOCE.match(/I=-?\d+/)[0], 'broadcast e voce pulita allo stesso livello');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voce-broadcast-'));
   const vecchio = process.env.DEEPFILTER_BIN;
@@ -109,7 +109,7 @@ test('«Voce: broadcast»: catena da radio a −17 LUFS mono (= −14 nel video,
     assert.equal(pulisciVoce(f, { run, log: () => {}, dir, broadcast: true }), 'ffmpeg');
     assert.ok(Math.abs(durata(f) - prima) < 0.001, `durata ${durata(f)} invece di ${prima}`);
     const v = volumeFinale(f);
-    assert.ok(v && Math.abs(v.lufs + 17) <= 1 && v.picco <= -1, `volume ${v?.lufs} LUFS, picco ${v?.picco}`);
+    assert.ok(v && Math.abs(v.lufs + 14) <= 1 && v.picco <= -1, `volume ${v?.lufs} LUFS, picco ${v?.picco}`);
   } finally {
     if (vecchio === undefined) delete process.env.DEEPFILTER_BIN; else process.env.DEEPFILTER_BIN = vecchio;
     azzeraDeepFilter();
