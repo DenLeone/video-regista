@@ -10,6 +10,7 @@ import { schedeEditorDa } from './scheda-editor.mjs';
 let fpsRegia = 30;
 import { proveDaSequenza } from './prove-visive.mjs';
 import { attiDaRegia, vuotoFinale } from './hollywood.mjs';
+import { CODA_CHIUSURA, CODA_PAROLA, falsaPartenza as paroleRidette, margini, prefissoTroncato, TESTA_APERTURA, TESTA_PAROLA } from './controlli-video.mjs';
 const q = (s) => +(Math.round(s * fpsRegia) / fpsRegia).toFixed(4);
 
 export const normFrase = (id) => {
@@ -96,7 +97,9 @@ export function risolviRegia(regia, analisi) {
     if (!f || sequenza[i].fino_a) continue; // «fino_a»: l'AI ha tagliato la coda apposta
     const g = successiva(analisi.frasi, f);
     if (!g || sequenza.some((it) => normFrase(it.frase) === g.id)) continue;
-    if (/[,;:]$/.test(f.testo.trim())) continue;
+    // 4/12 (Denis, «invitati ad Israele, completamente, | vitto e alloggio»): anche dopo una virgola il seguito resta, il
+    // parlato non si riassume con le forbici; si salta solo una ripetizione (il seguito è ridetto meglio più avanti)
+    if ((segni.get(g.id) || []).some((x) => x.startsWith('ripresa meglio'))) continue;
     const dopo = sequenza.slice(i + 1).map((it) => frasi.get(normFrase(it.frase))).find(Boolean);
     if (dopo && falsaPartenza(g) && dopo.principale === g.principale && analisi.frasi.indexOf(dopo) - analisi.frasi.indexOf(g) <= 2) continue;
     sequenza.splice(i + 1, 0, { frase: g.id, camera: sequenza[i].camera });
@@ -130,6 +133,36 @@ export function risolviRegia(regia, analisi) {
       avvisi.push(`${f.id} agganciata a ${ref.id}: era staccata da ciò a cui si riferisce`);
       i++;
     }
+  }
+
+  // 🔁 false partenze (Denis 4/12, «il parallelo con l'ultima, il parallelo con l'ultima cena ci sta» rimasto nel video):
+  // tra due pezzi vicini il primo è solo l'inizio (2–5 parole) del secondo → esce (quello che portava, B-roll o scheda, passa
+  // al secondo); dentro un pezzo 2–5 parole ridette subito uguali → la prima volta si toglie (controlli-video.mjs)
+  for (let i = 0; !intatto && i + 1 < sequenza.length; i++) {
+    const a = sequenza[i], b = sequenza[i + 1];
+    const f = frasi.get(normFrase(a.frase)), g = frasi.get(normFrase(b.frase));
+    if (!f || !g || f.principale !== g.principale || a.da_parola || a.fino_a || b.da_parola) continue;
+    if (!prefissoTroncato(paroleDi(f.testo), paroleDi(g.testo))) continue;
+    sequenza.splice(i, 2, { ...a, ...b });
+    avvisi.push(`${f.id}: falsa partenza ridetta in ${g.id}, tolta`);
+    i--;
+  }
+  for (let i = 0; !intatto && i < sequenza.length; i++) {
+    const it = sequenza[i];
+    const f = frasi.get(normFrase(it.frase));
+    if (!f || it.da_parola || it.fino_a || it.stacco || it.daIdx != null || it.aIdx != null) continue;
+    const voce = sorgenti.find((x) => x.id === f.principale);
+    const w = paroleFrase(voce, f, null);
+    if (w.length < 4 || w.length !== f.testo.trim().split(/\s+/).length) continue;
+    const r = paroleRidette(w.map((x) => paroleDi(x.w).join('')));
+    if (!r) continue;
+    const tolte = w.slice(r.da, r.da + r.n).map((x) => x.w).join(' ');
+    const dopo = { frase: it.frase, ...(it.camera ? { camera: it.camera } : {}), daIdx: r.da + r.n };
+    const prima = r.da > 0 ? { ...it, aIdx: r.da - 1 } : null;
+    // se un pezzo resterebbe troppo corto (accorciaFrase lo rimetterebbe intero) non si tocca: niente audio doppio
+    if (accorciaFrase(f, dopo, voce).f === f || (prima && accorciaFrase(f, prima, voce).f === f)) { avvisi.push(`${f.id}: falsa partenza «${tolte}» lasciata (pezzo troppo corto)`); continue; }
+    if (prima) { sequenza.splice(i, 1, prima, dopo); i++; } else sequenza[i] = { ...it, daIdx: r.n };
+    avvisi.push(`${f.id}: tolta la falsa partenza «${tolte}»`);
   }
 
   // ripartenze dentro la stessa frase: "…in più versioni e quindi mi | E quindi mi interessava…"
@@ -216,6 +249,7 @@ export function risolviRegia(regia, analisi) {
   const parole = []; // parole del montaggio sulla timeline finale (sottotitoli parola per parola)
   let t = 0;
   let vocePrima = null; // l'ultima frase montata (per la pausa prima di un dato)
+  const ultimaVoce = sequenza.map((it) => Boolean(it.frase)).lastIndexOf(true);
 
   sequenza.forEach((it, idx) => {
     let clip = null;
@@ -227,8 +261,10 @@ export function risolviRegia(regia, analisi) {
       // tagli dentro il pezzo chiesti dall'AI (da_parola / fino_a): inciampi e autocorrezioni
       const corta = accorciaFrase(intera, it, voce);
       if (corta.avviso) avvisi.push(corta.avviso);
-      const taglio = corta.f === intera ? fineTaglio.get(idx) : null;
-      const f = respiroPrimaDelDato(corta.f, { prima: vocePrima, voce, frasiVoce: analisi.frasi, t });
+      let taglio = corta.f === intera ? fineTaglio.get(idx) || null : null;
+      let f = respiroPrimaDelDato(corta.f, { prima: vocePrima, voce, frasiVoce: analisi.frasi, t });
+      // ✂️ margini (Denis 4/12): mai una sillaba mozzata, né in testa né in coda (controlli-video.mjs, margini)
+      ({ f, taglio } = bordiVoce(f, taglio, voce, analisi.frasi, { testa: t === 0 ? TESTA_APERTURA : TESTA_PAROLA, coda: idx === ultimaVoce ? CODA_CHIUSURA : CODA_PAROLA }));
       vocePrima = { f, taglio, voce };
       const dur = q((taglio ? taglio.t : f.fine) - f.inizio);
       testo.push(taglio ? f.testo.trim().split(/\s+/).slice(0, -taglio.parole).join(' ') : f.testo);
@@ -751,7 +787,7 @@ const finita = (t) => /[.!?…]["»”)]?$/.test(String(t).trim());
 // ("fino_a"); il taglio cade tra due parole di Whisper. Se le parole non si trovano o resterebbe
 // meno di mezzo secondo, il pezzo resta intero.
 export function accorciaFrase(f, it, voce) {
-  if (!it?.da_parola && !it?.fino_a) return { f };
+  if (!it?.da_parola && !it?.fino_a && it?.daIdx == null && it?.aIdx == null) return { f };
   const w = paroleFrase(voce, f, null);
   const testo = f.testo.trim().split(/\s+/);
   if (w.length !== testo.length || w.length < 2) return { f, avviso: `${f.id}: taglio dentro la frase non applicato (parole non allineate)` };
@@ -775,6 +811,10 @@ export function accorciaFrase(f, it, voce) {
     if (i == null) return { f, avviso: `${f.id}: "fino_a" «${it.fino_a}» non trovata, pezzo intero` };
     a = i + n - 1;
   }
+  // daIdx / aIdx: indici delle parole decisi dallo script (false partenze), non dall'AI
+  if (it.daIdx != null) da = it.daIdx;
+  if (it.aIdx != null) a = it.aIdx;
+  if (da > a) return { f, avviso: `${f.id}: taglio dentro la frase vuoto, pezzo intero` };
   const inizio = da > 0 ? Math.max(f.inizio, Math.min(w[da].s - 0.03, (w[da - 1].e + w[da].s) / 2)) : f.inizio;
   const fine = a < w.length - 1 ? Math.min(f.fine, Math.max(w[a].s + 0.1, w[a + 1].s - 0.02)) : f.fine;
   if (fine - inizio < 0.5) return { f, avviso: `${f.id}: taglio dentro la frase troppo corto, pezzo intero` };
@@ -827,6 +867,31 @@ function paroleFrase(voce, f, taglio) {
     prima = s;
     return { w: String(w.w).trim(), s, e: Math.max(s + 0.05, Math.min(w.e, fine)) };
   });
+}
+
+// i bordi della voce di un pezzo allargati ai margini minimi (controlli-video.mjs, margini), contati dalle parole vere di
+// Whisper tenute nel pezzo e fermati a metà della pausa verso le parole vicine nel file; mai dentro un'altra frase dello
+// stesso file (una coda sussurrata sta nella frase ma non nelle parole di Whisper)
+function bordiVoce(f, taglio, voce, frasiVoce, { testa, coda }) {
+  const tutte = (voce?.parole || []).filter((w) => Number.isFinite(w.s) && Number.isFinite(w.e)).sort((x, y) => x.s - y.s);
+  const pf = paroleFrase(voce, f, taglio);
+  if (!pf.length || !tutte.length) return { f, taglio };
+  const vicina = (x) => {
+    let k = -1;
+    tutte.forEach((w, i) => { if (String(w.w).trim() === x.w && (k < 0 || Math.abs(w.s - x.s) < Math.abs(tutte[k].s - x.s))) k = i; });
+    return k;
+  };
+  const iA = vicina(pf[0]), iZ = vicina(pf.at(-1));
+  if (iA < 0 || iZ < iA) return { f, taglio };
+  const m = margini({ inizio: f.inizio, fine: taglio ? taglio.t : f.fine, prima: tutte[iA], ultima: tutte[iZ], dPrima: tutte[iA - 1]?.e ?? null,
+    dDopo: tutte[iZ + 1]?.s ?? null, durata: Number(voce.durata) || Infinity, testa, coda });
+  const altre = (frasiVoce || []).filter((g) => g.principale === f.principale && g.id !== f.id);
+  const fine0 = taglio ? taglio.t : f.fine;
+  const giu = altre.filter((g) => g.fine <= f.inizio + 0.01).reduce((x, g) => Math.max(x, g.fine), -Infinity);
+  const su = altre.filter((g) => g.inizio >= fine0 - 0.01).reduce((x, g) => Math.min(x, g.inizio), Infinity);
+  m.inizio = Math.max(m.inizio, Math.min(giu, f.inizio));
+  m.fine = Math.min(m.fine, Math.max(su, fine0));
+  return taglio ? { f: { ...f, inizio: m.inizio }, taglio: { ...taglio, t: m.fine } } : { f: { ...f, inizio: m.inizio, fine: m.fine }, taglio };
 }
 
 const paroleDi = (t) => (String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) || []);

@@ -4,6 +4,8 @@ import { loadFont } from '@remotion/google-fonts/SofiaSans'; // caratteri BlackD
 import { loadFont as loadMono } from '@remotion/google-fonts/JetBrainsMono';
 import { f, Sfx, SuoniScritte, tempiScritta } from './comune';
 import { Piano } from './piano';
+import { postoSchermata, visoTra } from './viso';
+import { ZONA } from './zone';
 
 // 📱 Documentario verticale (16/11): Denis parla nella metà bassa, nella fascia alta (sopra la testa: dal
 // fotogramma del girato Sony la testa parte a ~1/3 dell'altezza) compaiono schermate animate pulite, angoli
@@ -600,9 +602,16 @@ const Una: React.FC<{ s: SchermataSopra; len: number; creator?: boolean; grande?
   return null;
 };
 
-// `compatta` (Elaborato): le schermate più piccole (×0,82, ancorate in alto), così restano sopra il berretto
-export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { scala: number; dy: number } | boolean }> = ({ piano, sfx, compatta }) => {
-  const cp = compatta === true ? { scala: 0.82, dy: 0 } : compatta || null;
+// `compatta` (Elaborato): le schermate più piccole (al massimo ×0,82, ancorate in alto), così restano sopra il berretto
+const SchermataAlPosto: React.FC<{ s: SchermataSopra; len: number; creator: boolean; posto: ReturnType<typeof postoSchermata> }> = ({ s, len, creator, posto }) => (
+  <>
+    {posto.pieno ? <AbsoluteFill style={{ backgroundColor: '#0A0A0A' }} /> : null}
+    <div style={{ position: 'absolute', inset: 0, transform: `translateY(${posto.dy}px) scale(${posto.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} creator={creator} /></div>
+  </>
+);
+
+export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { scala: number } | boolean }> = ({ piano, sfx, compatta }) => {
+  const cp = compatta === true ? { scala: 0.82 } : compatta || null;
   const schermate = (piano.schermate || []).filter((s) => TIPI_SOPRA.has(s.tipo));
   return (
     <AbsoluteFill style={{ pointerEvents: 'none' }}>
@@ -613,7 +622,7 @@ export const SchermateSopra: React.FC<{ piano: Piano; sfx: number; compatta?: { 
           <Sequence key={`ss${i}`} from={from} durationInFrames={len}>
             {/* Denis, 2/12: il gancio grande e in alto (y 240), mai rimpicciolito né spostato sotto il mento con le schede */}
             {cp && s.gancio ? <Una s={s} len={len} creator grande />
-              : cp ? <div style={{ position: 'absolute', inset: 0, transform: `translateY(${cp.dy}px) scale(${cp.scala})`, transformOrigin: `50% ${AREA.top}px` }}><Una s={s} len={len} creator /></div> : <Una s={s} len={len} />}
+              : s.gancio ? <Una s={s} len={len} /> : <SchermataAlPosto s={s} len={len} creator={Boolean(cp)} posto={postoSchermata(visoTra(piano.viso, s.at, s.at + (s.dur || 3)), ZONA, AREA, cp?.scala ?? 1)} />}
           </Sequence>
         );
       })}

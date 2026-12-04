@@ -58,3 +58,44 @@ test('Ultron: tre posti (sopra la testa, accanto, petto), sempre in zona e mai s
   assert.equal(Math.round(v.basso), Math.round((0.5 + 0.06) * 1920));
   assert.equal(visoNelTempo([{ t: 0, y: null }], 0, 2, 1080, 1920), null);
 });
+
+// 🙂 Denis 4/12 (render vero di Viral, «seduto nel baule»): card, schermate e scritte finite sopra la persona
+test('card sul parlato: solo nella fascia alta sopra la testa, altrimenti tutto schermo; mai sul viso', async () => {
+  const { postoFasciaAlta, postoSchermata, topLontanoDalViso, visoTra, SCALA_MIN_SCHERMATE } = await import('../src/viso.ts');
+  const Y1 = ZONA.fasciaAlta.y1;
+  assert.equal(Y1, 520);
+  assert.match(REGOLA_ZONE, /fascia alta y 240–520/);
+  const dentroFascia = (p) => p.top >= ZONA.sicura.y0 && p.top + p.h <= Y1 && p.left >= ZONA.sicura.x0 && p.left + p.w <= ZONA.sicura.x1;
+  // senza viso misurato: dentro 240–520, mai al centro sopra il busto
+  const libera = postoFasciaAlta(null, 16 / 9, ZONA);
+  assert.ok(libera && dentroFascia(libera), JSON.stringify(libera));
+  // persona in figura intera (seduta nel baule): testa piccola e bassa → la card sta sopra, senza toccarla
+  const intera = visoTra([[1, 0.5, 0.45, 0.07]], 0.5, 2);
+  const p = postoFasciaAlta(intera, 16 / 9, ZONA);
+  assert.ok(p && dentroFascia(p) && p.top + p.h <= intera.alto, JSON.stringify({ p, intera }));
+  // mezzobusto con la testa alta (capelli a ~300): sopra non c'è posto → null = tutto schermo
+  const alta = visoTra([[1, 0.5, 0.25, 0.14]], 0.5, 2);
+  assert.ok(alta.alto < 400);
+  assert.equal(postoFasciaAlta(alta, 16 / 9, ZONA), null);
+  // un'immagine verticale non ci sta larga almeno 200 px in 280 px di altezza: tutto schermo
+  assert.equal(postoFasciaAlta(null, 9 / 16, ZONA), null);
+
+  // schermate (disegnate per 240–640): senza viso ×0,7 dentro la fascia; testa alta → tutto schermo; mai oltre `massima`
+  const AREA = { top: 240, bottom: 640 };
+  const s0 = postoSchermata(null, ZONA, AREA);
+  assert.deepEqual(s0, { scala: 0.7, dy: 0, pieno: false });
+  assert.ok(AREA.top + (AREA.bottom - AREA.top) * s0.scala <= Y1);
+  const sa = postoSchermata(alta, ZONA, AREA);
+  assert.equal(sa.pieno, true);
+  assert.ok(sa.scala === 1 && sa.dy > 0);
+  const si = postoSchermata(intera, ZONA, AREA, 0.55);
+  assert.ok(si.scala <= 0.55 || si.pieno, 'la scala massima dello stile resta');
+  assert.ok(SCALA_MIN_SCHERMATE === 0.6);
+
+  // keyword grandi («DENARI»): mai sopra la faccia; se non c'è posto né sopra né sotto, nessuna scritta (null)
+  const viso = visoTra([[1, 0.5, 0.5, 0.2]], 0.5, 2); // faccia grande in mezzo: da ~672 a ~1190
+  const k = topLontanoDalViso(viso, 820, 200, ZONA);
+  assert.ok(k + 200 <= viso.alto || k >= viso.basso, `keyword a ${k}`);
+  const enorme = visoTra([[1, 0.5, 0.42, 0.45]], 0.5, 2); // faccia enorme: niente posto per 300 px
+  assert.equal(topLontanoDalViso(enorme, 820, 300, ZONA), null);
+});

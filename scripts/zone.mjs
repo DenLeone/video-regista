@@ -12,7 +12,7 @@ export function dentroZona(x, y, w, h) {
 }
 export const topInZona = (top, alto = 0) => Math.max(ZONA.sicura.y0, Math.min(top, ZONA.sicura.y1 - alto));
 // la regola in parole, per i prompt delle AI
-export const REGOLA_ZONE = `ZONE DEL VIDEO VERTICALE 1080×1920 (tassative): tutto (testi, grafiche, loghi, sottotitoli) dentro x ${ZONA.sicura.x0}–${ZONA.sicura.x1}, y ${ZONA.sicura.y0}–${ZONA.sicura.y1}; sotto y ${ZONA.tasti.y0} non oltre x ${ZONA.tasti.x0} (lì ci sono i tasti di Instagram); sotto y ${ZONA.cimitero.y0} niente di niente; mai grafiche sopra la faccia di Denis.`;
+export const REGOLA_ZONE = `ZONE DEL VIDEO VERTICALE 1080×1920 (tassative): tutto (testi, grafiche, loghi, sottotitoli) dentro x ${ZONA.sicura.x0}–${ZONA.sicura.x1}, y ${ZONA.sicura.y0}–${ZONA.sicura.y1}; sotto y ${ZONA.tasti.y0} non oltre x ${ZONA.tasti.x0} (lì ci sono i tasti di Instagram); sotto y ${ZONA.cimitero.y0} niente di niente; mai grafiche sopra la faccia di Denis. Card, immagini e schermate mentre Denis parla in camera: solo nella fascia alta y ${ZONA.sicura.y0}–${ZONA.fasciaAlta.y1} sopra la testa, mai sul viso né sul busto; se non ci stanno, a tutto schermo.`;
 
 // le zone disegnate sopra un fotogramma verticale (ffmpeg, per i fogli di controllo): bordo verde = zona sicura,
 // rosso = tasti di Instagram e «cimitero». Le misure si adattano alla dimensione del fotogramma (iw, ih).

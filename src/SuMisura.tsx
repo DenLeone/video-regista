@@ -254,6 +254,7 @@ const Titolo: React.FC<{ k: Keyword; len: number; g: GraficaStile; viso?: Box | 
   const alto = fs * 1.15 + (k.tag ? 50 : 0) + 60;
   // col viso misurato (1/12) mai sopra la faccia: sopra la testa o sotto il mento
   const top = topLontanoDalViso(viso ?? null, topInZona(k.top ?? (g.posTitoli === 'alto' ? 380 : g.posTitoli === 'centro' ? 820 : 1250), alto), alto, ZONA);
+  if (top == null) return null; // 4/12: né sopra la testa né sotto il mento c'è posto: meglio nessuna scritta che sulla faccia
   return (
     <AbsoluteFill>
       <div style={{ position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', color: g.coloreTitoli, textShadow: OMBRA,
@@ -424,7 +425,8 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   // stile Elaborato: le schede immagine stanno sopra la testa (mai sul viso), non nei primi 3 s; lì giganti e icone restano alla larga
   const carteAlte = Boolean(g.sulPetto && g.dietro);
   // Elaborato: schermate animate (chat lunga, documento nella chat, /clear) nello stesso posto delle schede immagine, più piccole
-  // con le misure della persona (piano.mento) la fascia di schede e schermate segue la testa: sopra se c'è spazio, sotto il mento se la persona è in piano americano
+  // con le misure della persona (piano.mento) la scala massima delle schermate; il posto lo decide postoSchermata (4/12: sopra la testa
+  // nella fascia alta o a tutto schermo, mai più sotto il mento sul busto)
   const qg = carteAlte ? quotaGlobale(piano.mento) : null;
   const largo = Boolean(qg?.largo);
   const altoCarte = largo && qg ? Math.min(1000, qg.mento + 60) : 240;
@@ -454,10 +456,9 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   // al contrario della camera (src/Hollywood.tsx Profondita); senza ritaglio restano davanti come sempre
   const profondita = g.dietro && !reazione && piano.clips.some((c) => c.ritaglio);
   const insertiEl = <Inserti piano={piano} sfx={sfx} cornice={g.cornice}
-        // Ultron (zone.json, 19/11): le schede stanno sopra la testa come le schermate (y 240–640), mai sulla faccia,
+        // le schede stanno nella fascia alta sopra la testa o a tutto schermo (src/comune.tsx, 4/12), mai sulla faccia,
         // e non quando c'è già una schermata
-        sopra={g.sulPetto && g.dietro ? sopraCarte : g.schermate === 'sopra' ? 640 : strati && g.posizione === 'basso' && !g.dietro ? 920 : undefined}
-        alto={carteAlte ? altoCarte : undefined} evita={carteAlte ? [{ from: 0, len: f(3) }, ...animate] : g.schermate === 'sopra' ? animate : []}
+        evita={carteAlte ? [{ from: 0, len: f(3) }, ...animate] : g.schermate === 'sopra' ? animate : []}
         titoli={[...titoli, ...frasi, ...(titoloGancio ? [titoloGancio] : []), ...(gancioVisto && g.apertura === 'grande' ? [gancioVisto] : [])].map((k) => ({ from: f(k.at), len: f(k.dur) }))} />;
   const titoliEl = [...titoli, ...(titoloGancio ? [titoloGancio] : [])].map((k, i) => {
       const t = tempiScritta(k);
@@ -522,7 +523,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       })}
       {g.firma ? <Firma nome={g.firma} g={g} /> : null}
       {/* documentario verticale: schermate animate nella fascia alta, sopra la persona */}
-      {animate.length ? <SchermateSopra piano={piano} sfx={sfx} compatta={carteAlte ? { scala: scalaSchermate, dy: altoCarte - 240 } : undefined} /> : null}
+      {animate.length ? <SchermateSopra piano={piano} sfx={sfx} compatta={carteAlte ? { scala: scalaSchermate } : undefined} /> : null}
 
       {pezzi.map((p, i) => (
         <Sequence key={`s${i}`} from={f(p.at)} durationInFrames={len(p.at, p.fine)}>

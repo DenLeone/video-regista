@@ -104,3 +104,34 @@ export function correggiGancio(piano, { cameraFissa = false } = {}) {
   }
   return { prima, dopo: criticaGancio(piano), salti, anticipata };
 }
+
+// ✂️ Bordi del parlato (Denis 4/12: «qua[no]», l'ultima sillaba mozzata alla fine dell'ultima parola di Whisper). Ogni pezzo
+// di voce tiene almeno TESTA_PAROLA s prima della prima parola (TESTA_APERTURA sulla prima clip del video, Style Guide 2.2:
+// la voce parte entro 0,1 s) e CODA_PAROLA dopo l'ultima (CODA_CHIUSURA sull'ultima clip del video). Solo allargando, mai
+// oltre metà della pausa verso la parola prima/dopo nel file (niente parole altrui, niente audio ripetuto tra due pezzi
+// attaccati), mai fuori dal file [0, durata]. prima/ultima = {s, e} della prima e ultima parola tenute; dPrima = fine della
+// parola prima nel file, dDopo = inizio di quella dopo (null se non ci sono).
+export const TESTA_PAROLA = 0.15, TESTA_APERTURA = 0.1, CODA_PAROLA = 0.15, CODA_CHIUSURA = 0.45;
+export function margini({ inizio, fine, prima, ultima, dPrima = null, dDopo = null, durata = Infinity, testa = TESTA_PAROLA, coda = CODA_PAROLA }) {
+  const giu = dPrima != null ? (dPrima + prima.s) / 2 : 0;
+  const su = Math.min(durata, dDopo != null ? (ultima.e + dDopo) / 2 : Infinity);
+  return { inizio: q(Math.max(0, Math.min(inizio, Math.max(giu, prima.s - testa)))), fine: q(Math.min(Math.max(fine, Math.min(su, ultima.e + coda)), durata)) };
+}
+
+// 🔁 False partenze (Denis 4/12: «il parallelo con l'ultima, il parallelo con l'ultima cena ci sta» rimasto nel video).
+// `tokens` = parole normalizzate (minuscole, senza punteggiatura). Dentro un pezzo: 2–5 parole ridette subito uguali →
+// { da, n }, le parole da togliere sono da … da+n-1 (la prima volta); null se non ce ne sono. Una parola sola ripetuta
+// («no no», «molto molto») resta: spesso è voluta.
+export function falsaPartenza(tokens, { min = 2, max = 5 } = {}) {
+  for (let i = 0; i < tokens.length; i++) {
+    for (let n = max; n >= min; n--) {
+      if (i + 2 * n > tokens.length) continue;
+      if (tokens.slice(i, i + n).every((t, k) => t && t === tokens[i + n + k])) return { da: i, n };
+    }
+  }
+  return null;
+}
+// Tra due pezzi vicini: il primo è solo l'inizio (2–5 parole) del secondo, che poi continua → il primo esce
+export function prefissoTroncato(a, b, { min = 2, max = 5 } = {}) {
+  return a.length >= min && a.length <= max && b.length > a.length && a.every((t, k) => t && t === b[k]);
+}

@@ -3,7 +3,7 @@
 // del fotogramma. Niente import della zona qui: la passa chi chiama (così le prove la usano senza Remotion).
 export type Punto = [number, number, number, number];
 export type Box = { alto: number; basso: number; sx: number; dx: number };
-type Zona = { sicura: { x0: number; x1: number; y0: number; y1: number }; tasti: { x0: number; y0: number } };
+type Zona = { sicura: { x0: number; x1: number; y0: number; y1: number }; tasti: { x0: number; y0: number }; fasciaAlta: { y1: number } };
 
 // ingombro del viso tra da e a (secondi), in px di un fotogramma w×h: come visoNelTempo di scripts/viso-zone.mjs
 // (un quarto di viso sopra la fronte per i capelli, mento e collo corto sotto, larghezza 0,8 dell'altezza)
@@ -43,15 +43,40 @@ export function postoScheda(box: Box, ar: number, z: Zona, fondo = z.sicura.y1, 
   return posti.sort((a, b) => b.w * b.h - a.w * a.h)[0] || null;
 }
 
+// card e immagini sul parlato (Denis 4/12, «seduto nel baule»: card e scritte sopra la persona): solo nella fascia alta
+// (zone.json fasciaAlta, da y 240 a 520) e sopra la testa, mai sul viso né sul busto; larga quanto ci sta (forma ar).
+// null = non ci sta (fascia troppo bassa per la testa, o scheda più stretta di `minimo`): chi chiama la mette a tutto schermo
+export function postoFasciaAlta(box: Box | null, ar: number, z: Zona, minimo = 200) {
+  const y0 = z.sicura.y0, y1 = Math.min(z.fasciaAlta.y1, box ? box.alto - MARGINE : Infinity);
+  const lw = z.sicura.x1 - z.sicura.x0, lh = y1 - y0;
+  if (lh <= 0) return null;
+  const w = Math.floor(Math.min(960, lw, lh * ar));
+  const h = Math.floor(w / ar);
+  if (w < minimo) return null;
+  // vicina alla testa, centrata in larghezza
+  return { posto: 'sopra', w, h, left: Math.round(z.sicura.x0 + (lw - w) / 2), top: Math.round(y1 - h) };
+}
+
+// schermate (Denis 4/12, «seduto nel baule»: schermate sopra la persona): disegnate per `area` (y 240–640), sul parlato stanno
+// nella fascia alta (zone.json fasciaAlta) e sopra la testa misurata, rimpicciolite quanto serve (al massimo `massima`); sotto
+// ×0,6 non si leggono più e vanno a tutto schermo come inserto staccato (fondo scuro, schermata intera al centro della zona)
+export const SCALA_MIN_SCHERMATE = 0.6;
+export function postoSchermata(box: Box | null, z: Zona, area: { top: number; bottom: number }, massima = 1) {
+  const fondo = Math.min(z.fasciaAlta.y1, box ? box.alto - MARGINE : Infinity);
+  const scala = Math.min(massima, (fondo - area.top) / (area.bottom - area.top));
+  if (scala >= SCALA_MIN_SCHERMATE) return { scala: +scala.toFixed(3), dy: 0, pieno: false };
+  return { scala: 1, dy: Math.round((z.sicura.y0 + z.sicura.y1 - area.top - area.bottom) / 2), pieno: true };
+}
+
 // titoli lontani dal viso (1/12): il titolo alto `alto` px voluto a `top`; se copre il viso va sopra la testa, se lì non ci
-// sta sotto il mento (fino a `fondo`); se non ci sta da nessuna parte, dove copre meno. Senza viso misurato resta dov'è
-export function topLontanoDalViso(box: Box | null, top: number, alto: number, z: Zona, fondo = 1450): number {
+// sta sotto il mento (fino a `fondo`). Senza viso misurato resta dov'è. Se non ci sta da nessuna parte: null, il titolo non
+// si mostra (Denis 4/12: mai una scritta sopra la faccia, nemmeno «dove copre meno»)
+export function topLontanoDalViso(box: Box | null, top: number, alto: number, z: Zona, fondo = 1450): number | null {
   if (!box || top + alto <= box.alto || top >= box.basso) return top;
   const sopra = box.alto - MARGINE - alto, sotto = box.basso + MARGINE;
   if (sopra >= z.sicura.y0) return sopra;
   if (sotto + alto <= fondo) return sotto;
-  const copre = (t: number) => Math.max(0, Math.min(t + alto, box.basso) - Math.max(t, box.alto));
-  return copre(z.sicura.y0) <= copre(fondo - alto) ? z.sicura.y0 : fondo - alto;
+  return null;
 }
 
 // icone (4/12, Denis: «icone e inserti fuori dal viso»): di solito al centro in alto (540, 440, lato 260); se lì copre il viso

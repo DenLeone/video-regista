@@ -20,7 +20,7 @@ Prima delle inquadrature costruisci il TESTO. Chi guarda deve capire di cosa par
 5. Chiudi sul giudizio finale di Denis se c'è (altrimenti sulla frase conclusiva), in una frase che finisce davvero (col punto), mai a metà.
 6. Scrivi il `testo_montato`: il testo delle frasi scelte, di fila. Rileggilo: deve suonare come un discorso naturale, senza ripetizioni, salti di logica o frasi monche. Se non torna, cambia scelte prima di rispondere.
 - Durata target 30–60 s (o quella del brief): somma le durate tra parentesi delle frasi che scegli.
-- Ogni frase va usata intera.
+- Ogni frase va usata intera: mai togliere un pezzo in mezzo a una frase per accorciare (Denis, 4/12: «riassunto con le forbici»). Si tolgono solo silenzi, false partenze e ripetizioni complete, code morte, frasi intere.
 - Parolacce: togli le frasi che le contengono se c'è uno sponsor nel brief.
 
 ## Le inquadrature

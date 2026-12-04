@@ -187,14 +187,83 @@ test('pausa prima del dato: la frase col numero parte un po\' prima, solo nel si
   const inizi = (r) => r.piano.clips.map((c) => c.start);
   // F004 dopo F003: tra le parole c'erano 0,15 s → parte prima, fino a 0,30 s di respiro
   const r = risolviRegia(seq(['F001', 'F002', 'F003', 'F004']), an);
-  assert.deepEqual(inizi(r).slice(0, 3), [0, 3, 6], 'le frasi senza dato restano dove sono');
+  // 4/12: ogni pezzo parte almeno 0,15 s prima della prima parola (le parole qui partono 0,05 s dopo l'inizio della frase)
+  assert.deepEqual(inizi(r).slice(0, 3), [0, 2.9, 5.9], 'le frasi senza dato: solo il margine prima della prima parola');
   const c4 = r.piano.clips[3];
   assert.ok(c4.start < 9 && c4.start >= 9 - PAUSA_DATO, `F004 parte a ${c4.start}`);
   const respiro = (r.piano.clips[2].end - tutte[2].w.at(-1).e) + (tutte[3].w[0].s - c4.start);
   assert.ok(respiro <= PAUSA_DATO + 1 / 30 + 1e-9 && respiro >= 0.25, `respiro ${respiro}`);
   // nel gancio no: F005 subito dopo F001 cade a ~1,8 s
-  assert.deepEqual(inizi(risolviRegia(seq(['F001', 'F005']), an)), [0, 12]);
+  assert.deepEqual(inizi(risolviRegia(seq(['F001', 'F005']), an)), [0, 11.9]); // solo il margine di 0,15 s, niente pausa del dato
   // mai sopra la frase prima nel file: F002 finisce a 4,4, F004 non può partire prima
   const stretta = { ...an, frasi: an.frasi.map((f) => (f.id === 'F003' ? { ...f, fine: 8.97 } : f)) };
-  assert.ok(risolviRegia(seq(['F001', 'F002', 'F003', 'F004']), stretta).piano.clips[3].start === 9, 'nessun silenzio libero: resta dov\'è');
+  const s4 = risolviRegia(seq(['F001', 'F002', 'F003', 'F004']), stretta).piano.clips[3].start;
+  assert.ok(s4 >= 8.96 && s4 <= 9, `nessun silenzio libero: mai prima della fine di F003 (8,97), parte a ${s4}`);
+});
+
+// ✂️🔁 Denis 4/12 (render vero di Viral): «qua[no]» mozzato in chiusura, «il parallelo con l'ultima, il parallelo con
+// l'ultima cena» rimasto, «invitati ad Israele, completamente, | vitto e alloggio» con un pezzo tolto in mezzo alla frase
+test('margini: +0,15 s prima e dopo, +0,45 s in chiusura, mai oltre il file né dentro le parole vicine', async () => {
+  const { margini, CODA_CHIUSURA, TESTA_APERTURA } = await import('./controlli-video.mjs');
+  const prima = { s: 1.05, e: 1.3 }, ultima = { s: 1.6, e: 1.95 };
+  assert.deepEqual(margini({ inizio: 1, fine: 2, prima, ultima, dDopo: 3, durata: 10 }), { inizio: 0.9, fine: 2.1 });
+  assert.deepEqual(margini({ inizio: 1, fine: 1.95, prima, ultima, dDopo: 3, durata: 10, coda: CODA_CHIUSURA }), { inizio: 0.9, fine: 2.4 });
+  // fine del file: la coda si ferma lì
+  assert.equal(margini({ inizio: 1, fine: 1.95, prima, ultima, durata: 2.1, coda: CODA_CHIUSURA }).fine, 2.1);
+  // parola dopo a 2,15: la coda si ferma a metà della pausa (2,05), mai dentro la parola
+  assert.equal(margini({ inizio: 1, fine: 1.95, prima, ultima, dDopo: 2.15, durata: 10, coda: CODA_CHIUSURA }).fine, 2.05);
+  // parola prima che finisce a 0,95: la testa si ferma a 1,0; apertura del video 0,1 s
+  assert.equal(margini({ inizio: 1.05, fine: 2, prima, ultima, dPrima: 0.95, durata: 10 }).inizio, 1);
+  assert.equal(margini({ inizio: 1.05, fine: 2, prima, ultima, durata: 10, testa: TESTA_APERTURA }).inizio, 0.95);
+  // solo allargare: bordi già larghi restano
+  assert.deepEqual(margini({ inizio: 0.5, fine: 2.8, prima, ultima, durata: 10 }), { inizio: 0.5, fine: 2.8 });
+});
+
+test('false partenze: 2–5 parole ridette subito, o un pezzo che è solo l\'inizio del successivo', async () => {
+  const { falsaPartenza, prefissoTroncato } = await import('./controlli-video.mjs');
+  const t = (x) => x.split(' ');
+  assert.deepEqual(falsaPartenza(t('il parallelo con lultima il parallelo con lultima cena ci sta')), { da: 0, n: 4 });
+  assert.deepEqual(falsaPartenza(t('secondo me il prezzo il prezzo è giusto')), { da: 2, n: 2 });
+  assert.equal(falsaPartenza(t('no no è giusto così')), null, 'una parola sola ripetuta resta');
+  assert.equal(falsaPartenza(t('il prezzo è giusto e il prezzo conta')), null, 'ripetute ma non di seguito');
+  assert.ok(prefissoTroncato(t('il parallelo con lultima'), t('il parallelo con lultima cena ci sta')));
+  assert.ok(!prefissoTroncato(t('il parallelo'), t('il parallelo')), 'il secondo deve continuare');
+  assert.ok(!prefissoTroncato(t('il'), t('il parallelo con')), 'almeno 2 parole');
+  assert.ok(!prefissoTroncato(t('uno due tre quattro cinque sei'), t('uno due tre quattro cinque sei sette')), 'al massimo 5 parole');
+});
+
+test('regia: false partenze tolte, pezzo dopo la virgola rimesso, ultima parola con 0,45 s di coda', async () => {
+  const { risolviRegia } = await import('./regia.mjs');
+  const frase = (id, inizio, testo) => {
+    const w = testo.split(' ').map((x, i) => ({ w: x, s: +(inizio + 0.05 + i * 0.35).toFixed(2), e: +(inizio + 0.05 + i * 0.35 + 0.3).toFixed(2) }));
+    return { f: { id, principale: 'A', inizio, fine: +(w.at(-1).e + 0.05).toFixed(2), testo }, w };
+  };
+  const tutte = [frase('F001', 0, 'Il prezzo è ottimo.'), frase('F002', 3, 'Il parallelo con l\'ultima, il parallelo con l\'ultima cena ci sta.'),
+    frase('F003', 8, 'Siamo stati invitati, completamente,'), frase('F004', 9.9, 'vitto e alloggio pagati.'), frase('F005', 13, 'Ci torno qua.'),
+    frase('F006', 16, 'Il bello è'), frase('F007', 17.6, 'Il bello è che costa poco.')];
+  const an = { fps: 30, cartella: 'P', frasi: tutte.map((x) => x.f),
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 19.95, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w) }] };
+  const seq = (ids) => ({ titolo: 'P', sequenza: ids.map((frase) => ({ frase, camera: 'A' })) });
+
+  // dentro F002: «Il parallelo con l'ultima,» esce, si riparte dal secondo «il»
+  let r = risolviRegia(seq(['F001', 'F002', 'F005']), an);
+  assert.ok(r.avvisi.some((a) => /F002: tolta la falsa partenza «Il parallelo con l'ultima,»/.test(a)), r.avvisi.join(' | '));
+  const c2 = r.piano.clips[1], secondoIl = tutte[1].w[4];
+  // si parte nella pausa tra il primo «l'ultima,» e il secondo «il» (qui solo 0,05 s: il taglio cade a metà)
+  assert.ok(c2.start >= tutte[1].w[3].e && c2.start < secondoIl.s, `F002 parte a ${c2.start}`);
+  // chiusura: l'ultima parola («qua.») ha almeno 0,45 s dopo la fine di Whisper
+  const ultimaClip = r.piano.clips.at(-1), qua = tutte[4].w.at(-1);
+  assert.ok(ultimaClip.end >= qua.e + 0.45 - 1 / 30, `chiusura a ${ultimaClip.end}, «qua» finisce a ${qua.e}`);
+
+  // F003 finisce con la virgola: l'AI salta F004 → il seguito torna, il parlato non si riassume con le forbici
+  r = risolviRegia(seq(['F001', 'F003', 'F005']), an);
+  assert.deepEqual(r.piano.clips.map((c) => c.start).length, 4);
+  assert.ok(r.avvisi.some((a) => /F003 continuata con F004/.test(a)), r.avvisi.join(' | '));
+
+  // F006 («Il bello è») è solo l'inizio di F007: esce
+  r = risolviRegia(seq(['F001', 'F006', 'F007']), an);
+  assert.equal(r.piano.clips.length, 2);
+  assert.ok(r.avvisi.some((a) => /F006: falsa partenza ridetta in F007/.test(a)), r.avvisi.join(' | '));
+  // l'ultima clip non va oltre la fine del file
+  assert.ok(r.piano.clips.at(-1).end <= 19.95 + 1e-9);
 });

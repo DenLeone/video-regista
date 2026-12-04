@@ -109,6 +109,7 @@ const Titolo: React.FC<{ k: Keyword; len: number; viso?: Box | null }> = ({ k, l
   const mano = aMano(k.word);
   // zone.json: dentro la zona sicura; col viso misurato mai sopra la faccia (sopra la testa o sotto il mento)
   const top = topLontanoDalViso(viso ?? null, topInZona(k.top ?? 380, alto), alto, ZONA);
+  if (top == null) return null; // 4/12: né sopra la testa né sotto il mento c'è posto: meglio nessuna scritta che sulla faccia
   const dTag = 2 + Math.min(3, Math.round((k.tag || '').length / 6));
   const dNota = 3 + Math.min(6, Math.round(note.length / 4));
   return (
@@ -142,7 +143,7 @@ export const Cinematico: React.FC<Piano> = (piano) => {
       <AbsoluteFill style={{ backgroundColor: '#FF8A2A', mixBlendMode: 'soft-light', opacity: 0.1 }} />
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse 100% 80% at 50% 50%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.28) 100%)' }} />
 
-      <Inserti piano={piano} sfx={sfx} sopra={CENTRO_PAROLE - 80} titoli={titoli.map((k) => ({ from: f(k.at), len: f(k.dur) }))} />
+      <Inserti piano={piano} sfx={sfx} titoli={titoli.map((k) => ({ from: f(k.at), len: f(k.dur) }))} />
       <ProveVisive piano={piano} />
       <Icone piano={piano} sfx={sfx} sopra={CENTRO_PAROLE - 80} />
       <MusicaSotto piano={piano} />
