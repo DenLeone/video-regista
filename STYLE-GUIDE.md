@@ -261,12 +261,12 @@ Il **signature look** per numeri, date e concetti cardine: la scritta sta *dietr
 | **Archivio storico** | Contesto storico | Bianco e nero, **grana pellicola** leggera (5–8%), vignettatura leggera | 100% → 105% lineare |
 | **Animazione 2.5D** (foto in parallasse) | Foto storiche o d'impatto | Soggetto scontornato su 2–3 livelli di profondità | 100% → 105% lento, parallasse ±15 px |
 | **Prodotto (recensioni)** | Si nomina il prodotto o una funzione | Macro pulite, luce naturale, rallentatore 50% quando serve | 100% → 105% oppure movimento di camera reale |
-| **Schede immagine** | Foto o screenshot accanto a me | Scheda arrotondata (raggio 24–30 px), ombra morbida, **accanto al volto, mai sopra** | Salita 8–12 frame con ease-out |
+| **Schede immagine** | Foto o screenshot accanto a me | Scheda arrotondata (raggio 24–30 px), ombra morbida, **sopra la testa, mai sopra il volto** | Salita 8–12 frame con ease-out |
 
 ### 4.3 Regole di posizionamento
 
 - Inserti nello **split-screen**: metà superiore (y 240–960), il mezzobusto resta sotto.
-- Schede piccole: nel posto libero più grande intorno alla testa, nell'ordine **sopra la testa → di lato → sotto il mento**.
+- Schede, immagini e schermate mentre parlo in camera: **solo nella fascia alta (y 240–520), sopra la testa** con almeno 60 px d'aria; mai sul viso, di lato o sul busto (Denis, 4/12). Se non ci stanno, vanno **a tutto schermo** come inserto staccato, intere e sopra i sottotitoli.
 - **Una scheda e un titolo mai insieme**: se arriva un titolo, la scheda aspetta o esce.
 
 ### 4.4 Movimento
