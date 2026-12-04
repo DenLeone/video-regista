@@ -103,6 +103,14 @@ export function risolviRegia(regia, analisi) {
     if ((segni.get(g.id) || []).some((x) => x.startsWith('ripresa meglio'))) continue;
     const dopo = sequenza.slice(i + 1).map((it) => frasi.get(normFrase(it.frase))).find(Boolean);
     if (dopo && falsaPartenza(g) && dopo.principale === g.principale && analisi.frasi.indexOf(dopo) - analisi.frasi.indexOf(g) <= 2) continue;
+    // Gita 4/12: «…invitati ad Israele e ci | tengono a sottolineare che non è pagato» (F005 tolta dalla regia come falsa partenza)
+    // tornava e il concetto si sentiva due volte. Se il pezzo finisce con un attacco appeso, si chiude prima dell'attacco
+    const chiuso = chiudiAttacco(f.testo);
+    if (chiuso) {
+      sequenza[i] = { ...sequenza[i], fino_a: chiuso.fino_a };
+      avvisi.push(`${f.id}: tolto l'attacco appeso «${chiuso.tolto}» (il seguito ${g.id} era fuori dalla regia)`);
+      continue;
+    }
     sequenza.splice(i + 1, 0, { frase: g.id, camera: sequenza[i].camera });
     avvisi.push(`${f.id} continuata con ${g.id}: era stata lasciata a metà`);
   }
@@ -1251,4 +1259,18 @@ export function ricuciTesto(sequenza, frasiTutte, testo) {
     rimesse.push(f.id);
   }
   return rimesse;
+}
+
+// attacco appeso in fondo a un pezzo senza punteggiatura (Gita 4/12, «…invitati ad Israele e ci»): tra le ultime 3 parole una
+// congiunzione che apre qualcosa che non arriva. → { fino_a: ultime 2 parole da tenere, tolto } se restano almeno 3 parole, se no null.
+// Con la virgola in fondo no: lì il seguito torna (Denis 4/12, «completamente, | vitto e alloggio»)
+// con gli accenti: «è» (verbo) non è «e»
+const APPESI = new Set(['e', 'ed', 'ma', 'che', 'perché', 'quindi', 'cioè', 'però', 'o', 'oppure', 'poi', 'se', 'quando', 'dove', 'mentre']);
+export function chiudiAttacco(testo) {
+  const t = String(testo).trim();
+  if (/[.,;:!?…]$/.test(t)) return null;
+  const w = t.split(/\s+/);
+  const k = w.findIndex((x, j) => j >= w.length - 3 && APPESI.has(x.toLowerCase().replace(/[^\p{L}]/gu, '')));
+  if (k < 3) return null;
+  return { fino_a: w.slice(k - 2, k).join(' '), tolto: w.slice(k).join(' ') };
 }

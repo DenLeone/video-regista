@@ -353,3 +353,31 @@ test('testo montato ↔ pezzi: la frase scritta nel testo ma mancante tra i pezz
   assert.ok(r.avvisi.some((a) => /F008: era nel testo montato/.test(a)), r.avvisi.join(' | '));
   assert.ok(r.piano.clips.some((c) => Math.abs(c.audio.start - 22.515) < 0.3), 'il pezzo di F008 c\'è');
 });
+
+test('attacco appeso: «…ad Israele e ci» col seguito tolto dalla regia si chiude su «Israele», non si rimette il seguito (Gita, 4/12)', async () => {
+  const { chiudiAttacco, risolviRegia } = await import('./regia.mjs');
+  assert.deepEqual(chiudiAttacco('vengono invitati ad Israele e ci'), { fino_a: 'ad Israele', tolto: 'e ci' });
+  assert.deepEqual(chiudiAttacco('lo uso tutti i giorni perché'), { fino_a: 'i giorni', tolto: 'perché' });
+  assert.equal(chiudiAttacco('tengono a sottolineare che non è pagato'), null, '«è» è un verbo, non un attacco');
+  assert.equal(chiudiAttacco('Siamo stati invitati, completamente,'), null, 'con la virgola il seguito torna (Denis 4/12)');
+  assert.equal(chiudiAttacco('e ci'), null, 'resterebbe troppo poco');
+
+  // parole vere di Gita: F004 «vengono invitati ad Israele e ci», F005 tolta dalla regia, F008 la ridice bene
+  const w = (x, s, e) => ({ w: x, s, e });
+  const parole = [w('vengono', 12.32, 12.7), w('invitati', 12.7, 13.68), w('ad', 13.68, 13.94), w('Israele', 13.94, 14.52), w('e', 14.52, 14.86),
+    w('ci', 14.86, 15.48), w('tengono', 15.48, 15.76), w('a', 15.76, 15.86), w('sottolineare', 15.86, 16.42), w('che', 16.42, 16.58), w('non', 16.58, 16.92),
+    w('è', 16.92, 17.1), w('pagato', 17.1, 17.32), w('non', 22.64, 22.82), w('sono', 22.82, 23.02), w('pagati', 23.02, 23.38), w('loro,', 23.38, 24.02),
+    w('ma', 24.02, 24.08), w('è', 24.08, 24.22), w('pagato', 24.22, 24.56), w('il', 24.56, 24.68), w('viaggio.', 24.68, 25.02)];
+  const an = { fps: 30, cartella: 'G', frasi: [
+    { id: 'F004', principale: 'A', inizio: 12.15, fine: 15.045, testo: 'vengono invitati ad Israele e ci' },
+    { id: 'F005', principale: 'A', inizio: 15.31, fine: 17.32, testo: 'tengono a sottolineare che non è pagato' },
+    { id: 'F008', principale: 'A', inizio: 22.515, fine: 25.235, testo: 'non sono pagati loro, ma è pagato il viaggio.' }],
+  sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 30, orient: 'v', voce: 'a.wav', parole }] };
+  const r = risolviRegia({ titolo: 'G', sequenza: [{ frase: 'F004', camera: 'A' }, { frase: 'F008', camera: 'A' }] }, an);
+  assert.ok(r.avvisi.some((a) => /F004: tolto l'attacco appeso «e ci»/.test(a)), r.avvisi.join(' | '));
+  assert.ok(!r.avvisi.some((a) => /continuata con F005/.test(a)));
+  assert.equal(r.piano.clips.length, 2, 'F005 non torna');
+  const c = r.piano.clips[0];
+  assert.ok(c.end - c.start + c.audio.start <= 14.86, `F004 finisce a ${c.audio.start + c.end - c.start}: prima di «ci»`);
+  assert.ok(c.audio.start + c.end - c.start >= 14.52 - 1 / 30, 'e dopo «Israele» (a un fotogramma: «e» comincia subito)');
+});
