@@ -67,3 +67,24 @@ export function postoFascia({ viso, w, h, f }) {
   const migliore = [sopra, ...lati, petto].filter(Boolean).sort((a, b) => b.scala - a.scala)[0];
   return migliore && migliore.scala >= 0.45 ? migliore : null;
 }
+
+// 6/12 orizzontale 16:9 (Kal Orizzontale, src/KalOrizzontale.tsx): margine del 5% (96 px), in alto la parola grande
+// (fino a y 215), in basso i sottotitoli (da y ~900). L'animazione (fascia f.w × f.h su un video largo 1920) sta ACCANTO
+// alla testa, dal lato con più spazio, tra la parola grande e i sottotitoli; mai sulla faccia. null = non ci sta almeno al 50%.
+// Senza viso trovato si suppone la testa al centro (x 38–62%, y 15–75%).
+export const ORIZZONTALE = { margine: 96, y0: 215, y1: 900, w: 1920 };
+export function postoOrizzontale({ viso, w, h, f }) {
+  const k = w / ORIZZONTALE.w, m = MARGINE * k;
+  const V = viso || { alto: 0.15 * h, basso: 0.75 * h, sx: 0.38 * w, dx: 0.62 * w };
+  const x0 = ORIZZONTALE.margine * k, x1 = w - ORIZZONTALE.margine * k, y0 = ORIZZONTALE.y0 * k, y1 = ORIZZONTALE.y1 * k;
+  const piena = f.w * k, rapporto = f.h / f.w, pari = (n) => Math.floor(n / 2) * 2; // per difetto: mai 1 px oltre i bordi
+  const lato = (rx0, rx1) => {
+    const lw = rx1 - rx0, lh = y1 - y0;
+    if (lw <= 0) return null;
+    const scala = Math.min(1, lw / piena, lh / (piena * rapporto));
+    const sw = pari(piena * scala), sh = pari(piena * rapporto * scala);
+    return { posto: 'accanto', x: Math.round(rx0 + (lw - sw) / 2), y: Math.round(y0 + (lh - sh) / 2), sw, sh, scala: +scala.toFixed(2) };
+  };
+  const migliore = [lato(x0, V.sx - m), lato(V.dx + m, x1)].filter(Boolean).sort((a, b) => b.scala - a.scala)[0];
+  return migliore && migliore.scala >= 0.5 ? migliore : null;
+}

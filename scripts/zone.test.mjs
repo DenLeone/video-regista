@@ -120,3 +120,27 @@ test('a tutto schermo: il velo sta sotto i sottotitoli, la schermata sopra', () 
   assert.doesNotMatch(alPosto, /backgroundColor/, 'la schermata non porta più il suo velo');
   assert.match(sopra, /export const VeliSchermate/);
 });
+
+test('zone orizzontale (6/12): la scena 3D sta accanto alla testa, tra la parola grande e i sottotitoli, mai sulla faccia', async () => {
+  const { postoOrizzontale } = await import('./viso-zone.mjs');
+  const { FASCIA } = await import('./bdm.mjs');
+  const f = FASCIA.orizzontale;
+  const fuoriDaFaccia = (p, v) => p.x + p.sw <= v.sx || p.x >= v.dx;
+  // testa a sinistra: la scena va a destra, intera dentro margini, sopra i sottotitoli
+  const sx = { alto: 150, basso: 800, sx: 350, dx: 800 };
+  const a = postoOrizzontale({ viso: sx, w: 1920, h: 1080, f });
+  assert.ok(a && a.x > 800 && fuoriDaFaccia(a, sx));
+  assert.ok(a.x + a.sw <= 1920 - 96 && a.y >= 215 && a.y + a.sh <= 900);
+  // testa a destra: va a sinistra
+  const dx = { alto: 150, basso: 800, sx: 1100, dx: 1550 };
+  const b = postoOrizzontale({ viso: dx, w: 1920, h: 1080, f });
+  assert.ok(b && b.x + b.sw <= 1100 && b.x >= 96);
+  // senza viso: testa supposta al centro, la scena su un lato
+  const c = postoOrizzontale({ viso: null, w: 1920, h: 1080, f });
+  assert.ok(c && (c.x + c.sw <= 0.38 * 1920 || c.x >= 0.62 * 1920));
+  // video 4K: stesse proporzioni
+  const d = postoOrizzontale({ viso: null, w: 3840, h: 2160, f });
+  assert.ok(Math.abs(d.sw - c.sw * 2) <= 4);
+  // faccia enorme al centro: nessun lato abbastanza grande → niente animazione
+  assert.equal(postoOrizzontale({ viso: { alto: 0, basso: 1080, sx: 300, dx: 1620 }, w: 1920, h: 1080, f }), null);
+});

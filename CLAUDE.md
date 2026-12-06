@@ -38,6 +38,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 ## Scene e motion
 - Scene fatte a mano: `motion/scene/*.js` (vedi `scripts/scene-mano.mjs`), motore in `motion/bdm/`.
 - **Tutte le motion graphic in 3D con three.js (Denis 6/12, «three.js tutta la vita»)**: per ogni stile con «Motion graphic: sì».
-  Nel verticale Ultron manda titoli, numeri e idee a Black Den Motion (`momentiInSpazi`); i modelli 2D di `motion/` restano solo
+  Nel verticale e nell'orizzontale Ultron manda titoli, numeri e idee a Black Den Motion (`momentiInSpazi`); i modelli 2D di `motion/` restano solo
   come riserva se una scena 3D non riesce. `giudica` (scripts/bdm.mjs) rifiuta le scene senza `M3`. Telefono: `M3.telefono`.
+  Orizzontale 16:9 (6/12): riquadro 900×900 accanto alla testa, tra la parola grande e i sottotitoli (`postoOrizzontale`).
 - Skill: `.claude/skills/blackden-motion` (regia ed esempi), `remotion-regole`, `anti-slop-writing` (testi).

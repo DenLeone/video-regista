@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { renderMotion } from './motion.mjs';
 import { creaIdea, gemini } from './motion-ai.mjs';
 import { creaScena, renderScena, prova, FASCIA } from './bdm.mjs';
-import { tracciaViso, visoNelTempo, postoFascia } from './viso-zone.mjs';
+import { tracciaViso, visoNelTempo, postoFascia, postoOrizzontale, ORIZZONTALE } from './viso-zone.mjs';
 import { pathToFileURL } from 'node:url';
 
 const log = (...a) => console.log('ultron:', ...a);
@@ -141,11 +141,15 @@ function loghiDelVideo() {
 }
 
 // fotogrammi del video montato nella fascia, ai tempi della prova: Claude giudica l'animazione sopra il video vero
-function sfondiFascia(video, m, dir, i, w) {
+function sfondiFascia(video, m, dir, i, w, formato = 'verticale') {
   const f = FASCIA.verticale, y = Math.round((f.y * w) / f.w), hh = Math.round((w * f.h) / f.w);
+  // orizzontale: il riquadro va accanto alla testa; per la revisione basta il lato destro del video, alla sua misura
+  const k = w / ORIZZONTALE.w, lato = Math.round(FASCIA.orizzontale.w * k), ritaglio = formato === 'orizzontale'
+    ? `crop=${lato}:${lato}:${w - lato - Math.round(ORIZZONTALE.margine * k)}:${Math.round(ORIZZONTALE.y0 * k)},scale=${FASCIA.orizzontale.w}:${FASCIA.orizzontale.h}`
+    : `crop=${w}:${hh}:0:${y},scale=${f.w}:${f.h}`;
   return [0.12, 0.28, 0.45, 0.62, 0.8, 0.94].map((k, j) => {
     const out = path.join(dir, `sf${i}-${j}.jpg`);
-    const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(+(m.at + m.dur * k).toFixed(2)), '-i', video, '-frames:v', '1', '-vf', `crop=${w}:${hh}:0:${y},scale=${f.w}:${f.h}`, out]);
+    const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(+(m.at + m.dur * k).toFixed(2)), '-i', video, '-frames:v', '1', '-vf', ritaglio, out]);
     return r.status === 0 ? out : null;
   });
 }
@@ -176,10 +180,10 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
       }
       if (!m.prompt) throw new Error('senza descrizione');
       // 1) Black Den Motion: preset provati, 3D vero, effetti sonori, prova in Chrome e revisione di Claude
-      if (formato === 'verticale' && process.env.ULTRON_BDM !== '0') {
+      if (process.env.ULTRON_BDM !== '0') {
         try {
           const media = loghiDelVideo();
-          const scena = await creaScena({ prompt: m.prompt, dur: m.dur, formato, media, sfondi: sfondiFascia(video, m, dir, i, w), gemini: scrittore });
+          const scena = await creaScena({ prompt: m.prompt, dur: m.dur, formato, media, sfondi: sfondiFascia(video, m, dir, i, w, formato), gemini: scrittore });
           const r = await renderScena({ ...scena, media, uscita: clip });
           fatti.push({ tipo: m.modello ? `${m.modello} 3D` : 'animazione', at: m.at, dur: m.dur, clip, fascia: scena.opz, wav: r.wav, motore: 'bdm' });
           continue;
@@ -206,11 +210,12 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
   }
   if (!fatti.length) return null;
   // zone.json (tassative): le fasce stanno tra il bordo alto della zona sicura e la testa di Denis, mai sopra la faccia
-  if (formato === 'verticale' && fatti.some((m) => m.fascia)) {
+  if (fatti.some((m) => m.fascia)) {
     const punti = tracciaViso(video, dir);
-    log(punti ? `viso trovato: le animazioni stanno sopra la testa` : 'viso non trovato: suppongo la testa a 560 px');
+    log(punti ? `viso trovato: le animazioni stanno ${formato === 'orizzontale' ? 'accanto alla' : 'sopra la'} testa` : `viso non trovato: suppongo la testa ${formato === 'orizzontale' ? 'al centro' : 'a 560 px'}`);
+    const posto = formato === 'orizzontale' ? postoOrizzontale : postoFascia;
     for (const m of fatti.filter((x) => x.fascia)) {
-      m.posto = postoFascia({ viso: punti ? visoNelTempo(punti, m.at, m.dur, w, h) : null, w, h, f: m.fascia });
+      m.posto = posto({ viso: punti ? visoNelTempo(punti, m.at, m.dur, w, h) : null, w, h, f: m.fascia });
       if (!m.posto) { log(`animazione a ${m.at} s tolta: né sopra, né accanto alla testa, né sul petto c'è spazio senza coprire la faccia`); m.via = true; continue; }
       log(`animazione a ${m.at} s ${{ sopra: 'sopra la testa', accanto: 'accanto alla testa', petto: 'sul petto' }[m.posto.posto]}, al ${Math.round(m.posto.scala * 100)}%`);
     }
@@ -243,8 +248,8 @@ export async function ultron({ video, uscita, brief = '', spazi = null, scrittor
     const momenti = pulisciMomenti(JSON.parse(testo.replace(/^```(?:json)?|```$/g, '')).momenti, durata, libero);
     log(`${momenti.length} momenti (${momenti.map((m) => m.tipo).join(', ')})`);
     if (!momenti.length) return null;
-    // verticale: tutto in 3D (Black Den Motion sopra la testa); ULTRON_BDM=0 torna ai modelli 2D
-    if (formato === 'verticale' && process.env.ULTRON_BDM !== '0') return await riempiSpazi({ video, uscita, spazi: momentiInSpazi(momenti), dir, durata, w, h, formato, t0, scrittore, massimo: 5 });
+    // tutto in 3D (Black Den Motion sopra la testa nel verticale, accanto nell'orizzontale); ULTRON_BDM=0 torna ai modelli 2D
+    if (process.env.ULTRON_BDM !== '0') return await riempiSpazi({ video, uscita, spazi: momentiInSpazi(momenti), dir, durata, w, h, formato, t0, scrittore, massimo: 5 });
     const fatti = [];
     for (const [i, m] of momenti.entries()) {
       const clip = path.join(dir, `m${i}.mov`);

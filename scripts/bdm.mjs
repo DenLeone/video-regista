@@ -22,7 +22,8 @@ const aspetta = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // fascia sopra la testa: verticale 1080×700 (da y 240 sul video 1080×1920, poi Ultron la adatta sopra la testa), orizzontale 1920×470 (y 40–510)
 // verticale: y 240 = bordo alto della zona sicura (zone.json, Denis 19/11); Ultron poi la rimpicciolisce sopra la testa
-export const FASCIA = { verticale: { w: 1080, h: 700, y: 240 }, orizzontale: { w: 1920, h: 470, y: 40 } };
+// orizzontale (6/12): un riquadro 900×900 accanto alla testa (scripts/viso-zone.mjs, postoOrizzontale), non una fascia in alto
+export const FASCIA = { verticale: { w: 1080, h: 700, y: 240 }, orizzontale: { w: 900, h: 900, y: 215 } };
 
 /* ---------- la guida per Claude ---------- */
 // 19/11: la skill Black Den Motion sta nel repo (.claude/skills/blackden-motion): le sue regole di regia entrano nella
@@ -30,9 +31,9 @@ export const FASCIA = { verticale: { w: 1080, h: 700, y: 240 }, orizzontale: { w
 const SKILL = path.join(QUI, '..', '.claude', 'skills', 'blackden-motion');
 const REGIA = (() => { try { return fs.readFileSync(path.join(SKILL, 'references', 'regia.md'), 'utf8').slice(0, 4000); } catch { return ''; } })();
 const ESEMPI_CLAUDE = `\n\nYou may Read (only to learn, never to copy whole): .claude/skills/blackden-motion/SKILL.md, its references/ and esempi/, and the best hand-made scenes in this repo: motion/scene/skill-vinile.js (3D vinyl, one camera curve, transformations) and motion/scene/prodotto-3d.js (product card). In those files DATI, M3.R and THREE are available; here use only the API above.`;
-export const GUIDA = ({ w, h, dur, media = [] }) => `You are a senior motion designer. You write ONE short animation for a viral vertical video (TikTok/Reels)
+export const GUIDA = ({ w, h, dur, media = [], formato = 'verticale' }) => `You are a senior motion designer. You write ONE short animation for a viral ${formato === 'orizzontale' ? 'horizontal 16:9 video (TikTok)' : 'vertical video (TikTok/Reels)'}
 of an Italian tech creator, using the Black Den Motion engine (already loaded: globals M, P, add, M3).
-The animation plays on a TRANSPARENT band ${w}×${h} px placed above the creator's head: everything you draw must stay inside
+The animation plays on a TRANSPARENT band ${w}×${h} px placed ${formato === 'orizzontale' ? 'beside the creator\'s head' : 'above the creator\'s head'}: everything you draw must stay inside
 x 0–${w}, y 0–${h}, and the background must stay transparent (the video shows through). Duration: exactly ${dur} s.
 
 Return ONLY a JavaScript code block (\`\`\`js … \`\`\`), no HTML. The code runs inside an async module after M3.init
@@ -312,7 +313,7 @@ let claudeGiu = false;
 // crea la scena: scrive (Claude, poi Gemini se Claude non c'è), prova e corregge (fino a 3 volte), poi una revisione visiva
 export async function creaScena({ prompt, dur, formato = 'verticale', media = [], sfondi = null, gemini = null }) {
   const opz = { ...FASCIA[formato], dur };
-  const sistema = GUIDA({ ...opz, media: media.map((m) => m.nome) });
+  const sistema = GUIDA({ ...opz, formato, media: media.map((m) => m.nome) });
   const conClaude = () => !claudeGiu && claudePronto();
   const scrivi = async (testo) => {
     if (conClaude()) { try { return { testo: claude(`${sistema}${ESEMPI_CLAUDE}\n\n---\n\n${testo}`, { strumenti: 'Read', cwd: path.join(QUI, '..') }), chi: 'claude' }; } catch (e) { claudeGiu = true; log(`${e.message}: da qui in avanti Gemini`); } }
