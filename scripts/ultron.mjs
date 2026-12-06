@@ -108,12 +108,27 @@ export function filtroSuoni(suoni, primoIngresso, volume = 0.32) {
 // ✨ Ultron 2 (18/11): con le schermate sopra la testa la regia mette già le motion graphic nel render e lascia
 // degli spazi «animazione» ({at, dur, prompt, testo}): qui Claude scrive l'animazione e la si sovrappone lì.
 // Se non riesce, al suo posto va la scritta di riserva (modello «titolo»): lo spazio non resta mai vuoto.
-export function spaziValidi(spazi, durata) {
+export function spaziValidi(spazi, durata, massimo = 3) {
   return (spazi || []).filter((x) => x && Number.isFinite(+x.at) && +x.at >= 0 && +x.at < durata - 1 && (x.prompt || x.testo || x.scena))
     .map((x) => ({ at: +(+x.at).toFixed(2), dur: +Math.min(x.scena ? 8 : 4.5, Math.max(1.5, +x.dur || 3.5), durata - 0.2 - x.at).toFixed(2), prompt: String(x.prompt || '').slice(0, 600), testo: String(x.testo || '').slice(0, 40),
-      ...(x.scena ? { scena: String(x.scena), dati: x.dati || {} } : {}) }))
-    // le scene fatte a mano (anche le 10 voci di una classifica) restano tutte; le altre animazioni al massimo 3
-    .filter((x, i, a) => x.scena || a.slice(0, i).filter((y) => !y.scena).length < 3);
+      ...(x.scena ? { scena: String(x.scena), dati: x.dati || {} } : {}),
+      ...(x.modello ? { modello: x.modello, sotto: String(x.sotto || '').slice(0, 36) } : {}) }))
+    // le scene fatte a mano (anche le 10 voci di una classifica) restano tutte; le altre animazioni al massimo 3 (5 dai momenti di Ultron)
+    .filter((x, i, a) => x.scena || a.slice(0, i).filter((y) => !y.scena).length < massimo);
+}
+
+// 6/12 (Denis: «qualsiasi stile chieda motion graphics deve usare three»): nel verticale i momenti scelti sul parlato
+// (titolo, numero, idea) diventano scene 3D di Black Den Motion; se una non riesce, al suo posto il modello 2D di prima
+export function momentiInSpazi(momenti) {
+  const cita = (t) => `«${String(t).replace(/[«»]/g, '')}»`;
+  return momenti.map((m) => {
+    if (m.tipo === 'idea') return { at: m.at, dur: m.dur, prompt: m.prompt };
+    const sotto = m.sotto ? `, e sotto più piccolo ${cita(m.sotto)}` : '';
+    const prompt = m.tipo === 'numero'
+      ? `Dato in 3D: il numero ${cita(m.testo)} sale con un contatore (testo HTML esatto, non cambiarlo)${sotto}. Dietro, un oggetto 3D che fa sentire il dato (barre o grafico che crescono, un simbolo con spessore), entra veloce e resta vivo.`
+      : `Titolo in 3D: il testo esatto ${cita(m.testo)} in HTML grande e nitido${sotto}. Dietro, un elemento 3D che lo accompagna (una scheda, una forma o un simbolo con spessore che entra, gira verso di noi e resta vivo), niente testo nel 3D.`;
+    return { at: m.at, dur: m.dur, prompt, testo: m.testo, sotto: m.sotto || '', modello: m.tipo };
+  });
 }
 // i loghi veri e le foto del video (public/media/img_*): la scena usa quelli, mai loghi disegnati a memoria
 function loghiDelVideo() {
@@ -135,9 +150,9 @@ function sfondiFascia(video, m, dir, i, w) {
   });
 }
 
-async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore = gemini }) {
+async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore = gemini, massimo = 3 }) {
   let fatti = [];
-  for (const [i, m] of spaziValidi(spazi, durata).entries()) {
+  for (const [i, m] of spaziValidi(spazi, durata, massimo).entries()) {
     const clip = path.join(dir, `a${i}.mov`);
     try {
       // 0) scena fatta a mano (motion/scene, «Animazione: <nome>» nel brief): si prova e si renderizza così com'è
@@ -166,11 +181,16 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
           const media = loghiDelVideo();
           const scena = await creaScena({ prompt: m.prompt, dur: m.dur, formato, media, sfondi: sfondiFascia(video, m, dir, i, w), gemini: scrittore });
           const r = await renderScena({ ...scena, media, uscita: clip });
-          fatti.push({ tipo: 'animazione', at: m.at, dur: m.dur, clip, fascia: scena.opz, wav: r.wav, motore: 'bdm' });
+          fatti.push({ tipo: m.modello ? `${m.modello} 3D` : 'animazione', at: m.at, dur: m.dur, clip, fascia: scena.opz, wav: r.wav, motore: 'bdm' });
           continue;
         } catch (e) { log(`animazione ${i + 1}: Black Den Motion non riuscito (${e.message.slice(0, 100)}), provo il motore di prima`); }
       }
-      // 2) il motore di prima (HTML scritto da zero)
+      // 2) il motore di prima: per titoli e numeri il loro modello, per il resto l'HTML scritto da zero
+      if (m.modello) {
+        await renderMotion({ modello: m.modello, testi: { testo: m.testo, sotto: m.sotto }, formato, uscita: clip, alfa: true });
+        fatti.push({ tipo: m.modello, at: m.at, dur: Math.min(m.dur, DURATE[m.modello]), clip });
+        continue;
+      }
       const idea = await creaIdea({ prompt: `${m.prompt} (durata ${m.dur} secondi, nella fascia alta sopra la testa)`, formato, trasparente: true, tentativi: 3, revisione: false, ai: 'claude' });
       await renderMotion({ modello: 'idea', formato, uscita: clip, html: idea.html, alfa: true });
       fatti.push({ tipo: 'animazione', at: m.at, dur: m.dur, clip });
@@ -178,8 +198,9 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
       log(`animazione ${i + 1} non riuscita (${e.message.slice(0, 100)}): metto la scritta di riserva`);
       if (!m.testo) continue;
       try {
-        await renderMotion({ modello: 'titolo', testi: { testo: m.testo }, formato, uscita: clip, alfa: true });
-        fatti.push({ tipo: 'titolo', at: m.at, dur: Math.min(m.dur, DURATE.titolo), clip });
+        const riserva = m.modello || 'titolo';
+        await renderMotion({ modello: riserva, testi: { testo: m.testo, sotto: m.sotto }, formato, uscita: clip, alfa: true });
+        fatti.push({ tipo: riserva, at: m.at, dur: Math.min(m.dur, DURATE[riserva]), clip });
       } catch (e2) { log(`anche la riserva è saltata: ${e2.message.slice(0, 100)}`); }
     }
   }
@@ -222,6 +243,8 @@ export async function ultron({ video, uscita, brief = '', spazi = null, scrittor
     const momenti = pulisciMomenti(JSON.parse(testo.replace(/^```(?:json)?|```$/g, '')).momenti, durata, libero);
     log(`${momenti.length} momenti (${momenti.map((m) => m.tipo).join(', ')})`);
     if (!momenti.length) return null;
+    // verticale: tutto in 3D (Black Den Motion sopra la testa); ULTRON_BDM=0 torna ai modelli 2D
+    if (formato === 'verticale' && process.env.ULTRON_BDM !== '0') return await riempiSpazi({ video, uscita, spazi: momentiInSpazi(momenti), dir, durata, w, h, formato, t0, scrittore, massimo: 5 });
     const fatti = [];
     for (const [i, m] of momenti.entries()) {
       const clip = path.join(dir, `m${i}.mov`);

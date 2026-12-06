@@ -58,9 +58,15 @@ Return ONLY a JavaScript code block (\`\`\`js … \`\`\`), no HTML. The code run
 - M3.D = camera distance where 1 unit = 1 px at z = 0. Band centre = (0,0); y up is positive (top of band = +${Math.round(h / 2)}).
 - M3.card({src, ui:'grafico'|'chat'|'lista', w, h, r, spessore, x, y, z, rx, ry, rz, s, trasparente}) → rounded card with thickness
   (screenshot/logo with src; trasparente:true for a PNG logo without a slab). Keep cards ≤ ${Math.round(w * 0.8)} wide, ≤ ${Math.round(h * 0.75)} tall at z = 0.
+- M3.telefono({t, hold, src, x, y, w}) → real 3D phone (metal body, glass, screenshot in src): same options and timing as P.phone, always prefer it
+  to P.phone; x, y = top-left in px of the band, phone height = w × 2.05, so w ≤ ${Math.round(h * 0.75 / 2.05)}.
 - M3.anim(obj, [{t, x, y, z, rx, ry, rz, s, o, ease}]) (degrees), M3.riflesso(card, t, dur) (light sweep + shimmer sound),
   M3.oscilla(obj, {ampiezza, velocita, fase}), M3.camera([{pos:[x,y,z], guarda:[x,y,z]}, …], {da, a, ease}) one continuous curve.
-- Use 3D when it makes the idea more striking (a logo or screenshot flying in, turning, stacking); text stays in HTML on top.
+- 3D IS MANDATORY (Denis, 6/12: every motion graphic is made with three.js): the visual must be at least one real 3D object
+  (M3.card, M3.telefono, or your own mesh) that moves in depth; text stays crisp in HTML on top. A scene without M3 is rejected.
+- Your own 3D objects: M3.THREE is three.js and M3.R.scene the scene (e.g. new M3.THREE.ExtrudeGeometry for a symbol with
+  thickness and bevel, TubeGeometry for a glowing graph line, BoxGeometry bars); metal: MeshStandardMaterial({metalness: 1,
+  roughness: 0.25}) plus emissive so it reads on video. Animate them with M3.anim or a { fn: t => … } track (deterministic).
 
 ## Files you may use (in assets/): ${media.length ? media.map((m) => `assets/${m}`).join(', ') : 'none'}
 Use real logos/screenshots from this list when the idea mentions them. Never draw brand logos from memory.
@@ -222,8 +228,10 @@ const copertura = (png, dir, i) => {
   return Number((/YAVG=([\d.]+)/.exec(r.stdout || '') || [])[1] || 0) / 255;
 };
 // regole misurate: errori, fascia vuota o piena, niente che si muove, testi fuori dalla fascia o uno sopra l'altro
-export function giudica({ errori, coperture, uguali, rettangoli, w, h }) {
+export function giudica({ errori, coperture, uguali, rettangoli, w, h, tre = true }) {
   if (errori.length) return `errore JavaScript: ${errori[0].slice(0, 300)}`;
+  // 6/12 (Denis, dopo la prova A/B: «three.js tutta la vita»): ogni motion graphic ha almeno un oggetto 3D
+  if (!tre) return 'no 3D: the scene uses no M3 object. Build the visual in real 3D (M3.card, M3.telefono or your own three.js mesh), text in HTML on top';
   if (coperture.every((c) => c < 0.004)) return 'non si vede niente: la fascia è vuota in tutti i fotogrammi';
   if (coperture.some((c) => c > 0.85)) return 'un fotogramma copre quasi tutta la fascia con un colore pieno: lascia trasparente lo sfondo';
   if (uguali) return 'i fotogrammi sono tutti uguali: l\'animazione non si muove';
@@ -257,7 +265,7 @@ export async function prova(codice, opz, media) {
       rettangoli.push(await s.testi(t).catch(() => []));
     }
     const uguali = png.every((p) => p.equals(png[0]));
-    const errore = giudica({ errori: s.errori, coperture, uguali, rettangoli, w: opz.w, h: opz.h });
+    const errore = giudica({ errori: s.errori, coperture, uguali, rettangoli, w: opz.w, h: opz.h, tre: usa3D(codice) });
     return { errore, fotogrammi: png, dir };
   } finally { await s.chiudi(); }
 }

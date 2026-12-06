@@ -214,6 +214,74 @@ M3.riflesso = (card, t, dur = 0.7) => {
   if (M.sfx) M.sfx(t, 'shimmer', { gain: 0.5 });
 };
 
+// Interfaccia finta per lo schermo del telefono (quando non c'è uno screenshot): come quella di P.phone
+const uiTelefono = (w, h) => {
+  const c = document.createElement('canvas'), k = 3; c.width = w * k; c.height = h * k;
+  const x = c.getContext('2d'); x.scale(k, k);
+  const g0 = x.createLinearGradient(0, 0, w * 0.35, h); g0.addColorStop(0, '#1b1b1b'); g0.addColorStop(1, '#0d0d0d');
+  x.fillStyle = g0; x.fillRect(0, 0, w, h);
+  const box = (bx, by, bw, bh, r, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(bx, by, bw, bh, r); x.fill(); };
+  box(34, 110, (w - 68) * 0.6, 44, 12, '#2a2a2a');
+  const g = x.createLinearGradient(34, 182, w - 34, 482); g.addColorStop(0, B().accent || '#FF6A13'); g.addColorStop(1, B().accent2 || '#FFD39A');
+  box(34, 182, w - 68, 300, 28, g);
+  for (let i = 0; i < 3; i++) { const yy = 510 + i * 106; box(34, yy, 84, 84, 22, '#2a2a2a'); box(152, yy + 29, w - 186, 26, 13, '#262626'); }
+  return c.toDataURL('image/png');
+};
+
+// M3.telefono({ t, hold, src, x, y, w, out, sfx }) — il telefono 3D vero (Denis, prova A/B del 6/12: «three.js tutta la vita»).
+// Stessi parametri e stessi tempi di P.phone: x, y = angolo in alto a sinistra in px del video (x null = centrato), w = larghezza.
+// Scocca in metallo con spessore e bordi smussati, vetro nero, isola, schermo che si illumina da solo (screenshot in src,
+// altrimenti un'interfaccia finta), ombra morbida sul fondo. Restituisce il gruppo (per M3.oscilla, M3.riflesso, M3.anim in più).
+// Le schermate devono avere i colori veri: per questo il tone mapping «cinema» (ACES, desatura l'arancio) si spegne per tutta la scena.
+M3.telefono = (o = {}) => {
+  const { t = 0, hold = 3, src = null, x = null, y = 520, w = 500, out = true } = o;
+  const T = THREE, { width: VW, height: VH } = M.META;
+  const h = Math.round(w * 2.05), r = w * 0.155, sp = Math.round(w * 0.074), bordo = Math.round(w * 0.026);
+  R.renderer.toneMapping = T.NoToneMapping;
+  // riflessi per il metallo: pannelli luminosi di uno «studio» trasformati in mappa d'ambiente (una volta per scena)
+  if (!R.scene.environment) {
+    const studio = new T.Scene();
+    const pannello = (pw, ph, pos, rot, col) => { const m = new T.Mesh(new T.PlaneGeometry(pw, ph), new T.MeshBasicMaterial({ color: col, side: T.DoubleSide }));
+      m.position.set(...pos); m.rotation.set(...rot); studio.add(m); };
+    pannello(6, 2, [-4, 3, 2], [0, Math.PI / 3, 0], '#ffffff');
+    pannello(3, 3, [0, 0, 6], [0, Math.PI, 0], '#555555');
+    pannello(2, 6, [5, 0, -1], [0, -Math.PI / 2.4, 0], '#ffd8b8');
+    pannello(8, 1, [0, -4, 3], [Math.PI / 2, 0, 0], '#333333');
+    R.scene.environment = new T.PMREMGenerator(R.renderer).fromScene(studio, 0.02).texture;
+  }
+  const sw = w - 2 * bordo, sh = h - 2 * bordo;
+  const tel = M3.card({ src: src || uiTelefono(sw, sh), adatta: !!src, w: sw, h: sh, r: r - bordo * 0.6, spessore: 0 });
+  // lo schermo si illumina da solo, come un display vero: i colori restano quelli dello screenshot
+  const vetro = tel.userData.fronte.material;
+  Object.assign(vetro, { color: new T.Color('#000'), emissive: new T.Color('#fff'), emissiveMap: vetro.map, emissiveIntensity: 1, roughness: 0.12, metalness: 0, envMapIntensity: 0.6 });
+  tel.userData.fronte.castShadow = false;
+  const metallo = new T.MeshStandardMaterial({ color: '#9a9aa2', metalness: 1, roughness: 0.22, envMapIntensity: 1.6, transparent: true });
+  const smusso = Math.max(2, Math.round(w * 0.009));
+  const scocca = new T.Mesh(new T.ExtrudeGeometry(forma(w - 2 * smusso, h - 2 * smusso, r - smusso), { depth: sp - 2 * smusso, bevelEnabled: true,
+    bevelThickness: smusso, bevelSize: smusso, bevelSegments: 6, curveSegments: 32 }), metallo);
+  scocca.position.z = -sp + smusso - 0.3; scocca.castShadow = true; tel.add(scocca);
+  const nero = new T.Mesh(new T.ShapeGeometry(forma(w - bordo * 0.55, h - bordo * 0.55, r - bordo * 0.3), 32), new T.MeshStandardMaterial({ color: '#050505', roughness: 0.2, transparent: true }));
+  nero.position.z = 0.2; tel.add(nero);
+  const isola = new T.Mesh(new T.ShapeGeometry(forma(w * 0.26, w * 0.076, w * 0.038), 16), new T.MeshBasicMaterial({ color: '#000', transparent: true }));
+  isola.position.set(0, sh / 2 - w * 0.044 - w * 0.038, 1.0); tel.add(isola);
+  tel.userData.materiali.push(metallo, nero.material, isola.material);
+  // ombra morbida sul fondo (solo con lo sfondo pieno: sopra un video trasparente sarebbe una macchia)
+  if (R.scene.background) {
+    const muro = new T.Mesh(new T.PlaneGeometry(VW * 4, VH * 3), new T.ShadowMaterial({ opacity: 0.45 }));
+    muro.position.z = -w * 0.9; muro.receiveShadow = true; R.scene.add(muro);
+  }
+  // stessi keyframe di P.phone (in 3D la y va verso l'alto: entra dal basso, esce in alto)
+  const X = (x == null ? 0 : x + w / 2 - VW / 2), Y = VH / 2 - (y + h / 2), end = t + hold;
+  const keys = [{ t, o: 0, y: Y - 380, rx: 28, ry: 24, s: 0.9 }, { t: t + 1.0, o: 1, y: Y, rx: 10, ry: 12, s: 1, ease: 'expoOut' },
+    { t: end, o: 1, y: Y, s: 1, rx: 6, ry: -10, ease: 'inOut' }];
+  if (out) keys.push({ t: end + 0.5, o: 0, y: Y + 260, rx: -12, ry: -16, s: 0.95, ease: 'in' });
+  tel.position.x = X;
+  M3.anim(tel, keys);
+  M3.riflesso(tel, t + 1.1, 0.8);
+  if (M.sfx && M.AUDIO.auto && o.sfx !== false) { M.sfx(t, 'whoosh', { dur: 1.0, gain: 0.8 }); if (out) M.sfx(end, 'whoosh', { dur: 0.6, gain: 0.5, seed: 5 }); }
+  return tel;
+};
+
 // M3.camera([{ pos: [x,y,z], guarda: [x,y,z] }, …], { da, a, ease, fuoco })
 // UNA curva continua che passa da tutti i punti (Catmull-Rom), percorsa a velocità uniforme con un solo easing:
 // niente cambi di direzione bruschi, niente "zoom avanti e poi indietro". La messa a fuoco segue il punto guardato.

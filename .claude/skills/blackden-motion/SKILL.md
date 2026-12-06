@@ -145,13 +145,16 @@ Le tracce sullo stesso elemento si uniscono: se due tracce animano la stessa pro
 | `P.logoReveal({t, src, text, y, size, lines, out})` | Reveal del logo (immagine) o del nome, con riflesso e linee |
 | `P.lowerThird({title, sub, t, hold, x, y})` | Lower third con barra, titolo e sottotitolo scritto a macchina |
 | `P.cta({t, hold, text, done, handle, y})` | Pulsante "Segui" con tap e stato "Seguito" |
-| `P.phone({t, hold, src, x, y, w})` | Telefono in 2.5D con screenshot (`src`) o interfaccia di esempio |
+| `P.phone({t, hold, src, x, y, w})` | Telefono in 2.5D con screenshot (`src`) o interfaccia di esempio. Nelle scene 3D usa `M3.telefono` (stesse opzioni) |
 | `P.captions({style, y, size, emphasis, keep, offset})` | Sottotitoli animati dalla voce (vedi sotto) |
 
 Classi CSS pronte: `.row` (riga centrata), `.h1`, `.h2`, `.h3`, `.sub`, `.txt`, `.accent`, `.abs`.
 I colori arrivano da `brand.js` come variabili CSS: `--bg`, `--fg`, `--accent`, `--accent2`, `--panel`, `--font`.
 
 ## Modalità 3D (v1.2)
+
+**Regola di Denis (6/12, dopo due prove A/B): ogni motion graphic si fa in 3D con three.js** (`scena-3d.html`). I testi restano in HTML
+nitido sopra. Il 2D solo per i sottotitoli dalla voce. Nel Regista una scena senza oggetti `M3` viene rifiutata dalle prove.
 
 Da usare quando serve profondità vera: schermate o loghi che volano nello spazio, una scheda che si gira e riempie lo
 schermo, un prodotto presentato come in uno spot. Il 3D è disegnato con three.js (in locale, in `vendor/`) sotto i testi
@@ -162,6 +165,7 @@ HTML, che restano nitidi e usano tutti i preset di sopra. Si apre con `scena-3d.
 | `M3.init({fov, bg, nebbia, luce, ambiente, fuoco, bagliore, pavimento, esposizione})` | Scena, UNA luce principale con ombre morbide, profondità di campo (`fuoco: {apertura, sfocaturaMax}` o `false`), bagliore leggero (`bagliore: false` per spegnerlo). `bg: null` = sfondo trasparente (`--alpha`, meglio senza fuoco e bagliore) |
 | `M3.D` | Distanza a cui 1 unità = 1 px: una scheda larga 600 a z = 0 occupa 600 px con la camera a `[0, 0, M3.D]` |
 | `M3.card({src, ui, w, h, r, spessore, x, y, z, rx, ry, rz, s, trasparente})` | Scheda arrotondata con spessore: screenshot (`src`), logo PNG (`trasparente: true`) o interfaccia di esempio (`ui: 'grafico'|'chat'|'lista'`) |
+| `M3.telefono({t, hold, src, x, y, w, out})` | Telefono 3D vero (Denis 6/12, prova A/B: vince sul 2.5D): scocca in metallo con spessore, vetro, isola, schermo con i colori veri dello screenshot (`src`, altrimenti interfaccia di esempio), ombra sul fondo. Stesse opzioni e tempi di `P.phone`; restituisce il gruppo. Spegne il tone mapping «cinema» della scena |
 | `M3.anim(obj, [{t, x, y, z, rx, ry, rz, s, o, ease}])` | Keyframe 3D (gradi per le rotazioni), stessi easing di `motion.js` |
 | `M3.camera([{pos:[x,y,z], guarda:[x,y,z]}, …], {da, a, ease})` | UNA curva continua che passa da tutti i punti: niente scatti, niente marcia indietro. Il fuoco segue il punto guardato |
 | `M3.riflesso(scheda, t, dur)` | Una banda di luce attraversa la scheda (con il suono shimmer) |

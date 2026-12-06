@@ -22,11 +22,13 @@ test('bdm: pagina trasparente, 3D solo se la scena usa M3 (con importmap e M3.bo
   const p3 = pagina(c3, { w: 1080, h: 700, dur: 3, tre: true });
   assert.match(p3, /importmap/); assert.match(p3, /M3\.init\(\{[^}]*bg: null/); assert.match(p3, /M3\.boot\(\)/);
   assert.match(GUIDA({ w: 1080, h: 700, dur: 3, media: ['logo.png'] }), /assets\/logo\.png/);
+  assert.match(GUIDA({ w: 1080, h: 700, dur: 3 }), /3D IS MANDATORY/);
 });
 
 test('bdm: le prove bocciano errori, fascia vuota o piena, scena ferma, testi fuori o sovrapposti', () => {
   const base = { errori: [], coperture: [0.1, 0.2, 0.2, 0.2, 0.2, 0.1], uguali: false, rettangoli: [[{ x: 100, y: 100, w: 600, h: 90, n: 5 }]], w: 1080, h: 700 };
   assert.equal(giudica(base), null);
+  assert.match(giudica({ ...base, tre: false }), /no 3D/); // 6/12: ogni motion graphic ha almeno un oggetto 3D
   assert.match(giudica({ ...base, errori: ['ReferenceError: x'] }), /errore JavaScript/);
   assert.match(giudica({ ...base, coperture: [0, 0, 0, 0, 0, 0] }), /vuota/);
   assert.match(giudica({ ...base, coperture: [0.2, 0.95, 0.2, 0.2, 0.2, 0.2] }), /colore pieno/);

@@ -70,3 +70,20 @@ test('spazi: le scene fatte a mano restano tutte (classifica), le altre animazio
   assert.equal(s.filter((x) => x.scena).length, 5);
   assert.equal(s.filter((x) => !x.scena).length, 3);
 });
+
+test('ultron: nel verticale titoli, numeri e idee diventano scene 3D, con il modello 2D di prima come riserva (Denis 6/12)', async () => {
+  const { momentiInSpazi, spaziValidi } = await import('./ultron.mjs');
+  const s = momentiInSpazi([
+    { tipo: 'titolo', at: 0.4, dur: 3.8, testo: 'Il trucco «segreto»', sotto: 'in 3 passi' },
+    { tipo: 'numero', at: 7, dur: 3.2, testo: '40 ore', sotto: 'di autonomia' },
+    { tipo: 'idea', at: 14, dur: 3.6, prompt: 'una batteria che si riempie' },
+  ]);
+  assert.equal(s[0].modello, 'titolo'); assert.equal(s[0].testo, 'Il trucco «segreto»');
+  assert.match(s[0].prompt, /«Il trucco segreto»/); assert.match(s[0].prompt, /3D/);
+  assert.equal(s[1].modello, 'numero'); assert.match(s[1].prompt, /«40 ore»/); assert.match(s[1].prompt, /«di autonomia»/);
+  assert.deepEqual(s[2], { at: 14, dur: 3.6, prompt: 'una batteria che si riempie' });
+  // dai momenti di Ultron passano fino a 5 animazioni; modello e sotto restano per la riserva
+  const v = spaziValidi([...s, { at: 20, dur: 3, prompt: 'a' }, { at: 25, dur: 3, prompt: 'b' }, { at: 30, dur: 3, prompt: 'c' }], 60, 5);
+  assert.equal(v.length, 5); assert.equal(v[1].sotto, 'di autonomia'); assert.equal(v[1].modello, 'numero');
+  assert.equal(spaziValidi(s, 60).length, 3);
+});
