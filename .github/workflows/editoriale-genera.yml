@@ -13,6 +13,10 @@ on:
         description: 'Tema del carosello (vuoto = dal piano su Drive: 00 · Preparazione/piano-editoriale.json)'
         required: false
         default: ''
+      prova:
+        description: 'Solo prova: cartella «Prova editoriale», niente anteprima e niente pubblicazione'
+        type: boolean
+        default: false
 
 env:
   DIR_PUBBLICARE: '03 · Da pubblicare'
@@ -43,6 +47,18 @@ jobs:
         with:
           node-version: 22
 
+      # ffmpeg per le pagine animate: dalla cache di GitHub come negli altri giri (apt solo se serve)
+      - name: Cache strumenti
+        uses: actions/cache@v5
+        with:
+          path: ~/opt/regista-strumenti
+          key: regista-strumenti-v2-${{ runner.os }}
+
+      - name: Strumenti
+        timeout-minutes: 12
+        continue-on-error: true
+        run: command -v ffmpeg > /dev/null || bash scripts/programma-video.sh
+
       # solo la libreria: Chrome c'è già sulla macchina di GitHub
       - name: Playwright
         run: npm i --no-save --no-audit --no-fund playwright-core
@@ -50,6 +66,7 @@ jobs:
       - name: Genera
         env:
           TEMA: ${{ inputs.tema }}
+          PROVA: ${{ inputs.prova }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}

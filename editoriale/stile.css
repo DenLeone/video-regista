@@ -42,16 +42,29 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 .numero { font-family: var(--f-titolo); font-weight: 900; font-size: var(--fn, 250px); line-height: .82; color: var(--ardesia); letter-spacing: -.01em; }
 .dato .titolo { --fs: 96px; }
 
-/* RITAGLIO: foto o articolo su carta, bordo chiaro, ombra morbida, ruotato di ±1,5° */
+/* RITAGLIO: foto su carta, bordo chiaro, ombra morbida, ruotato di ±1,5° */
 .ritaglio .contenuto { top: 150px; bottom: 120px; justify-content: center; gap: 30px; }
 .carta { align-self: center; background: #F4F1EA; padding: 18px 18px 22px; box-shadow: 0 34px 70px rgba(0,0,0,.6), 0 6px 14px rgba(0,0,0,.35); transform: rotate(var(--rot, -1.5deg)); margin: 10px 0 22px; flex-shrink: 0; }
 .carta img { display: block; width: 820px; height: 540px; object-fit: cover; filter: saturate(.92) contrast(1.03); }
 .carta .didascalia { font-family: var(--f-mono); font-size: 15px; color: #55534e; margin-top: 12px; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 820px; }
-.carta.articolo { width: 860px; padding: 44px 48px 48px; }
-.carta.articolo .testata { font-family: var(--f-mono); font-size: 16px; letter-spacing: .2em; color: #6b6862; border-bottom: 2px solid #141416; padding-bottom: 14px; margin-bottom: 22px; }
-.carta.articolo .titolo { color: #141416; --fs: 92px; }
-.carta.articolo .oro { color: #B9771A; }
 .ritaglio .titolo { --fs: 92px; }
+.testo b { font-weight: 700; color: var(--testo); }
+
+/* RITAGLIO SENZA FOTO: pagina di articolo piena (linea del tempo, titolo grande, due capoversi, chiusura) */
+.pieno .contenuto { top: 140px; bottom: 120px; justify-content: space-between; gap: 34px; }
+.pieno .titolo { --fs: 112px; }
+.pieno .paragrafi { display: flex; flex-direction: column; gap: 30px; }
+.pieno .testo { font-size: 36px; line-height: 1.5; max-width: 880px; }
+.pieno .chiusura { display: flex; align-items: center; gap: 22px; color: var(--oro); }
+.pieno .chiusura .riga { width: 180px; height: 3px; background: var(--oro); }
+.pieno .chiusura .freccia { font-family: var(--f-corpo); font-size: 52px; line-height: 1; }
+/* A: tutto a sinistra, capoversi uno sotto l'altro */
+.pieno-a .paragrafi .testo + .testo { padding-left: 64px; border-left: 3px solid rgba(127,166,201,.45); }
+/* B: titolo con filo oro, capoversi affiancati, chiusura a destra */
+.pieno-b .titolo { border-left: 10px solid var(--oro); padding-left: 32px; }
+.pieno-b .paragrafi { flex-direction: row; gap: 52px; }
+.pieno-b .paragrafi .testo { flex: 1; font-size: 32px; }
+.pieno-b .chiusura { align-self: flex-end; }
 
 /* VERDETTO: chiusura editoriale ad alto impatto */
 .verdetto .contenuto { top: 200px; bottom: 150px; justify-content: center; gap: 40px; }

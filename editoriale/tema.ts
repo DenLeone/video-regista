@@ -35,7 +35,7 @@ export type Layout = (typeof LAYOUT)[number];
 
 export const LIMITI = {
   slideMin: 6,
-  slideMax: 8,
+  slideMax: 9,
   paroleTesto: 40, // corpo Inter: massimo 40 parole per slide
   caratteriTitolo: 70,
   caratteriKicker: 48,

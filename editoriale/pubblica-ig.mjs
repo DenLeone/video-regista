@@ -3,7 +3,7 @@
 // Alle 13:30 (orario automatico) pubblica solo se la cartella di oggi in 03 · Da pubblicare ha stato «pronto»
 // e l'anteprima è arrivata su Telegram (Denis ha potuto premere «Salta»). «Pubblica ora» dal bot passa di qui.
 // Carosello con le Graph API: un figlio per pagina (is_carousel_item), il contenitore CAROUSEL, media_publish.
-// Le pagine JPG sono rese pubbliche su Drive solo per il tempo della pubblicazione.
+// Le pagine animate vanno come video (video/NN.mp4), le altre come JPG; tutte rese pubbliche su Drive solo per il tempo della pubblicazione.
 // Dopo: stato.json con il link, cartella in 05 · Archivio/_Editoriale, avviso su Telegram.
 
 import fs from 'node:fs';
@@ -30,30 +30,38 @@ async function risposta(r, cosa) {
 }
 
 // aspetta che Instagram abbia scaricato ed elaborato il contenitore
-async function pronto(id, { base, token, fetch, attesa, cosa }) {
+async function pronto(id, { base, token, fetch, attesa, cosa, giri = 60 }) {
   for (let i = 0; ; i++) {
     const s = await risposta(await fetch(`${base}/${id}?fields=status_code,status&access_token=${encodeURIComponent(token)}`), `stato ${cosa}`);
     if (s.status_code === 'FINISHED' || !s.status_code) return;
     if (s.status_code === 'ERROR' || s.status_code === 'EXPIRED') throw new Error(`Instagram ha rifiutato ${cosa}: ${s.status || s.status_code}`);
-    if (i >= 60) throw new Error(`Instagram non ha finito ${cosa} in tempo`);
+    if (i >= giri) throw new Error(`Instagram non ha finito ${cosa} in tempo`);
     await attesa(5000);
   }
 }
 
-// i tre passi del carosello; restituisce { id, link }
-export async function pubblicaCarosello({ base, io, token, urls, caption, fetch = globalThis.fetch, attesa = dorme }) {
+// i tre passi del carosello; restituisce { id, link, video } (video = pagine andate su come video).
+// Ogni pagina è l'URL di un'immagine o { foto, video }: il video se Instagram lo accetta, se no la foto.
+export async function pubblicaCarosello({ base, io, token, urls, caption, fetch = globalThis.fetch, attesa = dorme, log: dì = log }) {
   if (urls.length < 2 || urls.length > 10) throw new Error(`un carosello vuole da 2 a 10 immagini, sono ${urls.length}`);
+  const figlio = async (campi, i) => (await risposta(await fetch(`${base}/${io}/media`, { method: 'POST', body: new URLSearchParams({ ...campi, is_carousel_item: 'true', access_token: token }) }), `pagina ${i + 1}`)).id;
+  const pagine = urls.map((u) => (typeof u === 'string' ? { foto: u } : u));
   const figli = [];
-  for (const [i, url] of urls.entries()) {
-    const f = await risposta(await fetch(`${base}/${io}/media`, { method: 'POST', body: new URLSearchParams({ image_url: url, is_carousel_item: 'true', access_token: token }) }), `pagina ${i + 1}`);
-    figli.push(f.id);
+  for (const [i, p] of pagine.entries()) figli.push(await figlio(p.video ? { media_type: 'VIDEO', video_url: p.video } : { image_url: p.foto }, i));
+  let video = 0;
+  for (const [i, id] of figli.entries()) {
+    if (!pagine[i].video) { await pronto(id, { base, token, fetch, attesa, cosa: `la pagina ${i + 1}` }); continue; }
+    try { await pronto(id, { base, token, fetch, attesa, cosa: `il video della pagina ${i + 1}`, giri: 120 }); video++; continue; } catch (e) {
+      dì(`pagina ${i + 1}: video non accettato, va la foto (${e.message})`);
+    }
+    figli[i] = await figlio({ image_url: pagine[i].foto }, i);
+    await pronto(figli[i], { base, token, fetch, attesa, cosa: `la pagina ${i + 1}` });
   }
-  for (const [i, id] of figli.entries()) await pronto(id, { base, token, fetch, attesa, cosa: `la pagina ${i + 1}` });
   const c = await risposta(await fetch(`${base}/${io}/media`, { method: 'POST', body: new URLSearchParams({ media_type: 'CAROUSEL', children: figli.join(','), caption, access_token: token }) }), 'contenitore del carosello');
   await pronto(c.id, { base, token, fetch, attesa, cosa: 'il carosello' });
   const m = await risposta(await fetch(`${base}/${io}/media_publish`, { method: 'POST', body: new URLSearchParams({ creation_id: c.id, access_token: token }) }), 'pubblicazione');
   const info = await fetch(`${base}/${m.id}?fields=permalink&access_token=${encodeURIComponent(token)}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-  return { id: m.id, link: info.permalink || '' };
+  return { id: m.id, link: info.permalink || '', video };
 }
 
 // cosa fare con la cartella di oggi: 'pubblica' | 'aspetta' (motivo) — l'orario automatico è più prudente del tasto
@@ -100,6 +108,10 @@ async function main() {
   }
 
   const pagine = JSON.parse(rclone('lsjson', `${dir}/jpg`, '--files-only')).filter((f) => /^\d+\.jpg$/.test(f.Name)).sort((a, b) => a.Name.localeCompare(b.Name));
+  // pagine animate: video/NN.mp4 accanto a jpg/NN.jpg (la foto resta per quando Instagram rifiuta il video)
+  let video = [];
+  try { video = JSON.parse(rclone('lsjson', `${dir}/video`, '--files-only')).filter((f) => /^\d+\.mp4$/.test(f.Name)); } catch { /* nessuna */ }
+  const videoDi = (p) => video.find((v) => v.Name === p.Name.replace(/\.jpg$/, '.mp4'));
   const caption = rclone('cat', `${dir}/caption.txt`).trim();
   const ig = await import('../scripts/pubblica.mjs');
   const chiave = await ig.chiaveInstagram();
@@ -108,13 +120,14 @@ async function main() {
   const aperti = [];
   let fatto;
   try {
-    for (const p of pagine) { await ig.linkPubblico(p.ID, true); aperti.push(p.ID); }
-    fatto = await pubblicaCarosello({ base: ig.IG(), io: me.io, token: chiave.token, urls: pagine.map((p) => ig.linkDrive(p.ID)), caption });
+    for (const f of [...pagine, ...pagine.map(videoDi).filter(Boolean)]) { await ig.linkPubblico(f.ID, true); aperti.push(f.ID); }
+    const urls = pagine.map((p) => (videoDi(p) ? { foto: ig.linkDrive(p.ID), video: ig.linkDrive(videoDi(p).ID) } : ig.linkDrive(p.ID)));
+    fatto = await pubblicaCarosello({ base: ig.IG(), io: me.io, token: chiave.token, urls, caption });
   } finally {
     for (const id of aperti) await ig.linkPubblico(id, false).catch((e) => log(e.message));
   }
   const link = fatto.link || `https://www.instagram.com/${me.username || ''}`;
-  log(`pubblicato: ${pagine.length} pagine`);
+  log(`pubblicato: ${pagine.length} pagine, ${fatto.video} video`);
 
   // prima lo stato (se lo spostamento fallisce, il giro dopo non ripubblica), poi l'archivio
   stato = { ...stato, stato: 'pubblicato', pubblicato: { id: fatto.id, link, quando: new Date().toISOString() } };
