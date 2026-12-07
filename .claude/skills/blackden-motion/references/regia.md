@@ -5,7 +5,7 @@ Black Den Motion · v1.2 · skill creata da Den (Black Den)
 Queste regole contano più dei preset. Leggile prima dello storyboard e ricontrollale sui fotogrammi.
 
 ## 1. Le inquadrature si trasformano, non si dissolvono
-- Ogni inquadratura nasce da quella prima: una scheda che si gira e diventa lo sfondo, un numero che si allarga
+- Ogni inquadratura nasce da quella prima: una scheda che avanza e diventa lo sfondo, un numero che si allarga
   e diventa una barra, un logo che si rimpicciolisce e diventa il badge.
 - Dissolvenza incrociata tra due scene diverse = ultima risorsa. Prima chiediti: *quale forma di adesso diventa
   la forma di dopo?*

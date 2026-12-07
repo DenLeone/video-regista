@@ -3,8 +3,8 @@
   Black Den Motion — scena 3D di esempio (v1.2)
   Skill creata da Den (Black Den) · IG @itsblackden · TikTok @itsblackden · YouTube @itsblackden
   Schede 3D (three.js) sotto, testi HTML nitidi sopra. Una sola camera continua, una sola luce, profondità di campo.
-  Storyboard: 1) 0–2.2 la camera si apre su un campo di schede  2) 2.2–4.6 vola verso la scheda centrale, che si gira
-  verso di noi e riempie lo schermo (+300%)  3) 4.6–6.4 la stessa scheda si rimpicciolisce e sale: diventa il badge
+  Storyboard: 1) 0–2.2 la camera si apre su un campo di schede  2) 2.2–4.6 vola verso la scheda centrale, che avanza
+  verso di noi (push-in, riflesso di luce) e riempie lo schermo (+300%)  3) 4.6–6.4 la stessa scheda si rimpicciolisce e sale: diventa il badge
   del brand, il nome compare sotto  4) 6.4–8.5 chiamata all'azione «Segui».
   Le schede usano interfacce di esempio (ui: 'grafico'…): sostituiscile con i tuoi screenshot (src: 'assets/…png').
 -->
@@ -54,7 +54,7 @@
   const T = { apre: 0, vola: 2.2, gira: 2.6, numero: 3.3, rimpicciolisce: 4.6, nome: 5.2, cta: 6.6 };
 
   // Campo di schede (sostituisci ui con src: 'assets/tuo-screenshot.png')
-  const centro = M3.card({ ui: 'grafico', w: 760, h: 520, z: 0, ry: 32 });
+  const centro = M3.card({ ui: 'grafico', w: 760, h: 520, z: 0 });
   const altre = [
     M3.card({ ui: 'chat', w: 520, h: 380, x: -560, y: 520, z: -700, ry: 18, rz: -4 }),
     M3.card({ ui: 'lista', w: 520, h: 380, x: 600, y: 360, z: -1100, ry: -22, rz: 3 }),
@@ -71,9 +71,9 @@
     { pos: [0, 0, D * 0.86], guarda: [0, 0, 0] },
   ], { da: 0, a: 4.3, ease: 'out' });
 
-  // La scheda centrale si gira verso di noi, poi diventa il badge del brand (stessa scheda, nessuno stacco)
+  // La scheda centrale avanza verso di noi (push-in, niente rotazioni: Style Guide 4.4), poi diventa il badge del brand (stessa scheda, nessuno stacco)
   M3.anim(centro, [
-    { t: T.gira, ry: 32 }, { t: T.gira + 1.1, ry: 0, ease: 'out' },
+    { t: T.gira, z: centro.position.z - 400 }, { t: T.gira + 1.1, z: centro.position.z, ease: 'out' },
     { t: T.rimpicciolisce, y: 0, s: 1 }, { t: T.rimpicciolisce + 1.4, y: 360, s: 0.5, ease: 'inOut' },
   ]);
   M3.riflesso(centro, T.gira + 0.9, 0.8);

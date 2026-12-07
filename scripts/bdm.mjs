@@ -63,6 +63,9 @@ Return ONLY a JavaScript code block (\`\`\`js … \`\`\`), no HTML. The code run
   to P.phone; x, y = top-left in px of the band, phone height = w × 2.05, so w ≤ ${Math.round(h * 0.75 / 2.05)}.
 - M3.anim(obj, [{t, x, y, z, rx, ry, rz, s, o, ease}]) (degrees), M3.riflesso(card, t, dur) (light sweep + shimmer sound),
   M3.oscilla(obj, {ampiezza, velocita, fase}), M3.camera([{pos:[x,y,z], guarda:[x,y,z]}, …], {da, a, ease}) one continuous curve.
+- M3.pushIn(obj, t, {dur: 0.45, da: 500, riflesso: 0.8}) → THE entrance for every card or object: it comes from 500 px further
+  away to its place with the titles' curve (0.16,1,0.3,1), the light sweeps across the material halfway (specular reflection +
+  a very light bloom on the highlight only), then it stays alive 100% → 103%. Use it instead of hand-made rx/ry entrances.
 - 3D IS MANDATORY (Denis, 6/12: every motion graphic is made with three.js): the visual must be at least one real 3D object
   (M3.card, M3.telefono, or your own mesh) that moves in depth; text stays crisp in HTML on top. A scene without M3 is rejected.
 - Your own 3D objects: M3.THREE is three.js and M3.R.scene the scene (e.g. new M3.THREE.ExtrudeGeometry for a symbol with
@@ -76,6 +79,9 @@ Use real logos/screenshots from this list when the idea mentions them. Never dra
 - Every shot TRANSFORMS into the next (a shape becomes the next shape) — no cross-dissolves between unrelated things.
 - The subject is centred; something always moves (a slow drift is enough); motion never reverses direction.
 - Fast in (0.3–0.6 s), then hold long enough to read; exit in the last 0.35 s (the overlay fades out anyway).
+- NO gratuitous 3D rotations (Style Guide 4.4): nothing flips, spins or turns towards us to enter or to look 3D. Depth comes
+  from push-in (M3.pushIn), micro-parallax between layers (different z) and the light sweep (M3.riflesso). rx/ry only small
+  and still (a tilt ≤ 8° that never animates), or when the subject really turns (a phone showing its side).
 - Text: big, bold, max 5 words per line, max 2 lines, Italian, inside the band with 40 px margins. Only facts given in the request.
   Width budget (.row is nowrap!): .h1 (128px) fits ~${Math.floor((w - 80) / 80)} characters per line, .h2 (84px) ~${Math.floor((w - 80) / 52)}, .h3 (56px) ~${Math.floor((w - 80) / 35)}. Longer → smaller class or set style.fontSize, or split in two rows.
 - Contrast on video: white text with the accent colour on the key word; add text-shadow 0 4px 18px rgba(0,0,0,.75) to text.
@@ -91,7 +97,7 @@ export function pagina(codice, { w, h, dur, tre }) {
 import './motion3d.js';
 const { P, add } = M;
 M.META = { width: ${w}, height: ${h}, fps: 30, duration: ${dur} };
-M3.init({ fov: 35, bg: null, nebbia: false, fuoco: false, bagliore: false, esposizione: 1.25, ambiente: 0.6 });
+M3.init({ fov: 35, bg: null, nebbia: false, fuoco: false, bagliore: { forza: 0.2, raggio: 0.4, soglia: 0.85 }, esposizione: 1.25, ambiente: 0.6 });
 try {
 ${codice}
 } catch (e) { window.__errore = String(e && e.stack || e); }
@@ -198,8 +204,9 @@ export async function apriScena(dir, { w, h }) {
   const errPagina = await valuta('window.__errore || null');
   if (errPagina) errori.push(errPagina);
   await valuta('Promise.resolve(window.__ready).then(() => true)').catch((e) => errori.push(e.message));
-  const foto = async (t) => {
-    await valuta(`window.__seek(${t})`);
+  // tf = tempo delle tracce funzione (testi, sottotitoli): col motion blur resta quello del fotogramma (motion.js)
+  const foto = async (t, tf = t) => {
+    await valuta(`window.__seek(${t}, ${tf})`);
     const r = await manda('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: w, height: h, scale: 1 } });
     return Buffer.from(r.result.data, 'base64');
   };
@@ -364,18 +371,35 @@ If it is already excellent answer exactly OK. Otherwise return the full improved
 }
 
 /* ---------- render ---------- */
+// 🎞️ otturatore a 180° (7/12): ogni fotogramma è la media di `k` sotto-fotogrammi presi nella prima metà del suo intervallo,
+// come una cinepresa (camera, schede 3D e preset si muovono, i testi restano fermi al tempo del fotogramma). BDM_MBLUR = numero
+// di sotto-fotogrammi (1 = spento). La media si fa in ffmpeg sui colori premoltiplicati: niente aloni scuri sui bordi trasparenti
+export const OTTURATORE = 180;
+export const sottoFotogrammi = () => Math.max(1, Math.min(16, Math.round(Number(process.env.BDM_MBLUR ?? 4)) || 1));
+export function tempiOtturatore(f, fps, k, angolo = OTTURATORE) {
+  if (k <= 1) return [f / fps];
+  const apertura = angolo / 360 / fps;
+  return Array.from({ length: k }, (_, i) => +(f / fps + (i / k) * apertura).toFixed(6));
+}
+export const filtroMotionBlur = (k, fps) => (k <= 1 ? null
+  : `format=gbrap,premultiply=inplace=1,tmix=frames=${k},unpremultiply=inplace=1,select='eq(mod(n\\,${k})\\,${k - 1})',setpts=N/(${fps}*TB)`);
+
 // .mov con trasparenza (qtrle) + i suoni della scena in .wav (se c'è numpy); ritorna { mov, wav, durata }
-export async function renderScena({ codice, opz, media = [], uscita, fps = 30 }) {
+export async function renderScena({ codice, opz, media = [], uscita, fps = 30, k = sottoFotogrammi() }) {
   const dir = preparaCartella(codice, opz, media);
   const s = await apriScena(dir, opz);
   try {
     if (s.errori.length) throw new Error(`errore nella scena: ${s.errori[0].slice(0, 200)}`);
     const n = Math.round(opz.dur * fps);
-    const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'png', '-i', '-', '-c:v', 'qtrle', '-pix_fmt', 'argb', uscita], { stdio: ['pipe', 'ignore', 'inherit'] });
+    const blur = filtroMotionBlur(k, fps);
+    const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps * (blur ? k : 1)), '-c:v', 'png', '-i', '-',
+      ...(blur ? ['-vf', blur, '-r', String(fps)] : []), '-c:v', 'qtrle', '-pix_fmt', 'argb', uscita], { stdio: ['pipe', 'ignore', 'inherit'] });
     const fine = new Promise((ok, ko) => ff.on('close', (c) => (c === 0 ? ok() : ko(new Error('ffmpeg non ha creato la scena')))));
     for (let f = 0; f < n; f++) {
-      const png = await s.foto(f / fps);
-      if (!ff.stdin.write(png)) await new Promise((ok) => ff.stdin.once('drain', ok));
+      for (const t of tempiOtturatore(f, fps, blur ? k : 1)) {
+        const png = await s.foto(t, f / fps);
+        if (!ff.stdin.write(png)) await new Promise((ok) => ff.stdin.once('drain', ok));
+      }
     }
     ff.stdin.end(); await fine;
     const cues = (await s.valuta('window.__cues || []')) || [];
