@@ -1,7 +1,7 @@
 // 🎚️ curve di volume di musica e fondo (src/volumi.ts): alzata +6 dB nelle pause lunghe, giù 150 ms prima della voce, vuoto finale
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ALZATA, alzate, quantoAlzata, volumeAmbiente, volumeMusica, VUOTO } from '../src/volumi.ts';
+import { ALZATA, alzate, fineMusica, LIVELLO_MUSICA, quantoAlzata, TAGLIO, volumeAmbiente, volumeMusica, VUOTO } from '../src/volumi.ts';
 
 const m = { volume: 0.35, parlato: [[0, 3], [5, 8], [8.5, 12]] };
 const vicino = (a, b) => Math.abs(a - b) < 1e-9;
@@ -21,12 +21,25 @@ test('musica: +6 dB nel mezzo della pausa, già giù 150 ms prima della voce, al
   assert.ok(volumeMusica(4, { volume: 0.8, parlato: m.parlato }, 20) <= 1, 'mai oltre 1');
 });
 
-test('musica: taglio secco 1,5 s prima della fine, o 0,40 s prima della frase finale (vuoto)', () => {
-  assert.equal(volumeMusica(18.6, m, 20), 0);
-  assert.ok(volumeMusica(18.4, m, 20) > 0);
-  assert.equal(volumeMusica(8.5 - VUOTO, m, 20, 8.5), 0);
-  assert.equal(volumeMusica(15, m, 20, 8.5), 0, 'dopo il vuoto la musica non torna');
-  assert.ok(volumeMusica(8.5 - VUOTO - 0.05, m, 20, 8.5) > 0);
+test('musica: taglio secco 0,8–1,5 s prima della fine della voce, mai 3–4 s prima (Denis 7/12)', () => {
+  // la voce finisce a 12, il video a 20 (coda): conta la voce
+  assert.equal(volumeMusica(12 - TAGLIO.base, m, 20), 0);
+  assert.ok(volumeMusica(12 - TAGLIO.base - 0.05, m, 20) > 0);
+  // vuoto lontano (frase finale di 3,5 s, come Gita: 3,8 s): il taglio non va oltre 1,5 s prima della fine
+  assert.equal(fineMusica(12, 8.5), 12 - TAGLIO.max);
+  assert.ok(volumeMusica(10, m, 20, 8.5) > 0, 'a 2 s dalla fine la musica c\'è ancora');
+  assert.equal(volumeMusica(15, m, 20, 8.5), 0, 'dopo il taglio non torna');
+  // vuoto dentro la finestra: vale lui
+  assert.equal(fineMusica(12, 11.3), 11.3 - VUOTO);
+  // mai più vicino di 0,8 s alla fine
+  assert.equal(fineMusica(12, 12.5), 12 - TAGLIO.min);
+  // Gita (7/12): frase finale da 13,43 a ~17,1: si spegneva a 13,03, ora tra 15,6 e 16,3
+  const g = fineMusica(17.1, 13.433);
+  assert.ok(g >= 17.1 - 1.5 - 1e-9 && g <= 17.1 - 0.8, `Gita: ${g}`);
+});
+
+test('musica: −6 dB rispetto a prima (0,35 → 0,175)', () => {
+  assert.ok(Math.abs(20 * Math.log10(LIVELLO_MUSICA / 0.35) + 6) < 0.05);
 });
 
 test('fondo della stanza: metà sotto la voce, zero solo nei 0,40 s del vuoto, poi torna con la frase', () => {

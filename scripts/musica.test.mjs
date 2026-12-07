@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiornaCatalogo, argomentiMusica, richiestaMusica, scegliMusica } from './musica.mjs';
+import { aggiornaCatalogo, argomentiMusica, richiestaMusica, SCAVO_VOCE, scegliMusica } from './musica.mjs';
 import { curvaMusica } from './mix-finale.mjs';
 import * as volumi from '../src/volumi.ts';
 
@@ -121,11 +121,31 @@ test('fade: ingresso in 0,5 s; col parlato taglio secco prima della fine (Style 
   const conVoce = { volume: 0.35, parlato: [[0.5, 8]], sidechain: true };
   assert.ok(Math.abs(volumi.volumeMusica(0.25, conVoce, 10) - 0.35 * 0.5) < 1e-9);
   assert.equal(volumi.volumeMusica(0.5, conVoce, 10), 0.35);
-  assert.equal(volumi.volumeMusica(8.6, conVoce, 10), 0, 'taglio secco 1,5 s prima della fine');
+  assert.equal(volumi.volumeMusica(6.8, conVoce, 10), 0, 'taglio secco 1,2 s prima della fine della voce');
+  assert.ok(volumi.volumeMusica(6.7, conVoce, 10) > 0);
   const senzaVoce = { volume: 1, parlato: [] };
   assert.equal(volumi.volumeMusica(5, senzaVoce, 10), 1);
   assert.ok(Math.abs(volumi.volumeMusica(9, senzaVoce, 10) - 0.5) < 1e-9, 'a metà della sfumatura');
   assert.equal(volumi.volumeMusica(10, senzaVoce, 10), 0);
   assert.match(curvaMusica(senzaVoce, 10), /min\(1,t\/0\.5\)\*max\(0,min\(1,\(10-t\)\/2\)\)/);
-  assert.match(curvaMusica(conVoce, 10), /^lt\(t,8\.5\)\*.*min\(1,t\/0\.5\)$/);
+  assert.match(curvaMusica(conVoce, 10), /^lt\(t,6\.8\)\*.*min\(1,t\/0\.5\)$/);
+});
+
+test('scavo per la voce (7/12): −5 dB a 2200 Hz con Q 1, solo se c\'è il parlato; i bassi restano', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
+  assert.deepEqual(SCAVO_VOCE, { f: 2200, q: 1, g: -5 });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scavo-'));
+  const sorgente = path.join(dir, 'brano.wav');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `aevalsrc='0.2*sin(2*PI*200*t)+0.2*sin(2*PI*2200*t)':s=48000:d=6`, sorgente]);
+  const rapporto = (voce) => {
+    const uscita = path.join(dir, `m-${voce}.m4a`);
+    const { args } = argomentiMusica({ sorgente, uscita, durata: 6, serve: 6, voce });
+    assert.equal(args.join(' ').includes('equalizer=f=2200:t=q:w=1:g=-5'), voce);
+    assert.equal(spawnSync('ffmpeg', args).status, 0);
+    const r = spawnSync('ffmpeg', ['-v', 'error', '-ss', '1', '-t', '4', '-i', uscita, '-ac', '1', '-f', 'f32le', '-'], { maxBuffer: 1 << 26 });
+    const x = new Float32Array(r.stdout.buffer, r.stdout.byteOffset, r.stdout.length / 4);
+    const goertzel = (hz) => { let re = 0, im = 0; for (let i = 0; i < x.length; i++) { const a = 2 * Math.PI * hz * i / 48000; re += x[i] * Math.cos(a); im += x[i] * Math.sin(a); } return Math.hypot(re, im); };
+    return 20 * Math.log10(goertzel(2200) / goertzel(200));
+  };
+  const scavato = rapporto(true) - rapporto(false);
+  assert.ok(scavato < -4 && scavato > -6, `2200 Hz rispetto ai 200 Hz: ${scavato.toFixed(1)} dB`);
 });

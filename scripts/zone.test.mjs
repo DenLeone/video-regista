@@ -141,3 +141,19 @@ test('zone orizzontale (6/12): la scena 3D sta accanto alla testa, tra la parola
   // faccia enorme al centro: nessun lato abbastanza grande → niente animazione
   assert.equal(postoOrizzontale({ viso: { alto: 0, basso: 1080, sx: 300, dx: 1620 }, w: 1920, h: 1080, f }), null);
 });
+
+test('sottotitoli (Denis 7/12): fascia bassa, sotto il mento anche nello split-screen, mai oltre y 1530', async () => {
+  const { fondoSottotitoli, SOTTOTITOLI } = await import('../src/viso.ts');
+  const Z = JSON.parse(fs.readFileSync(new URL('../zone.json', import.meta.url), 'utf8'));
+  // senza misure: centro a ~1250 (Style Guide 3.2: 1180–1320)
+  const f0 = fondoSottotitoli(68, null, Z);
+  assert.ok(f0 - 34 >= 1180 && f0 - 34 <= 1320);
+  // mento alto (mezzobusto normale): resta al suo posto, sotto il mento
+  assert.equal(fondoSottotitoli(68, 718, Z), f0);
+  // Gita, split-screen: il volto scende di 480 px (mento 718 → 1198): il blocco parte sotto il mento
+  const f1 = fondoSottotitoli(68, 1198, Z);
+  assert.ok(f1 - 68 >= 1198 + SOTTOTITOLI.aria, `top ${f1 - 68}`);
+  assert.ok(f1 <= Z.sicura.y1);
+  // mento troppo in basso: in fondo alla zona, mai nel cimitero (y > 1530)
+  for (const m of [1400, 1500, 1900]) assert.ok(fondoSottotitoli(120, m, Z) <= Z.sicura.y1);
+});

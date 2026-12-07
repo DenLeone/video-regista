@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Audio, continueRender, delayRender, Easing, interpolate, Sequence, staticFile, useCurrentFrame } from 'remotion';
-import { aMano, Ambiente, ANTICIPO_GANCIO, visoPerTitolo, Clips, Luci, f, Inserti, Ritagli, schedeInserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { aMano, Ambiente, ANTICIPO_GANCIO, visoPerTitolo, Clips, Luci, f, Inserti, Ritagli, schedeInserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto, mentoSottotitoli } from './comune';
 import { IconeConcetto } from './iconeConcetto';
 import { PaginaProfiloFondo, ScalaVideo, SchedaEditorFondo } from './schedaEditor';
 import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
@@ -8,7 +8,7 @@ import { SchermateSopra, VeliSchermate } from './SchermateSopra';
 import { ProveVisive } from './ProveVisive';
 import { ColpiAtto, Obiettivo, Profondita } from './Hollywood';
 import { LuceAnamorfica } from './LuceAnamorfica';
-import { VUOTO } from './volumi';
+import { fineMusica } from './volumi';
 import { gruppiParole } from './Cinematico';
 import { durataTotale, FontStile, GraficaStile, Keyword, Piano, Posizione, W } from './piano';
 import { clamp, DEBOLI, dentro, norm, OMBRA, pulisci, RACCORDO, SICURA, stileFont, larghezzaTesto } from './testo';
@@ -18,7 +18,7 @@ import { InsertiReazione, SchedeInfo } from './Reazione';
 import { Beat } from './Beat';
 import { Mattoni } from './Mattoni';
 import { topInZona, ZONA } from './zone';
-import { Box, topLontanoDalViso, visoTra } from './viso';
+import { Box, fondoSottotitoli, topLontanoDalViso, visoTra } from './viso';
 
 // Stile "su misura": tutta la grafica arriva da Drive (Stili/<nome>/stile.txt, letto da
 // scripts/stile-su-misura.mjs) dentro piano.grafica. Nessun codice per uno stile nuovo.
@@ -106,16 +106,18 @@ function frasiBrevi(parole: Piano['parole'] = [], maxParole = 5, maxCar = 28): P
 
 const caratteri = (testo: string, g: GraficaStile) => (g.maiuscolo ? testo.toUpperCase() : g.minuscolo ? testo.toLowerCase() : testo);
 
-const Sottotitolo: React.FC<{ testo: string; len: number; g: GraficaStile }> = ({ testo, len, g }) => {
+const Sottotitolo: React.FC<{ testo: string; len: number; g: GraficaStile; mento?: number | null }> = ({ testo, len, g, mento = null }) => {
   const fr = useCurrentFrame();
   const entra = slancio(fr, 0, 5); // 30/11: curva con slancio
   const esce = interpolate(fr, [len - 2, len], [1, 0], clamp);
   const t = caratteri(testo, g);
   const fs = dentro(t, g.fontSottotitoli, Math.min(g.dimensione, SICURA.larghezza / Math.max(1, t.length * 0.52)));
+  // 7/12 (Denis): in basso e al centro la riga sta nella fascia bassa sotto il mento (src/viso.ts fondoSottotitoli); in alto resta dello stile
+  const top = g.posizione === 'alto' ? Y.alto - fs * 0.6 : fondoSottotitoli(fs * 1.2, mento, ZONA) - fs * 1.2;
   return (
     <AbsoluteFill>
       <div style={{
-        position: 'absolute', top: Y[g.posizione] - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
+        position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
         ...stileFont(g.fontSottotitoli), fontSize: fs, lineHeight: 1.2,
         color: g.coloreSottotitoli, textShadow: OMBRA_SOTTO, opacity: Math.min(1, entra * 3, esce), transform: `translateY(${(1 - entra) * 14}px)`,
       }}>
@@ -511,7 +513,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       {g.fumo && g.transizione === 'sfocata' ? <Sfocature piano={piano} /> : null}
       {/* velo delle schermate a tutto schermo sotto i sottotitoli (Gita 4/12: li copriva), le schermate più giù */}
       {animate.length ? <VeliSchermate piano={piano} compatta={carteAlte ? { scala: scalaSchermate } : undefined} /> : null}
-      {strati ? <BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} medie={piano.enfasiMedia} solo={g.dietro ? 'piccole' : 'tutte'} /> : <BlocchiMotion blocchi={blocchi} g={g} />}
+      {strati ? <BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} medie={piano.enfasiMedia} solo={g.dietro ? 'piccole' : 'tutte'} menti={(da, a) => mentoSottotitoli(piano, da, a)} /> : <BlocchiMotion blocchi={blocchi} g={g} />}
       </ScalaVideo>
       {g.tessere ? (g.dietro ? <MosaicoSagoma piano={piano} filtro={LOOK[g.look]} /> : <TessereVetro />) : null}
       {g.tessere ? <AloneEPuntini /> : null}
@@ -530,7 +532,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
 
       {pezzi.map((p, i) => (
         <Sequence key={`s${i}`} from={f(p.at)} durationInFrames={len(p.at, p.fine)}>
-          <Sottotitolo testo={p.testo} len={len(p.at, p.fine)} g={g} />
+          <Sottotitolo testo={p.testo} len={len(p.at, p.fine)} g={g} mento={mentoSottotitoli(piano, p.at, p.fine)} />
         </Sequence>
       ))}
       {profondita ? null : titoliEl}
@@ -550,8 +552,8 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
         <Sequence from={totale - CHIUSURA} durationInFrames={CHIUSURA}><Chiusura nome={g.chiusura} g={g} /></Sequence>
       ) : null}
 
-      {/* Style Guide 5.3 (1/12): taglio secco della musica 1,5 s prima della fine, voce nuda sulla frase finale */}
-      {m && !piano.musica ? <Audio src={staticFile(m.file)} loop volume={(fr) => (fr >= totale - f(1.5) || (piano.vuoto && fr >= f(piano.vuoto.at - VUOTO)) ? 0 : m.volume * Math.min(1, fr / 5))} /> : null}
+      {/* Style Guide 5.3: taglio secco della musica 0,8–1,5 s prima della fine (src/volumi.ts fineMusica), voce nuda sulla frase finale */}
+      {m && !piano.musica ? <Audio src={staticFile(m.file)} loop volume={(fr) => (fr >= f(fineMusica(totale / f(1), piano.vuoto?.at)) ? 0 : m.volume * Math.min(1, fr / 5))} /> : null}
       {sfx > 0 ? (
         <>
           {/* 1/12: niente più soffio e colpo su ogni scritta (il suono da modello pronto): un colpo sul gancio e sulle cifre */}

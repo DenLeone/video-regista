@@ -3,6 +3,8 @@ import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 're
 import { f, SLANCIO, slancio, Sottolineatura, tempiScritta } from './comune';
 import { BloccoM, tagliFumo } from './Motion';
 import { GraficaStile, Piano } from './piano';
+import { fondoSottotitoli } from './viso';
+import { ZONA } from './zone';
 import { clamp, dentro, SICURA, stileFont } from './testo';
 
 // Stile Ultra (esempi in Stili/Ultra, studiati fotogramma per fotogramma il 27/10), in verticale:
@@ -91,7 +93,7 @@ const ANCORA_SPALLE = 1020;
 const ANCORA_PETTO = 470;
 const GRANDI_Y = 585; // con «Parole sul petto»: dove finisce (dall'alto) la riga più bassa delle parole giganti: sulla parte alta della testa, così si leggono ai lati
 
-const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: (k: number) => string; solo?: 'tutte' | 'grandi' | 'piccole'; medie?: Set<string>; m?: { cima: number; mento: number } | null; largo?: boolean }> = ({ b, len, g, colore, solo = 'tutte', medie, m, largo }) => {
+const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: (k: number) => string; solo?: 'tutte' | 'grandi' | 'piccole'; medie?: Set<string>; m?: { cima: number; mento: number } | null; largo?: boolean; menti?: number | null }> = ({ b, len, g, colore, solo = 'tutte', medie, m, largo, menti }) => {
   const fr = useCurrentFrame();
   const esce = interpolate(fr, [len - 4, len], [0, 1], clamp);
   const testoRiga = (r: BloccoM['righe'][number]) => r.parole.map((x) => x.w).join(' ');
@@ -136,6 +138,15 @@ const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: 
   const petto = g.sulPetto && g.dietro;
   const ancora = petto && solo === 'grandi' && Number.isFinite(rifGrandi) ? 1920 - (m ? Math.min(700, Math.max(350, m.cima - 55)) : GRANDI_Y) - rifGrandi
     : petto && solo !== 'grandi' && m ? (largo ? 1920 - 1480 : 1920 - Math.min(1500, Math.max(m.mento + 70, 760) + acc)) : ancoraBase;
+  // 🔤 7/12 (Denis, Gita): le righe piccole sono i sottotitoli: sempre nella fascia bassa, sotto il mento (anche nello split-screen),
+  // mai oltre y 1530 (src/viso.ts fondoSottotitoli). Restano insieme alle giganti solo nei blocchi che le hanno e si disegnano con loro
+  const sottotitoli = menti !== undefined && (solo === 'piccole' || (solo === 'tutte' && !righe.some((x) => x.grande)));
+  let fondo = ancora, alto = acc;
+  if (sottotitoli) {
+    alto = 0;
+    for (let i = righe.length - 1; i >= 0; i--) { if (righe[i].grande) continue; dalBasso[i] = alto; alto += righe[i].h; }
+    fondo = 1920 - fondoSottotitoli(alto, menti, ZONA);
+  }
   const pop = g.entrata === 'pop';
   const scritto = (w: string, grande: boolean) => {
     if (grande && g.maiuscoloGrandi) return w.toUpperCase();
@@ -149,7 +160,7 @@ const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: 
   if (!visibili) return null;
   return (
     <AbsoluteFill style={{ opacity: 1 - esce, filter: esce > 0 ? `blur(${esce * 10}px)` : undefined }}>
-      <div style={{ position: 'absolute', left: SICURA.lato, right: SICURA.lato, bottom: ancora, height: acc, filter: ombra }}>
+      <div style={{ position: 'absolute', left: SICURA.lato, right: SICURA.lato, bottom: fondo, height: alto, filter: ombra }}>
         {/* firma BlackDen (1/12): la sottolineatura a pennarello sotto il gancio */}
         {b.gancio && solo === 'tutte' ? <div style={{ position: 'absolute', left: 0, right: 0, bottom: -34 }}><Sottolineatura larghezza={560} colore={g.accento} /></div> : null}
         {righe.map((x, i) => {
@@ -178,7 +189,7 @@ const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: 
   );
 };
 
-export const BlocchiUltra: React.FC<{ blocchi: BloccoM[]; g: GraficaStile; solo?: 'tutte' | 'grandi' | 'piccole'; medie?: string[]; evita?: { from: number; len: number }[]; mento?: Piano['mento'] }> = ({ blocchi, g, solo = 'tutte', medie, evita = [], mento }) => {
+export const BlocchiUltra: React.FC<{ blocchi: BloccoM[]; g: GraficaStile; solo?: 'tutte' | 'grandi' | 'piccole'; medie?: string[]; evita?: { from: number; len: number }[]; mento?: Piano['mento']; menti?: (da: number, a: number) => number | null }> = ({ blocchi, g, solo = 'tutte', medie, evita = [], mento, menti }) => {
   const largo = Boolean(quotaGlobale(mento)?.largo);
   const setMedie = new Set((medie || []).map(normMedia));
   const palette = g.palette && g.palette.length ? g.palette : PALETTE_ULTRA;
@@ -195,7 +206,7 @@ export const BlocchiUltra: React.FC<{ blocchi: BloccoM[]; g: GraficaStile; solo?
         if (solo === 'grandi' && evita.some((e) => f(b.at) < e.from + e.len && e.from < f(b.fine))) return null;
         return (
           <Sequence key={`u${i}`} from={from} durationInFrames={len}>
-            <BloccoUltra b={b} len={len} g={g} solo={solo} medie={setMedie} m={quotaMento(mento, b.at)} largo={largo} colore={(k) => palette[(primo[i] + k) % palette.length]} />
+            <BloccoUltra b={b} len={len} g={g} solo={solo} medie={setMedie} m={quotaMento(mento, b.at)} largo={largo} menti={menti ? menti(b.at, b.fine) : undefined} colore={(k) => palette[(primo[i] + k) % palette.length]} />
           </Sequence>
         );
       })}

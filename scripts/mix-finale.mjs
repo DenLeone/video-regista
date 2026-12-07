@@ -1,7 +1,7 @@
 // 🎚️ Mix finale (4/12): la musica sotto la voce con un sidechain vero, dopo il render. Il render di Remotion esce senza musica
 // (piano.musica.sidechain, src/comune.tsx MusicaSotto); qui ffmpeg prende la musica con la sua curva (livello, alzate nelle
-// pause, ingresso 0,5 s, Music Vacuum Drop prima della frase finale, taglio 1,5 s prima della fine: la stessa di src/volumi.ts),
-// la abbassa con un compressore guidato dall'audio del render (la voce: attacco 30 ms, rilascio 350 ms, soglia morbida), la
+// pause, ingresso 0,5 s, taglio 0,8–1,5 s prima della fine della voce: la stessa di src/volumi.ts),
+// la abbassa con un compressore guidato dall'audio del render (la voce: attacco 5 ms, rilascio 250 ms, soglia morbida), la
 // somma e chiude con un limiter a −1 dBTP (Style Guide 5.4), sovracampionato ×4 per prendere anche i picchi tra i campioni.
 // Senza musica resta solo il limiter. Il video non si ricodifica (-c:v copy). Niente nomi nei log (repo pubblico).
 // 7/12: gli SFX delle grafiche 3D (traccia a parte di scripts/ultron.mjs) passano nello stesso compressore della musica, così
@@ -17,7 +17,10 @@ export const ALZATA = { min: 1.2, guadagno: 2, anticipo: 0.15 };
 export const VUOTO = 0.4;
 export const INGRESSO = 0.5, USCITA = 2;
 export const SOTTO_VOCE = 0.4;
-export const SIDECHAIN = { attacco: 30, rilascio: 350, soglia: 0.05, rapporto: 3, ginocchio: 4 };
+export const LIVELLO_MUSICA = 0.175;                  // 7/12: −6 dB rispetto a prima (0,35)
+export const TAGLIO = { min: 0.8, base: 1.2, max: 1.5 };
+// 7/12 (Denis): più reattivo, la musica si toglie dalla prima sillaba (5 ms) e risale in modo naturale (250 ms)
+export const SIDECHAIN = { attacco: 5, rilascio: 250, soglia: 0.05, rapporto: 3, ginocchio: 4 };
 export const TRUE_PEAK = -1;
 export const LUFS = -14, TOLLERANZA_LU = 1;
 
@@ -30,13 +33,19 @@ export function alzate(parlato = [], min = ALZATA.min) {
   return out;
 }
 
+// dove si spegne la musica (fineMusica di src/volumi.ts): 0,8–1,5 s prima della fine della voce
+export function fineMusica(fine, vuoto) {
+  const voluto = vuoto != null ? vuoto - VUOTO : fine - TAGLIO.base;
+  return Math.max(fine - TAGLIO.max, Math.min(fine - TAGLIO.min, voluto));
+}
+
 // la curva della musica come espressione del filtro volume di ffmpeg (t = secondi dall'inizio del video): uguale a
 // volumeMusica di src/volumi.ts con sidechain (livello × alzate, mai oltre 1, ingresso 0,5 s, zero dal taglio in poi).
 // Le alzate non si sovrappongono (pause distinte), quindi la somma è uguale al massimo di volumi.ts
 export function curvaMusica(m, totale, vuoto) {
   // senza voce (7/12): niente taglio secco, sfuma negli ultimi USCITA secondi
   if (!m.parlato?.length) return `min(1,${n(m.volume)})*min(1,t/${INGRESSO})*max(0,min(1,(${n(totale)}-t)/${USCITA}))`;
-  const stop = vuoto != null ? Math.min(vuoto - VUOTO, totale - 1.5) : totale - 1.5;
+  const stop = fineMusica(Math.min(totale, m.parlato[m.parlato.length - 1][1]), vuoto);
   const su = alzate(m.parlato).map(([a, b]) => `max(0,min(min((t-${n(a)})/${RAMPA},(${n(b - ALZATA.anticipo)}-t)/${RAMPA}),1))`);
   const livello = su.length ? `${n(m.volume)}*(1+${ALZATA.guadagno - 1}*(${su.join('+')}))` : `${n(m.volume)}`;
   return `lt(t,${n(stop)})*min(1,${livello})*min(1,t/${INGRESSO})`;

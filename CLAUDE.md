@@ -61,13 +61,30 @@ Ogni montaggio, di qualsiasi stile, ha la musica sotto; la spegne solo «Musica:
   mood; d) `neutro_*`, se no il brano più medio. La musica dello stile su misura (asset/) vince se il brief non ne chiede una.
 - Un file rinominato su Drive tiene le sue misure (stesso ID, `aggiornaCatalogo`) e il catalogo si riscrive da solo.
 - Il brano parte da `entrata`, se è corto si ripete con dissolvenza incrociata di 2 s (`argomentiMusica`), si taglia alla durata;
-  ingresso 0,5 s; col parlato taglio secco 1,5 s prima della fine (Style Guide 5.3), senza voce sfuma negli ultimi 2 s.
-  Livello: −18 LUFS × 0,35 ≈ −27 LUFS sotto la voce a −14 (Style Guide 5.3: −26/−30), poi sidechain e loudnorm in `mix-finale.mjs`.
+  ingresso 0,5 s; senza voce sfuma negli ultimi 2 s.
+- **Dopo il primo render vero (Denis 7/12, Gita)**: livello `LIVELLO_MUSICA` 0,175 (−6 dB rispetto a 0,35: −18 LUFS × 0,175 ≈ −33 LUFS
+  sotto la voce a −14, più basso della Style Guide 5.3 −26/−30: scelta di Denis); sotto la voce EQ che scava le consonanti
+  (`SCAVO_VOCE`: −5 dB a 2200 Hz, Q 1, in `argomentiMusica`); sidechain più reattivo (attacco 5 ms, rilascio 250 ms) prima del loudnorm
+  −14. Taglio secco a ridosso della fine della voce (`fineMusica`, `TAGLIO`): 1,2 s prima dell'ultima parola, sempre tra 0,8 e 1,5 s;
+  il vuoto conta solo se cade lì dentro (prima spegneva la musica 0,4 s prima di una frase finale lunga: 4 s prima della fine).
+  Numeri uguali in `src/volumi.ts` e `scripts/mix-finale.mjs` (test in mix-finale.test.mjs).
 
 ## Quello che la regia decide deve arrivare nel video (2/12, Stampa)
 Il gancio a 0 s c'era nella regia e un filtro dopo (`piano-elaborato.mjs`, «niente schermate nei primi 2,4 s») lo toglieva. Ogni
 filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una regia vera (in den: agente `guarda`, poi
 `risolviRegia` + `completaPianoElaborato` in locale), non solo con dati inventati.
+
+## Inserti e sottotitoli (Denis 7/12, dopo il primo render vero su Gita)
+- **Inserti a tutto schermo in 3D** (`scripts/inserto-3d.mjs`, test `inserto-3d.test.mjs`): ogni foto o screenshot che va a tutto schermo
+  diventa una scena three.js di BDM prima del render (`inserti3D`, file `media/ins3d_*.mp4`, campo `inserto.scena3d`): fondo = la stessa
+  immagine sfocata e scurita al 30% con vignettatura (mai nero pieno), scheda con spessore e ombra morbida, `M3.pushIn` (100→103%,
+  riflesso sottile), zero rotazioni, colori veri (niente tone mapping), niente bloom; stacco netto dentro e fuori. Screenshot verticali
+  (testo fitto): tutta la larghezza (960) e tagliati in alto. Otturatore a 2 sotto-fotogrammi (a 4: 195 s per 2,4 s). Se la scena non
+  riesce: riserva 2D in `SchedaView` (src/comune.tsx: `FondoInserto` sfocato e scurito, leggero scale-in, niente rotazioni).
+- **Sottotitoli sempre nella fascia bassa** (`fondoSottotitoli` in src/viso.ts, `mentoSottotitoli` in src/comune.tsx): centro a y ≈ 1250,
+  sotto il mento misurato (`piano.mento`, se no `piano.viso`) con 40 px d'aria, nello split-screen il volto scende di 480 px, mai oltre
+  y 1530. Vale per le righe piccole degli strati (`BloccoUltra`) e per i sottotitoli dello stile in basso/centro (`Sottotitolo`); le
+  parole giganti degli strati restano dove le mette lo stile.
 
 ## Scene e motion
 - Scene fatte a mano: `motion/scene/*.js` (vedi `scripts/scene-mano.mjs`), motore in `motion/bdm/`.

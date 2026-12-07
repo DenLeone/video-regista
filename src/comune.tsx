@@ -138,6 +138,17 @@ export const visoPerTitolo = (piano: Piano, da: number, a: number): Box | null =
   return v ? { ...v, alto: v.alto + SPLIT_Y, basso: Math.min(1920, v.basso + SPLIT_Y) } : { alto: 960, basso: 1530, sx: 0, dx: 1080 };
 };
 
+// il mento (y in px) per i sottotitoli tra da e a: dalle misure di testa e mento (piano.mento) o dal viso (piano.viso); nello
+// split-screen il volto è sceso di SPLIT_Y (senza misure: tutta la metà bassa, quindi i sottotitoli vanno in fondo alla zona)
+export const mentoSottotitoli = (piano: Piano, da: number, a: number): number | null => {
+  const m = (piano.mento || []).filter(([t]) => t >= da - 0.5 && t <= a + 0.5).map((x) => x[2]);
+  const v = visoTra(piano.viso, da, a);
+  let y = m.length ? Math.max(...m) : v ? v.basso : null;
+  const split = splitHook(piano);
+  if (split && f(da) < split) y = y == null ? ZONA.sicura.y1 : y + SPLIT_Y;
+  return y;
+};
+
 // 🔍 zoom sui concetti (Denis, 2/12, dal DNA: «zoom buoni»): sulle parole forti (cifre dette, parole delle scritte grandi, parole
 // chiave degli strati) il volto fa un punch-in rapido all'8% che si posa, tiene ~2 s e torna morbido. Al massimo uno ogni 3 s,
 // mai nei primi 3 s (c'è il micro-zoom dell'hook), mai sui B-roll, mai a cavallo di un taglio. Spento con piano.zoomConcetti
@@ -389,7 +400,7 @@ const MetaAlta: React.FC<{ s: Scheda; len: number }> = ({ s, len }) => {
     <AbsoluteFill>
       <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 960, overflow: 'hidden', backgroundColor: '#0E0F12', boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }}>
         {p.ins.tipo === 'immagine'
-          ? <Img src={staticFile(`media/${p.ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})` }} />
+          ? <Img src={staticFile(`media/${p.ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 0%', transform: `scale(${zoom})`, transformOrigin: '50% 0%' }} />
           : <OffthreadVideo src={staticFile(`media/${p.ins.file}`)} startFrom={f(p.ins.start || 0)} endAt={f(p.ins.start || 0) + len} muted
             style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})` }} />}
       </div>
@@ -417,12 +428,11 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; n?: number; viso?: Bo
   const alta = pieno.a - pieno.da;
   const w = Math.round(Math.min(960, alta * forma));
   const h = Math.round(w / forma);
-  const top = Math.round(pieno.da + (alta - h) / 2);
   const zoom = 1 + 0.05 * (fr / Math.max(1, s.len)); // le immagini si muovono piano
   const contenuto = s.pezzi.map((p, i) => (
     <Sequence key={i} from={p.from - s.from} durationInFrames={p.len} layout="none">
       {p.ins.tipo === 'immagine'
-        ? <Img src={staticFile(`media/${p.ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})` }} />
+        ? <Img src={staticFile(`media/${p.ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 0%', transform: `scale(${zoom})`, transformOrigin: '50% 0%' }} />
         : <OffthreadVideo src={staticFile(`media/${p.ins.file}`)} startFrom={f(p.ins.start || 0)} endAt={f(p.ins.start || 0) + p.len} muted
           style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
     </Sequence>
@@ -452,15 +462,36 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; n?: number; viso?: Bo
       </AbsoluteFill>
     );
   }
+  // 🖼️ a tutto schermo (Denis 7/12, Gita: «inserti piatti su sfondo nero, dissolvenze lente»): stacco netto dentro e fuori, mai
+  // nero pieno. Prima la scena 3D di scripts/inserto-3d.mjs (fondo sfocato, scheda con ombra, M3.pushIn, zero rotazioni); se
+  // manca, la riserva 2D: la stessa immagine sfocata e scurita con vignettatura (i video: fondo scuro con vignettatura) e la
+  // scheda che si posa con un leggero scale-in. I sottotitoli restano sopra (si disegnano dopo).
+  if (!posto && s.pezzi.every((p) => p.ins.scena3d && p.ins.scena3d === primo.scena3d)) {
+    return <AbsoluteFill><OffthreadVideo src={staticFile(`media/${primo.scena3d}`)} muted style={{ width: '100%', height: '100%' }} /></AbsoluteFill>;
+  }
+  // screenshot in verticale (testo fitto): tutta la larghezza e tagliato in alto, come in scripts/inserto-3d.mjs
+  const wp = forma < 1 ? 960 : w, hp = forma < 1 ? Math.min(alta, Math.round(960 / forma)) : h;
+  if (!posto) return (
+    <AbsoluteFill>
+      <FondoInserto ins={primo} />
+      <div style={{
+        position: 'absolute', left: (1080 - wp) / 2, top: Math.round(pieno.da + (alta - hp) / 2), width: wp, height: hp, borderRadius: hp < 700 ? 30 : 46, overflow: 'hidden',
+        border: '3px solid rgba(255,255,255,0.18)', boxShadow: OMBRA_SCHEDA, backgroundColor: '#111',
+        transform: `scale(${(0.96 + 0.04 * entra) * (1 + 0.03 * (fr / Math.max(1, s.len)))})`,
+      }}>
+        {contenuto}
+        <RifinituraScheda />
+        <LuceAnamorfica attiva={luce} />
+      </div>
+    </AbsoluteFill>
+  );
   return (
     <AbsoluteFill>
-      {/* a tutto schermo: fondo scuro pieno, la persona non si vede sotto (inserto staccato) */}
-      {posto ? null : <AbsoluteFill style={{ backgroundColor: '#0A0A0A', opacity: vis }} />}
       <div style={{
-        position: 'absolute', left: posto ? posto.left : (1080 - w) / 2, top: posto ? posto.top : top, width: posto ? posto.w : w, height: posto ? posto.h : h,
-        borderRadius: (posto ? posto.h : h) < 700 ? 30 : 46, overflow: 'hidden',
+        position: 'absolute', left: posto.left, top: posto.top, width: posto.w, height: posto.h,
+        borderRadius: posto.h < 700 ? 30 : 46, overflow: 'hidden',
         border: '3px solid rgba(255,255,255,0.18)', boxShadow: OMBRA_SCHEDA, backgroundColor: '#111',
-        opacity: vis, transform: `translateY(${(1 - entra) * 120 - esce * 60}px) scale(${0.94 + 0.06 * entra - 0.04 * esce}) rotate(${(1 - entra) * -2}deg)`,
+        opacity: vis, transform: `translateY(${(1 - entra) * 120 - esce * 60}px) scale(${0.94 + 0.06 * entra - 0.04 * esce})`,
       }}>
         {contenuto}
         <RifinituraScheda />
@@ -469,6 +500,18 @@ const SchedaView: React.FC<{ s: Scheda; cornice?: Cornice; n?: number; viso?: Bo
     </AbsoluteFill>
   );
 };
+
+// fondo degli inserti a tutto schermo (7/12): mai nero piatto. Foto: la stessa immagine sfocata e scurita; video: fondo scuro
+// della Style Guide (#0E0F12, 4.2) con una luce morbida al centro. Sopra, la vignettatura.
+export const VIGNETTA = 'radial-gradient(ellipse 75% 60% at 50% 40%, rgba(0,0,0,0) 30%, rgba(0,0,0,0.72) 100%)';
+export const FondoInserto: React.FC<{ ins: NonNullable<Clip['inserto']> }> = ({ ins }) => (
+  <AbsoluteFill style={{ backgroundColor: '#0E0F12', overflow: 'hidden' }}>
+    {ins.tipo === 'immagine'
+      ? <Img src={staticFile(`media/${ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(40px) brightness(0.38) saturate(0.8)', transform: 'scale(1.15)' }} />
+      : <AbsoluteFill style={{ background: 'radial-gradient(ellipse 70% 50% at 50% 40%, #23252C 0%, #0E0F12 100%)' }} />}
+    <AbsoluteFill style={{ background: VIGNETTA }} />
+  </AbsoluteFill>
+);
 
 // 🃏 Rifinitura delle schede (3/12, da agenzia): filo di luce di 1 px sul bordo alto e grana leggerissima (2,5%) SOLO sulla
 // scheda, mai sul girato (NO COLOR CORRECTION: il mezzobusto resta com'è). La grana è rumore SVG fisso, non cambia i colori.

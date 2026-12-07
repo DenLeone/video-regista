@@ -95,3 +95,14 @@ export function postoIcona(box: Box | null, z: Zona, fondo = z.sicura.y1) {
   const p = postoScheda(box, 1, z, fondo, { w: lato, h: lato }, 140);
   return p ? { cx: p.left + p.w / 2, cy: p.top + p.h / 2, lato: p.w } : { ...ICONA };
 }
+
+// 🔤 sottotitoli (Denis 7/12, Gita: parole sulla faccia nello split-screen): sempre nella fascia bassa, sotto volto e busto e sopra
+// i tasti. Il blocco (alto `alto` px) ha il centro a y ≈ 1250 (Style Guide 3.2: 1180–1320); se il mento è più giù scende sotto il
+// mento con `aria`, mai oltre il fondo della zona sicura (y 1530, zone.json). Ritorna la y del bordo basso del blocco
+export const SOTTOTITOLI = { centro: 1250, aria: 40 };
+export function fondoSottotitoli(alto: number, mento: number | null, z: { sicura: { y1: number } }): number {
+  const giu = z.sicura.y1;
+  let fondo = SOTTOTITOLI.centro + alto / 2;
+  if (mento != null && fondo - alto < mento + SOTTOTITOLI.aria) fondo = mento + SOTTOTITOLI.aria + alto;
+  return Math.round(Math.min(giu, fondo));
+}

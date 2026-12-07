@@ -143,7 +143,10 @@ export function aggiornaCatalogo(catalogo = {}, brani = []) {
 // 🔁 il brano pronto sotto il video (7/12): parte da `entrata` (niente secondi di silenzio), se è più corto del video si
 // ripete con una dissolvenza incrociata pulita (acrossfade, 2 s), poi si taglia a `serve` secondi e si porta a `lufs`
 export const CROSSFADE = 2;
-export function argomentiMusica({ sorgente, uscita, entrata = 0, durata = 0, serve, lufs = -18 }) {
+// 7/12 (Denis): sotto la voce la musica lascia spazio alle consonanti, −5 dB a 2200 Hz con Q 1 (≈ 1–4 kHz)
+export const SCAVO_VOCE = { f: 2200, q: 1, g: -5 };
+export const filtroScavo = (s = SCAVO_VOCE) => `equalizer=f=${s.f}:t=q:w=${s.q}:g=${s.g}`;
+export function argomentiMusica({ sorgente, uscita, entrata = 0, durata = 0, serve, lufs = -18, voce = false }) {
   const L = Math.max(0.5, (durata || serve) - entrata);
   const xf = +Math.min(CROSSFADE, L / 3).toFixed(2);
   const copie = L >= serve ? 1 : Math.ceil((serve - L) / (L - xf)) + 1;
@@ -152,7 +155,7 @@ export function argomentiMusica({ sorgente, uscita, entrata = 0, durata = 0, ser
   let grafo = Array.from({ length: copie }, (_, i) => `[${i}:a]${formato}[c${i}]`).join(';');
   let prima = 'c0';
   for (let i = 1; i < copie; i++) { grafo += `;[${prima}][c${i}]acrossfade=d=${xf}:c1=tri:c2=tri[x${i}]`; prima = `x${i}`; }
-  grafo += `;[${prima}]atrim=duration=${serve},loudnorm=I=${lufs}:TP=-1.5:LRA=11,aresample=48000[a]`;
+  grafo += `;[${prima}]atrim=duration=${serve},${voce ? `${filtroScavo()},` : ''}loudnorm=I=${lufs}:TP=-1.5:LRA=11,aresample=48000[a]`;
   const ingressi = Array.from({ length: copie }, () => [...(entrata > 0 ? ['-ss', String(entrata)] : []), '-i', sorgente]).flat();
   return { copie, xf, args: ['-y', '-v', 'error', ...ingressi, '-filter_complex', grafo, '-map', '[a]', '-vn', '-ac', '2', '-c:a', 'aac', '-b:a', '192k', uscita] };
 }

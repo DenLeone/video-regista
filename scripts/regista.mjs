@@ -55,7 +55,7 @@ import { guardiaZone } from './guardia-zone.mjs';
 import { preparaMappe } from './mappe-verticali.mjs';
 import { correggiGancio } from './controlli-video.mjs';
 import { vuoleHollywood } from './hollywood.mjs';
-import { mixFinale } from './mix-finale.mjs';
+import { LIVELLO_MUSICA, mixFinale } from './mix-finale.mjs';
 import { argomentiUnione, FINE_APERTURA, pianiAperture, vuoleMatrice } from './ganci-matrice.mjs';
 import { PROMPT_PROVE, stileConProve } from './prove-visive.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
@@ -1432,10 +1432,10 @@ function preparaMusica(piano, regia, richiesta) {
   const soloMusica = !parlato.length;
   const misure = dalloStile ? analizzaBrano(sorgente) : catalogoMusica[nomeBrano];
   const totale = piano.clips.reduce((t, c) => t + c.end - c.start, 0);
-  const pronta = argomentiMusica({ sorgente, uscita: path.join(MEDIA, 'musica.m4a'), entrata: misure.entrata || 0, durata: misure.durata, serve: +(totale + 3).toFixed(2), lufs: soloMusica ? -14 : -18 });
+  const pronta = argomentiMusica({ sorgente, uscita: path.join(MEDIA, 'musica.m4a'), entrata: misure.entrata || 0, durata: misure.durata, serve: +(totale + 3).toFixed(2), lufs: soloMusica ? -14 : -18, voce: !soloMusica });
   run('ffmpeg', pronta.args);
   log(`musica: ${nomeBrano} (${COME_MUSICA[scelta.come]})${pronta.copie > 1 ? ` · ripetuta ${pronta.copie} volte con dissolvenza` : ''}${soloMusica ? ' · senza voce: volume pieno' : ''}`);
-  return { file: 'media/musica.m4a', nome: nomeBrano, da: 0, volume: soloMusica ? 1 : 0.35, parlato };
+  return { file: 'media/musica.m4a', nome: nomeBrano, da: 0, volume: soloMusica ? 1 : LIVELLO_MUSICA, parlato };
 }
 
 // ---------- stile Beat: montaggio a tempo di musica, senza regia dell'AI (scripts/beat.mjs) ----------
@@ -3875,6 +3875,12 @@ async function main() {
     tappa('ritagli persona');
     if (!pezzi) await ritagliPersona(piano, solo);
     if (!pezzi) await misuraViso(piano, solo);
+    // 🖼️ foto e screenshot a tutto schermo in 3D (7/12): se una scena non riesce resta la scheda 2D
+    if (!pezzi) {
+      tappa('inserti 3D');
+      const [{ inserti3D }, { renderScena }] = await Promise.all([import('./inserto-3d.mjs'), import('./bdm.mjs')]);
+      await inserti3D(piano, { media: MEDIA, solo, renderScena, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log, fps: piano.fps || 30 });
+    }
     { const g = guardiaZone(piano, { conViso: !PEZZO }); if (g.rientrate || g.spostate) log(`guardia zone: ${g.rientrate} scritte rientrate nella zona, ${g.spostate} spostate fuori dalla faccia (su ${g.controllate})`); }
     tappa('prima del render');
     voceStile(piano);
