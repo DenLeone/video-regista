@@ -22,6 +22,8 @@ import { animaPagine } from './anima.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
 import { inputEvento } from './accoda.mjs';
+import { avvisa, allaSquadra } from './squadra.mjs';
+export { avvisa };
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
@@ -42,6 +44,14 @@ export function slugga(s) {
 const parole = (s) => String(s || '').trim().split(/\s+/).filter(Boolean).length;
 
 // ── 1. tema ──────────────────────────────────────────────────────────────────────────────────────────
+// testo incollato: al massimo 20.000 caratteri; il tema (per il nome della cartella e i doppioni) è la
+// prima riga, senza link (un link nel tema farebbe partire la modalità articolo)
+export const TESTO_MAX = 20000;
+export function temaDaTesto(testo) {
+  const riga = String(testo || '').split('\n').map((r) => r.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim()).find(Boolean) || '';
+  return riga.length > 120 ? `${riga.slice(0, 119).replace(/\s+\S*$/, '')}…` : riga;
+}
+
 export function scegliTema({ diretto, piano, usati = [], oggi }) {
   if (String(diretto || '').trim()) return { tema: String(diretto).trim(), note: '', daPiano: false };
   const voci = (Array.isArray(piano) ? piano : piano?.temi || [])
@@ -55,17 +65,19 @@ export function scegliTema({ diretto, piano, usati = [], oggi }) {
 
 // ── 2. scaletta ──────────────────────────────────────────────────────────────────────────────────────
 // il blocco fonti: l'articolo mandato da Denis è vincolante; Wikipedia è la base, la ricerca Google aggiorna
-function bloccoFonti(fonti, { articolo = false, ricerca = false } = {}) {
+function bloccoFonti(fonti, { articolo = false, ricerca = false, testo = false } = {}) {
+  // il testo incollato da Denis nella Squadra (copione, appunti, una sua ricerca): la base da rielaborare
+  if (testo) return `\nFONTE PRIMARIA E VINCOLANTE: il testo che ti manda Denis (copione, appunti o una sua ricerca). Rielaboralo in carosello: scegli l'idea forte, riordina, accorcia, riscrivi con parole tue. Usa SOLO fatti, cifre, nomi e date scritti qui; niente fatti che nel testo non ci sono, nemmeno se li conosci: potrebbero essere vecchi.\n"""\n${fonti}\n"""\n`;
   if (articolo) return `\nFONTE PRIMARIA E VINCOLANTE: l'articolo mandato da Denis. Usa SOLO fatti, cifre, nomi e date scritti qui, riscritti con parole tue (mai frasi copiate). Niente fatti che nell'articolo non ci sono, nemmeno se li conosci: potrebbero essere vecchi.\n"""\n${fonti}\n"""\n`;
   if (fonti) return `\nFONTI (Wikipedia: usa SOLO fatti che trovi qui${ricerca ? ' o nella ricerca Google' : ''}, riscritti con parole tue, mai frasi copiate)\n"""\n${fonti}\n"""\n${ricerca ? 'Wikipedia può essere indietro: per lo stato attuale (ultime versioni, prezzi, chi guida cosa) controlla con la ricerca Google e vale la notizia più recente.\n' : ''}`;
   return ricerca ? '\nFONTI: cerca con la ricerca Google e usa solo fatti che trovi lì, dando la precedenza alle notizie più recenti.\n' : '';
 }
 
-export const PROMPT = (tema, note, errori = [], fonti = '', max = LIMITI.slideMax, { oggi = oggiRoma(), articolo = false, ricerca = false } = {}) => `Sei il caporedattore di itsblackden, pagina Instagram italiana. Scrivi un carosello in stile «Editoriale»: un racconto giornalistico per immagini, preciso e asciutto, con un'idea forte.
+export const PROMPT = (tema, note, errori = [], fonti = '', max = LIMITI.slideMax, { oggi = oggiRoma(), articolo = false, ricerca = false, testo = false } = {}) => `Sei il caporedattore di itsblackden, pagina Instagram italiana. Scrivi un carosello in stile «Editoriale»: un racconto giornalistico per immagini, preciso e asciutto, con un'idea forte.
 
 Data odierna: ${oggi}
 TEMA: ${tema}
-${note ? `NOTE DI DENIS: ${note}\n` : ''}${bloccoFonti(fonti, { articolo, ricerca })}
+${note ? `NOTE DI DENIS: ${note}\n` : ''}${bloccoFonti(fonti, { articolo, ricerca, testo })}
 REGOLE
 - OGGI È IL ${oggi}: racconta lo stato attuale. Mai presentare come attuali modelli, versioni, prodotti, prezzi o cariche superati: se un fatto è vecchio, dillo con la sua data («nel 2023…»). Se non sei sicuro di quale sia la versione più recente, non chiamare nessuna «l'ultima» o «la nuova».
 - LUNGHEZZA: da ${LIMITI.slideMin} a ${max} slide, decisa dai fatti verificati che hai. Notizia secca o tema singolo: 6–7 slide. Articolo approfondito o cronologia con molte tappe: ${max - 1}–${max} slide. VIETATE le slide riempitive: se le fonti non hanno abbastanza fatti verificati per una slide in più, fai meno slide (mai sotto ${LIMITI.slideMin}). Ogni slide deve portare un fatto NUOVO, mai ripetere quello di un'altra.
@@ -202,7 +214,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   let errori = [];
   for (let t = 1; t <= 3; t++) {
     const max = opz.panorama ? LIMITI.slideMax - 1 : LIMITI.slideMax;
-    const s = normalizzaScaletta(await gemini(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca }), opz), tema);
+    const s = normalizzaScaletta(await gemini(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo }), opz), tema);
     errori = validaScaletta(s, max);
     if (!errori.length) return s;
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
@@ -413,16 +425,10 @@ const rclone = (...args) => String(execFileSync('rclone', args, { stdio: ['ignor
 const remote = (...parti) => `${REMOTE}:${parti.join('/')}`;
 const leggiJson = (percorso) => { try { return JSON.parse(rclone('cat', percorso)); } catch { return null; } };
 
-export async function avvisa(testo, fetchFn = globalThis.fetch) {
-  if (!process.env.NOTIFY_URL) return;
-  await fetchFn(process.env.NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' },
-    body: JSON.stringify({ tipo: 'avviso', nome: 'Editoriale', testo }) }).catch(() => {});
-}
-
-// anteprima al bot (rotta /editoriale): le pagine JPG come album (le pagine animate anche come
-// video/NN.mp4, campo «video»: il bot li mette al posto della foto), poi i tasti Pubblica ora / Salta
-export async function inviaAnteprima({ dir, data, cartella, caption, prova = false, fetchFn = globalThis.fetch }) {
-  if (!process.env.NOTIFY_URL) return false;
+// anteprima alla Squadra (rotta /editoriale-anteprima; se non risponde, al bot Regista su /editoriale): le
+// pagine JPG come album (le pagine animate anche come video/NN.mp4, campo «video»: il bot li mette al posto
+// della foto), poi i tasti Pubblica ora / Salta. true solo se il bot l'ha mandata davvero su Telegram.
+export async function inviaAnteprima({ dir, data, cartella, caption, prova = false, fetchFn = globalThis.fetch, env = process.env }) {
   const f = new FormData();
   f.set('data', data);
   f.set('cartella', cartella);
@@ -433,7 +439,9 @@ export async function inviaAnteprima({ dir, data, cartella, caption, prova = fal
   const vdir = path.join(dir, 'video');
   for (const nome of (fs.existsSync(vdir) ? fs.readdirSync(vdir) : []).filter((x) => x.endsWith('.mp4')).sort())
     f.append('video', new Blob([fs.readFileSync(path.join(vdir, nome))], { type: 'video/mp4' }), nome);
-  const r = await fetchFn(process.env.NOTIFY_URL.replace(/\/notify$/, '/editoriale'), { method: 'POST', headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: f }).catch(() => null);
+  if (await allaSquadra('editoriale-anteprima', f, { env, fetchFn })) return true;
+  if (!env.NOTIFY_URL) return false;
+  const r = await fetchFn(env.NOTIFY_URL.replace(/\/notify$/, '/editoriale'), { method: 'POST', headers: { 'x-regista-token': env.NOTIFY_TOKEN || '' }, body: f }).catch(() => null);
   return Boolean(r?.ok);
 }
 
@@ -493,21 +501,26 @@ async function main() {
     return;
   }
   const usati = leggiJson(remote(DIR_PREPARAZIONE, USATI)) || [];
+  // il testo incollato da Denis nella Squadra: anche lui dall'evento, mai in env né nel log (solo la lunghezza)
+  const suo = inputEvento('testo').trim().slice(0, TESTO_MAX);
   // il tema dal bot arriva nell'evento del workflow, non in env: le env finiscono nell'intestazione del log pubblico
-  const scelto = scegliTema({ diretto: process.argv.slice(2).join(' ') || inputEvento('tema') || process.env.TEMA, piano: leggiJson(remote(DIR_PREPARAZIONE, PIANO)), usati, oggi });
+  const scelto = scegliTema({ diretto: process.argv.slice(2).join(' ') || inputEvento('tema') || temaDaTesto(suo) || process.env.TEMA, piano: leggiJson(remote(DIR_PREPARAZIONE, PIANO)), usati, oggi });
   if (!scelto) {
     log('nessun tema: niente carosello oggi');
-    await avvisa(`📰 Nessun tema per oggi: aggiungilo in <b>${DIR_PREPARAZIONE}/${PIANO}</b> o scrivi al bot <b>/editoriale tema</b>.`);
+    await avvisa(`📰 Nessun tema per oggi: aggiungilo in <b>${DIR_PREPARAZIONE}/${PIANO}</b> o premi <b>📰 Editoriale</b> nella Squadra.`);
     return;
   }
 
   // un link (mandato da Denis su Telegram) = l'articolo è la fonte unica; senza link Wikipedia + ricerca Google
-  const link = trovaLink(scelto.tema);
+  const link = suo ? null : trovaLink(scelto.tema);
   let articolo = null, fonti = { testo: '', foto: [] }, titolo = scelto.tema;
   const info = {};
   const panorama = vuolePanorama(oggi);
   let scaletta;
-  if (link) {
+  if (suo) {
+    log(`testo di Denis: ${suo.length} caratteri`);
+    scaletta = await chiediScaletta(scelto.tema, scelto.note, { fonti: suo, panorama, oggi, testo: true });
+  } else if (link) {
     articolo = await estraiArticolo(link.url);
     if (!articolo) {
       log('articolo non leggibile: niente carosello');

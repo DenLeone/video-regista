@@ -13,17 +13,13 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { trovaLink } from './estrai-articolo.mjs';
+import { avvisa } from './squadra.mjs';
 
 // come in genera.mjs (che non si importa: si porta dietro three.js e il resto del render, qui non servono)
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
 const DIR_PREPARAZIONE = process.env.DIR_PREPARAZIONE || '00 · Preparazione';
 const PIANO = 'piano-editoriale.json';
 const oggiRoma = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-async function avvisa(testo) {
-  if (!process.env.NOTIFY_URL) return;
-  await fetch(process.env.NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' },
-    body: JSON.stringify({ tipo: 'avviso', nome: 'Editoriale', testo }) }).catch(() => {});
-}
 const ORA_GIRO_UTC = 8; // editoriale-genera.yml: cron '0 8 * * *'
 const log = (...a) => console.log('[editoriale-accoda]', ...a);
 

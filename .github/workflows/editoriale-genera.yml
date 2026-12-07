@@ -2,7 +2,8 @@ name: editoriale-genera
 
 # 📰 Editoriale: il carosello Instagram del giorno (editoriale/genera.mjs). Alle 09:00 italiane (08:00 UTC:
 # con l'ora legale diventano le 10:00) o a mano con un tema. Tema, pagine e didascalia vanno in
-# 03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>; l'anteprima arriva sul bot con «Pubblica ora» / «Salta».
+# 03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>; l'anteprima arriva nella Squadra (riserva: bot Regista)
+# con «Pubblica ora» / «Salta». Si lancia anche dal tasto 📰 Editoriale della Squadra, con un tema o un testo.
 # Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN, GEMINI_API_KEY_GRATIS e/o GEMINI_API_KEY (già presenti).
 on:
   schedule:
@@ -22,6 +23,14 @@ on:
         type: choice
         options: [auto, si, 'no']
         default: auto
+      testo:
+        description: 'Testo incollato da Denis nella Squadra (copione, appunti): la fonte unica del carosello'
+        required: false
+        default: ''
+      risposta:
+        description: 'Indirizzo della Squadra per avvisi e anteprima (lo mette il bot)'
+        required: false
+        default: ''
 
 env:
   DIR_PUBBLICARE: '03 · Da pubblicare'
@@ -32,6 +41,7 @@ concurrency:
 
 permissions:
   contents: read
+  id-token: write # il «tesserino» OIDC per avvisi e anteprima alla Squadra (editoriale/squadra.mjs)
 
 jobs:
   genera:
@@ -78,5 +88,6 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
           NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          RISPOSTA: ${{ inputs.risposta || vars.SQUADRA_URL || 'https://den-squadra.denisnusinovic.workers.dev' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node --experimental-strip-types editoriale/genera.mjs
