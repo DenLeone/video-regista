@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as volumi from '../src/volumi.ts';
-import { ALZATA, argomentiMix, curvaMusica, LUFS, mixFinale, RAMPA, SIDECHAIN, SOTTO_VOCE, TOLLERANZA_LU, TRUE_PEAK, VUOTO } from './mix-finale.mjs';
+import { ALZATA, INGRESSO, USCITA, argomentiMix, curvaMusica, LUFS, mixFinale, RAMPA, SIDECHAIN, SOTTO_VOCE, TOLLERANZA_LU, TRUE_PEAK, VUOTO } from './mix-finale.mjs';
 
 const conFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mix-finale-'));
@@ -50,6 +50,7 @@ test('gli stessi numeri di src/volumi.ts (qui node gira senza .ts)', () => {
   assert.equal(RAMPA, volumi.RAMPA);
   assert.deepEqual(ALZATA, volumi.ALZATA);
   assert.equal(VUOTO, volumi.VUOTO);
+  assert.deepEqual([INGRESSO, USCITA], [volumi.INGRESSO, volumi.USCITA]);
   assert.equal(SOTTO_VOCE, volumi.SOTTO_VOCE);
   assert.deepEqual([SIDECHAIN.attacco, SIDECHAIN.rilascio, TRUE_PEAK], [30, 350, -1]);
 });
