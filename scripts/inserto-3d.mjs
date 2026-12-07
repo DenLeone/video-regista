@@ -4,7 +4,10 @@
 // - la scheda con spessore e ombra morbida sul fondo, che entra con M3.pushIn (da lontano, curva dei titoli, riflesso di luce
 //   a metà, poi 100% → 103%). Zero rotazioni (Style Guide 4.4); colori veri dell'immagine (niente tone mapping, Style Guide 5.2);
 // - entra e esce con uno stacco netto (il fondo c'è dal primo fotogramma, niente dissolvenze);
-// - screenshot in verticale (testo fitto): la scheda prende tutta la larghezza (960) e si taglia in alto, così si legge dal telefono.
+// - screenshot in verticale (testo fitto): la scheda prende tutta la larghezza (960) e si taglia in alto, così si legge dal telefono;
+// - pagina di testo orizzontale (Denis 7/12: «la pagina intera in piccolo»): dentro la scheda l'immagine è al 120%, parte dall'alto
+//   e scende piano verso il centro; riconosciuta dai pixel (pagina chiara, grigia, piena di bordi netti), mai dal nome;
+// - foto orizzontale: fondo più chiaro (Denis 7/12: con un'immagine 16:9 già scura il fondo al 30% era quasi nero pieno).
 // La scheda sta nella striscia y 240–1240 (sopra la riga dei sottotitoli, src/comune.tsx PIENO). Se la scena non riesce,
 // src/comune.tsx disegna la riserva 2D (stesso fondo sfocato, leggero scale-in). Niente nomi nei log (repo pubblico).
 import crypto from 'node:crypto';
@@ -17,7 +20,23 @@ export const W = 1080, H = 1920;
 export const STRISCIA = { da: 240, a: 1240 };   // = PIENO di src/comune.tsx
 export const LARGA = 960;
 export const DENSO = 1;                          // sotto questo rapporto (più alta che larga) è uno screenshot da leggere
-export const FONDO = { sigma: 40, luce: 0.3, saturazione: 0.8 };   // luce = quanto resta (30%): scuro anche con una foto chiara
+export const FONDO = { sigma: 40, luce: 0.3, saturazione: 0.8, vignetta: 'PI/3.2' };   // luce = quanto resta (30%): scuro anche con una foto chiara
+// orizzontale: come il fondo di ClipView (luce ~50%, un filo di saturazione, vignettatura morbida)
+export const FONDO_ORIZZ = { sigma: 40, luce: 0.48, saturazione: 1.1, vignetta: 'PI/4.5' };
+export const ZOOM_TESTO = 1.2;                   // 115–125% (Denis 7/12)
+
+// pagina di testo? luma media alta, quasi niente colore, tanti bordi netti (lettere). Misurato 7/12: pagina di testo
+// luma 233, sat 0,2, bordi 26; dipinto 101 / 12 / 7,7; prodotto su fondo bianco bordi 1. Senza ffmpeg: no.
+export function eTesto(sorgente) {
+  const misura = (vf) => {
+    const r = spawnSync('ffmpeg', ['-v', 'error', '-i', sorgente, '-frames:v', '1', '-vf', `scale=512:-2,${vf}signalstats,metadata=print:file=-`, '-f', 'null', '-'], { encoding: 'utf8' });
+    const v = (k) => +(r.stdout?.match(new RegExp(`signalstats\\.${k}=([\\d.]+)`))?.[1] ?? NaN);
+    return { luma: v('YAVG'), sat: v('SATAVG') };
+  };
+  const { luma, sat } = misura('');
+  if (!(luma > 180 && sat < 10)) return false;
+  return misura('format=gray,edgedetect=low=0.1:high=0.3,').luma > 12;
+}
 
 // misure della scheda e ritaglio dell'immagine: { w, h, ritaglio } con ritaglio = altezza/larghezza tenuta (dall'alto) o null
 export function misureScheda(ar) {
@@ -31,17 +50,16 @@ export function misureScheda(ar) {
 }
 
 // ffmpeg: l'immagine per la scheda (tagliata in alto se serve) e il fondo sfocato e scurito con vignettatura
-export function argomentiImmagini(sorgente, scheda, fondo, ritaglio) {
-  const f = FONDO;
+export function argomentiImmagini(sorgente, scheda, fondo, ritaglio, f = FONDO) {
   return [
     ['-y', '-v', 'error', '-i', sorgente, '-vf', `${ritaglio ? `crop=iw:min(ih\\,iw*${ritaglio}):0:0,` : ''}scale=${LARGA * 2}:-2:flags=lanczos`, '-frames:v', '1', '-q:v', '2', scheda],
     ['-y', '-v', 'error', '-i', sorgente, '-vf', `scale=${W / 4}:${H / 4}:force_original_aspect_ratio=increase,crop=${W / 4}:${H / 4},gblur=sigma=${f.sigma / 4},`
-      + `eq=saturation=${f.saturazione},colorlevels=romax=${f.luce}:gomax=${f.luce}:bomax=${f.luce},scale=${W}:${H}:flags=bicubic,vignette=angle=PI/3.2`, '-frames:v', '1', '-q:v', '3', fondo],
+      + `eq=saturation=${f.saturazione},colorlevels=romax=${f.luce}:gomax=${f.luce}:bomax=${f.luce},scale=${W}:${H}:flags=bicubic,vignette=angle=${f.vignetta}`, '-frames:v', '1', '-q:v', '3', fondo],
   ];
 }
 
 // il codice della scena (motore BDM, 1 unità = 1 px a z 0, y verso l'alto, centro del video = 0,0)
-export function scenaInserto({ w, h }) {
+export function scenaInserto({ w, h }, { zoom = 1, dur = 3 } = {}) {
   const g = (x) => Number(x).toFixed(1); // numeri per GLSL
   const cy = H / 2 - (STRISCIA.da + STRISCIA.a) / 2;
   return `const T = M3.THREE, R = M3.R;
@@ -61,7 +79,12 @@ const ombra = new T.Mesh(new T.PlaneGeometry(${w + 260}, ${h + 260}), new T.Shad
     + ' float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 40.0; gl_FragColor = vec4(0.0, 0.0, 0.0, 0.6 * (1.0 - smoothstep(-30.0, 110.0, d))); }' }));
 ombra.position.set(0, -36, -60); ombra.renderOrder = -1; scheda.add(ombra);
 scheda.userData.fronte.castShadow = false; scheda.traverse((o) => { o.castShadow = false; });
-M3.pushIn(scheda, 0, { dur: 0.45, da: 500, riflesso: 0.8 });`;
+M3.pushIn(scheda, 0, { dur: 0.45, da: 500, riflesso: 0.8 });${zoom > 1 ? `
+// testo: l'immagine al ${Math.round(zoom * 100)}% dentro la scheda, centrata in orizzontale; parte dall'alto e scende piano verso il centro
+// (M3.anim muove la «y» di un oggetto finto che sposta la texture: dipende solo dal tempo, come il resto)
+vetro.map.repeat.set(${(1 / zoom).toFixed(4)}, ${(1 / zoom).toFixed(4)}); vetro.map.offset.set(${((1 - 1 / zoom) / 2).toFixed(4)}, ${(1 - 1 / zoom).toFixed(4)});
+const pan = { position: { set y(v) { vetro.map.offset.y = v; } } };
+M3.anim(pan, [{ t: 0.45, y: ${(1 - 1 / zoom).toFixed(4)} }, { t: ${g(Math.max(0.5, dur))}, y: ${((1 - 1 / zoom) / 2).toFixed(4)}, ease: 'inOut' }]);` : ''}`;
 }
 
 // le corse di clip di fila con la stessa immagine come inserto: [{ file, ar, da, dur, clip: [indici] }]
@@ -94,16 +117,16 @@ export async function inserti3D(piano, { media, solo = null, renderScena, run, l
     const sorgente = path.join(media, c.file);
     if (!fs.existsSync(sorgente)) continue;
     const dur = +(c.dur + 0.2).toFixed(2);
-    const chiave = crypto.createHash('md5').update(`${c.file}|${fs.statSync(sorgente).size}|${dur}|v2`).digest('hex').slice(0, 12);
+    const chiave = crypto.createHash('md5').update(`${c.file}|${fs.statSync(sorgente).size}|${dur}|v3`).digest('hex').slice(0, 12);
     const nome = `ins3d_${chiave}.mp4`, uscita = path.join(media, nome);
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ins3d-'));
     try {
       if (!fs.existsSync(uscita)) {
-        const m = misureScheda(c.ar);
+        const m = misureScheda(c.ar), orizz = c.ar >= DENSO;
         const scheda = path.join(tmp, 'scheda.jpg'), fondo = path.join(tmp, 'fondo.jpg');
-        for (const a of argomentiImmagini(sorgente, scheda, fondo, m.ritaglio)) run('ffmpeg', a);
+        for (const a of argomentiImmagini(sorgente, scheda, fondo, m.ritaglio, orizz ? FONDO_ORIZZ : FONDO)) run('ffmpeg', a);
         const mov = path.join(tmp, 'scena.mov');
-        await renderScena({ codice: scenaInserto(m), opz: { w: W, h: H, dur }, media: [{ file: scheda, nome: 'scheda.jpg' }, { file: fondo, nome: 'fondo.jpg' }], uscita: mov, fps, k });
+        await renderScena({ codice: scenaInserto(m, { zoom: orizz && eTesto(sorgente) ? ZOOM_TESTO : 1, dur }), opz: { w: W, h: H, dur }, media: [{ file: scheda, nome: 'scheda.jpg' }, { file: fondo, nome: 'fondo.jpg' }], uscita: mov, fps, k });
         run('ffmpeg', ['-y', '-v', 'error', '-i', mov, '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', `${uscita}.tmp.mp4`]);
         fs.renameSync(`${uscita}.tmp.mp4`, uscita);
       }
