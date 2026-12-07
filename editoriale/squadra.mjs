@@ -22,8 +22,9 @@ export async function allaSquadra(rotta, corpo, { env = process.env, fetchFn = g
   return Boolean(r?.ok);
 }
 
-export async function avvisa(testo, { env = process.env, fetchFn = globalThis.fetch } = {}) {
-  if (await allaSquadra('editoriale-avviso', { testo }, { env, fetchFn })) return;
+// extra: campi in più solo per la Squadra (es. il link dell'accoda, per riconoscere il Reply); mai nel log
+export async function avvisa(testo, { env = process.env, fetchFn = globalThis.fetch, extra = {} } = {}) {
+  if (await allaSquadra('editoriale-avviso', { ...extra, testo }, { env, fetchFn })) return;
   if (!env.NOTIFY_URL) return;
   await fetchFn(env.NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': env.NOTIFY_TOKEN || '' },
     body: JSON.stringify({ tipo: 'avviso', nome: 'Editoriale', testo }) }).catch(() => {});

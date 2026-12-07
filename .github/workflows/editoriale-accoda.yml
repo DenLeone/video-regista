@@ -16,6 +16,10 @@ on:
         description: 'Nota per il carosello (facoltativa)'
         required: false
         default: ''
+      aggiorna:
+        description: 'true = cambia solo la nota della voce con questo link (Reply su Telegram)'
+        required: false
+        default: 'false'
       risposta:
         description: 'Indirizzo della Squadra per avvisi e anteprima (lo mette il bot)'
         required: false

@@ -3,6 +3,7 @@
 //   - oggi solo se il giro di oggi non è ancora partito (prima delle 08:00 UTC) e oggi non ha già un tema
 //   - sennò il primo giorno da domani senza un tema con la data
 //   - lo stesso link già in coda: niente doppione, si risponde col giorno che ha già
+//   - la nota di Denis (il «taglio» del carosello) va nel campo «nota»; aggiorna=true cambia solo la nota (Reply su Telegram)
 // Si scrive solo dopo una copia (_piano-editoriale-prima.json); un piano che non si legge non si sovrascrive mai.
 // Repo pubblico: link e nota arrivano dagli input del workflow letti dal file dell'evento (non finiscono nel log),
 // e nel log solo conteggi.
@@ -32,14 +33,29 @@ export function accodaAlPiano(piano, { url, nota = '' }, { oggi, oraUTC }) {
   if (!lista) throw new Error('piano senza lista «temi»');
   const voce = (v) => (typeof v === 'string' ? { tema: v } : v || {});
   const gia = lista.map(voce).find((v) => stesso(trovaLink(v.tema)?.url, url));
-  if (gia) return { piano, data: gia.data || '', nuovo: false };
+  if (gia) return { piano, data: gia.data || '', nuovo: false, voce: gia };
   const prese = new Set(lista.map(voce).map((v) => v.data).filter(Boolean));
   let data = oraUTC < ORA_GIRO_UTC && !prese.has(oggi) ? oggi : piu(oggi, 1);
   while (prese.has(data)) data = piu(data, 1);
-  const nuova = { data, tema: url, ...(nota ? { note: nota } : {}), da: 'telegram' };
+  const nuova = { data, tema: url, ...(nota ? { nota } : {}), da: 'telegram' };
   const fuori = piano == null ? { temi: [nuova] } : Array.isArray(piano) ? [...piano, nuova] : { ...piano, temi: [...lista, nuova] };
   return { piano: fuori, data, nuovo: true };
 }
+
+// funzione pura: cambia la «nota» della voce con quel link (la vecchia «note» se ne va); trovata=false se il link non c'è
+export function aggiornaNota(piano, url, nota) {
+  const lista = piano == null ? [] : Array.isArray(piano) ? piano : Array.isArray(piano.temi) ? piano.temi : null;
+  if (!lista) throw new Error('piano senza lista «temi»');
+  const i = lista.findIndex((v) => stesso(trovaLink(typeof v === 'string' ? v : v?.tema)?.url, url));
+  if (i < 0) return { piano, data: '', trovata: false };
+  const { note, nota: _, ...resto } = typeof lista[i] === 'string' ? { tema: lista[i] } : lista[i];
+  const voce = { ...resto, ...(nota ? { nota } : {}) };
+  const nuova = lista.map((v, j) => (j === i ? voce : v));
+  return { piano: Array.isArray(piano) ? nuova : { ...piano, temi: nuova }, data: voce.data || '', trovata: true };
+}
+
+const escHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const rigaTaglio = (nota) => (nota ? `\nTaglio: <i>${escHtml(nota.slice(0, 300))}</i>` : '');
 
 // gli input del workflow dal file dell'evento: dall'env finirebbero nell'intestazione del passo, nel log pubblico
 export function inputEvento(nome, env = process.env) {
@@ -67,6 +83,21 @@ async function main() {
   const ora = new Date();
   const quando = { oggi: oggiRoma(ora), oraUTC: ora.getUTCHours() };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'accoda-'));
+  // la Squadra riconosce il messaggio di conferma dal link (per il Reply che cambia la nota): il link va solo a Telegram
+  const avviso = (testo) => avvisa(testo, { extra: { url: trovato.url } });
+  if (inputEvento('aggiorna') === 'true') {
+    let piano;
+    try { piano = leggiPiano(); } catch { await avvisa(`📰 Il piano su Drive (<b>${DIR_PREPARAZIONE}/${PIANO}</b>) non si legge (JSON rotto): non l'ho toccato, la nota è quella di prima.`); process.exit(1); }
+    const esito = aggiornaNota(piano ?? null, trovato.url, nota);
+    log(esito.trovata ? 'nota aggiornata' : 'link non nel piano');
+    if (!esito.trovata) { await avviso('📰 Questo link non è più nel piano: nota non cambiata. Rimandalo da 📰 Editoriale.'); return; }
+    rclone('copyto', percorso(PIANO), percorso('_piano-editoriale-prima.json'));
+    const f = path.join(tmp, PIANO);
+    fs.writeFileSync(f, JSON.stringify(esito.piano, null, 2) + '\n');
+    rclone('copyto', f, percorso(PIANO));
+    await avviso(`📝 Nota aggiornata nel piano${esito.data ? ` (carosello del ${giorno(esito.data)})` : ''}.${nota ? rigaTaglio(nota) : '\nNota tolta: il carosello segue solo l\'articolo.'}`);
+    return;
+  }
   let esito;
   // due giri dello stesso workflow possono leggere insieme il piano: dopo aver scritto si aspetta, si rilegge, e se
   // il link non c'è (l'ha sovrascritto l'altro giro) si riprova
@@ -87,7 +118,8 @@ async function main() {
   const voci = Array.isArray(esito.piano) ? esito.piano.length : esito.piano.temi.length;
   log(`${esito.nuovo ? 'in coda' : 'già in coda'}; voci nel piano: ${voci}`);
   const quale = esito.data ? `${esito.data === quando.oggi ? 'oggi' : giorno(esito.data)} alle 09:00` : 'al primo giro libero';
-  await avvisa(esito.nuovo ? `📰 Link in coda: il carosello esce ${quale}.` : `📰 Questo link era già in coda: carosello ${quale}.`);
+  const taglio = rigaTaglio(esito.nuovo ? nota : (esito.voce?.nota || esito.voce?.note || ''));
+  await avviso(`${esito.nuovo ? `📰 Link in coda: il carosello esce ${quale}.` : `📰 Questo link era già in coda: carosello ${quale}.`}${taglio}\n<i>Rispondi a questo messaggio per cambiare la nota.</i>`);
 }
 
 export { main };
