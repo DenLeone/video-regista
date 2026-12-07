@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
 import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
@@ -490,4 +490,24 @@ test('dettagli 7/12: niente firma nel verdetto, massimo 2 «dato»', () => {
   const css = fs.readFileSync(new URL('./stile.css', import.meta.url), 'utf8');
   assert.match(css, /\.numero \{[^}]*white-space: nowrap/);
   assert.match(css, /\.ritaglio \.carta img \{ object-position: center 15%/);
+});
+
+test('nota di Denis: direttiva editoriale prioritaria nel prompt (copertina, sviluppo, verdetto)', async () => {
+  const { PROMPT } = await import('./genera.mjs');
+  const nota = 'la BBC non lo dice, ma i dazi stanno uccidendo le piccole fabbriche';
+  const p = PROMPT('Titolo neutro della BBC', nota, [], '[Articolo: BBC]', 9, { oggi: '2026-12-07', articolo: true });
+  assert.match(p, /DIRETTIVA EDITORIALE PRIORITARIA DI DENIS/);
+  assert.ok(p.includes(`«${nota}»`));
+  assert.match(p, /COPERTINA \(slide 1–2\): kicker e titolo esprimono QUESTO angolo/);
+  assert.match(p, /ancorati ai fatti verificati/);
+  assert.match(p, /slide finale "verdetto" \(l'analisi\) è dedicata proprio a questa conclusione/);
+  assert.match(p, /oggettivo e documentato/);
+  // prima delle fonti e delle regole: si legge per prima
+  assert.ok(p.indexOf('DIRETTIVA EDITORIALE') < p.indexOf('FONTE PRIMARIA') && p.indexOf('FONTE PRIMARIA') < p.indexOf('REGOLE'));
+  // senza nota niente direttiva
+  assert.equal(direttivaNota('  '), '');
+  assert.doesNotMatch(PROMPT('Titolo', '', [], '', 9, { oggi: '2026-12-07' }), /DIRETTIVA/);
+  // la nota dal piano: campo «nota» (nuovo) o «note» (voci vecchie)
+  assert.equal(scegliTema({ piano: { temi: [{ data: '2026-12-07', tema: 'https://x.it/a', nota: 'tesi' }] }, oggi: '2026-12-07' }).note, 'tesi');
+  assert.equal(scegliTema({ piano: { temi: [{ data: '2026-12-07', tema: 'https://x.it/a', note: 'vecchia' }] }, oggi: '2026-12-07' }).note, 'vecchia');
 });

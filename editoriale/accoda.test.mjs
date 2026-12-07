@@ -5,13 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { execFile } from 'node:child_process';
-import { accodaAlPiano, inputEvento } from './accoda.mjs';
+import { accodaAlPiano, aggiornaNota, inputEvento, rigaTaglio } from './accoda.mjs';
 
 const Q = { oggi: '2026-12-07', oraUTC: 10 };
 
 test('accodaAlPiano: piano vuoto → domani (il giro di oggi è già partito)', () => {
   const r = accodaAlPiano(null, { url: 'https://x.it/a', nota: 'tono ironico' }, Q);
-  assert.deepEqual(r, { piano: { temi: [{ data: '2026-12-08', tema: 'https://x.it/a', note: 'tono ironico', da: 'telegram' }] }, data: '2026-12-08', nuovo: true });
+  assert.deepEqual(r, { piano: { temi: [{ data: '2026-12-08', tema: 'https://x.it/a', nota: 'tono ironico', da: 'telegram' }] }, data: '2026-12-08', nuovo: true });
 });
 
 test('accodaAlPiano: oggi se prima delle 08 UTC e libero; salta i giorni presi; tiene le altre chiavi', () => {
@@ -74,15 +74,46 @@ test('script: accoda nel piano su Drive, copia di prima, niente link nel log', a
   const p = JSON.parse(fs.readFileSync(PIANO, 'utf8'));
   assert.equal(p.temi.length, 2);
   assert.equal(p.temi[1].tema, 'https://segreto.it/pezzo');
-  assert.equal(p.temi[1].note, 'nota privata');
+  assert.equal(p.temi[1].nota, 'nota privata');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(drive, '00 · Preparazione', '_piano-editoriale-prima.json'), 'utf8')), { temi: [{ tema: 'vecchio' }] });
   assert.ok(!/segreto|privata/.test(r.out + r.err));
   assert.match(avvisi.at(-1), /Link in coda/);
+  assert.match(avvisi.at(-1), /Taglio: <i>nota privata<\/i>/);
   // di nuovo lo stesso link: niente doppione
   const r2 = await lancia({ url: 'https://segreto.it/pezzo' });
   assert.equal(r2.codice, 0, r2.err);
   assert.equal(JSON.parse(fs.readFileSync(PIANO, 'utf8')).temi.length, 2);
   assert.match(avvisi.at(-1), /già in coda/);
+});
+
+test('aggiornaNota: cambia solo la nota della voce col link, la vecchia «note» sparisce', () => {
+  const piano = { temi: [{ data: '2026-12-09', tema: 'https://x.it/a/', note: 'vecchia', da: 'telegram' }, { tema: 'Walkman' }] };
+  const r = aggiornaNota(piano, 'https://X.it/a', 'la crisi è colpa dei dazi');
+  assert.equal(r.trovata, true);
+  assert.equal(r.data, '2026-12-09');
+  assert.deepEqual(r.piano.temi[0], { data: '2026-12-09', tema: 'https://x.it/a/', da: 'telegram', nota: 'la crisi è colpa dei dazi' });
+  assert.deepEqual(r.piano.temi[1], { tema: 'Walkman' });
+  assert.equal(piano.temi[0].note, 'vecchia'); // l'originale non si tocca
+  assert.equal(aggiornaNota(piano, 'https://altro.it/b', 'x').trovata, false);
+  assert.deepEqual(aggiornaNota(['https://x.it/a'], 'https://x.it/a', 'n').piano, [{ tema: 'https://x.it/a', nota: 'n' }]);
+  assert.equal(aggiornaNota(piano, 'https://x.it/a', '').piano.temi[0].nota, undefined); // nota vuota = tolta
+  assert.equal(rigaTaglio('a <b>'), '\nTaglio: <i>a &lt;b&gt;</i>');
+  assert.equal(rigaTaglio(''), '');
+});
+
+test('script: aggiorna=true cambia la nota (copia di prima), niente nota nel log', async () => {
+  fs.writeFileSync(PIANO, JSON.stringify({ temi: [{ data: '2026-12-20', tema: 'https://segreto.it/z', nota: 'vecchia' }] }));
+  const r = await lancia({ url: 'https://segreto.it/z', nota: 'tesi riservata', aggiorna: 'true' });
+  assert.equal(r.codice, 0, r.err);
+  assert.equal(JSON.parse(fs.readFileSync(PIANO, 'utf8')).temi[0].nota, 'tesi riservata');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(drive, '00 · Preparazione', '_piano-editoriale-prima.json'), 'utf8')).temi[0].nota, 'vecchia');
+  assert.ok(!/segreto|riservata/.test(r.out + r.err));
+  assert.match(avvisi.at(-1), /Nota aggiornata[\s\S]*Taglio: <i>tesi riservata/);
+  // link non nel piano: niente scrittura
+  const r2 = await lancia({ url: 'https://segreto.it/assente', nota: 'x', aggiorna: 'true' });
+  assert.equal(r2.codice, 0, r2.err);
+  assert.equal(JSON.parse(fs.readFileSync(PIANO, 'utf8')).temi.length, 1);
+  assert.match(avvisi.at(-1), /non è più nel piano/);
 });
 
 test('script: piano rotto → non si tocca', async () => {

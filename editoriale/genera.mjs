@@ -60,7 +60,20 @@ export function scegliTema({ diretto, piano, usati = [], oggi }) {
   const fatti = new Set(usati.map((u) => String(u).trim().toLowerCase()));
   const libera = (v) => !fatti.has(String(v.tema).trim().toLowerCase());
   const scelta = voci.find((v) => v.data === oggi && libera(v)) || voci.find((v) => !v.data && libera(v));
-  return scelta ? { tema: String(scelta.tema).trim(), note: String(scelta.note || '').trim(), daPiano: true } : null;
+  return scelta ? { tema: String(scelta.tema).trim(), note: String(scelta.nota || scelta.note || '').trim(), daPiano: true } : null;
+}
+
+// la nota di Denis (il «taglio» mandato col link su Telegram) è una direttiva, non un suggerimento:
+// copertina con la sua tesi, sviluppo che la dimostra coi fatti, verdetto dedicato a quella conclusione (7/12)
+export function direttivaNota(note) {
+  const n = String(note || '').replace(/\s+/g, ' ').trim();
+  if (!n) return '';
+  return `DIRETTIVA EDITORIALE PRIORITARIA DI DENIS (vale più di ogni altra scelta di taglio, ma mai più dei fatti verificati): «${n}»
+- COPERTINA (slide 1–2): kicker e titolo esprimono QUESTO angolo, la tesi di Denis, non il titolo neutro della fonte. Restano ancorati ai fatti verificati: niente affermazioni che le fonti non sostengono.
+- SVILUPPO: usa i dati e i fatti delle fonti per argomentare e dimostrare questa tesi, una prova per slide.
+- CHIUSURA: la slide finale "verdetto" (l'analisi) è dedicata proprio a questa conclusione, argomentata coi fatti mostrati prima.
+- TONO: oggettivo e documentato, da itsblackden: la tesi si dimostra coi fatti, mai con aggettivi o slogan. Se un fatto delle fonti la contraddice, non nasconderlo: dillo e spiega.
+`;
 }
 
 // ── 2. scaletta ──────────────────────────────────────────────────────────────────────────────────────
@@ -77,7 +90,7 @@ export const PROMPT = (tema, note, errori = [], fonti = '', max = LIMITI.slideMa
 
 Data odierna: ${oggi}
 TEMA: ${tema}
-${note ? `NOTE DI DENIS: ${note}\n` : ''}${bloccoFonti(fonti, { articolo, ricerca, testo })}
+${direttivaNota(note)}${bloccoFonti(fonti, { articolo, ricerca, testo })}
 REGOLE
 - OGGI È IL ${oggi}: racconta lo stato attuale. Mai presentare come attuali modelli, versioni, prodotti, prezzi o cariche superati: se un fatto è vecchio, dillo con la sua data («nel 2023…»). Se non sei sicuro di quale sia la versione più recente, non chiamare nessuna «l'ultima» o «la nuova».
 - LUNGHEZZA: da ${LIMITI.slideMin} a ${max} slide, decisa dai fatti verificati che hai. Notizia secca o tema singolo: 6–7 slide. Articolo approfondito o cronologia con molte tappe: ${max - 1}–${max} slide. VIETATE le slide riempitive: se le fonti non hanno abbastanza fatti verificati per una slide in più, fai meno slide (mai sotto ${LIMITI.slideMin}). Ogni slide deve portare un fatto NUOVO, mai ripetere quello di un'altra.
