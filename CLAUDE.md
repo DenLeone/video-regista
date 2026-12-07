@@ -126,6 +126,9 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Foto: prima quelle di Denis in `00 · Preparazione/Editoriale foto/<tema>` (solo jpg/png/webp, in ordine di nome:
   la prima va in copertina, niente riga di credito), poi Wikipedia/Commons. La voce Wikipedia è quella che sta tutta
   dentro il tema (`vocePerTema`): «storia di Resident Evil» prende la serie, non l'ultimo capitolo. Niente trame/spoiler.
+- Foto stock (per le pagine su un'idea o un settore, mai al posto di una persona o un prodotto preciso): Pixabay se c'è il
+  secret `PIXABAY_API_KEY`, altrimenti Pexels (`PEXELS_API_KEY`); senza chiavi niente stock. La chiave Pixabay sta
+  nell'indirizzo: non loggare mai gli indirizzi.
 - Animazioni (`anima.mjs`, three.js da `motion/bdm/vendor/`): copertina e pagine `dato` diventano `video/NN.mp4`
   (6 s, 1080x1350, H.264); `jpg/NN.jpg` resta per ogni pagina (preso dall'ultimo fotogramma). Se un video fallisce o
   Instagram lo rifiuta, quella pagina va come foto. `PROVA=true`: cartella `Prova editoriale - …`, niente anteprima.
