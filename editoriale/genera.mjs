@@ -58,7 +58,7 @@ ${note ? `NOTE DI DENIS: ${note}\n` : ''}${fonti ? `\nFONTI (Wikipedia: usa SOLO
 REGOLE
 - Da ${LIMITI.slideMin} a ${LIMITI.slideMax} slide. La prima ha layout "copertina", l'ultima "verdetto"; in mezzo alterna "dato" e "ritaglio" (almeno uno per tipo).
   · copertina: kicker (frase corsiva breve), titolo d'impatto, niente testo o al massimo 15 parole, "cerca" per la foto.
-  · dato: un fatto con una cifra: "numero" (una QUANTITÀ vera: copie vendute, soldi, anni, persone, es. "150 $", "4 mln", "275 mila"; mai il numero di un capitolo o di un episodio) e/o "data" (es. "22 marzo 1996"), titolo, testo.
+  · dato: un fatto con una cifra: "numero" (una QUANTITÀ vera: copie vendute, soldi, anni, persone, es. "150 $", "4 mln", "275 mila"; mai il numero di un capitolo o di un episodio; il titolo o l'inizio del testo deve dire CHE COSA conta quel numero, es. "65.000 spettatori") e/o "data" (es. "22 marzo 1996"), titolo, testo.
   · ritaglio: un momento preciso (una persona, un oggetto, un luogo): "cerca" per la foto, kicker = didascalia breve, titolo, testo.
   · verdetto: la chiusura editoriale, una tesi netta e argomentata dai fatti di prima: kicker, titolo forte, testo breve.
 - Racconta IL TEMA: se è «la storia di» una saga, un marchio o un prodotto, segui la sua storia dall'inizio (nascita, persone, svolte, numeri), non la trama di un singolo capitolo. Mai raccontare trame o finali (niente spoiler).
@@ -231,6 +231,7 @@ REGOLE
 - La foto deve mostrare ESATTAMENTE ciò di cui parla la slide: la persona nominata, l'oggetto o il modello preciso, il luogo preciso.
 - Una persona va bene solo se il suo nome è nel nome del file o nella descrizione. Se ci sono più persone, solo se la descrizione dice chi è chi.
 - Niente foto generiche per riempire (un palazzo qualsiasi, una folla, un oggetto simile ma diverso, un altro gioco o prodotto).
+- Un luogo, un edificio o un'opera vanno bene anche per una slide su un fatto passato accaduto lì (es. il Colosseo di oggi per la sua inaugurazione), meglio se si vede il dettaglio di cui parla la slide.
 - Meglio NESSUNA foto che una sbagliata o vaga: in quel caso "foto": null.
 - Ogni foto al massimo una volta.
 ${voci.map((v) => `\nSLIDE ${v.n} (${v.slide.layout}): ${v.slide.titolo}. ${v.slide.testo || ''}\n${v.candidati.map((c, i) => `  F${i + 1}: ${c.titolo}${c.anno ? ` (${c.anno})` : ''} — ${c.descrizione || 'senza descrizione'}`).join('\n') || '  (nessun file)'}`).join('\n')}
