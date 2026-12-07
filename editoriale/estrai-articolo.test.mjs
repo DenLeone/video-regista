@@ -1,0 +1,68 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { trovaLink, daHtml, daJina, estraiArticolo, fontiArticolo, dominio } from './estrai-articolo.mjs';
+
+const lungo = (n) => Array.from({ length: n }, (_, i) => `<p>Paragrafo numero ${i} con abbastanza parole per passare il filtro.</p>`).join('');
+const HTML = `<html><head><title>Titolo pagina</title>
+<meta property="og:title" content="Claude 5 &amp; i token">
+<meta property="og:site_name" content="La Testata">
+<meta property="article:published_time" content="2026-12-05T08:00:00Z">
+<meta property="og:image" content="/img/copertina.jpg"></head>
+<body><nav><p>menu menu menu menu menu menu menu menu</p></nav><article>${lungo(20)}
+<img src="/logo.png"><img src="https://cdn.x.it/foto-grande.jpg" alt="Un datacenter" width="1200"><img src="https://cdn.x.it/mini.jpg" width="100"></article></body></html>`;
+
+test('trovaLink: url + nota, punteggiatura in fondo tolta', () => {
+  assert.deepEqual(trovaLink('guarda https://x.it/a?b=1). è forte'), { url: 'https://x.it/a?b=1', nota: 'guarda è forte' });
+  assert.deepEqual(trovaLink('https://x.it/pezzo'), { url: 'https://x.it/pezzo', nota: '' });
+  assert.equal(trovaLink('niente link qui'), null);
+  assert.equal(dominio('https://www.x.it/a'), 'x.it');
+});
+
+test('daHtml: titolo, testata, data, testo, immagini (senza logo e piccole)', () => {
+  const a = daHtml(HTML, 'https://www.x.it/art');
+  assert.equal(a.titolo, 'Claude 5 & i token');
+  assert.equal(a.testata, 'La Testata');
+  assert.equal(a.data, '2026-12-05');
+  assert.ok(a.testo.length > 600 && !a.testo.includes('menu'));
+  assert.deepEqual(a.immagini.map((i) => i.url), ['https://www.x.it/img/copertina.jpg', 'https://cdn.x.it/foto-grande.jpg']);
+});
+
+test('estraiArticolo: pagina diretta buona → niente Jina', async () => {
+  const chiamate = [];
+  const fetchFn = async (u) => { chiamate.push(u); return new Response(HTML, { headers: { 'content-type': 'text/html' } }); };
+  const a = await estraiArticolo('https://www.x.it/art', { fetchFn });
+  assert.equal(a.via, 'diretto');
+  assert.equal(chiamate.length, 1);
+  assert.equal(a.immagini[0].fonte, 'Articolo');
+  assert.equal(a.immagini[0].credito, 'La Testata');
+  assert.match(fontiArticolo(a), /^\[Articolo: La Testata, 2026-12-05\]/);
+});
+
+const JINA = `Title: Pezzo bloccato\nURL Source: https://y.com/p\nPublished Time: 2026-11-30T10:00:00Z\nMarkdown Content:\n# Pezzo\n![Image 1: Il chip nuovo](https://y.com/chip.jpg)\n${Array.from({ length: 20 }, (_, i) => `Riga ${i} del testo con un [link](https://z.it) e **grassetto** in mezzo.`).join('\n')}`;
+
+test('estraiArticolo: 403 diretto → fallback Jina', async () => {
+  const fetchFn = async (u) => u.startsWith('https://r.jina.ai/')
+    ? new Response(JINA)
+    : new Response('no', { status: 403 });
+  const a = await estraiArticolo('https://y.com/p', { fetchFn });
+  assert.equal(a.via, 'jina');
+  assert.equal(a.titolo, 'Pezzo bloccato');
+  assert.equal(a.data, '2026-11-30');
+  assert.equal(a.testata, 'y.com');
+  assert.ok(a.testo.includes('con un link e grassetto'));
+  assert.deepEqual(a.immagini.map((i) => [i.url, i.descrizione]), [['https://y.com/chip.jpg', 'Il chip nuovo']]);
+});
+
+test('estraiArticolo: pagina corta (JS) → Jina, ma testata e copertina dalla pagina', async () => {
+  const corta = '<html><head><meta property="og:site_name" content="Y News"><meta property="og:image" content="https://y.com/og.jpg"></head><body><p>poco</p></body></html>';
+  const fetchFn = async (u) => new Response(u.startsWith('https://r.jina.ai/') ? JINA : corta, { headers: { 'content-type': 'text/html' } });
+  const a = await estraiArticolo('https://y.com/p', { fetchFn });
+  assert.equal(a.via, 'jina');
+  assert.equal(a.testata, 'Y News');
+  assert.equal(a.immagini[0].url, 'https://y.com/og.jpg');
+});
+
+test('estraiArticolo: entrambi falliti → null', async () => {
+  const a = await estraiArticolo('https://y.com/p', { fetchFn: async () => { throw new Error('rete'); } });
+  assert.equal(a, null);
+});
