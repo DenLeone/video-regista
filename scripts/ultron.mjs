@@ -134,7 +134,7 @@ export function momentiInSpazi(momenti) {
     const sotto = m.sotto ? `, e sotto più piccolo ${cita(m.sotto)}` : '';
     const prompt = m.tipo === 'numero'
       ? `Dato in 3D: il numero ${cita(m.testo)} sale con un contatore (testo HTML esatto, non cambiarlo)${sotto}. Dietro, un oggetto 3D che fa sentire il dato (barre o grafico che crescono, un simbolo con spessore), entra veloce e resta vivo.`
-      : `Titolo in 3D: il testo esatto ${cita(m.testo)} in HTML grande e nitido${sotto}. Dietro, un elemento 3D che lo accompagna (una scheda, una forma o un simbolo con spessore che entra, gira verso di noi e resta vivo), niente testo nel 3D.`;
+      : `Titolo in 3D: il testo esatto ${cita(m.testo)} in HTML grande e nitido${sotto}. Dietro, un elemento 3D che lo accompagna (una scheda, una forma o un simbolo con spessore): entra pulito con un leggero push-in e una scala con easing, poi resta vivo con una micro-parallasse o un riflesso di luce che scorre sul materiale; niente rotazioni, niente testo nel 3D.`;
     return { at: m.at, dur: m.dur, prompt, testo: m.testo, sotto: m.sotto || '', modello: m.tipo };
   });
 }
@@ -224,7 +224,7 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
     const posto = formato === 'orizzontale' ? postoOrizzontale : postoFascia;
     for (const m of fatti.filter((x) => x.fascia)) {
       m.posto = posto({ viso: punti ? visoNelTempo(punti, m.at, m.dur, w, h) : null, w, h, f: m.fascia });
-      if (!m.posto) { log(`animazione a ${m.at} s tolta: né sopra, né accanto alla testa, né sul petto c'è spazio senza coprire la faccia`); m.via = true; continue; }
+      if (!m.posto) { log(`animazione a ${m.at} s tolta: ${formato === 'orizzontale' ? 'accanto alla testa' : 'sopra la testa'} non c'è spazio senza coprire la faccia`); m.via = true; continue; }
       log(`animazione a ${m.at} s ${{ sopra: 'sopra la testa', accanto: 'accanto alla testa', petto: 'sul petto' }[m.posto.posto]}, al ${Math.round(m.posto.scala * 100)}%`);
     }
     fatti = fatti.filter((m) => !m.via);

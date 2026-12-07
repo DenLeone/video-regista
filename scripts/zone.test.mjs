@@ -28,7 +28,7 @@ test('zone: le posizioni fisse cambiate stanno dentro', () => {
   assert.equal(dentroZona(60, 360, 360, 480) && dentroZona(1080 - 60 - 360, 360, 360, 480), true, 'inserti laterali');
 });
 
-test('Ultron: tre posti (sopra la testa, accanto, petto), sempre in zona e mai sulla faccia', () => {
+test('Ultron: solo sopra la testa (Style Guide 4.3), in zona e mai sulla faccia; se non ci sta si scarta', () => {
   const f = FASCIA.verticale;
   const sulViso = (p, v) => !(p.y + p.sh <= v.alto || p.y >= v.basso || p.x + p.sw <= v.sx || p.x >= v.dx);
   const inZona = (p) => dentroZona(p.x, p.y, p.sw, p.sh);
@@ -40,14 +40,10 @@ test('Ultron: tre posti (sopra la testa, accanto, petto), sempre in zona e mai s
   const meta = { alto: 750, basso: 1150, sx: 380, dx: 700 };
   const b = postoFascia({ viso: meta, w: 1080, h: 1920, f });
   assert.equal(b.posto, 'sopra'); assert.ok(b.scala >= 0.6 && b.y + b.sh <= 720 && inZona(b));
-  // testa in alto: sopra non c'è spazio → petto, sotto il mento e sopra i sottotitoli
-  const alta = { alto: 300, basso: 640, sx: 380, dx: 700 };
-  const c = postoFascia({ viso: alta, w: 1080, h: 1920, f });
-  assert.equal(c.posto, 'petto'); assert.ok(c.y >= 670 && c.y + c.sh <= 1190 && inZona(c) && !sulViso(c, alta));
-  // testa in alto e spostata a sinistra, petto occupato da un viso grande: accanto, a destra
-  const lato = { alto: 260, basso: 1180, sx: 60, dx: 380 };
-  const d = postoFascia({ viso: lato, w: 1080, h: 1920, f });
-  assert.equal(d.posto, 'accanto'); assert.ok(d.x >= 410 && inZona(d) && !sulViso(d, lato));
+  // testa in alto: sopra non c'è spazio → scartata, mai sul petto (Denis 4/12)
+  assert.equal(postoFascia({ viso: { alto: 300, basso: 640, sx: 380, dx: 700 }, w: 1080, h: 1920, f }), null);
+  // testa in alto e spostata a sinistra: scartata, mai accanto alla testa
+  assert.equal(postoFascia({ viso: { alto: 260, basso: 1180, sx: 60, dx: 380 }, w: 1080, h: 1920, f }), null);
   // faccia enorme al centro: nessun posto
   assert.equal(postoFascia({ viso: { alto: 250, basso: 1500, sx: 100, dx: 980 }, w: 1080, h: 1920, f }), null);
   // 4K: stesse proporzioni

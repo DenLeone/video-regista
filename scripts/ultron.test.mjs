@@ -106,3 +106,11 @@ test('ultron «quando serve»: niente titoli, mai sopra le grafiche dello stile,
   assert.equal(rifiutaMotion('Motion graphic: sì'), false);
   assert.equal(rifiutaMotion('Look: naturale'), false);
 });
+
+test('scene 3D dei titoli: ingressi puliti, niente rotazioni gratuite (Style Guide 4.4)', async () => {
+  const { momentiInSpazi } = await import('./ultron.mjs');
+  const [t] = momentiInSpazi([{ tipo: 'titolo', at: 2, dur: 3.8, testo: 'Cambia tutto' }]);
+  assert.doesNotMatch(t.prompt, /gira verso/);
+  assert.match(t.prompt, /push-in/);
+  assert.match(t.prompt, /niente rotazioni/);
+});
