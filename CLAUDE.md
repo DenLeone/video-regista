@@ -23,6 +23,13 @@ NO COLOR CORRECTION: i colori del girato non si toccano mai, a meno che il brief
 Niente riconoscimento automatico del log, niente curve d'esposizione automatiche. Resta solo la conversione tecnica
 HDR → SDR (senza, l'HDR su Instagram esce slavato). Dal 3/12 anche «Colore su misura: sì» non tocca il girato: i colori
 su misura valgono solo per box, titoli e grafiche (`scripts/stile-su-misura.mjs`, test `stile-viral.test.mjs`).
+**Eccezione voluta (Denis 7/12): il film look** (`scripts/film-finish.mjs`, test `film-finish.test.mjs`), acceso su Cinematico e Ultra,
+altrove solo con «Film look: sì» nel brief o nello stile su misura; «Film look: no» lo spegne. Sul girato, al taglio dei pezzi
+(`filtroColore`, dopo la conversione tecnica e il look dello stile; sottotitoli e grafiche restano coi colori esatti):
+1. LUT di stampa `.cube` da `lut/film/` (quella nominata, «Film look: kodak 2383 40%», se no la prima) al 50%; senza `.cube` niente LUT;
+2. halation: alte luci sopra 0,8, tinte rosso-arancio, sfocate (sigma 16) e in «screen» al 18%;
+3. grana 35 mm solo sulla luminanza (forza 3: arriva intatta nel finale a 20 Mbps, a 4 no).
+Esce in yuv420p 8 bit, va bene per x264 e h264_nvenc. Il taglio dei pezzi diventa ~2–5 volte più lento.
 
 ## Archivio unico (REGOLA DI DENIS, 23/11)
 Un file vero del girato sta solo in `05 · Archivio/<Prodotto>` (al primo livello il nuovo e, dal 3/12, il parlato già montato,
