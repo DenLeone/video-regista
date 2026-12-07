@@ -28,7 +28,7 @@ export function daAnimare(slide) {
   const scelte = new Set(slide.map((s, i) => (animabile(s) ? i : -1)).filter((i) => i >= 0));
   const serve = Math.ceil(QUOTA_VISIVA * slide.length - 1e-9);
   const visive = () => slide.filter((s, i) => scelte.has(i) || conFoto(s)).length;
-  const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]))
+  const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]) && slide[i].layout !== 'chiusura')
     .sort((a, b) => (slide[b].layout === 'verdetto') - (slide[a].layout === 'verdetto') || b - a);
   for (const i of altre) { if (visive() >= serve) break; scelte.add(i); }
   return [...scelte].sort((a, b) => a - b);

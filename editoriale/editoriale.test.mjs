@@ -306,3 +306,13 @@ test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il g
     if (vecchio === undefined) delete process.env.NOTIFY_URL; else process.env.NOTIFY_URL = vecchio;
   }
 });
+
+test('chiusura: pagina fissa con grazie, invito, Instagram; senza marchio in alto e mai animata', () => {
+  const a = htmlSlide({ layout: 'chiusura' }, 9, 10);
+  assert.match(a, /Grazie per aver letto/);
+  assert.match(a, /Seguimi per supportarmi/);
+  assert.match(a, /@itsblackden/);
+  assert.doesNotMatch(a, /class="marchio"/);
+  const slide = [{ layout: 'copertina' }, ...Array(8).fill({ layout: 'verdetto' }), { layout: 'chiusura' }];
+  assert.ok(!daAnimare(slide).includes(9));
+});
