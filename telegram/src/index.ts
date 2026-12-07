@@ -2166,6 +2166,7 @@ async function onCopertina(env: Env, form: FormData) {
 async function onEditoriale(env: Env, form: FormData) {
   const giorno = String(form.get('data') || '').slice(0, 10);
   const caption = String(form.get('caption') || '');
+  const prova = form.get('prova') === 'true';
   const foto = form.getAll('foto').filter((f): f is File => typeof f !== 'string').slice(0, 10);
   const video = form.getAll('video').filter((f): f is File => typeof f !== 'string');
   if (!foto.length || !/^\d{4}-\d{2}-\d{2}$/.test(giorno)) return new Response('foto o data mancanti', { status: 400 });
@@ -2178,10 +2179,13 @@ async function onEditoriale(env: Env, form: FormData) {
     album.append('media', JSON.stringify(pagine.map((f, i) => ({ type: f.name.endsWith('.mp4') ? 'video' : 'photo', media: `attach://p${i}` }))));
     pagine.forEach((f, i) => album.append(`p${i}`, f, f.name.endsWith('.mp4') ? `${String(i + 1).padStart(2, '0')}.mp4` : `${String(i + 1).padStart(2, '0')}.jpg`));
     const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMediaGroup`, { method: 'POST', body: album });
-    const id = await invia(env, chat, {
-      testo: `📰 <b>Carosello di oggi</b> · ${foto.length} pagine\nVa su Instagram alle 13:30, se non lo salti.\n\n<pre>${esc(caption.slice(0, 3000))}</pre>`,
-      tasti: [[tasto('📤 Pubblica ora', `ed:p:${giorno}`), tasto('⏭ Salta', `ed:s:${giorno}`)]],
-    });
+    // prova (campo «prova»): stessa anteprima ma senza tasti, «Pubblica ora» pubblicherebbe il carosello vero di oggi
+    const id = await invia(env, chat, prova
+      ? { testo: `🧪 <b>Prova del carosello</b> · ${foto.length} pagine\nSolo da guardare: non si pubblica.\n\n<pre>${esc(caption.slice(0, 3000))}</pre>` }
+      : {
+          testo: `📰 <b>Carosello di oggi</b> · ${foto.length} pagine\nVa su Instagram alle 13:30, se non lo salti.\n\n<pre>${esc(caption.slice(0, 3000))}</pre>`,
+          tasti: [[tasto('📤 Pubblica ora', `ed:p:${giorno}`), tasto('⏭ Salta', `ed:s:${giorno}`)]],
+        });
     arrivato ||= r.ok && Boolean(id);
   }
   return arrivato ? new Response('ok') : new Response('anteprima non arrivata', { status: 502 });

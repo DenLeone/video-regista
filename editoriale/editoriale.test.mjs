@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, soggettoTema, validaScaletta, vocePerTema } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
 import { capoversi, esc, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
@@ -288,4 +288,21 @@ test('decidi: alle 13:30 solo «pronto» con anteprima arrivata; il tasto non ch
   assert.match(decidi({ stato: 'saltato' }, { manuale: true }).perche, /saltato/);
   assert.match(decidi({ stato: 'pubblicato' }, { manuale: true }).perche, /già/);
   assert.equal(decidi(null, { manuale: false }).fai, false);
+});
+
+test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il giro vero no', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-ant-'));
+  fs.mkdirSync(path.join(dir, 'jpg'));
+  fs.writeFileSync(path.join(dir, 'jpg', '01.jpg'), 'x');
+  const vecchio = process.env.NOTIFY_URL;
+  process.env.NOTIFY_URL = 'https://bot.example/notify';
+  try {
+    const visti = [];
+    const fetchFn = async (u, o) => { visti.push({ u, prova: o.body.get('prova') }); return { ok: true }; };
+    assert.equal(await inviaAnteprima({ dir, data: '2026-12-07', cartella: 'c', caption: 'x', prova: true, fetchFn }), true);
+    await inviaAnteprima({ dir, data: '2026-12-07', cartella: 'c', caption: 'x', fetchFn });
+    assert.deepEqual(visti, [{ u: 'https://bot.example/editoriale', prova: 'true' }, { u: 'https://bot.example/editoriale', prova: null }]);
+  } finally {
+    if (vecchio === undefined) delete process.env.NOTIFY_URL; else process.env.NOTIFY_URL = vecchio;
+  }
 });
