@@ -183,11 +183,12 @@ async function api(base, params, fetchFn = globalThis.fetch) {
   return r.ok ? r.json() : null;
 }
 const PARAM_IMG = { prop: 'imageinfo', iiprop: 'url|extmetadata|size|mime', iiurlwidth: '1600' };
-export function fotoLibere(pagine = []) {
+// suCommons: su Commons stesso ogni file è «local»; il filtro serve solo sulle Wikipedia (7/12: scartava tutto)
+export function fotoLibere(pagine = [], { suCommons = false } = {}) {
   const fuori = [];
   for (const p of pagine) {
     const ii = p.imageinfo?.[0];
-    if (!ii?.thumburl || p.imagerepository === 'local' || !/^image\/(jpeg|png|webp)$/.test(ii.mime || '') || (ii.width || 0) < 700) continue;
+    if (!ii?.thumburl || (!suCommons && p.imagerepository === 'local') || !/^image\/(jpeg|png|webp)$/.test(ii.mime || '') || (ii.width || 0) < 700) continue;
     const m = ii.extmetadata || {};
     const lic = semplice(m.LicenseShortName?.value);
     if (!LIBERA.test(lic)) continue;
@@ -199,7 +200,7 @@ export function fotoLibere(pagine = []) {
 }
 export async function cercaCommons(q, fetchFn) {
   const j = await api('https://commons.wikimedia.org', { action: 'query', generator: 'search', gsrsearch: `${q} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '8', ...PARAM_IMG }, fetchFn);
-  return fotoLibere((j?.query?.pages || []).sort((a, b) => (a.index || 0) - (b.index || 0)));
+  return fotoLibere((j?.query?.pages || []).sort((a, b) => (a.index || 0) - (b.index || 0)), { suCommons: true });
 }
 
 // la voce giusta tra i primi risultati: quella il cui titolo (senza la parte tra parentesi) sta tutto nel tema,
@@ -396,7 +397,9 @@ async function main() {
   fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
   log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video`);
 
-  rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
+  // la prova riusa la cartella se il tema è lo stesso: sync toglie i file dei giri prima (nel cestino, 7/12)
+  if (PROVA) rclone('sync', dir, remote(DIR_PUBBLICARE, cartella), '--drive-use-trash');
+  else rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
   if (PROVA) { // la prova non tocca il piano e non manda tasti: «Pubblica ora» pubblicherebbe il carosello vero di oggi
     log('prova: niente anteprima');
     await avvisa(`📰 Prova pronta in <b>${DIR_PUBBLICARE}</b> (cartella «Prova editoriale»): non si pubblica.`);

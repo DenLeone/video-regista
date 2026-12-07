@@ -127,6 +127,7 @@ test('foto libere: niente file locali (non liberi), licenze chiuse, disegni o fo
   const p = (title, o = {}) => ({ title, imagerepository: o.repo || 'shared', imageinfo: [{ thumburl: 't', mime: o.mime || 'image/jpeg', width: o.w || 2000,
     extmetadata: { LicenseShortName: { value: o.lic || 'CC BY-SA 4.0' }, Artist: { value: '<a>Mario</a>' }, ImageDescription: { value: '<i>Shinji Mikami</i> nel 2008' } } }] });
   const out = fotoLibere([p('File:Mikami.jpg'), p('File:Cover.jpg', { repo: 'local' }), p('File:Fair.jpg', { lic: 'Fair use' }), p('File:Logo.svg', { mime: 'image/svg+xml' }), p('File:Mini.jpg', { w: 300 })]);
+  assert.equal(fotoLibere([p('File:Colosseo.jpg', { repo: 'local' })], { suCommons: true }).length, 1, 'su Commons i file «local» vanno bene');
   assert.deepEqual(out.map((x) => x.titolo), ['Mikami.jpg']);
   assert.equal(out[0].descrizione, 'Shinji Mikami nel 2008');
   assert.equal(out[0].credito, 'Mario · CC BY-SA 4.0');
