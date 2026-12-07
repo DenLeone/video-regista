@@ -70,7 +70,6 @@ jobs:
 
       - name: Genera
         env:
-          TEMA: ${{ inputs.tema }}
           PROVA: ${{ inputs.prova }}
           PANORAMA: ${{ inputs.panorama }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}

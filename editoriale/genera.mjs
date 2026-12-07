@@ -20,6 +20,8 @@ import { LAYOUT, LIMITI, TEMA } from './tema.ts';
 import { renderizza, senzaNumero } from './render.mjs';
 import { animaPagine } from './anima.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
+import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
+import { inputEvento } from './accoda.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
@@ -52,11 +54,20 @@ export function scegliTema({ diretto, piano, usati = [], oggi }) {
 }
 
 // ── 2. scaletta ──────────────────────────────────────────────────────────────────────────────────────
-export const PROMPT = (tema, note, errori = [], fonti = '', max = LIMITI.slideMax) => `Sei il caporedattore di itsblackden, pagina Instagram italiana. Scrivi un carosello in stile «Editoriale»: un racconto giornalistico per immagini, preciso e asciutto, con un'idea forte.
+// il blocco fonti: l'articolo mandato da Denis è vincolante; Wikipedia è la base, la ricerca Google aggiorna
+function bloccoFonti(fonti, { articolo = false, ricerca = false } = {}) {
+  if (articolo) return `\nFONTE PRIMARIA E VINCOLANTE: l'articolo mandato da Denis. Usa SOLO fatti, cifre, nomi e date scritti qui, riscritti con parole tue (mai frasi copiate). Niente fatti che nell'articolo non ci sono, nemmeno se li conosci: potrebbero essere vecchi.\n"""\n${fonti}\n"""\n`;
+  if (fonti) return `\nFONTI (Wikipedia: usa SOLO fatti che trovi qui${ricerca ? ' o nella ricerca Google' : ''}, riscritti con parole tue, mai frasi copiate)\n"""\n${fonti}\n"""\n${ricerca ? 'Wikipedia può essere indietro: per lo stato attuale (ultime versioni, prezzi, chi guida cosa) controlla con la ricerca Google e vale la notizia più recente.\n' : ''}`;
+  return ricerca ? '\nFONTI: cerca con la ricerca Google e usa solo fatti che trovi lì, dando la precedenza alle notizie più recenti.\n' : '';
+}
 
+export const PROMPT = (tema, note, errori = [], fonti = '', max = LIMITI.slideMax, { oggi = oggiRoma(), articolo = false, ricerca = false } = {}) => `Sei il caporedattore di itsblackden, pagina Instagram italiana. Scrivi un carosello in stile «Editoriale»: un racconto giornalistico per immagini, preciso e asciutto, con un'idea forte.
+
+Data odierna: ${oggi}
 TEMA: ${tema}
-${note ? `NOTE DI DENIS: ${note}\n` : ''}${fonti ? `\nFONTI (Wikipedia: usa SOLO fatti che trovi qui, riscritti con parole tue, mai frasi copiate)\n"""\n${fonti}\n"""\n` : ''}
+${note ? `NOTE DI DENIS: ${note}\n` : ''}${bloccoFonti(fonti, { articolo, ricerca })}
 REGOLE
+- OGGI È IL ${oggi}: racconta lo stato attuale. Mai presentare come attuali modelli, versioni, prodotti, prezzi o cariche superati: se un fatto è vecchio, dillo con la sua data («nel 2023…»). Se non sei sicuro di quale sia la versione più recente, non chiamare nessuna «l'ultima» o «la nuova».
 - LUNGHEZZA: da ${LIMITI.slideMin} a ${max} slide, decisa dai fatti verificati che hai. Notizia secca o tema singolo: 6–7 slide. Articolo approfondito o cronologia con molte tappe: ${max - 1}–${max} slide. VIETATE le slide riempitive: se le fonti non hanno abbastanza fatti verificati per una slide in più, fai meno slide (mai sotto ${LIMITI.slideMin}). Ogni slide deve portare un fatto NUOVO, mai ripetere quello di un'altra.
 - La prima ha layout "copertina", l'ultima "verdetto"; in mezzo alterna "dato" e "ritaglio" (almeno uno per tipo).
   · copertina: kicker (frase corsiva breve), titolo d'impatto, niente testo o al massimo 15 parole, "cerca" per la foto, "parola" (UNA parola chiave del tema, massimo ${LIMITI.caratteriParola} caratteri, es. "BITCOIN", "1996", "ZELDA": va gigante al centro) e "descrizione" (massimo ${LIMITI.paroleDescrizione} parole: il perché leggere, con 1–2 **parole chiave**, finisce invitando a scorrere).
@@ -72,7 +83,7 @@ REGOLE
 - evidenzia: 1 o 2 parole chiave copiate identiche dal titolo (andranno in oro).
 - cerca: in inglese, 2–5 parole per trovare una foto vera (Wikimedia Commons o foto stock) di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo). Se la slide parla di un'idea astratta, una cosa fotografabile che la mostra (es. "server room", "padlock on keyboard"), mai un concetto nudo.
 - Solo fatti veri e verificabili. Se non sei sicuro di una cifra, non metterla.
-- caption: la didascalia di Instagram in italiano, massimo 1800 caratteri: un attacco forte, 3–5 paragrafi brevi con fatti precisi, una domanda ai lettori, poi 5–8 hashtag.
+- caption: la didascalia di Instagram in italiano, massimo 1800 caratteri: un attacco forte, 3–5 paragrafi brevi con fatti precisi, una domanda ai lettori, poi 5–8 hashtag.${articolo ? ' Nomina la testata dell\'articolo nel testo (la riga «Fonte:» la aggiungiamo noi in fondo).' : ''}
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI:\n- ${errori.join('\n- ')}\n` : ''}
 Rispondi SOLO con JSON: {"slug":"…","slide":[{"layout":"copertina","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…","parola":"…","descrizione":"…"},{"layout":"dato","data":"…","numero":"…","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…"}],"caption":"…"}`;
@@ -141,22 +152,43 @@ function giriGemini(env = process.env) {
 }
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000] } = {}) {
+// con la ricerca il JSON non si può imporre (responseMimeType non va insieme agli strumenti): si prende il
+// primo oggetto {…} dalla risposta, anche se arriva dentro ```json
+export function jsonDaTesto(t) {
+  const s = String(t || '');
+  try { return JSON.parse(s); } catch { /* sotto */ }
+  const i = s.indexOf('{'), f = s.lastIndexOf('}');
+  if (i < 0 || f <= i) throw new Error('niente JSON');
+  return JSON.parse(s.slice(i, f + 1));
+}
+
+// ricerca: true = Gemini cerca su Google prima di rispondere (7/12: senza, scriveva di Claude 2 nel 2026). Se un
+// modello di riserva non ha lo strumento (400) si riprova lo stesso modello senza. info.ricerca = la risposta usa la ricerca.
+export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000], ricerca = false, info = {} } = {}) {
   for (const [chiave, modello] of giriGemini(env)) {
+    let conRicerca = ricerca;
     for (let t = 0; t <= attese.length; t++) {
       try {
+        const body = conRicerca
+          ? { contents: [{ role: 'user', parts: [{ text: testo }] }], tools: [{ googleSearch: {} }], generationConfig: { temperature: 0.7 } }
+          : { contents: [{ role: 'user', parts: [{ text: testo }] }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json' } };
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modello}:generateContent`, {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chiave }, signal: AbortSignal.timeout(120_000),
-          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: testo }] }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json' } }),
+          body: JSON.stringify(body),
         });
         if (!r.ok) {
           log(`${modello}: ${r.status}`);
+          if (r.status === 400 && conRicerca) { conRicerca = false; t--; log(`${modello}: riprovo senza ricerca`); continue; }
           if ([429, 500, 503].includes(r.status) && t < attese.length) { await pausa(attese[t]); continue; }
           break;
         }
         const j = await r.json();
-        const out = JSON.parse((j.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join(''));
-        log(`risposta da ${modello}`);
+        const cand = j.candidates?.[0];
+        const out = jsonDaTesto((cand?.content?.parts || []).map((x) => x.text || '').join(''));
+        const g = cand?.groundingMetadata;
+        const ricerche = (g?.webSearchQueries || []).length;
+        if (conRicerca) info.ricerca = Boolean(ricerche || (g?.groundingChunks || []).length);
+        log(`risposta da ${modello}${conRicerca ? `, ricerche web: ${ricerche}` : ''}`);
         return out;
       } catch (e) { log(`${modello}: risposta non valida`); break; }
     }
@@ -170,7 +202,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   let errori = [];
   for (let t = 1; t <= 3; t++) {
     const max = opz.panorama ? LIMITI.slideMax - 1 : LIMITI.slideMax;
-    const s = normalizzaScaletta(await gemini(PROMPT(tema, note, errori, opz.fonti, max), opz), tema);
+    const s = normalizzaScaletta(await gemini(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca }), opz), tema);
     errori = validaScaletta(s, max);
     if (!errori.length) return s;
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
@@ -180,6 +212,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
 
 // ── 3. immagini ──────────────────────────────────────────────────────────────────────────────────────
 const UA = 'blackden-editoriale/1.0 (caroselli Instagram)';
+const FONTI_MINIME = 800; // caratteri di Wikipedia sotto cui, se nemmeno la ricerca Google ha funzionato, il carosello non si fa
 async function scaricaDataUri(url, fetchFn = globalThis.fetch) {
   const r = await fetchFn(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(60_000) });
   if (!r.ok) return null;
@@ -271,8 +304,9 @@ export async function fontiWikipedia(tema, fetchFn) {
 }
 
 // chi sceglie: Gemini legge nome e descrizione di ogni foto e tiene solo quelle che mostrano ciò che la slide nomina
-export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram. Per ogni slide hai delle foto: [Commons] sono file di Wikimedia Commons (nome del file e descrizione), [Pexels] sono foto stock vere (descrizione).
+export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram. Per ogni slide hai delle foto: [Articolo] sono le foto dell'articolo da cui nasce il carosello, [Commons] sono file di Wikimedia Commons (nome del file e descrizione), [Pexels] sono foto stock vere (descrizione).
 REGOLE
+- Una foto [Articolo] va bene per la copertina e per le slide che parlano di ciò che mostra (vedi descrizione); preferiscila a [Commons] e [Pexels] quando è in tema.
 - Se la slide nomina una persona, un oggetto o modello preciso, un luogo preciso: solo una foto [Commons] che mostra ESATTAMENTE quello.
 - Una persona va bene solo se il suo nome è nel nome del file o nella descrizione. Se ci sono più persone, solo se la descrizione dice chi è chi.
 - Un luogo, un edificio o un'opera vanno bene anche per una slide su un fatto passato accaduto lì (es. il Colosseo di oggi per la sua inaugurazione), meglio se si vede il dettaglio di cui parla la slide.
@@ -295,7 +329,8 @@ async function scegliConGemini(voci, opz) {
 // per ogni pagina tranne la chiusura (7/12: anche dato e verdetto, foto scurita dietro il testo): candidati dalla sua ricerca
 // su Commons (intera, poi più corta) + Pexels + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
 // mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, senza credito
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaPexels, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], opz = {}, log = () => {} } = {}) {
+// articolo = le foto dell'articolo mandato da Denis: prime tra i candidati di ogni pagina, subito dopo le sue foto
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaPexels, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], articolo = [], opz = {}, log = () => {} } = {}) {
   const voci = [];
   let mia = 0;
   // le foto di Denis prima dove la foto è il soggetto (copertina, panorama, ritaglio), poi come sfondo di dato/verdetto
@@ -308,17 +343,19 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   voci.sort((a, b) => a.n - b.n);
   for (const v of voci) {
     const visti = new Set();
+    for (const c of articolo) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
+    v.articolo = v.candidati.length;
     const p = String(v.slide.cerca || '').split(/\s+/).filter(Boolean);
     const query = p.length ? [p.join(' '), ...(p.length > 2 ? [p.slice(0, 2).join(' ')] : [])] : [];
     for (const q of query) {
       for (const c of (await cerca(q).catch(() => null)) || []) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
     }
     // metà posti alla ricerca, il resto alle foto della voce Wikipedia (prima le ricerche riempivano tutto)
-    v.candidati = v.candidati.slice(0, 7);
-    v.ricerca = v.candidati.length;
+    v.candidati = v.candidati.slice(0, v.articolo + 7);
+    v.ricerca = v.candidati.length - v.articolo;
     // Pexels: solo la ricerca intera, al massimo 4 (200 richieste l'ora col piano gratuito)
     for (const c of (query.length ? (await stock(query[0]).catch(() => null)) || [] : []).slice(0, 4)) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
-    v.pexels = v.candidati.length - v.ricerca;
+    v.pexels = v.candidati.length - v.articolo - v.ricerca;
     for (const c of pool) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
     v.candidati = v.candidati.slice(0, 16);
   }
@@ -330,7 +367,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   for (const [k, v] of conCandidati.entries()) {
     const c = scelte[k] == null ? null : v.candidati[scelte[k]];
     const img = c && !usate.has(c.url) ? await scarica(c.url).catch(() => null) : null;
-    log(`foto pagina ${v.n}: ${v.ricerca} ricerca + ${v.pexels} pexels + ${v.candidati.length - v.ricerca - v.pexels} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
+    log(`foto pagina ${v.n}: ${v.articolo ? `${v.articolo} articolo + ` : ''}${v.ricerca} ricerca + ${v.pexels} pexels + ${v.candidati.length - v.articolo - v.ricerca - v.pexels} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
     if (!img) continue;
     usate.add(c.url);
     Object.assign(v.slide, { immagine: img, credito: c.credito, fotoFile: c.titolo, fotoFonte: c.fonte || 'Commons' });
@@ -340,16 +377,20 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
 }
 
 // la didascalia con i crediti delle foto in fondo, entro il limite di Instagram
-export function captionFinale(scaletta) {
-  const di = (pexels) => [...new Set(scaletta.slide.filter((s) => s.credito && (s.fotoFonte === 'Pexels') === pexels).map((s) => s.credito))];
-  const commons = di(false), pexels = di(true); // i crediti Pexels finiscono già con «· Pexels»
-  const tutti = [...(commons.length ? [`${commons.join('; ')} (Wikimedia Commons)`] : []), ...pexels];
-  let coda = tutti.length ? `\n\nFoto: ${tutti.join('; ')}` : '';
+// articolo (se il carosello nasce da un link): la riga «Fonte: Testata, data» c'è sempre e non si accorcia mai
+const dataLunga = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`)) : '');
+export function captionFinale(scaletta, articolo = null) {
+  const di = (fonte) => [...new Set(scaletta.slide.filter((s) => s.credito && (s.fotoFonte || 'Commons') === fonte).map((s) => s.credito))];
+  const commons = di('Commons'), pexels = di('Pexels'), dalPezzo = di('Articolo'); // i crediti Pexels finiscono già con «· Pexels»
+  const tutti = [...(commons.length ? [`${commons.join('; ')} (Wikimedia Commons)`] : []), ...pexels, ...dalPezzo];
+  const fonte = articolo ? `\n\nFonte: ${[articolo.testata, dataLunga(articolo.data)].filter(Boolean).join(', ')}` : '';
+  const testo = scaletta.caption.slice(0, LIMITI.caratteriCaption - fonte.length) + fonte;
+  let coda = tutti.length ? `${fonte ? '\n' : '\n\n'}Foto: ${tutti.join('; ')}` : '';
   // la caption (domanda e hashtag in fondo) resta intera: se non c'è posto si accorcia la riga dei
   // crediti, che sono comunque scritti in basso su ogni pagina
-  const posto = LIMITI.caratteriCaption - scaletta.caption.length;
+  const posto = LIMITI.caratteriCaption - testo.length;
   if (coda.length > posto) coda = posto > 12 ? `${coda.slice(0, posto - 1)}…` : '';
-  return (scaletta.caption + coda).slice(0, LIMITI.caratteriCaption);
+  return (testo + coda).slice(0, LIMITI.caratteriCaption);
 }
 
 // ── 4–5. Drive e Telegram ────────────────────────────────────────────────────────────────────────────
@@ -437,23 +478,48 @@ async function main() {
     return;
   }
   const usati = leggiJson(remote(DIR_PREPARAZIONE, USATI)) || [];
-  const scelto = scegliTema({ diretto: process.argv.slice(2).join(' ') || process.env.TEMA, piano: leggiJson(remote(DIR_PREPARAZIONE, PIANO)), usati, oggi });
+  // il tema dal bot arriva nell'evento del workflow, non in env: le env finiscono nell'intestazione del log pubblico
+  const scelto = scegliTema({ diretto: process.argv.slice(2).join(' ') || inputEvento('tema') || process.env.TEMA, piano: leggiJson(remote(DIR_PREPARAZIONE, PIANO)), usati, oggi });
   if (!scelto) {
     log('nessun tema: niente carosello oggi');
     await avvisa(`📰 Nessun tema per oggi: aggiungilo in <b>${DIR_PREPARAZIONE}/${PIANO}</b> o scrivi al bot <b>/editoriale tema</b>.`);
     return;
   }
 
-  const fonti = await fontiWikipedia(scelto.tema);
-  log(`fonti: ${fonti.testo.length} caratteri, ${fonti.foto.length} foto libere`);
+  // un link (mandato da Denis su Telegram) = l'articolo è la fonte unica; senza link Wikipedia + ricerca Google
+  const link = trovaLink(scelto.tema);
+  let articolo = null, fonti = { testo: '', foto: [] }, titolo = scelto.tema;
+  const info = {};
   const panorama = vuolePanorama(oggi);
-  const scaletta = await chiediScaletta(scelto.tema, scelto.note, { fonti: fonti.testo, panorama });
+  let scaletta;
+  if (link) {
+    articolo = await estraiArticolo(link.url);
+    if (!articolo) {
+      log('articolo non leggibile: niente carosello');
+      await avvisa('📰 Non riesco a leggere l\'articolo del link (pagina chiusa o vuota): non scrivo a memoria. Prova un altro link o un tema.');
+      return;
+    }
+    log(`articolo: ${articolo.testo.length} caratteri, ${articolo.immagini.length} foto, via ${articolo.via}`);
+    titolo = articolo.titolo || link.url;
+    const note = [scelto.note, link.nota].filter(Boolean).join(' · ');
+    scaletta = await chiediScaletta(titolo, note, { fonti: fontiArticolo(articolo), panorama, oggi, articolo: true });
+  } else {
+    fonti = await fontiWikipedia(scelto.tema);
+    log(`fonti: ${fonti.testo.length} caratteri, ${fonti.foto.length} foto libere`);
+    scaletta = await chiediScaletta(scelto.tema, scelto.note, { fonti: fonti.testo, panorama, oggi, ricerca: true, info });
+    // senza fonti il modello scrive a memoria: dati vecchi o inventati (7/12, Claude: prezzi del 2024). Meglio fermarsi.
+    if (fonti.testo.length < FONTI_MINIME && !info.ricerca) {
+      log('fonti troppo corte e ricerca non usata: niente carosello');
+      await avvisa(`📰 Su «${String(scelto.tema).replace(/[<>&]/g, '')}» non ho trovato fonti (né Wikipedia né la ricerca Google): non scrivo a memoria. Mandami un link a un articolo o prova un tema col nome preciso.`);
+      return;
+    }
+  }
   if (panorama) scaletta.slide[0].layout = 'panorama';
   log(`doppia pagina iniziale: ${panorama ? 'sì' : 'no'}`);
   fontDiDenis(path.join(ROOT, 'work', 'editoriale-font'));
-  const mie = fotoDiDenis(scelto.tema, path.join(ROOT, 'work', 'editoriale-foto'));
+  const mie = fotoDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'));
   log(`foto di Denis: ${mie.length}`);
-  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, log });
+  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, articolo: articolo?.immagini || [], log });
   scaletta.slide.push({ layout: 'chiusura' }); // ultima pagina fissa: grazie, invito a seguire, social (al massimo 10 pagine, il limite di Instagram)
   const cartella = `${PROVA ? 'Prova editoriale - ' + oggi + ' - ' : prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
@@ -462,7 +528,7 @@ async function main() {
   // copertina, dato e pagine senza foto fino al 70% in movimento (three.js); se qualcosa non va restano immagini
   let video = [];
   try { video = await animaPagine(scaletta, dir, { log }); } catch (e) { log(`animazioni saltate: ${String(e.message).split('\n')[0].slice(0, 160)}`); }
-  const caption = captionFinale(scaletta);
+  const caption = captionFinale(scaletta, articolo);
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, ...r }) => r), null, 2));
@@ -483,9 +549,10 @@ async function main() {
     if (!ok) await avvisa(`📰 Prova pronta in <b>${DIR_PUBBLICARE}</b> (cartella «Prova editoriale»): non si pubblica.`);
     return;
   }
-  if (scelto.daPiano) {
+  // un link fatto subito da Telegram va segnato anche lui, così il giorno in cui è in coda non si rifà
+  if (scelto.daPiano || link) {
     const f = path.join(dir, '..', USATI);
-    fs.writeFileSync(f, JSON.stringify([...usati, scelto.tema], null, 2));
+    fs.writeFileSync(f, JSON.stringify([...new Set([...usati, scelto.tema, ...(link ? [link.url] : [])])], null, 2));
     rclone('copyto', f, remote(DIR_PREPARAZIONE, USATI));
   }
   // senza anteprima su Telegram niente pubblicazione automatica: Denis deve poter dire «Salta»

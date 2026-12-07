@@ -392,3 +392,58 @@ test('chiusura: pagina fissa con grazie, invito, Instagram; senza marchio in alt
   const slide = [{ layout: 'copertina' }, ...Array(8).fill({ layout: 'verdetto' }), { layout: 'chiusura' }];
   assert.ok(!daAnimare(slide).includes(9));
 });
+
+test('prompt: c\'è sempre la data di oggi e la regola contro i modelli superati', async () => {
+  const { PROMPT } = await import('./genera.mjs');
+  const p = PROMPT('Claude', '', [], 'Claude è un modello.', 9, { oggi: '2026-12-07' });
+  assert.match(p, /Data odierna: 2026-12-07/);
+  assert.match(p, /OGGI È IL 2026-12-07[^\n]*superati/);
+  assert.match(PROMPT('x', ''), new RegExp(`Data odierna: ${oggiRoma()}`));
+  const a = PROMPT('Titolo', '', [], '[Articolo: Il Post, 2026-12-01]', 9, { oggi: '2026-12-07', articolo: true });
+  assert.match(a, /FONTE PRIMARIA E VINCOLANTE[\s\S]*Il Post/);
+  assert.doesNotMatch(a, /Wikipedia/);
+});
+
+test('Gemini senza link: chiede la ricerca Google; se il modello la rifiuta (400) riprova senza', async () => {
+  const corpi = [];
+  const risposte = [{ status: 400 }, { testo: '```json\n' + JSON.stringify(buona()) + '\n```' }];
+  const fetch = async (url, o) => {
+    corpi.push(JSON.parse(o.body));
+    const r = risposte.shift();
+    if (r.status) return new Response('no', { status: r.status });
+    return Response.json({ candidates: [{ content: { parts: [{ text: r.testo }] } }] });
+  };
+  const info = {};
+  const s = await chiediScaletta('Claude', '', { fetch, env: { GEMINI_API_KEY: 'p' }, attese: [0], ricerca: true, info, oggi: '2026-12-07' });
+  assert.equal(s.slide.length, 6);
+  assert.deepEqual(corpi[0].tools, [{ googleSearch: {} }]);
+  assert.equal(corpi[0].generationConfig.responseMimeType, undefined, 'con gli strumenti niente JSON forzato');
+  assert.match(corpi[0].contents[0].parts[0].text, /Data odierna: 2026-12-07[\s\S]*ricerca Google/);
+  assert.equal(corpi[1].tools, undefined);
+  assert.equal(corpi[1].generationConfig.responseMimeType, 'application/json');
+  assert.equal(info.ricerca, undefined, 'la risposta non ha usato la ricerca');
+
+  // con la ricerca usata davvero: info.ricerca = true
+  const fetch2 = async () => Response.json({ candidates: [{ content: { parts: [{ text: 'Ecco: ' + JSON.stringify(buona()) }] }, groundingMetadata: { webSearchQueries: ['claude ultimo modello'] } }] });
+  const info2 = {};
+  await chiediScaletta('Claude', '', { fetch: fetch2, env: { GEMINI_API_KEY: 'p' }, attese: [0], ricerca: true, info: info2 });
+  assert.equal(info2.ricerca, true);
+});
+
+test('articolo: le sue foto vengono prima e la caption chiude con «Fonte: testata, data»', async () => {
+  const s = normalizzaScaletta(buona(), 'Walkman');
+  s.caption = 'Testo. #walkman';
+  const art = { url: 'https://x.it/a', titolo: 'Pezzo', testata: 'Il Post', data: '2026-12-01', testo: 't', immagini: [{ url: 'u:art', titolo: 'Il Post · foto 1', descrizione: 'il walkman', credito: 'Il Post', fonte: 'Articolo' }] };
+  let voci;
+  const scegli = async (v) => { voci = v; return [0, null, null, null, null, null]; };
+  await aggiungiImmagini(s, { cerca: async () => [{ url: 'u:c', titolo: 'C.jpg', credito: 'Autore · CC BY' }], stock: async () => [], scegli, articolo: art.immagini, scarica: async (u) => `data:image/jpeg;base64,${u}` });
+  assert.equal(voci[0].candidati[0].fonte, 'Articolo');
+  assert.equal(s.slide[0].fotoFonte, 'Articolo');
+  assert.match(PROMPT_FOTO(voci), /F1 \[Articolo\]: Il Post · foto 1/);
+  const c = captionFinale(s, art);
+  assert.match(c, /#walkman\n\nFonte: Il Post, 1 dicembre 2026\nFoto: Il Post$/);
+  const lunga = captionFinale({ ...s, caption: 'x'.repeat(3000) }, art);
+  assert.ok(lunga.length <= 2200);
+  assert.match(lunga, /Fonte: Il Post, 1 dicembre 2026/, 'la fonte non si taglia mai');
+  assert.doesNotMatch(captionFinale(s), /Fonte:/, 'senza articolo niente riga Fonte');
+});

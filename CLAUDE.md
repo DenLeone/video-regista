@@ -119,7 +119,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 ## Editoriale: carosello Instagram del giorno (7/12)
 - Modulo a parte in `editoriale/`: `tema.ts` (colori, font, layout `copertina`/`dato`/`ritaglio`/`verdetto`, limiti),
   `stile.css`, `render.mjs` (Playwright → PNG 1080x1350 + `jpg/`), `genera.mjs`, `pubblica-ig.mjs`, test in `editoriale.test.mjs`.
-- Tema: argomento `TEMA` (dispatch o bot: `/editoriale <tema>`) oppure `00 · Preparazione/piano-editoriale.json`
+- Tema: input `tema` (dispatch o bot: `/editoriale <tema>`) oppure `00 · Preparazione/piano-editoriale.json`
   (`{"temi":[{"data":"2026-12-08","tema":"…","note":"…"}]}` o lista semplice). I temi usati dal piano finiscono in
   `00 · Preparazione/_editoriale-usati.json`; quelli a mano no.
 - Uscita: `03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>/` con `01..0N.png`, `jpg/`, `caption.txt`, `stato.json`.
@@ -140,3 +140,19 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   `pronto` E l'anteprima è arrivata su Telegram. «⏭ Salta» nel bot la ferma; «📤 Pubblica ora» pubblica subito.
 - Il bot riceve l'anteprima su `/editoriale` (route nuova: va rideployato). I link Drive delle foto sono pubblici solo
   durante la pubblicazione. Nel log solo numeri (repo pubblico).
+- Fonti (7/12, contro i dati vecchi: «Claude 2» nel 2026): il prompt ha sempre `Data odierna: AAAA-MM-GG` e la regola
+  di non presentare come attuali modelli, versioni, prezzi o cariche superati. Senza link: Wikipedia + ricerca Google
+  di Gemini (`tools:[{googleSearch:{}}]`; se un modello risponde 400 si riprova senza). Si ferma solo se Wikipedia è
+  sotto 800 caratteri E la ricerca non è stata usata.
+- Link da Telegram: un messaggio con un `https://` (più una nota facoltativa) → workflow `editoriale-accoda.yml`
+  (`accoda.mjs`) lo aggiunge al piano nel primo giorno libero (oggi se prima delle 08 UTC e oggi è vuoto), con
+  `da:"telegram"`; copia di sicurezza in `_piano-editoriale-prima.json`; lo stesso link non entra due volte; il giorno
+  arriva su Telegram. Il bot risponde col titolo della pagina e «⚡ Genera subito» (= `editoriale-genera` col link;
+  se il carosello di oggi c'è già si ferma). `/editoriale <url> [nota]` genera subito. Drive, Telegram e social non
+  contano come articoli (`telegram/src/editoriale-link.ts`).
+- Con un link (`estrai-articolo.mjs`): titolo, testata, data, testo e foto dalla pagina; se è chiusa o corta si passa
+  da `r.jina.ai`. L'articolo è la fonte UNICA e vincolante (niente Wikipedia né ricerca); se non si legge, niente
+  carosello. Le sue foto vengono subito dopo quelle di Denis; la caption chiude con `Fonte: <Testata>, <data>` (mai
+  tagliata) e i crediti foto con la testata. Il link finisce in `_editoriale-usati.json`.
+- Gli input dei workflow (tema, url, nota) si leggono dall'evento (`GITHUB_EVENT_PATH`), mai da `env:`: le env si
+  vedono nell'intestazione del log pubblico.

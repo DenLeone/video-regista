@@ -17,6 +17,7 @@
 // ALLOWED_CHAT_ID (separati da virgola); le notifiche vanno a tutte.
 
 import { DurableObject } from 'cloudflare:workers';
+import { linkDalMessaggio, temaDaLink, titoloPagina } from './editoriale-link';
 import { ANTEPRIMA_STILI } from './anteprima-stili';
 import { correggiStileSalvato, riceviEsitoStile } from './stile-api';
 import { gestisciApp } from './api';
@@ -1227,7 +1228,9 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     if (nome === 'report') return reportOra(env, chat);
     if (nome === 'radar') return schermoRadar(env, chat, resto);
     if (nome === 'editoriale') { // 📰 carosello del giorno su un tema scelto qui (senza tema: quello del piano)
-      const r = await gh(env, '/actions/workflows/editoriale-genera.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { tema: resto.trim().slice(0, 200) } }) });
+      const l = linkDalMessaggio(resto); // con un link: il link resta intero, si accorcia solo la nota
+      const tema = l ? temaDaLink(l) : resto.trim().slice(0, 200);
+      const r = await gh(env, '/actions/workflows/editoriale-genera.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { tema } }) });
       return invia(env, chat, { testo: r.status === 204 ? '📰 Preparo il carosello: tra qualche minuto arriva l\'anteprima.' : `⚠️ Non riesco a lanciare l'Editoriale (GitHub ${r.status}).` });
     }
     if (nome === 'nuovo') return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} });
@@ -1274,8 +1277,28 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     return invia(env, chat, schermoFormatoMotion(attesa.modello, testi));
   }
   if (attesa?.tipo === 'nuovo' && A_TESTO.includes(attesa.passo) && text) return rispondiPasso(env, chat, attesa, text, undefined, true);
+  const link = linkDalMessaggio(text);
+  if (link) return linkEditoriale(env, chat, link);
   if (await proponiCartella(env, chat, text)) return;
   return invia(env, chat, await pannello(env));
+}
+
+// 📰 un link a un articolo: va in coda nel piano editoriale (workflow editoriale-accoda, che scrive il giorno su
+// Telegram) e si può fare subito con «⚡ Genera subito». Il link sta in memoria: nei tasti ci sono solo 64 byte.
+async function linkEditoriale(env: Env, chat: string, link: { url: string; nota: string }) {
+  const [titolo, r] = await Promise.all([
+    titoloPagina(link.url),
+    gh(env, '/actions/workflows/editoriale-accoda.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { url: link.url, nota: link.nota } }) }),
+  ]);
+  if (r.status !== 204) return invia(env, chat, { testo: `⚠️ Non riesco a mettere in coda il link (GitHub ${r.status}).` });
+  const chiave = crypto.randomUUID().slice(0, 12);
+  await mem(env).scrivi(`edlink:${chiave}`, link);
+  return invia(env, chat, {
+    testo: `📰 <b>${esc(titolo)}</b>
+Lo metto nel piano editoriale: tra un minuto ti scrivo il giorno in cui esce.${link.nota ? `
+Nota: <i>${esc(tronca(link.nota, 200))}</i>` : ''}`,
+    tasti: [[tasto('⚡ Genera subito', `eg:${chiave}`)]],
+  });
 }
 
 // 🎙️ Montaggio a voce (16/11): vocale → trascrizione e comando (Groq, gratis) → riepilogo con ▶️ Parti.
@@ -1347,6 +1370,17 @@ async function onCallback(env: Env, cb: Callback) {
     await avviso(azione === 'salta' ? 'Saltato' : 'Pubblico');
     await togliTasti(env, chat, msgId);
     return invia(env, chat, { testo: azione === 'salta' ? `📰 Carosello del ${esc(giorno || '')}: lo salto, non va su Instagram.` : `📰 Carosello del ${esc(giorno || '')}: lo pubblico adesso. Ti scrivo il link quando è su Instagram.` });
+  }
+
+  // 📰 «⚡ Genera subito» sotto un link: il carosello si fa adesso (se oggi ce n'è già uno, genera si ferma e lo dice)
+  if (data.startsWith('eg:')) {
+    const link = await leggi<{ url: string; nota: string }>(env, `edlink:${data.slice(3)}`);
+    if (!link) { await avviso('Link scaduto: rimandalo'); return togliTasti(env, chat, msgId); }
+    const r = await gh(env, '/actions/workflows/editoriale-genera.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { tema: temaDaLink(link) } }) });
+    if (r.status !== 204) return avviso(`Non parte: GitHub ${r.status}`);
+    await avviso('Preparo il carosello');
+    await togliTasti(env, chat, msgId);
+    return invia(env, chat, { testo: '📰 Preparo il carosello da questo articolo: tra qualche minuto arriva l\'anteprima.' });
   }
 
   if (data.startsWith('vc:')) {

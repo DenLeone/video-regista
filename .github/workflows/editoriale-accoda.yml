@@ -1,0 +1,47 @@
+name: editoriale-accoda
+
+# 📰 Editoriale: un link mandato sul bot entra nel piano su Drive (00 · Preparazione/piano-editoriale.json)
+# col primo giorno libero; il giro delle 09:00 di quel giorno ne fa il carosello (editoriale/accoda.mjs).
+# Link e nota restano fuori dal log (repo pubblico): lo script li legge dal file dell'evento.
+# Niente «concurrency»: GitHub annullerebbe i link in attesa. Due giri insieme: lo script scrive, aspetta 20 s,
+# rilegge, e se il suo link è stato sovrascritto lo rimette.
+# Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN (già presenti).
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Link dell''articolo'
+        required: true
+      nota:
+        description: 'Nota per il carosello (facoltativa)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  accoda:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Drive (rclone)
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Accoda
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node editoriale/accoda.mjs
