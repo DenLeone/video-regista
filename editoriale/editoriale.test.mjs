@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, chiediScaletta, normalizzaScaletta, oggiRoma, scegliTema, slugga, validaScaletta } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, validaScaletta } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
 import { esc, htmlSlide, titoloHtml } from './render.mjs';
 
@@ -58,35 +58,51 @@ test('scaletta: tutti gli errori che tornano a Gemini', () => {
   assert.match(validaScaletta({ slide: buona().slide.slice(0, 3), caption: 'x' }).join(), /da 6 a 8 slide, sono 3/);
 });
 
-test('Gemini: riprova con gli errori nel prompt, poi cambia modello se uno fallisce', async () => {
+test('Gemini: 503 riprova lo stesso modello, poi cambia; gli errori tornano nel prompt con le fonti', async () => {
   const prompt = [];
-  const risposte = [{ status: 500 }, { j: { ...buona(), slide: buona().slide.slice(0, 2) } }, { j: buona() }];
+  const risposte = [{ status: 503 }, { status: 400 }, { j: { ...buona(), slide: buona().slide.slice(0, 2) } }, { j: buona() }];
   const fetch = async (url, o) => {
     prompt.push({ url, testo: JSON.parse(o.body).contents[0].parts[0].text, chiave: o.headers['x-goog-api-key'] });
     const r = risposte.shift();
     if (r.status) return new Response('no', { status: r.status });
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(r.j) }] } }] });
   };
-  const s = await chiediScaletta('Walkman', '', { fetch, env: { GEMINI_API_KEY_GRATIS: 'g', GEMINI_API_KEY: 'p' } });
+  const s = await chiediScaletta('Walkman', '', { fetch, env: { GEMINI_API_KEY_GRATIS: 'g', GEMINI_API_KEY: 'p' }, attese: [0], fonti: 'Il TPS-L2 uscì nel 1979.' });
   assert.equal(s.slide.length, 6);
-  assert.match(prompt[0].url, /gemini-flash-latest/);
-  assert.match(prompt[1].url, /gemini-flash-lite-latest/);
-  assert.doesNotMatch(prompt[1].testo, /ERRORI/);
-  assert.match(prompt[2].testo, /ERRORI[\s\S]*sono 2/);
+  assert.deepEqual(prompt.map((x) => [x.url.match(/models\/([^:]+)/)[1], x.chiave]),
+    [['gemini-flash-latest', 'g'], ['gemini-flash-latest', 'g'], ['gemini-flash-latest', 'p'], ['gemini-flash-latest', 'g']]);
+  assert.match(prompt[2].testo, /FONTI[\s\S]*TPS-L2 uscì nel 1979/);
+  assert.doesNotMatch(prompt[2].testo, /ERRORI/);
+  assert.match(prompt[3].testo, /ERRORI[\s\S]*sono 2/);
   await assert.rejects(chiediScaletta('x', '', { fetch, env: {} }), /GEMINI_API_KEY/);
 });
 
-test('immagini: ricerca più corta se la prima non trova, mai la stessa foto due volte; crediti in caption', async () => {
+test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna), mai la stessa foto due volte', async () => {
   const s = normalizzaScaletta(buona(), 'Walkman');
+  const foto = (t) => ({ url: `u:${t}`, titolo: t, descrizione: '', credito: `Autore ${t} · CC BY` });
   const cercate = [];
-  const cerca = async (q) => { cercate.push(q); return q === 'Sony Walkman' || q.startsWith('Walkman') ? { url: `u:${q.split(' ')[0]}`, credito: `Autore ${q.length} · CC BY` } : null; };
-  const n = await aggiungiImmagini(s, { cerca, scarica: async (u) => `data:image/jpeg;base64,${u}` });
-  assert.equal(n, 2); // la terza (Walkman advertisement) darebbe la stessa foto della seconda
-  assert.deepEqual(cercate.slice(0, 3), ['Sony Walkman TPS-L2', 'Sony Walkman', 'Walkman TPS-L2 1979']);
-  assert.equal(s.slide[4].immagine, undefined);
-  const c = captionFinale(s);
-  assert.match(c, /Foto: Autore 12 · CC BY; Autore 19 · CC BY \(Wikimedia Commons\)$/);
+  const cerca = async (q) => { cercate.push(q); return q.includes('TPS-L2') ? [foto('TPS-L2.jpg')] : []; };
+  let voci;
+  const scegli = async (v) => { voci = v; return [0, 0, null]; }; // la seconda rivuole la stessa foto, la terza nessuna
+  const n = await aggiungiImmagini(s, { cerca, scegli, pool: [foto('Akio Morita.jpg')], scarica: async (u) => `data:image/jpeg;base64,${u}` });
+  assert.equal(n, 1);
+  assert.deepEqual(cercate.slice(0, 2), ['Sony Walkman TPS-L2', 'Sony Walkman']);
+  assert.deepEqual(voci.map((v) => v.n), [1, 3, 5]);
+  assert.deepEqual(voci[0].candidati.map((c) => c.titolo), ['TPS-L2.jpg', 'Akio Morita.jpg']);
+  assert.equal(s.slide[0].fotoFile, 'TPS-L2.jpg');
+  assert.equal(s.slide[2].immagine, undefined);
+  assert.match(PROMPT_FOTO(voci), /SLIDE 1 \(copertina\)[\s\S]*F2: Akio Morita\.jpg/);
+  assert.match(captionFinale(s), /Foto: Autore TPS-L2\.jpg · CC BY \(Wikimedia Commons\)$/);
   assert.ok(captionFinale({ ...s, caption: 'x'.repeat(3000) }).length <= 2200);
+});
+
+test('foto libere: niente file locali (non liberi), licenze chiuse, disegni o foto piccole', () => {
+  const p = (title, o = {}) => ({ title, imagerepository: o.repo || 'shared', imageinfo: [{ thumburl: 't', mime: o.mime || 'image/jpeg', width: o.w || 2000,
+    extmetadata: { LicenseShortName: { value: o.lic || 'CC BY-SA 4.0' }, Artist: { value: '<a>Mario</a>' }, ImageDescription: { value: '<i>Shinji Mikami</i> nel 2008' } } }] });
+  const out = fotoLibere([p('File:Mikami.jpg'), p('File:Cover.jpg', { repo: 'local' }), p('File:Fair.jpg', { lic: 'Fair use' }), p('File:Logo.svg', { mime: 'image/svg+xml' }), p('File:Mini.jpg', { w: 300 })]);
+  assert.deepEqual(out.map((x) => x.titolo), ['Mikami.jpg']);
+  assert.equal(out[0].descrizione, 'Shinji Mikami nel 2008');
+  assert.equal(out[0].credito, 'Mario · CC BY-SA 4.0');
 });
 
 test('render: HTML della pagina (oro, contatore, crediti, layout, niente HTML dai testi)', () => {
