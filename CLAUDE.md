@@ -34,6 +34,15 @@ altrove solo con «Film look: sì» nel brief o nello stile su misura; «Film lo
 2. halation: alte luci sopra 0,8, tinte rosso-arancio, sfocate (sigma 16) e in «screen» al 18%;
 3. grana 35 mm solo sulla luminanza (forza 3: arriva intatta nel finale a 20 Mbps, a 4 no).
 Esce in yuv420p 8 bit, va bene per x264 e h264_nvenc. Il taglio dei pezzi diventa ~2–5 volte più lento.
+**Color Gate (7/12, `scripts/lut-check.mjs`, test `lut-check.test.mjs`)**: prima del taglio la LUT si prova su ogni sorgente del piano.
+- Camera: una LUT di una camera (`Sony_ZV_E10_II_*`, S-Cinetone, S-Log; Insta360/I-Log; iPhone/Apple Log) va di default solo su quella
+  camera e mai su clip HDR/HLG/BT.2020 (dispositivo e metadati ffprobe già letti); se il brief la nomina si prova lo stesso, col gate.
+- 3 fotogrammi (20/50/80%), originale contro originale + LUT, in Y'CbCr BT.709 a gamma piena. Bocciata se: bruciati (Y > 245) o
+  schiacciati (Y < 16) +12 punti %, o oltre il 20% se cresciuti; SATAVG ×1,5 e +8; media di Cb/Cr spostata di oltre 10 (dominante);
+  pelle nel volto (YuNet, `scripts/viso-foto.py`) fuori da tinta 100–155° e croma/luminanza 0,08–0,38, se prima era naturale.
+  Soglie in `SOGLIE`, tarate su LUT vere del repo (passano al 50%) e LUT rotte (bocciate).
+- Bocciata: una riprova a metà intensità (max 25%); bocciata ancora: niente LUT su quella clip (restano halation e grana) e
+  «⚠️ LUT «nome» scartata su <clip>: <motivo>» nel log e nelle note del montaggio. Fotogrammi illeggibili: niente LUT, mai un errore.
 
 ## Archivio unico (REGOLA DI DENIS, 23/11)
 Un file vero del girato sta solo in `05 · Archivio/<Prodotto>` (al primo livello il nuovo e, dal 3/12, il parlato già montato,
