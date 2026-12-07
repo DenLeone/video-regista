@@ -95,6 +95,21 @@ const ADATTA = `<script>
       while (fs > 44 && (el.scrollWidth > el.clientWidth + 1 || !entra(box))) { fs *= 0.95; el.style.setProperty(v, fs + 'px'); }
     }
   }
+  // ritaglio con fondo bianco (mappe, documenti): bordi quasi tutti bianchi → un filo più scura, si stacca dalla cornice
+  for (const im of document.querySelectorAll('.ritaglio .carta img')) {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 32;
+      const g = c.getContext('2d'); g.drawImage(im, 0, 0, 32, 32);
+      const d = g.getImageData(0, 0, 32, 32).data;
+      let bordo = 0, bianchi = 0;
+      for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+        if (x > 1 && x < 30 && y > 1 && y < 30) continue;
+        const k = (y * 32 + x) * 4; bordo++;
+        if (Math.min(d[k], d[k + 1], d[k + 2]) > 235) bianchi++;
+      }
+      if (bianchi / bordo > .6) im.classList.add('chiara');
+    } catch {}
+  }
   // panorama senza foto: la parola nel disco si stringe finché non entra
   for (const el of document.querySelectorAll('.disco .parola')) {
     let fs = parseFloat(getComputedStyle(el).fontSize);
@@ -167,7 +182,7 @@ function corpo(slide, i, n, variante = 0) {
       return { classe: 'ritaglio', html: `<div class="contenuto">${carta}${testo}</div>` };
     }
     case 'verdetto':
-      return { classe: `verdetto${img ? ' con-foto' : ''}`, html: `${img ? sfondoFoto(img) : parolaSfondo(slide)}<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}<div class="firma">${esc(TEMA.marchio)}</div></div>` };
+      return { classe: `verdetto${img ? ' con-foto' : ''}`, html: `${img ? sfondoFoto(img) : parolaSfondo(slide)}<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}</div>` };
     case 'chiusura': { // pagina fissa finale: marchio, grazie, invito a seguire, social
       const c = TEMA.chiusura;
       const social = c.social.map((x) => `<div class="social">${ICONE[x.rete] || ''}<span class="rete">${esc(x.rete)}</span><span class="nome">${esc(x.nome)}</span></div>`).join('');

@@ -24,6 +24,7 @@ export const animabile = (s) => s.layout === 'copertina' || (s.layout === 'dato'
 // Denis 7/12: «il 70% delle slide deve avere tassativamente o un'immagine o una grafica three.js». Oltre a copertina e dato,
 // si animano le pagine senza foto (prima il verdetto, poi le pagine di solo testo dall'ultima) finché non si arriva al 70%
 export const QUOTA_VISIVA = 0.7;
+export const QUOTA_MOTION = 0.3;
 export const conFoto = (s) => Boolean(comeDataUri(s.immagine));
 // si conta in pagine: il panorama (due pagine, disco d'oro o foto) è già visivo e non si anima
 export function daAnimare(slide) {
@@ -33,6 +34,13 @@ export function daAnimare(slide) {
   const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]) && !largo(slide[i]) && slide[i].layout !== 'chiusura')
     .sort((a, b) => (slide[b].layout === 'verdetto') - (slide[a].layout === 'verdetto') || b - a);
   for (const i of altre) { if (visive() >= serve) break; scelte.add(i); }
+  // Denis 7/12: «un 30% minimo di slide con motion graphics» (quel giorno tutte foto vere → 0 video). Si animano anche
+  // le pagine con foto: prima dato e verdetto (foto a tutta pagina su un piano 3D), poi i ritagli (scena dietro la carta)
+  const minimo = Math.ceil(QUOTA_MOTION * totalePagine(slide) - 1e-9);
+  const ordine = ['dato', 'verdetto', 'ritaglio'];
+  const conFotoDaAnimare = slide.map((s, i) => i).filter((i) => !scelte.has(i) && conFoto(slide[i]) && ordine.includes(slide[i].layout))
+    .sort((a, b) => ordine.indexOf(slide[a].layout) - ordine.indexOf(slide[b].layout) || a - b);
+  for (const i of conFotoDaAnimare) { if (scelte.size >= minimo) break; scelte.add(i); }
   return [...scelte].sort((a, b) => a - b);
 }
 
@@ -85,7 +93,7 @@ function puntino() {
 }
 
 const passi = [];
-if (S.tipo === 'copertina' && S.foto) {
+if (S.foto) { // copertina, dato o verdetto con la foto a tutta pagina
   const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = S.foto; });
   const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
   const cover = Math.max(W / img.width, H / img.height) * 1.12; // un po' più grande: la camera gira senza scoprire i bordi
@@ -99,7 +107,7 @@ if (S.tipo === 'copertina' && S.foto) {
 } else if (S.tipo === 'copertina') {
   passi.push((t) => { const a = TAU * t / T; cam.position.set(Math.sin(a) * 40, Math.cos(a) * 20 - 20, D); cam.lookAt(0, 0, -600); });
 }
-if (S.tipo === 'dato') {
+if (S.tipo === 'dato' && !S.foto) {
   const linee = (punti, colore, opacita) => {
     const m = new THREE.LineBasicMaterial({ color: colore, transparent: true, opacity: opacita, depthWrite: false });
     const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(punti), m); return l;
@@ -123,7 +131,7 @@ if (S.tipo === 'dato') {
     cam.position.set(Math.sin(a) * 34, Math.cos(a) * 16 - 16, D); cam.lookAt(0, 0, -600);
   });
 }
-if (S.tipo === 'verdetto' || S.tipo === 'ritaglio') {
+if ((S.tipo === 'verdetto' && !S.foto) || S.tipo === 'ritaglio') {
   // pagine di testo: un icosaedro in fil di ferro oro in basso a destra, che oscilla piano (torna uguale a t = T)
   const v = S.tipo === 'verdetto';
   const forma = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(v ? 380 : 300, 1)),
@@ -138,7 +146,7 @@ if (S.tipo === 'verdetto' || S.tipo === 'ritaglio') {
     cam.position.set(Math.sin(a) * 30, Math.cos(a) * 14 - 14, D); cam.lookAt(0, 0, -600);
   });
 }
-passi.push(polvere(S.tipo === 'copertina' ? 220 : 60, oro, -500, 500, 7));
+passi.push(polvere(S.tipo === 'copertina' ? 220 : S.foto ? 140 : 60, oro, -500, 500, 7));
 passi.push(polvere(70, ardesia, -300, 300, 5));
 
 // la parte HTML: numero che conta, punto che avanza, riflesso di luce (tutto da t)
@@ -165,7 +173,7 @@ export function htmlAnimata(slide, i, n, variante = 0) {
   const ferma = htmlSlide(slide, i, n, variante);
   const x = n > 1 ? 14 + (72 * i) / (n - 1) : 50;
   const xPrima = n > 1 && i > 0 ? 14 + (72 * (i - 1)) / (n - 1) : null;
-  const foto = slide.layout === 'copertina' ? (ferma.match(/<img class="foto" src="([^"]+)"/) || [])[1] || null : null;
+  const foto = ['copertina', 'dato', 'verdetto'].includes(slide.layout) ? (ferma.match(/<img class="foto" src="([^"]+)"/) || [])[1] || null : null;
   const dati = { tipo: slide.layout, durata: DURATA, oro: TEMA.colori.oro, ardesia: TEMA.colori.ardesia, foto, x, xPrima: slide.layout === 'dato' && slide.data ? xPrima : null,
     numero: slide.layout === 'dato' ? numeroDaContare(slide.numero) : null };
   return ferma
