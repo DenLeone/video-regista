@@ -41,4 +41,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   Nel verticale e nell'orizzontale Ultron manda titoli, numeri e idee a Black Den Motion (`momentiInSpazi`); i modelli 2D di `motion/` restano solo
   come riserva se una scena 3D non riesce. `giudica` (scripts/bdm.mjs) rifiuta le scene senza `M3`. Telefono: `M3.telefono`.
   Orizzontale 16:9 (6/12): riquadro 900×900 accanto alla testa, tra la parola grande e i sottotitoli (`postoOrizzontale`).
+- **Motion graphic in tutti gli stili, quando servono (Denis 7/12)**: senza «Motion graphic: sì» Ultron gira «quando serve»: niente titoli
+  (li fa lo stile), da 0 a 3 momenti solo su numeri/dati o un'idea, mai mentre è a schermo una grafica dello stile (`occupati`).
+  «Motion graphic: no» nello stile o nel brief lo spegne.
 - Skill: `.claude/skills/blackden-motion` (regia ed esempi), `remotion-regole`, `anti-slop-writing` (testi).

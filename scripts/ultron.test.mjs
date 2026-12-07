@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pulisciMomenti, filtroSovrapposizioni, PROMPT } from './ultron.mjs';
-import { vuoleMotion } from './regista.mjs';
+import { vuoleMotion, rifiutaMotion } from './regista.mjs';
 
 test('ultron: momenti dentro il video, distanziati, un solo «idea», numeri solo con cifre', () => {
   const m = pulisciMomenti([
@@ -86,4 +86,23 @@ test('ultron: nel verticale titoli, numeri e idee diventano scene 3D, con il mod
   const v = spaziValidi([...s, { at: 20, dur: 3, prompt: 'a' }, { at: 25, dur: 3, prompt: 'b' }, { at: 30, dur: 3, prompt: 'c' }], 60, 5);
   assert.equal(v.length, 5); assert.equal(v[1].sotto, 'di autonomia'); assert.equal(v[1].modello, 'numero');
   assert.equal(spaziValidi(s, 60).length, 3);
+});
+
+// 7/12 (Denis: motion graphic in tutti gli stili quando serve)
+test('ultron «quando serve»: niente titoli, mai sopra le grafiche dello stile, al massimo 3, «no» lo spegne', () => {
+  const m = pulisciMomenti([
+    { at: 1, tipo: 'titolo', testo: 'Il titolo lo fa lo stile' },  // titolo: fuori
+    { at: 5, tipo: 'numero', testo: '40 ore' },                     // sopra la parola grande (4–6 s): fuori
+    { at: 9, tipo: 'numero', testo: '29 €' },
+    { at: 15, tipo: 'idea', prompt: 'batteria che si riempie' },
+    { at: 22, tipo: 'numero', testo: '3 trucchi' },
+    { at: 28, tipo: 'numero', testo: '2 volte' },                   // il quarto: fuori
+  ], 40, 0, { quandoServe: true, occupati: [[4, 6]] });
+  assert.deepEqual(m.map((x) => [x.tipo, x.at]), [['numero', 9], ['idea', 15], ['numero', 22]]);
+  assert.match(PROMPT([{ a: 0, b: 2, t: 'ciao' }], 10, '', 0, true), /da 0 a 3 MOMENTI/);
+  assert.doesNotMatch(PROMPT([{ a: 0, b: 2, t: 'ciao' }], 10, '', 0, true), /"titolo"/);
+  assert.match(PROMPT([{ a: 0, b: 2, t: 'ciao' }], 10, ''), /da 3 a 5 MOMENTI/);
+  assert.equal(rifiutaMotion('Motion graphic: no'), true);
+  assert.equal(rifiutaMotion('Motion graphic: sì'), false);
+  assert.equal(rifiutaMotion('Look: naturale'), false);
 });
