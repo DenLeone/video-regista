@@ -260,6 +260,21 @@ export async function cercaPexels(q, fetchFn = globalThis.fetch, chiave = proces
     credito: `${String(f.photographer || 'Pexels').slice(0, 60)} · Pexels`, fonte: 'Pexels',
   }));
 }
+// Pixabay (7/12): la chiave gratuita che Denis può avere (Pexels non ne dà più). La chiave va nell'indirizzo, quindi
+// l'indirizzo non si scrive mai nel log. Le foto si scaricano (Pixabay non vuole link diretti alle sue immagini).
+export async function cercaPixabay(q, fetchFn = globalThis.fetch, chiave = process.env.PIXABAY_API_KEY) {
+  if (!chiave) return [];
+  const u = new URL('https://pixabay.com/api/');
+  Object.entries({ key: chiave, q: String(q).slice(0, 100), image_type: 'photo', orientation: 'vertical', safesearch: 'true', per_page: '6' }).forEach(([k, v]) => u.searchParams.set(k, v));
+  const r = await fetchFn(u, { signal: AbortSignal.timeout(30_000) });
+  if (!r.ok) return [];
+  return ((await r.json())?.hits || []).filter((f) => f?.largeImageURL).map((f) => ({
+    url: f.largeImageURL, titolo: `Pixabay ${f.id}`, descrizione: String(f.tags || '').slice(0, 220), anno: '',
+    credito: `${String(f.user || 'Pixabay').slice(0, 60)} · Pixabay`, fonte: 'Pixabay',
+  }));
+}
+// foto stock: Pixabay se c'è la sua chiave, altrimenti Pexels (senza nessuna chiave: niente stock)
+export const cercaStock = (q, fetchFn) => (process.env.PIXABAY_API_KEY ? cercaPixabay(q, fetchFn) : cercaPexels(q, fetchFn));
 export async function cercaCommons(q, fetchFn) {
   const j = await api('https://commons.wikimedia.org', { action: 'query', generator: 'search', gsrsearch: `${q} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '8', ...PARAM_IMG }, fetchFn);
   return fotoLibere((j?.query?.pages || []).sort((a, b) => (a.index || 0) - (b.index || 0)), { suCommons: true });
@@ -304,13 +319,13 @@ export async function fontiWikipedia(tema, fetchFn) {
 }
 
 // chi sceglie: Gemini legge nome e descrizione di ogni foto e tiene solo quelle che mostrano ciò che la slide nomina
-export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram. Per ogni slide hai delle foto: [Articolo] sono le foto dell'articolo da cui nasce il carosello, [Commons] sono file di Wikimedia Commons (nome del file e descrizione), [Pexels] sono foto stock vere (descrizione).
+export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram. Per ogni slide hai delle foto: [Articolo] sono le foto dell'articolo da cui nasce il carosello, [Commons] sono file di Wikimedia Commons (nome del file e descrizione), [Pexels] e [Pixabay] sono foto stock vere (descrizione).
 REGOLE
-- Una foto [Articolo] va bene per la copertina e per le slide che parlano di ciò che mostra (vedi descrizione); preferiscila a [Commons] e [Pexels] quando è in tema.
+- Una foto [Articolo] va bene per la copertina e per le slide che parlano di ciò che mostra (vedi descrizione); preferiscila a [Commons], [Pexels] e [Pixabay] quando è in tema.
 - Se la slide nomina una persona, un oggetto o modello preciso, un luogo preciso: solo una foto [Commons] che mostra ESATTAMENTE quello.
 - Una persona va bene solo se il suo nome è nel nome del file o nella descrizione. Se ci sono più persone, solo se la descrizione dice chi è chi.
 - Un luogo, un edificio o un'opera vanno bene anche per una slide su un fatto passato accaduto lì (es. il Colosseo di oggi per la sua inaugurazione), meglio se si vede il dettaglio di cui parla la slide.
-- Una foto [Pexels] va bene quando la slide parla di un'idea, un settore o una cifra (es. sicurezza, codice, mercato, pubblico) e mostra proprio quel tema; mai al posto di una persona, un prodotto o un luogo preciso (un uomo qualsiasi per un nome, un telefono qualsiasi per un modello).
+- Una foto [Pexels] o [Pixabay] va bene quando la slide parla di un'idea, un settore o una cifra (es. sicurezza, codice, mercato, pubblico) e mostra proprio quel tema; mai al posto di una persona, un prodotto o un luogo preciso (un uomo qualsiasi per un nome, un telefono qualsiasi per un modello).
 - Nelle slide "dato" e "verdetto" la foto va dietro al testo, scurita: basta che sia del tema giusto.
 - Niente foto fuori tema solo per riempire: in quel caso "foto": null.
 - Ogni foto al massimo una volta.
@@ -327,10 +342,10 @@ async function scegliConGemini(voci, opz) {
 }
 
 // per ogni pagina tranne la chiusura (7/12: anche dato e verdetto, foto scurita dietro il testo): candidati dalla sua ricerca
-// su Commons (intera, poi più corta) + Pexels + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
+// su Commons (intera, poi più corta) + foto stock (Pixabay o Pexels) + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
 // mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, senza credito
 // articolo = le foto dell'articolo mandato da Denis: prime tra i candidati di ogni pagina, subito dopo le sue foto
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaPexels, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], articolo = [], opz = {}, log = () => {} } = {}) {
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], articolo = [], opz = {}, log = () => {} } = {}) {
   const voci = [];
   let mia = 0;
   // le foto di Denis prima dove la foto è il soggetto (copertina, panorama, ritaglio), poi come sfondo di dato/verdetto
@@ -353,7 +368,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     // metà posti alla ricerca, il resto alle foto della voce Wikipedia (prima le ricerche riempivano tutto)
     v.candidati = v.candidati.slice(0, v.articolo + 7);
     v.ricerca = v.candidati.length - v.articolo;
-    // Pexels: solo la ricerca intera, al massimo 4 (200 richieste l'ora col piano gratuito)
+    // stock: solo la ricerca intera, al massimo 4 (Pexels: 200 richieste l'ora col piano gratuito)
     for (const c of (query.length ? (await stock(query[0]).catch(() => null)) || [] : []).slice(0, 4)) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
     v.pexels = v.candidati.length - v.articolo - v.ricerca;
     for (const c of pool) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
@@ -367,7 +382,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   for (const [k, v] of conCandidati.entries()) {
     const c = scelte[k] == null ? null : v.candidati[scelte[k]];
     const img = c && !usate.has(c.url) ? await scarica(c.url).catch(() => null) : null;
-    log(`foto pagina ${v.n}: ${v.articolo ? `${v.articolo} articolo + ` : ''}${v.ricerca} ricerca + ${v.pexels} pexels + ${v.candidati.length - v.articolo - v.ricerca - v.pexels} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
+    log(`foto pagina ${v.n}: ${v.articolo ? `${v.articolo} articolo + ` : ''}${v.ricerca} ricerca + ${v.pexels} stock + ${v.candidati.length - v.articolo - v.ricerca - v.pexels} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
     if (!img) continue;
     usate.add(c.url);
     Object.assign(v.slide, { immagine: img, credito: c.credito, fotoFile: c.titolo, fotoFonte: c.fonte || 'Commons' });
@@ -381,8 +396,8 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
 const dataLunga = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`)) : '');
 export function captionFinale(scaletta, articolo = null) {
   const di = (fonte) => [...new Set(scaletta.slide.filter((s) => s.credito && (s.fotoFonte || 'Commons') === fonte).map((s) => s.credito))];
-  const commons = di('Commons'), pexels = di('Pexels'), dalPezzo = di('Articolo'); // i crediti Pexels finiscono già con «· Pexels»
-  const tutti = [...(commons.length ? [`${commons.join('; ')} (Wikimedia Commons)`] : []), ...pexels, ...dalPezzo];
+  const commons = di('Commons'), stock = [...di('Pexels'), ...di('Pixabay')], dalPezzo = di('Articolo'); // i crediti stock finiscono già con «· Pexels»/«· Pixabay»
+  const tutti = [...(commons.length ? [`${commons.join('; ')} (Wikimedia Commons)`] : []), ...stock, ...dalPezzo];
   const fonte = articolo ? `\n\nFonte: ${[articolo.testata, dataLunga(articolo.data)].filter(Boolean).join(', ')}` : '';
   const testo = scaletta.caption.slice(0, LIMITI.caratteriCaption - fonte.length) + fonte;
   let coda = tutti.length ? `${fonte ? '\n' : '\n\n'}Foto: ${tutti.join('; ')}` : '';

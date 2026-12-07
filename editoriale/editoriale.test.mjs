@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cercaPexels, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
 import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
@@ -107,9 +107,30 @@ test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivan
   const righe = [];
   await aggiungiImmagini(s, { cerca, scegli: async (v) => { voci = v; return v.map(() => null); }, pool: ['a', 'b', 'c'].map(foto), log: (r) => righe.push(r), scarica: async (u) => u });
   for (const v of voci) assert.ok(['a', 'b', 'c'].every((t) => v.candidati.some((c) => c.titolo === t)));
-  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 0 pexels \+ 3 voce, scelta no, scaricata no$/);
+  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 0 stock \+ 3 voce, scelta no, scaricata no$/);
 });
 
+test('Pixabay: senza chiave nessuna chiamata; chiave nell\'indirizzo; foto e crediti; cercaStock la preferisce a Pexels', async () => {
+  const chiamate = [];
+  const fetchFn = async (u) => { chiamate.push(String(u)); return { ok: true, json: async () => (String(u).includes('pixabay') ? { hits: [{ id: 9, tags: 'server, data center', user: 'Luca', largeImageURL: 'https://pixabay.com/get/9.jpg' }, { id: 10 }] } : { photos: [] }) }; };
+  assert.deepEqual(await cercaPixabay('data center', fetchFn, ''), []);
+  assert.equal(chiamate.length, 0);
+  const trovate = await cercaPixabay('data center', fetchFn, 'chiave-finta');
+  assert.match(chiamate[0], /^https:\/\/pixabay\.com\/api\/\?key=chiave-finta&q=data\+center&image_type=photo&orientation=vertical&safesearch=true&per_page=6$/);
+  assert.deepEqual(trovate, [{ url: 'https://pixabay.com/get/9.jpg', titolo: 'Pixabay 9', descrizione: 'server, data center', anno: '', credito: 'Luca · Pixabay', fonte: 'Pixabay' }]);
+  const prima = process.env.PIXABAY_API_KEY;
+  try {
+    process.env.PIXABAY_API_KEY = 'k';
+    assert.equal((await cercaStock('x', fetchFn))[0].fonte, 'Pixabay');
+    delete process.env.PIXABAY_API_KEY;
+    chiamate.length = 0;
+    await cercaStock('x', fetchFn);
+    assert.ok(chiamate.every((u) => !u.includes('pixabay')));
+  } finally { if (prima === undefined) delete process.env.PIXABAY_API_KEY; else process.env.PIXABAY_API_KEY = prima; }
+  const s = { caption: 'Ciao', slide: [{ credito: 'Luca · Pixabay', fotoFonte: 'Pixabay' }, { credito: 'Mia · Pexels', fotoFonte: 'Pexels' }] };
+  assert.match(captionFinale(s), /Foto: Mia · Pexels; Luca · Pixabay$/);
+  assert.match(PROMPT_FOTO([{ n: 1, slide: { layout: 'dato', titolo: 'T' }, candidati: trovate }]), /F1 \[Pixabay\]: Pixabay 9 — server, data center/);
+});
 test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segnate, scelte e accreditate', async () => {
   const chiamate = [];
   const fetchFn = async (u, o) => { chiamate.push({ u: String(u), auth: o.headers.authorization }); return { ok: true, json: async () => ({ photos: [{ id: 7, alt: 'Padlock on a keyboard', photographer: 'Mia Rossi', src: { large2x: 'https://images.pexels.com/7.jpg' } }, { id: 8, src: {} }] }) }; };
@@ -130,7 +151,7 @@ test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segna
   assert.match(PROMPT_FOTO(voci), /F1 \[Commons\]: TPS-L2\.jpg[\s\S]*F2 \[Pexels\]: Pexels 7 — Padlock on a keyboard/);
   assert.deepEqual(voci.map((v) => v.n), [1, 3, 5]); // dato e verdetto senza «cerca» né foto della voce: niente candidati
   assert.deepEqual(s.slide.map((x) => x.fotoFonte), ['Commons', undefined, 'Pexels', undefined, undefined, undefined]);
-  assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 1 pexels \+ 0 voce, scelta sì, scaricata sì$/);
+  assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 1 stock \+ 0 voce, scelta sì, scaricata sì$/);
   assert.match(captionFinale(s), /Foto: Autore TPS-L2\.jpg · CC BY \(Wikimedia Commons\); Mia Rossi · Pexels$/);
 });
 
