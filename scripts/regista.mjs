@@ -42,7 +42,7 @@ import { scegliCartella } from './scegli-cartella.mjs';
 import { progettoDaVinci } from './davinci.mjs';
 import { filtroRampa, grigliaBattute, motoRipresa, pianoBeat, scegliTratto, tagliABattuta } from './beat.mjs';
 import { maniglie, pianoJL } from './jl-cut.mjs';
-import { filtroFilm, sceltaFilm } from './film-finish.mjs';
+import { DIR_LUT, filtroFilm, preparaLutFilm, sceltaFilm } from './film-finish.mjs';
 import { aggiornaCatalogo, analizzaBrano, argomentiMusica, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momentiParlati, richiestaMusica, scegliBrano, scegliMusica } from './musica.mjs';
 import { AUDIO_EXT, IMAGE_EXT, NOMI_DISPOSITIVO, VIDEO_EXT, dispositivo, prioritaAudio, tagsPiatti } from './sorgenti.mjs';
 import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
@@ -896,7 +896,10 @@ const ANTICIPO_BEAT = 0.4;
 async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
   const perFile = new Map(analisi.sorgenti.filter((s) => s.tipo === 'video').map((s) => [s.file, s]));
   const lavori = [];
-  FILM_LOOK = sceltaFilm({ stile: stileSuMisura?.nome || stileCorrente, brief: BRIEF_PIENO || analisi.brief || '', testoStile: stileSuMisura?.testoAI || '' });
+  const film = sceltaFilm({ stile: stileSuMisura?.nome || stileCorrente, brief: BRIEF_PIENO || analisi.brief || '', testoStile: stileSuMisura?.testoAI || '' });
+  FILM_LOOK = film && { intensita: film.intensita, lut: preparaLutFilm({ nome: film.nome, log,
+    elenca: () => JSON.parse(rclone('lsjson', '-R', '--files-only', remote(DIR_LUT))),
+    scarica: (p, file) => rclone('copyto', remote(DIR_LUT, p), file) }) };
   if (FILM_LOOK) log(`🎞️ film look: ${FILM_LOOK.lut ? `LUT ${path.basename(FILM_LOOK.lut)} al ${Math.round(FILM_LOOK.intensita * 100)}%` : 'senza LUT (colori del girato)'}, halation e grana`);
   // ✂️ J/L-cut (7/12, scripts/jl-cut.mjs): sui tagli tra clip parlate l'audio anticipa o prosegue nei silenzi; si calcola
   // qui, sui tempi della sorgente, uguale per ogni macchina del render a pezzi

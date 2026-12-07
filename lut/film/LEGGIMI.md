@@ -1,9 +1,10 @@
-# LUT di stampa per il film look
+# LUT di stampa: riserva locale
 
-Metti qui i file `.cube` della LUT pellicola (es. emulazione Kodak 2383, contrasto filmico morbido).
-Li usa `scripts/film-finish.mjs` sugli stili Cinematico e Ultra, o con «Film look: sì» nel brief.
+Le LUT del film look stanno su **Google Drive**, nella cartella `12 · Risorse/Assets/LUT` (accanto a `Suoni`), anche in
+sottocartelle: il repo è pubblico e i `.cube` non vanno qui. `scripts/film-finish.mjs` le cerca lì e scarica quella scelta
+in `.cache/lut/`.
 
-- Senza nessun `.cube` qui: niente LUT, i colori restano quelli del girato (restano halation e grana).
-- Più file: vale quello nominato nel brief («Film look: kodak 2383»), se no il primo in ordine alfabetico.
-- Intensità: 50% di default, nel brief «Film look: sì, 30%».
-- Solo LUT che si possono pubblicare: il repo è pubblico.
+Questa cartella si usa solo se Drive non risponde. Stesse regole:
+- nome nel brief («Film look: cinema warm 40%», «Film look: moody»): file o sottocartella che contiene quel nome;
+- senza nome: `lut-cinematico.cube`, se no `Sony_ZV_E10_II_Cinema_Warm.cube`, al 50%;
+- nessuna LUT che combacia: solo halation e grana, il render non si ferma.
