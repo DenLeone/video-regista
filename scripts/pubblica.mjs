@@ -28,7 +28,8 @@ const PUB_DIR = DIR_PUBBLICARE;
 // chiave del login con Instagram (IGAA…) → graph.instagram.com; chiave di sistema del login unificato
 // di Meta (EAA…, app nuove dal 2026) → graph.facebook.com, con l'account per id (IG_USER_ID dal bot)
 let IG_FB = false;
-const IG = () => `${process.env.IG_BASE || (IG_FB ? 'https://graph.facebook.com' : 'https://graph.instagram.com')}/${process.env.IG_API_VERSION || 'v24.0'}`;
+export const IG = () => `${process.env.IG_BASE || (IG_FB ? 'https://graph.facebook.com' : 'https://graph.instagram.com')}/${process.env.IG_API_VERSION || 'v24.0'}`;
+export const usaChiave = (token) => { IG_FB = /^EA/.test(token); };
 const DRIVE = () => process.env.DRIVE_BASE || 'https://www.googleapis.com';
 const YT_UPLOAD = () => process.env.YT_UPLOAD_BASE || 'https://www.googleapis.com';
 const OAUTH = () => process.env.OAUTH_URL || 'https://oauth2.googleapis.com/token';
@@ -38,7 +39,7 @@ const attesa = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const rclone = (...args) => String(execFileSync('rclone', args, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 26 }));
 const remote = (...parti) => `${REMOTE}:${parti.join('/')}`;
 
-async function json(r, cosa) {
+export async function json(r, cosa) {
   const t = await r.text();
   let j; try { j = JSON.parse(t); } catch { j = null; }
   if (!r.ok) throw new Error(`${cosa}: ${r.status} ${j?.error?.message || j?.error?.error_user_msg || t.slice(0, 300)}`);
@@ -52,7 +53,7 @@ function tokenDrive() {
   return JSON.parse(conf.token).access_token;
 }
 
-async function linkPubblico(fileId, attiva) {
+export async function linkPubblico(fileId, attiva) {
   const h = { authorization: `Bearer ${tokenDrive()}`, 'content-type': 'application/json' };
   const base = `${DRIVE()}/drive/v3/files/${fileId}/permissions`;
   if (attiva) await json(await fetch(`${base}?supportsAllDrives=true`, { method: 'POST', headers: h, body: JSON.stringify({ role: 'reader', type: 'anyone' }) }), 'link Drive');
@@ -69,7 +70,7 @@ async function linkPubblico(fileId, attiva) {
   }
 }
 
-async function chiaveInstagram() {
+export async function chiaveInstagram() {
   if (!process.env.NOTIFY_URL) throw new Error('manca NOTIFY_URL');
   const r = await fetch(process.env.NOTIFY_URL.replace(/\/notify$/, '/ig-token'), { headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' } });
   const j = await json(r, 'chiave Instagram dal bot');
@@ -78,7 +79,7 @@ async function chiaveInstagram() {
 }
 
 // id dell'account Instagram e nome: dalla chiave stessa, o (chiave di Facebook) da IG_USER_ID o dalla pagina collegata
-async function accountIg(token, utente) {
+export async function accountIg(token, utente) {
   const t = encodeURIComponent(token);
   if (!IG_FB) {
     const me = await json(await fetch(`${IG()}/me?fields=user_id,username&access_token=${t}`), 'account Instagram');
@@ -97,7 +98,7 @@ async function accountIg(token, utente) {
 
 // link di scaricamento diretto: drive.google.com/uc oltre i ~100 MB risponde con la pagina «impossibile
 // cercare virus» e Instagram rifiuta il video (12/11, Anker 105 MB: errore 2207082); con confirm=t no
-const linkDrive = (id) => `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
+export const linkDrive = (id) => `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
 
 async function instagram(d) {
   const chiave = await chiaveInstagram();

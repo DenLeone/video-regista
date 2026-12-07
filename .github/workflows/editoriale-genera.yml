@@ -1,0 +1,58 @@
+name: editoriale-genera
+
+# 📰 Editoriale: il carosello Instagram del giorno (editoriale/genera.mjs). Alle 09:00 italiane (08:00 UTC:
+# con l'ora legale diventano le 10:00) o a mano con un tema. Tema, pagine e didascalia vanno in
+# 03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>; l'anteprima arriva sul bot con «Pubblica ora» / «Salta».
+# Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN, GEMINI_API_KEY_GRATIS e/o GEMINI_API_KEY (già presenti).
+on:
+  schedule:
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+    inputs:
+      tema:
+        description: 'Tema del carosello (vuoto = dal piano su Drive: 00 · Preparazione/piano-editoriale.json)'
+        required: false
+        default: ''
+
+env:
+  DIR_PUBBLICARE: '03 · Da pubblicare'
+
+concurrency:
+  group: editoriale
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  genera:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Drive (rclone)
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # solo la libreria: Chrome c'è già sulla macchina di GitHub
+      - name: Playwright
+        run: npm i --no-save --no-audit --no-fund playwright-core
+
+      - name: Genera
+        env:
+          TEMA: ${{ inputs.tema }}
+          GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node --experimental-strip-types editoriale/genera.mjs
