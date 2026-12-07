@@ -60,6 +60,8 @@ function leggiPiano() {
   return JSON.parse(testo);
 }
 
+const ATTESA = Number(process.env.ACCODA_ATTESA_MS ?? 20_000);
+
 const giorno = (data) => new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${data}T12:00:00Z`));
 
 async function main() {
@@ -70,7 +72,7 @@ async function main() {
   const quando = { oggi: oggiRoma(ora), oraUTC: ora.getUTCHours() };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'accoda-'));
   let esito;
-  // due giri dello stesso workflow possono leggere insieme il piano: dopo aver scritto si rilegge, e se
+  // due giri dello stesso workflow possono leggere insieme il piano: dopo aver scritto si aspetta, si rilegge, e se
   // il link non c'è (l'ha sovrascritto l'altro giro) si riprova
   for (let prova = 1; prova <= 3; prova++) {
     let piano;
@@ -81,6 +83,7 @@ async function main() {
     const f = path.join(tmp, PIANO);
     fs.writeFileSync(f, JSON.stringify(esito.piano, null, 2) + '\n');
     rclone('copyto', f, percorso(PIANO));
+    await new Promise((r) => setTimeout(r, ATTESA)); // lascia scrivere un giro partito insieme, poi controlla
     const dopo = accodaAlPiano(leggiPiano() ?? null, { url: trovato.url }, quando);
     if (!dopo.nuovo) { esito.data = dopo.data; break; }
     log(`il link non è nel piano dopo la scrittura: riprovo (${prova}/3)`);

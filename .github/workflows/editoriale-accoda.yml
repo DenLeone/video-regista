@@ -3,7 +3,8 @@ name: editoriale-accoda
 # 📰 Editoriale: un link mandato sul bot entra nel piano su Drive (00 · Preparazione/piano-editoriale.json)
 # col primo giorno libero; il giro delle 09:00 di quel giorno ne fa il carosello (editoriale/accoda.mjs).
 # Link e nota restano fuori dal log (repo pubblico): lo script li legge dal file dell'evento.
-# Niente «concurrency»: GitHub annullerebbe i link in attesa; lo script rilegge il piano dopo aver scritto.
+# Niente «concurrency»: GitHub annullerebbe i link in attesa. Due giri insieme: lo script scrive, aspetta 20 s,
+# rilegge, e se il suo link è stato sovrascritto lo rimette.
 # Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN (già presenti).
 on:
   workflow_dispatch:

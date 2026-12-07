@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -60,9 +60,10 @@ else: sys.exit(9)
 const avvisi = [];
 const bot = http.createServer((q, r) => { let b = ''; q.on('data', (x) => (b += x)); q.on('end', () => { avvisi.push(JSON.parse(b).testo); r.end('ok'); }); });
 await new Promise((ok) => bot.listen(0, ok));
-const evento = path.join(radice, 'evento.json');
-const lancia = (inputs) => { fs.writeFileSync(evento, JSON.stringify({ inputs }));
-  return new Promise((ok) => execFile('node', ['--experimental-strip-types', path.resolve('editoriale/accoda.mjs')], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DRIVE: drive, GITHUB_EVENT_PATH: evento,
+after(() => bot.close());
+let eventi = 0;
+const lancia = (inputs, attesa = 0) => { const evento = path.join(radice, `evento-${++eventi}.json`); fs.writeFileSync(evento, JSON.stringify({ inputs }));
+  return new Promise((ok) => execFile('node', ['--experimental-strip-types', path.resolve('editoriale/accoda.mjs')], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DRIVE: drive, GITHUB_EVENT_PATH: evento, ACCODA_ATTESA_MS: String(attesa),
     NOTIFY_URL: `http://127.0.0.1:${bot.address().port}`, NOTIFY_TOKEN: 't' }, timeout: 30_000 }, (e, out, err) => ok({ codice: e?.code ?? 0, out, err }))); };
 const PIANO = path.join(drive, '00 · Preparazione', 'piano-editoriale.json');
 
@@ -97,5 +98,14 @@ test('script: piano assente → lo crea', async () => {
   const r = await lancia({ url: 'https://x.it/a', nota: '' });
   assert.equal(r.codice, 0, r.err);
   assert.equal(JSON.parse(fs.readFileSync(PIANO, 'utf8')).temi[0].tema, 'https://x.it/a');
-  bot.close();
+});
+
+test('script: due link mandati insieme entrano tutti e due (chi è stato sovrascritto riprova)', async () => {
+  fs.writeFileSync(PIANO, JSON.stringify({ temi: [] }));
+  const [a, b] = await Promise.all([lancia({ url: 'https://a.it/1' }, 1500), lancia({ url: 'https://b.it/2' }, 1500)]);
+  assert.equal(a.codice, 0, a.err);
+  assert.equal(b.codice, 0, b.err);
+  const p = JSON.parse(fs.readFileSync(PIANO, 'utf8'));
+  assert.deepEqual(p.temi.map((t) => t.tema).sort(), ['https://a.it/1', 'https://b.it/2']);
+  assert.equal(new Set(p.temi.map((t) => t.data)).size, 2, 'giorni diversi');
 });
