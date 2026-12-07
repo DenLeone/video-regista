@@ -24,6 +24,34 @@ export function titoloHtml(titolo, evidenzia = []) {
   return String(titolo).split(re).map((pezzo, k) => (k % 2 ? `<span class="oro">${esc(pezzo)}</span>` : esc(pezzo))).join('');
 }
 
+const escRe = (p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// testo con **parole chiave** in grassetto (gli asterischi spaiati spariscono)
+export function testoHtml(testo) {
+  return esc(testo).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*\*/g, '');
+}
+
+// pagina «dato»: la cifra è già gigante sopra, il titolo non la ripete («65.000 spettatori» → «spettatori»)
+export function senzaNumero(titolo, numero) {
+  const t = String(titolo || ''), n = String(numero || '').trim();
+  if (!n) return t;
+  const cifra = ((n.match(/\d[\d.,]*/) || [])[0] || '').replace(/[.,]+$/, '');
+  let out = t;
+  for (const p of [n, cifra]) if (p) out = out.replace(new RegExp(`(^|\\s)${escRe(p)}(?=$|[\\s,.:;!?])`, 'iu'), '$1');
+  out = out.replace(/\s{2,}/g, ' ').replace(/^[\s,.:;–—-]+/, '').trim();
+  return out || t;
+}
+
+// due capoversi: il taglio cade alla fine della frase più vicina a metà testo
+export function capoversi(testo) {
+  const frasi = String(testo || '').split(/(?<=[.!?…])\s+/).filter(Boolean);
+  if (frasi.length < 2) return frasi;
+  const conta = (a) => a.join(' ').split(/\s+/).length, tot = conta(frasi);
+  let k = 1;
+  for (let j = 1; j < frasi.length; j++) if (Math.abs(conta(frasi.slice(0, j)) - tot / 2) < Math.abs(conta(frasi.slice(0, k)) - tot / 2)) k = j;
+  return [frasi.slice(0, k).join(' '), frasi.slice(k).join(' ')];
+}
+
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 export function comeDataUri(src) {
   if (!src) return '';
@@ -67,10 +95,14 @@ const ADATTA = `<script>
 })();
 </script>`;
 
-function corpo(slide, i, n) {
+const xBarra = (i, n) => (n > 1 ? 14 + (72 * i) / (n - 1) : 50); // il punto avanza lungo la barra slide dopo slide
+const barraHtml = (etichetta, i, n) => `<div class="barra" style="--x:${xBarra(i, n).toFixed(1)}%"><div class="linea"></div><div class="punto"></div><div class="data">${esc(etichetta)}</div></div>`;
+
+function corpo(slide, i, n, variante = 0) {
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
-  const titolo = `<h1 class="titolo">${titoloHtml(slide.titolo, slide.evidenzia)}</h1>`;
-  const testo = slide.testo ? `<p class="testo">${esc(slide.testo)}</p>` : '';
+  const titoloVero = slide.layout === 'dato' ? senzaNumero(slide.titolo, slide.numero) : slide.titolo;
+  const titolo = `<h1 class="titolo">${titoloHtml(titoloVero, slide.evidenzia)}</h1>`;
+  const testo = slide.testo ? `<p class="testo">${testoHtml(slide.testo)}</p>` : '';
   const img = comeDataUri(slide.immagine);
   switch (slide.layout) {
     case 'copertina':
@@ -79,16 +111,21 @@ function corpo(slide, i, n) {
         html: `${img ? `<img class="foto" src="${img}" alt="">` : ''}<div class="sfumatura"></div><div class="contenuto">${kicker}${titolo}${testo}</div>`,
       };
     case 'dato': {
-      const x = n > 1 ? 14 + (72 * i) / (n - 1) : 50; // il punto avanza lungo la barra slide dopo slide
-      const barra = slide.data ? `<div class="barra" style="--x:${x.toFixed(1)}%"><div class="linea"></div><div class="punto"></div><div class="data">${esc(slide.data)}</div></div>` : '';
+      const barra = slide.data ? barraHtml(slide.data, i, n) : '';
       const numero = slide.numero ? `<div class="numero">${esc(slide.numero)}</div>` : '';
       return { classe: 'dato', html: `<div class="contenuto">${barra}${kicker}${numero}${titolo}${testo}</div>` };
     }
     case 'ritaglio': {
+      if (!img) { // nessuna foto vera: pagina di articolo piena, impaginazione alternata (A/B) tra una e l'altra
+        const etichetta = slide.data || slide.kicker || '';
+        const sopra = etichetta ? barraHtml(etichetta, i, n) : '';
+        const occhiello = slide.data && slide.kicker ? kicker : '';
+        const par = capoversi(slide.testo).map((p) => `<p class="testo">${testoHtml(p)}</p>`).join('');
+        const chiusura = '<div class="chiusura"><span class="riga"></span><span class="freccia">→</span></div>';
+        return { classe: `ritaglio pieno ${variante % 2 ? 'pieno-b' : 'pieno-a'}`, html: `<div class="contenuto">${sopra}${occhiello}${titolo}<div class="paragrafi">${par}</div>${chiusura}</div>` };
+      }
       const rot = (i % 2 ? 1 : -1) * TEMA.rotazioneRitaglio;
-      const carta = img
-        ? `<figure class="carta" style="--rot:${rot}deg"><img src="${img}" alt="">${slide.kicker ? `<figcaption class="didascalia">${esc(slide.kicker)}</figcaption>` : ''}</figure>${titolo}`
-        : `<div class="carta articolo" style="--rot:${rot}deg"><div class="testata">${esc(TEMA.marchio.toUpperCase())} · ${esc(slide.kicker || 'ARCHIVIO')}</div>${titolo}</div>`;
+      const carta = `<figure class="carta" style="--rot:${rot}deg"><img src="${img}" alt="">${slide.kicker ? `<figcaption class="didascalia">${esc(slide.kicker)}</figcaption>` : ''}</figure>${titolo}`;
       return { classe: 'ritaglio', html: `<div class="contenuto">${carta}${testo}</div>` };
     }
     case 'verdetto':
@@ -98,8 +135,11 @@ function corpo(slide, i, n) {
   }
 }
 
-export function htmlSlide(slide, i, n) {
-  const { classe, html } = corpo(slide, i, n);
+// quante pagine «ritaglio senza foto» vengono prima di questa: serve ad alternare la loro impaginazione
+export const variantePieno = (slide, i) => slide.slice(0, i).filter((s) => s.layout === 'ritaglio' && !comeDataUri(s.immagine)).length;
+
+export function htmlSlide(slide, i, n, variante = 0) {
+  const { classe, html } = corpo(slide, i, n, variante);
   const crediti = slide.credito ? `<div class="crediti">FOTO · ${esc(slide.credito)}</div>` : '';
   return `<!doctype html><html lang="it"><head><meta charset="utf-8"><style>${css()}</style></head><body>
 <div class="slide ${classe}"><div class="carta-fondo"></div>${html}
@@ -141,7 +181,7 @@ export async function renderizza(scaletta, dir) {
     const pagina = await browser.newPage({ viewport: { width: TEMA.larghezza, height: TEMA.altezza }, deviceScaleFactor: 1 });
     const n = scaletta.slide.length;
     for (const [i, s] of scaletta.slide.entries()) {
-      await pagina.setContent(htmlSlide(s, i, n), { waitUntil: 'load' });
+      await pagina.setContent(htmlSlide(s, i, n, variantePieno(scaletta.slide, i)), { waitUntil: 'load' });
       await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
       const nome = `${due(i + 1)}.png`;
       await pagina.screenshot({ path: path.join(dir, nome), type: 'png' });

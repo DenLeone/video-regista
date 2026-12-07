@@ -2,7 +2,8 @@
 // in movimento»). Copertina e pagine «dato» diventano video brevi (video/NN.mp4, 1080×1350, 6 s, in loop pulito);
 // le altre restano immagini. Stessa pagina HTML della versione ferma, più una scena three.js dietro al testo:
 //   · copertina: la foto su un piano 3D con la camera che gira piano (parallasse), polvere dorata, un riflesso di luce;
-//   · dato: anello sottile e polvere in 3D dietro, il numero che conta fino al valore, il punto della linea del tempo che avanza.
+//   · dato: archi concentrici sottili e una griglia di linee lontana (parallasse leggera), il numero che conta fino al valore,
+//     il punto della linea del tempo che avanza. Sobrio, va bene per qualsiasi tema (prima: anelli «atomo», 7/12).
 // Il fotogramma 0 è già la pagina completa e leggibile (è la miniatura del post): il JPG di quella pagina è proprio lui.
 // Se qualcosa va storto (WebGL, ffmpeg) quella pagina resta solo immagine: il carosello del giorno non salta mai per questo.
 
@@ -84,18 +85,30 @@ if (S.tipo === 'copertina' && S.foto) {
   passi.push((t) => { const a = TAU * t / T; cam.position.set(Math.sin(a) * 40, Math.cos(a) * 20 - 20, D); cam.lookAt(0, 0, -600); });
 }
 if (S.tipo === 'dato') {
-  const anelli = [0, 1, 2].map((k) => {
-    const m = new THREE.Mesh(new THREE.TorusGeometry(330 + k * 70, 1.6 + k * .4, 8, 240),
-      new THREE.MeshBasicMaterial({ color: k === 1 ? ardesia : oro, transparent: true, opacity: .32 - k * .07, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.position.set(170, -40, -300 - k * 120); scena.add(m); return m;
+  const linee = (punti, colore, opacita) => {
+    const m = new THREE.LineBasicMaterial({ color: colore, transparent: true, opacity: opacita, depthWrite: false });
+    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(punti), m); return l;
+  };
+  const arco = (raggio, da, lungo) => Array.from({ length: 121 }, (_, j) => { const a = da + lungo * j / 120; return new THREE.Vector3(Math.cos(a) * raggio, Math.sin(a) * raggio, 0); });
+  // griglia lontana: si muove meno degli archi quando la camera si sposta (parallasse)
+  const griglia = new THREE.Group(); griglia.position.z = -900;
+  for (let x = -1200; x <= 1200; x += 120) griglia.add(linee([new THREE.Vector3(x, -1500, 0), new THREE.Vector3(x, 1500, 0)], ardesia, .07));
+  for (let y = -1500; y <= 1500; y += 120) griglia.add(linee([new THREE.Vector3(-1200, y, 0), new THREE.Vector3(1200, y, 0)], ardesia, .07));
+  scena.add(griglia);
+  // cerchi concentrici sottili, e sopra un arco oro per cerchio che oscilla piano
+  const centro = new THREE.Group(); centro.position.set(260, 160, -320); scena.add(centro);
+  const archi = [0, 1, 2, 3, 4].map((k) => {
+    const raggio = 240 + k * 95;
+    centro.add(linee(arco(raggio, 0, TAU), ardesia, .16 - k * .02));
+    const a = linee(arco(raggio, 0, .5 + k * .18), oro, .5 - k * .07); centro.add(a); return a;
   });
   passi.push((t) => {
-    const a = TAU * t / T;
-    anelli.forEach((m, k) => { m.rotation.set(1.05 + Math.sin(a + k) * .12, (k % 2 ? -1 : 1) * a / 2 + k, 0); });
-    cam.position.set(Math.sin(a) * 30, Math.cos(a) * 14 - 14, D); cam.lookAt(0, 0, -600);
+    const a = TAU * t / T; // tutto torna al punto di partenza a t = T (loop pulito)
+    archi.forEach((m, k) => { m.rotation.z = 1.2 * k + Math.sin(a + k * .9) * .35 * (k % 2 ? -1 : 1); });
+    cam.position.set(Math.sin(a) * 34, Math.cos(a) * 16 - 16, D); cam.lookAt(0, 0, -600);
   });
 }
-passi.push(polvere(S.tipo === 'dato' ? 140 : 220, oro, -500, 500, 7));
+passi.push(polvere(S.tipo === 'dato' ? 60 : 220, oro, -500, 500, 7));
 passi.push(polvere(70, ardesia, -300, 300, 5));
 
 // la parte HTML: numero che conta, punto che avanza, riflesso di luce (tutto da t)

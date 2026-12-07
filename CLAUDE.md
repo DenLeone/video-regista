@@ -130,6 +130,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   (6 s, 1080x1350, H.264); `jpg/NN.jpg` resta per ogni pagina (preso dall'ultimo fotogramma). Se un video fallisce o
   Instagram lo rifiuta, quella pagina va come foto. `PROVA=true`: cartella `Prova editoriale - …`, niente anteprima.
   Dopo la pubblicazione la cartella va in `05 · Archivio/_Editoriale/`.
+- Pagine (7/12): da 6 a 9, decise dai fatti verificati (6-7 notizia secca, 8-9 approfondimento o cronologia), niente
+  riempitivi. Nel `dato` il titolo non ripete la cifra gigante (`senzaNumero`); sfondo animato = archi concentrici sottili
+  + griglia lontana (niente anelli «atomo»). `ritaglio` senza foto = pagina piena (timeline, titolo, due capoversi con
+  **grassetti**, riga→ di chiusura), impaginazione alternata `pieno-a`/`pieno-b`.
 - Workflow: `editoriale-genera.yml` (cron `0 8 * * *` UTC = 09:00 d'inverno, 10:00 d'estate) e `editoriale-pubblica.yml`
   (`30 12 * * *` UTC = 13:30 d'inverno, 14:30 d'estate). Stesso gruppo di concorrenza `editoriale`.
 - Pubblicazione automatica APPROVATA DA DENIS solo per l'Editoriale: il giro delle 13:30 pubblica solo se `stato` è

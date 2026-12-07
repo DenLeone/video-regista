@@ -16,7 +16,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { LAYOUT, LIMITI } from './tema.ts';
-import { renderizza } from './render.mjs';
+import { renderizza, senzaNumero } from './render.mjs';
 import { animaPagine } from './anima.mjs';
 import { DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 
@@ -56,17 +56,18 @@ export const PROMPT = (tema, note, errori = [], fonti = '') => `Sei il caporedat
 TEMA: ${tema}
 ${note ? `NOTE DI DENIS: ${note}\n` : ''}${fonti ? `\nFONTI (Wikipedia: usa SOLO fatti che trovi qui, riscritti con parole tue, mai frasi copiate)\n"""\n${fonti}\n"""\n` : ''}
 REGOLE
-- Da ${LIMITI.slideMin} a ${LIMITI.slideMax} slide. La prima ha layout "copertina", l'ultima "verdetto"; in mezzo alterna "dato" e "ritaglio" (almeno uno per tipo).
+- LUNGHEZZA: da ${LIMITI.slideMin} a ${LIMITI.slideMax} slide, decisa dai fatti verificati che hai. Notizia secca o tema singolo: 6–7 slide. Articolo approfondito o cronologia con molte tappe: 8–9 slide. VIETATE le slide riempitive: se le fonti non hanno abbastanza fatti verificati per una slide in più, fai meno slide (mai sotto ${LIMITI.slideMin}). Ogni slide deve portare un fatto NUOVO, mai ripetere quello di un'altra.
+- La prima ha layout "copertina", l'ultima "verdetto"; in mezzo alterna "dato" e "ritaglio" (almeno uno per tipo).
   · copertina: kicker (frase corsiva breve), titolo d'impatto, niente testo o al massimo 15 parole, "cerca" per la foto.
-  · dato: un fatto con una cifra: "numero" (una QUANTITÀ vera: copie vendute, soldi, anni, persone, es. "150 $", "4 mln", "275 mila"; mai il numero di un capitolo o di un episodio; il titolo o l'inizio del testo deve dire CHE COSA conta quel numero, es. "65.000 spettatori") e/o "data" (es. "22 marzo 1996"), titolo, testo.
-  · ritaglio: un momento preciso (una persona, un oggetto, un luogo): "cerca" per la foto, kicker = didascalia breve, titolo, testo.
+  · dato: un fatto con una cifra: "numero" (una QUANTITÀ vera: copie vendute, soldi, anni, persone, es. "150 $", "4 mln", "275 mila"; mai il numero di un capitolo o di un episodio) e/o "data" (es. "22 marzo 1996"), titolo, testo. Il numero appare GIGANTE sopra il titolo, quindi il titolo NON ripete il numero ma dice CHE COSA conta, es. numero "65.000" → titolo "spettatori sulle gradinate" (NON "65.000 spettatori").
+  · ritaglio: un momento preciso (una persona, un oggetto, un luogo): "cerca" per la foto, kicker = didascalia breve, "data" se il momento ha una data, titolo, testo in 2–3 frasi (se manca la foto diventa una pagina di articolo).
   · verdetto: la chiusura editoriale, una tesi netta e argomentata dai fatti di prima: kicker, titolo forte, testo breve.
 - Racconta IL TEMA: se è «la storia di» una saga, un marchio o un prodotto, segui la sua storia dall'inizio (nascita, persone, svolte, numeri), non la trama di un singolo capitolo. Mai raccontare trame o finali (niente spoiler).
 - OGNI slide porta almeno un fatto concreto e verificabile: un nome di persona, una data, una cifra, un luogo, un titolo di opera. Il lettore deve imparare qualcosa a ogni pagina.
 - Racconta una storia con un filo: causa → svolta → conseguenza, non un elenco di capitoli.
 - VIETATE le frasi fatte e i superlativi vuoti: «fenomeno culturale», «per sempre», «immortale», «leggendario», «iconico», «rivoluzione», «trionfo», «ha segnato un'epoca», «ridefinire», «pietra miliare», «nell'immaginario collettivo». Al loro posto: il fatto che lo dimostra.
 - titolo: massimo ${LIMITI.caratteriTitolo} caratteri. kicker: massimo ${LIMITI.caratteriKicker}. numero: massimo ${LIMITI.caratteriNumero}. data: massimo ${LIMITI.caratteriData}.
-- testo: italiano semplice, MASSIMO ${LIMITI.paroleTesto} parole per slide.
+- testo: italiano semplice, MASSIMO ${LIMITI.paroleTesto} parole per slide. Metti tra **doppi asterischi** 1–3 parole chiave del testo (un nome, una data, una cifra): andranno in grassetto.
 - evidenzia: 1 o 2 parole chiave copiate identiche dal titolo (andranno in oro).
 - cerca: in inglese, 2–5 parole per trovare su Wikimedia Commons una foto di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo). Niente concetti astratti.
 - Solo fatti veri e verificabili. Se non sei sicuro di una cifra, non metterla.
@@ -84,9 +85,10 @@ export function normalizzaScaletta(j, tema) {
     if (s?.testo) out.testo = String(s.testo).replace(/\s+/g, ' ').trim();
     if (s?.data) out.data = taglia(s.data, LIMITI.caratteriData);
     if (s?.numero) out.numero = taglia(s.numero, LIMITI.caratteriNumero);
+    if (out.layout === 'dato' && out.numero) out.titolo = senzaNumero(titolo, out.numero); // la cifra gigante c'è già
     if (s?.cerca) out.cerca = taglia(s.cerca, 80);
     // in oro solo parole che ci sono davvero nel titolo
-    const ev = (Array.isArray(s?.evidenzia) ? s.evidenzia : [s?.evidenzia]).map((p) => String(p || '').trim()).filter((p) => p && titolo.toLowerCase().includes(p.toLowerCase()));
+    const ev = (Array.isArray(s?.evidenzia) ? s.evidenzia : [s?.evidenzia]).map((p) => String(p || '').trim()).filter((p) => p && out.titolo.toLowerCase().includes(p.toLowerCase()));
     if (ev.length) out.evidenzia = ev.slice(0, 3);
     return out;
   });

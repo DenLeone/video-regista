@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, validaScaletta, vocePerTema } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
-import { esc, htmlSlide, titoloHtml } from './render.mjs';
+import { capoversi, esc, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
 import { animabile, htmlAnimata, numeroDaContare } from './anima.mjs';
 
 const buona = () => ({
@@ -56,7 +56,7 @@ test('scaletta: tutti gli errori che tornano a Gemini', () => {
   s.caption = '';
   const e = validaScaletta(s).join('\n');
   for (const atteso of ['prima slide', 'ultima slide', '71 caratteri', '41 parole', 'numero', 'poster', 'caption']) assert.match(e, new RegExp(atteso));
-  assert.match(validaScaletta({ slide: buona().slide.slice(0, 3), caption: 'x' }).join(), /da 6 a 8 slide, sono 3/);
+  assert.match(validaScaletta({ slide: buona().slide.slice(0, 3), caption: 'x' }).join(), /da 6 a 9 slide, sono 3/);
 });
 
 test('Gemini: 503 riprova lo stesso modello, poi cambia; gli errori tornano nel prompt con le fonti', async () => {
@@ -142,6 +142,37 @@ test('render: HTML della pagina (oro, contatore, crediti, layout, niente HTML da
   assert.match(h, /class="slide ritaglio/);
   assert.doesNotMatch(h, /Titolo <script>/);
   assert.match(htmlSlide({ layout: 'copertina', titolo: 'X' }, 0, 6), /senza-foto/);
+});
+
+test('dato: il titolo non ripete la cifra gigante', () => {
+  assert.equal(senzaNumero('65.000 spettatori per il tiranno', '65.000'), 'spettatori per il tiranno');
+  assert.equal(senzaNumero('Spettatori: 65.000', '65.000'), 'Spettatori:');
+  assert.equal(senzaNumero('4 milioni di copie', '4 mln'), 'milioni di copie');
+  assert.equal(senzaNumero('Walkman venduti', '400 mln'), 'Walkman venduti');
+  assert.equal(senzaNumero('65.000', '65.000'), '65.000'); // mai un titolo vuoto
+  const s = normalizzaScaletta({ slide: [{ layout: 'dato', numero: '65.000', titolo: '65.000 spettatori', evidenzia: ['spettatori'] }] }, 'x');
+  assert.equal(s.slide[0].titolo, 'spettatori');
+  assert.deepEqual(s.slide[0].evidenzia, ['spettatori']);
+  const h = htmlSlide({ layout: 'dato', numero: '65.000', titolo: '65.000 spettatori' }, 1, 6);
+  assert.match(h, /<h1 class="titolo">spettatori<\/h1>/);
+});
+
+test('ritaglio senza foto: pagina piena, grassetti, due capoversi, impaginazione alternata', () => {
+  assert.equal(testoHtml('Il **Colosseo** <b> e ** spaiati'), 'Il <b>Colosseo</b> &lt;b&gt; e  spaiati');
+  assert.deepEqual(capoversi('Una frase breve. Poi un\'altra frase un po\' più lunga. E la terza.'), ['Una frase breve.', 'Poi un\'altra frase un po\' più lunga. E la terza.']);
+  assert.deepEqual(capoversi('Una sola frase'), ['Una sola frase']);
+  const r = { layout: 'ritaglio', kicker: 'Anfiteatro Flavio', data: '80 d.C.', titolo: 'Cento giorni di giochi', testo: 'Tito lo inaugura nell\'**80 d.C.** con cento giorni di giochi. Muoiono **9.000 animali**.' };
+  const a = htmlSlide(r, 2, 6, 0), b = htmlSlide(r, 4, 6, 1);
+  assert.match(a, /class="slide ritaglio pieno pieno-a/);
+  assert.match(b, /class="slide ritaglio pieno pieno-b/);
+  assert.match(a, /class="barra"[^>]*>.*80 d\.C\./s);
+  assert.equal((a.match(/<p class="testo">/g) || []).length, 2);
+  assert.match(a, /<b>9\.000 animali<\/b>/);
+  assert.match(a, /class="chiusura"/);
+  assert.doesNotMatch(a, /class="carta[ "]|testata/);
+  assert.equal((a.match(/>itsblackden</gi) || []).length, 1); // il marchio solo in alto a sinistra
+  const scaletta = [{ layout: 'copertina' }, { layout: 'dato' }, r, { layout: 'dato' }, r, { layout: 'ritaglio', immagine: 'data:image/jpeg;base64,AA' }, r];
+  assert.deepEqual([2, 4, 6].map((i) => variantePieno(scaletta, i)), [0, 1, 2]);
 });
 
 test('render: 6 pagine PNG 1080×1350 e i JPG per Instagram', { timeout: 120_000 }, async (t) => {
