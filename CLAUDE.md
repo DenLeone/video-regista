@@ -16,7 +16,7 @@ Denis nel codice o nei log (nei log solo conteggi). Parla con Denis in italiano,
 ## Zone del verticale (TASSATIVE, Denis 19/11)
 Ogni video verticale rispetta `zone.json`: tutto dentro x 60–1020, y 240–1530; sotto y 970 non oltre x 920 (tasti di
 Instagram); sotto y 1530 niente; mai grafiche sopra la faccia. Lette da `src/zone.ts` e `scripts/zone.mjs` (non copiare i
-numeri altrove); Ultron mette le fasce sopra la testa, o se non ci stanno accanto alla testa o sul petto (`scripts/viso-zone.mjs`). Si possono solo stringere.
+numeri altrove); Ultron mette le fasce solo sopra la testa: se non ci stanno si scartano, mai di lato o sul petto (Style Guide 4.3, `scripts/viso-zone.mjs`). Si possono solo stringere.
 
 ## Colori (REGOLA DI DENIS, 19/11)
 NO COLOR CORRECTION: i colori del girato non si toccano mai, a meno che il brief dica che è in log («i-Log», «s-Log»).
@@ -41,4 +41,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   Nel verticale e nell'orizzontale Ultron manda titoli, numeri e idee a Black Den Motion (`momentiInSpazi`); i modelli 2D di `motion/` restano solo
   come riserva se una scena 3D non riesce. `giudica` (scripts/bdm.mjs) rifiuta le scene senza `M3`. Telefono: `M3.telefono`.
   Orizzontale 16:9 (6/12): riquadro 900×900 accanto alla testa, tra la parola grande e i sottotitoli (`postoOrizzontale`).
+- **Motion graphic in tutti gli stili, quando servono (Denis 7/12)**: senza «Motion graphic: sì» Ultron gira «quando serve»: niente titoli
+  (li fa lo stile), da 0 a 3 momenti solo su numeri/dati o un'idea, mai mentre è a schermo una grafica dello stile (`occupati`).
+  «Motion graphic: no» nello stile o nel brief lo spegne.
 - Skill: `.claude/skills/blackden-motion` (regia ed esempi), `remotion-regole`, `anti-slop-writing` (testi).

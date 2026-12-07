@@ -35,37 +35,22 @@ export function visoNelTempo(punti, at, dur, w, h) {
   };
 }
 
-// dove mettere la fascia di un'animazione (f.w × f.h), nei tre posti buoni del video «safe zone» di Denis:
-//   1) sopra la testa (dal bordo alto della zona sicura), 2) accanto alla testa (dal lato con più spazio),
-//   3) sul petto (sotto il mento, sopra i sottotitoli). Sempre dentro la zona sicura e mai sulla faccia.
-// Sopra la testa è il posto di Ultron: si usa se la fascia resta almeno al 60%; altrimenti vince il posto più grande.
-// null = in nessun posto ci sta almeno al 45%. Senza viso trovato si suppone la testa a 560–1000 px, centrata.
-// SOTTOTITOLI_Y = dove iniziano i sottotitoli «basso» di Ultron (~1215 su 1920): il petto si ferma prima.
-const SOTTOTITOLI_Y = 1190, MARGINE = 30;
+// dove mettere la fascia di un'animazione (f.w × f.h): solo sopra la testa, dal bordo alto della zona sicura
+// (Style Guide 4.3, Denis 4/12: «solo nella fascia alta, sopra la testa; mai sul viso, di lato o sul busto»).
+// null = sopra la testa non ci sta almeno al 45%: la grafica si scarta. Senza viso trovato si suppone la testa a 560–1000 px, centrata.
+const MARGINE = 60; // Style Guide 4.3: almeno 60 px d'aria sopra la testa
 export function postoFascia({ viso, w, h, f }) {
   const k = h / ZONA.h, s = ZONA.sicura;
   const V = viso || { alto: 560 * k, basso: 1000 * k, sx: 390 * (w / ZONA.w), dx: 690 * (w / ZONA.w) };
   const x0 = s.x0 * k, x1 = s.x1 * k, y0 = Math.ceil(s.y0 * k), m = MARGINE * k;
   const rapporto = f.h / f.w, piena = w; // a scala 1 la fascia è larga quanto il video
   const pari = (n) => Math.round(n / 2) * 2;
-  // la fascia più grande che sta nel rettangolo (centrata dentro)
-  const dentro = (nome, rx0, ry0, rx1, ry1) => {
-    const lw = rx1 - rx0, lh = ry1 - ry0;
-    if (lw <= 0 || lh <= 0) return null;
-    const scala = Math.min(lw / piena, lh / (piena * rapporto));
-    const sw = pari(piena * scala), sh = pari(piena * rapporto * scala);
-    return { posto: nome, x: Math.round(rx0 + (lw - sw) / 2), y: Math.round(nome === 'sopra' ? ry0 : ry0 + (lh - sh) / 2), sw, sh, scala: +scala.toFixed(2) };
-  };
-  const tastiY = ZONA.tasti.y0 * k, tastiX = ZONA.tasti.x0 * k;
-  const sopra = dentro('sopra', x0, y0, x1, V.alto - m);
-  // accanto: dall'alto della zona fino a dove finisce la testa (al massimo fino ai tasti di Instagram)
-  const giu = Math.min(V.basso, tastiY);
-  const lati = [dentro('accanto', x0, y0, V.sx - m, giu), dentro('accanto', V.dx + m, y0, x1, giu)];
-  // petto: sotto il mento fino ai sottotitoli; a destra non oltre i tasti se scende sotto y 970
-  const petto = dentro('petto', x0, V.basso + m, SOTTOTITOLI_Y * k > tastiY ? tastiX : x1, SOTTOTITOLI_Y * k);
-  if (sopra && sopra.scala >= 0.6) return sopra;
-  const migliore = [sopra, ...lati, petto].filter(Boolean).sort((a, b) => b.scala - a.scala)[0];
-  return migliore && migliore.scala >= 0.45 ? migliore : null;
+  const lw = x1 - x0, lh = V.alto - m - y0;
+  if (lw <= 0 || lh <= 0) return null;
+  const scala = Math.min(lw / piena, lh / (piena * rapporto));
+  if (scala < 0.45) return null;
+  const sw = pari(piena * scala), sh = pari(piena * rapporto * scala);
+  return { posto: 'sopra', x: Math.round(x0 + (lw - sw) / 2), y: y0, sw, sh, scala: +scala.toFixed(2) };
 }
 
 // 6/12 orizzontale 16:9 (Kal Orizzontale, src/KalOrizzontale.tsx): margine del 5% (96 px), in alto la parola grande

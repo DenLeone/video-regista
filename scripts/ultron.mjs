@@ -45,39 +45,47 @@ async function trascrivi(video, dir) {
     parole: (j.words || []).map((w) => ({ w: String(w.word).trim(), a: +w.start.toFixed(2), b: +w.end.toFixed(2) })) };
 }
 
-export const PROMPT = (frasi, durata, brief, libero = 0) => `Sei il motion designer di un creator tech italiano (@itsblackden). Questo è il suo video verticale già montato
+// «quando serve» (7/12, Denis: motion graphic in tutti gli stili quando serve): lo stile ha già i suoi titoli, quindi
+// niente «titolo»; da 0 a 3 momenti, solo dove la grafica dimostra qualcosa (Style Guide 1.2: «non decora»)
+export const PROMPT = (frasi, durata, brief, libero = 0, quandoServe = false) => `Sei il motion designer di un creator tech italiano (@itsblackden). Questo è il suo video verticale già montato
 (${durata.toFixed(1)} s), con i tempi delle frasi:
 ${frasi.map((f) => `[${f.a}–${f.b}] ${f.t}`).join('\n')}
 ${brief ? `\nIndicazioni: ${brief}\n` : ''}
-Scegli da 3 a 5 MOMENTI in cui una motion graphic sopra il video (in alto, sopra la testa) alza il livello dell'edit.
+${quandoServe ? `Lo stile del video ha già i suoi titoli e le sue scritte. Scegli da 0 a 3 MOMENTI, SOLO dove una motion graphic sopra il video
+(in alto, sopra la testa) DIMOSTRA quello che dice: un numero o un dato, oppure un concetto che si capisce meglio visto. Non decorare:
+se non c'è niente che lo meriti, rispondi {"momenti":[]}.
+Tipi:` : `Scegli da 3 a 5 MOMENTI in cui una motion graphic sopra il video (in alto, sopra la testa) alza il livello dell'edit.
 Tipi:
 - "titolo": ${libero ? `le frasi chiave (il gancio è già a schermo fino a ${libero.toFixed(1)} s: nessun momento prima)` : "il GANCIO all'inizio (entro i primi 1,5 s) e le frasi chiave"}. "testo" = 2–6 parole forti prese da quello che dice (non riassunti inventati),
-  "sotto" = facoltativo, 2–5 parole.
+  "sotto" = facoltativo, 2–5 parole.`}
 - "numero": SOLO quando dice un numero o un dato (prezzo, ore, percentuale, quantità). "testo" = il numero con l'unità come lo dice («40 ore», «29 €», «3 trucchi»),
   "sotto" = cosa misura in 1–4 parole («di autonomia»).
 - "idea": AL MASSIMO UNA, sul momento più visivo: una piccola animazione che illustra quello di cui parla (un'icona che si trasforma, un processo, un confronto).
   "prompt" = descrizione in italiano dell'animazione (oggetti, movimenti, colori), niente testo lungo dentro. Niente loghi di marchi.
 Regole: "at" = il secondo in cui inizia la parola giusta (dentro la sua frase). Almeno 5 s tra un momento e l'altro. Mai negli ultimi 2 s.
 Non inventare dati che non dice. Testi in italiano, maiuscola solo all'inizio.
-Rispondi SOLO con JSON: {"momenti":[{"at":0.4,"tipo":"titolo","testo":"…","sotto":"…"},{"at":7.2,"tipo":"numero","testo":"…","sotto":"…"},{"at":15.1,"tipo":"idea","prompt":"…"}]}`;
+Rispondi SOLO con JSON: {"momenti":[${quandoServe ? '' : '{"at":0.4,"tipo":"titolo","testo":"…","sotto":"…"},'}{"at":7.2,"tipo":"numero","testo":"…","sotto":"…"},{"at":15.1,"tipo":"idea","prompt":"…"}]}`;
 
 // tiene i momenti sensati: tempi dentro il video, distanza minima, un solo «idea», testi corti
 // `libero`: fine del gancio del render (30/11), che sta in alto come le grafiche: prima di lì niente
-export function pulisciMomenti(momenti, durata, libero = 0) {
+// `quandoServe`: niente «titolo» e al massimo 3; `occupati`: [inizio, fine] delle grafiche dello stile (parola grande,
+// schede, icone), che stanno in alto come queste: lì niente («una cosa alla volta», Style Guide 1.2)
+export function pulisciMomenti(momenti, durata, libero = 0, { quandoServe = false, occupati = [] } = {}) {
   const ok = [];
   let idee = 0;
   for (const m of [...(momenti || [])].filter((x) => x && Number.isFinite(+x.at) && +x.at >= libero).sort((a, b) => a.at - b.at)) {
     const tipo = ['titolo', 'numero', 'idea'].includes(m.tipo) ? m.tipo : null;
-    if (!tipo) continue;
+    if (!tipo || (quandoServe && tipo === 'titolo')) continue;
     const at = Math.max(0.2, +(+m.at).toFixed(2)), dur = DURATE[tipo];
     if (at + dur > durata - 0.3) continue;
+    if (occupati.some(([a, b]) => at < b + 0.3 && at + dur > a - 0.3)) continue;
     if (ok.length && at < ok[ok.length - 1].at + ok[ok.length - 1].dur + 0.3) continue;
     if (tipo === 'idea') { if (idee++ || !String(m.prompt || '').trim()) continue; ok.push({ tipo, at, dur, prompt: String(m.prompt).slice(0, 600) }); continue; }
     const testo = String(m.testo || '').replace(/\s+/g, ' ').trim();
     if (!testo || (tipo === 'numero' && !/\d/.test(testo))) continue;
     ok.push({ tipo, at, dur, testo: testo.slice(0, tipo === 'titolo' ? 50 : 20), sotto: String(m.sotto || '').replace(/\s+/g, ' ').trim().slice(0, 36) });
   }
-  return ok.slice(0, 5);
+  return ok.slice(0, quandoServe ? 3 : 5);
 }
 
 // sovrappone le clip trasparenti: ognuna parte al suo «at» e sfuma negli ultimi 0,35 s
@@ -126,7 +134,7 @@ export function momentiInSpazi(momenti) {
     const sotto = m.sotto ? `, e sotto più piccolo ${cita(m.sotto)}` : '';
     const prompt = m.tipo === 'numero'
       ? `Dato in 3D: il numero ${cita(m.testo)} sale con un contatore (testo HTML esatto, non cambiarlo)${sotto}. Dietro, un oggetto 3D che fa sentire il dato (barre o grafico che crescono, un simbolo con spessore), entra veloce e resta vivo.`
-      : `Titolo in 3D: il testo esatto ${cita(m.testo)} in HTML grande e nitido${sotto}. Dietro, un elemento 3D che lo accompagna (una scheda, una forma o un simbolo con spessore che entra, gira verso di noi e resta vivo), niente testo nel 3D.`;
+      : `Titolo in 3D: il testo esatto ${cita(m.testo)} in HTML grande e nitido${sotto}. Dietro, un elemento 3D che lo accompagna (una scheda, una forma o un simbolo con spessore): entra pulito con un leggero push-in e una scala con easing, poi resta vivo con una micro-parallasse o un riflesso di luce che scorre sul materiale; niente rotazioni, niente testo nel 3D.`;
     return { at: m.at, dur: m.dur, prompt, testo: m.testo, sotto: m.sotto || '', modello: m.tipo };
   });
 }
@@ -216,7 +224,7 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
     const posto = formato === 'orizzontale' ? postoOrizzontale : postoFascia;
     for (const m of fatti.filter((x) => x.fascia)) {
       m.posto = posto({ viso: punti ? visoNelTempo(punti, m.at, m.dur, w, h) : null, w, h, f: m.fascia });
-      if (!m.posto) { log(`animazione a ${m.at} s tolta: né sopra, né accanto alla testa, né sul petto c'è spazio senza coprire la faccia`); m.via = true; continue; }
+      if (!m.posto) { log(`animazione a ${m.at} s tolta: ${formato === 'orizzontale' ? 'accanto alla testa' : 'sopra la testa'} non c'è spazio senza coprire la faccia`); m.via = true; continue; }
       log(`animazione a ${m.at} s ${{ sopra: 'sopra la testa', accanto: 'accanto alla testa', petto: 'sul petto' }[m.posto.posto]}, al ${Math.round(m.posto.scala * 100)}%`);
     }
     fatti = fatti.filter((m) => !m.via);
@@ -235,7 +243,7 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
   return fatti.map(({ clip, wav, fascia, ...m }) => m);
 }
 
-export async function ultron({ video, uscita, brief = '', spazi = null, scrittore, libero = 0 }) {
+export async function ultron({ video, uscita, brief = '', spazi = null, scrittore, libero = 0, quandoServe = false, occupati = [] }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultron-'));
   const t0 = Date.now();
   try {
@@ -244,12 +252,12 @@ export async function ultron({ video, uscita, brief = '', spazi = null, scrittor
     if (Array.isArray(spazi)) return await riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore });
     const { frasi } = await trascrivi(video, dir);
     if (!frasi.length) { log('nessun parlato: niente grafiche'); return null; }
-    const { testo } = await gemini([{ text: PROMPT(frasi, durata, brief, libero) }], 'Rispondi solo con JSON valido.', true);
-    const momenti = pulisciMomenti(JSON.parse(testo.replace(/^```(?:json)?|```$/g, '')).momenti, durata, libero);
+    const { testo } = await gemini([{ text: PROMPT(frasi, durata, brief, libero, quandoServe) }], 'Rispondi solo con JSON valido.', true);
+    const momenti = pulisciMomenti(JSON.parse(testo.replace(/^```(?:json)?|```$/g, '')).momenti, durata, libero, { quandoServe, occupati });
     log(`${momenti.length} momenti (${momenti.map((m) => m.tipo).join(', ')})`);
     if (!momenti.length) return null;
     // tutto in 3D (Black Den Motion sopra la testa nel verticale, accanto nell'orizzontale); ULTRON_BDM=0 torna ai modelli 2D
-    if (process.env.ULTRON_BDM !== '0') return await riempiSpazi({ video, uscita, spazi: momentiInSpazi(momenti), dir, durata, w, h, formato, t0, scrittore, massimo: 5 });
+    if (process.env.ULTRON_BDM !== '0') return await riempiSpazi({ video, uscita, spazi: momentiInSpazi(momenti), dir, durata, w, h, formato, t0, scrittore, massimo: quandoServe ? 3 : 5 });
     const fatti = [];
     for (const [i, m] of momenti.entries()) {
       const clip = path.join(dir, `m${i}.mov`);
