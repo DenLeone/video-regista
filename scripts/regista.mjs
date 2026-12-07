@@ -42,6 +42,7 @@ import { scegliCartella } from './scegli-cartella.mjs';
 import { progettoDaVinci } from './davinci.mjs';
 import { filtroRampa, grigliaBattute, motoRipresa, pianoBeat, scegliTratto, tagliABattuta } from './beat.mjs';
 import { maniglie, pianoJL } from './jl-cut.mjs';
+import { filtroFilm, sceltaFilm } from './film-finish.mjs';
 import { aggiornaCatalogo, analizzaBrano, argomentiMusica, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momentiParlati, richiestaMusica, scegliBrano, scegliMusica } from './musica.mjs';
 import { AUDIO_EXT, IMAGE_EXT, NOMI_DISPOSITIVO, VIDEO_EXT, dispositivo, prioritaAudio, tagsPiatti } from './sorgenti.mjs';
 import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
@@ -626,6 +627,7 @@ function filtroColore(c, curva = null) {
     LUT_STILE ? `lut3d=file='${perFiltro(LUT_STILE)}':interp=tetrahedral` : '',
     LOOK_12K ? `cas=strength=${NITIDEZZA_12K}` : '',
     LOOK_STILE?.filtro || '',
+    FILM_LOOK ? filtroFilm(FILM_LOOK) : '',
   ].filter(Boolean);
   if (!dopo.length) return base;
   return `${base.replace(/,?format=yuv420p$/, '').replace(/^$/, 'null')},${dopo.join(',')},format=yuv420p`;
@@ -894,6 +896,8 @@ const ANTICIPO_BEAT = 0.4;
 async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
   const perFile = new Map(analisi.sorgenti.filter((s) => s.tipo === 'video').map((s) => [s.file, s]));
   const lavori = [];
+  FILM_LOOK = sceltaFilm({ stile: stileSuMisura?.nome || stileCorrente, brief: BRIEF_PIENO || analisi.brief || '', testoStile: stileSuMisura?.testoAI || '' });
+  if (FILM_LOOK) log(`🎞️ film look: ${FILM_LOOK.lut ? `LUT ${path.basename(FILM_LOOK.lut)} al ${Math.round(FILM_LOOK.intensita * 100)}%` : 'senza LUT (colori del girato)'}, halation e grana`);
   // ✂️ J/L-cut (7/12, scripts/jl-cut.mjs): sui tagli tra clip parlate l'audio anticipa o prosegue nei silenzi; si calcola
   // qui, sui tempi della sorgente, uguale per ogni macchina del render a pezzi
   const fps = piano.fps || 30;
@@ -1942,6 +1946,8 @@ let LUT_STILE = null;     // LUT creativa dello stile su misura
 let LOOK_12K = false;
 // look fatto in ffmpeg al taglio dei pezzi ("Look: chiaro caldo"): { esposizione, filtro }
 let LOOK_STILE = null;
+// 🎞️ finishing pellicola (scripts/film-finish.mjs): Cinematico e Ultra, o «Film look: sì/no» nel brief; si decide al taglio dei pezzi
+let FILM_LOOK = null;
 const NITIDEZZA_12K = 0.5;
 const normNome = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 // suoni veri dal pack di Denis (scripts/suoni-veri.mjs), una volta per giro, prima dello stile
