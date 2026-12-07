@@ -62,29 +62,37 @@ Ogni montaggio, di qualsiasi stile, ha la musica sotto; la spegne solo «Musica:
 - Un file rinominato su Drive tiene le sue misure (stesso ID, `aggiornaCatalogo`) e il catalogo si riscrive da solo.
 - Il brano parte da `entrata`, se è corto si ripete con dissolvenza incrociata di 2 s (`argomentiMusica`), si taglia alla durata;
   ingresso 0,5 s; senza voce sfuma negli ultimi 2 s.
-- **Dopo il primo render vero (Denis 7/12, Gita)**: livello `LIVELLO_MUSICA` 0,175 (−6 dB rispetto a 0,35: −18 LUFS × 0,175 ≈ −33 LUFS
-  sotto la voce a −14, più basso della Style Guide 5.3 −26/−30: scelta di Denis); sotto la voce EQ che scava le consonanti
-  (`SCAVO_VOCE`: −5 dB a 2200 Hz, Q 1, in `argomentiMusica`); sidechain più reattivo (attacco 5 ms, rilascio 250 ms) prima del loudnorm
-  −14. Taglio secco a ridosso della fine della voce (`fineMusica`, `TAGLIO`): 1,2 s prima dell'ultima parola, sempre tra 0,8 e 1,5 s;
-  il vuoto conta solo se cade lì dentro (prima spegneva la musica 0,4 s prima di una frase finale lunga: 4 s prima della fine).
-  Numeri uguali in `src/volumi.ts` e `scripts/mix-finale.mjs` (test in mix-finale.test.mjs).
+- **«Voice-First» (Denis 7/12, dopo il secondo render vero)** in `scripts/mix-finale.mjs`: prima la voce (il render è senza musica) si misura
+  con ebur128 e va a −14 LUFS (`guadagnoVoce`), con una compressione leggera (`COMPRESSORE_VOCE`, ratio 2) e un ritocco misurato dopo il
+  compressore (`catenaVoce`); poi si misura il pezzo di musica che va sotto e il suo volume lo mette **21 dB sotto la voce** (≈ −35 LUFS,
+  `volumeMusicaMisurata`, `DISTACCO_MUSICA`), qualunque microfono o brano. Partenza senza misure: `LIVELLO_MUSICA` 0,141 (brano a −18).
+  Sulla musica restano l'EQ −5 dB a 2200 Hz Q 1 (`SCAVO_VOCE`) e il sidechain sulla voce normalizzata (attacco 5 ms, rilascio 250 ms),
+  poi loudnorm −14 e limiter. Chiusura: niente taglio secco 1–2 s prima (lasciava un vuoto): la musica sfuma in 0,4 s e finisce con
+  l'ultima parola (`fineMusica`, `USCITA_VOCE`); il vuoto finale resta solo per il fondo della stanza. Più bassa e più lunga della Style
+  Guide 5.3 (−26/−30, hard-cut): scelta di Denis. Numeri uguali in `src/volumi.ts` e `scripts/mix-finale.mjs` (test in mix-finale.test.mjs).
 
 ## Quello che la regia decide deve arrivare nel video (2/12, Stampa)
 Il gancio a 0 s c'era nella regia e un filtro dopo (`piano-elaborato.mjs`, «niente schermate nei primi 2,4 s») lo toglieva. Ogni
 filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una regia vera (in den: agente `guarda`, poi
 `risolviRegia` + `completaPianoElaborato` in locale), non solo con dati inventati.
 
-## Inserti e sottotitoli (Denis 7/12, dopo il primo render vero su Gita)
+## Inserti, sottotitoli e chiusura (Denis 7/12, dopo i render veri su Gita)
 - **Inserti a tutto schermo in 3D** (`scripts/inserto-3d.mjs`, test `inserto-3d.test.mjs`): ogni foto o screenshot che va a tutto schermo
   diventa una scena three.js di BDM prima del render (`inserti3D`, file `media/ins3d_*.mp4`, campo `inserto.scena3d`): fondo = la stessa
-  immagine sfocata e scurita al 30% con vignettatura (mai nero pieno), scheda con spessore e ombra morbida, `M3.pushIn` (100→103%,
-  riflesso sottile), zero rotazioni, colori veri (niente tone mapping), niente bloom; stacco netto dentro e fuori. Screenshot verticali
-  (testo fitto): tutta la larghezza (960) e tagliati in alto. Otturatore a 2 sotto-fotogrammi (a 4: 195 s per 2,4 s). Se la scena non
-  riesce: riserva 2D in `SchedaView` (src/comune.tsx: `FondoInserto` sfocato e scurito, leggero scale-in, niente rotazioni).
-- **Sottotitoli sempre nella fascia bassa** (`fondoSottotitoli` in src/viso.ts, `mentoSottotitoli` in src/comune.tsx): centro a y ≈ 1250,
-  sotto il mento misurato (`piano.mento`, se no `piano.viso`) con 40 px d'aria, nello split-screen il volto scende di 480 px, mai oltre
-  y 1530. Vale per le righe piccole degli strati (`BloccoUltra`) e per i sottotitoli dello stile in basso/centro (`Sottotitolo`); le
-  parole giganti degli strati restano dove le mette lo stile.
+  immagine sfocata e scurita al 30% con vignettatura (mai nero pieno), scheda con spessore e ombra morbida, `M3.pushIn` e poi sempre viva
+  (scheda 100→105% lineare fino alla fine, fondo 100→108%: `VIVO`), zero rotazioni, colori veri, niente bloom; stacco netto dentro e fuori.
+  Foto orizzontali larghe 960 (89%, il massimo dentro i 60 px); screenshot verticali (testo fitto) larghi 960 e tagliati in alto; schermate
+  chiare (luminanza ≥ 72%) spente all'82% (`CHIARA`). Sempre nella striscia y 240–1240, sopra i sottotitoli. Otturatore a 2 sotto-fotogrammi.
+  Se la scena non riesce: riserva 2D in `SchedaView` (src/comune.tsx: `FondoInserto` sfocato e scurito, leggero scale-in, niente rotazioni).
+- **Sottotitoli nella fascia bassa, 73–78% dell'altezza** (`fondoSottotitoli`, `SOTTOTITOLI.centro` 1450 in src/viso.ts; `mentoSottotitoli`
+  in src/comune.tsx): sotto il mento misurato (`piano.mento`, se no `piano.viso`) con 40 px d'aria, nello split-screen il volto scende di
+  480 px, sotto le card, mai oltre y 1530; contorno stretto scuro e ombra (`OMBRA_SOTTOTITOLI`). Vale per Cinematico (`Parola`), per le
+  righe piccole degli strati (`BloccoUltra`) e per i sottotitoli degli stili su misura in basso/centro (`Sottotitolo`). Più in basso della
+  Style Guide 3.2 (1180–1320): scelta di Denis. Le parole giganti degli strati restano dove le mette lo stile.
+- **Chiusura viva** (src/hollywood.ts `fraseFinale`, `SPINTA_FINALE` 1,06): sull'ultima frase (il vuoto, se no dall'ultimo punto, 1,2–5 s) il
+  viso avanza piano 100→106%, anche con la persona ritagliata (`SpintaFinale` intorno ai ritagli, stessa scala e origine).
+- **Prove su un girato**: nel brief metti sempre «Stile: <nome>» (senza, il Regista usa Cinematico: le due prove di Gita del 7/12 sono
+  uscite in Cinematico). `guarda` in den dà il piano del FINALE, non quello della prova.
 
 ## Scene e motion
 - Scene fatte a mano: `motion/scene/*.js` (vedi `scripts/scene-mano.mjs`), motore in `motion/bdm/`.

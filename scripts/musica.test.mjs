@@ -121,14 +121,14 @@ test('fade: ingresso in 0,5 s; col parlato taglio secco prima della fine (Style 
   const conVoce = { volume: 0.35, parlato: [[0.5, 8]], sidechain: true };
   assert.ok(Math.abs(volumi.volumeMusica(0.25, conVoce, 10) - 0.35 * 0.5) < 1e-9);
   assert.equal(volumi.volumeMusica(0.5, conVoce, 10), 0.35);
-  assert.equal(volumi.volumeMusica(6.8, conVoce, 10), 0, 'taglio secco 1,2 s prima della fine della voce');
-  assert.ok(volumi.volumeMusica(6.7, conVoce, 10) > 0);
+  assert.equal(volumi.volumeMusica(8, conVoce, 10), 0, 'finita con l\'ultima parola (8)');
+  assert.ok(volumi.volumeMusica(7.7, conVoce, 10) > 0 && volumi.volumeMusica(7.7, conVoce, 10) < 0.35, 'sfuma negli ultimi 0,4 s');
   const senzaVoce = { volume: 1, parlato: [] };
   assert.equal(volumi.volumeMusica(5, senzaVoce, 10), 1);
   assert.ok(Math.abs(volumi.volumeMusica(9, senzaVoce, 10) - 0.5) < 1e-9, 'a metà della sfumatura');
   assert.equal(volumi.volumeMusica(10, senzaVoce, 10), 0);
   assert.match(curvaMusica(senzaVoce, 10), /min\(1,t\/0\.5\)\*max\(0,min\(1,\(10-t\)\/2\)\)/);
-  assert.match(curvaMusica(conVoce, 10), /^lt\(t,6\.8\)\*.*min\(1,t\/0\.5\)$/);
+  assert.match(curvaMusica(conVoce, 10), /^lt\(t,8\)\*.*min\(1,t\/0\.5\)\*min\(1,\(8-t\)\/0\.4\)$/);
 });
 
 test('scavo per la voce (7/12): −5 dB a 2200 Hz con Q 1, solo se c\'è il parlato; i bassi restano', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {

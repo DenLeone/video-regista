@@ -2,17 +2,25 @@
 // grafiche dietro la persona e la luce anamorfica. Tutto dal fotogramma (useCurrentFrame), curve in src/hollywood.ts.
 import React from 'react';
 import { AbsoluteFill, useCurrentFrame } from 'remotion';
-import { durataClip, Piano } from './piano';
+import { durataClip, durataTotale, Piano } from './piano';
 import { f, schedeInserti, Sfx } from './comune';
-import { fuoco, impatto, parallasse, spintaFinale } from './hollywood';
+import { fraseFinale, fuoco, impatto, parallasse, spintaFinale } from './hollywood';
 import { tempiProve } from './prove';
 
 // le grafiche che chiedono il fuoco: prove visive e schede (in secondi)
 const grafiche = (piano: Piano) => [...tempiProve(piano), ...schedeInserti(piano).map((s) => ({ at: s.from / f(1), dur: s.len / f(1) }))];
 const conRitaglio = (piano: Piano) => piano.clips.some((c) => c.ritaglio);
 
-// intorno a <Clips>: lo sfondo va fuori fuoco sotto le grafiche; la spinta finale e la scossa ai cambi d'atto solo senza
-// la persona ritagliata (il ritaglio sopra non combacerebbe più), la scossa solo con «Hollywood: sì»
+// la spinta della chiusura a t: sul vuoto finale o, senza, sull'ultima frase (Denis 7/12)
+const spinta = (piano: Piano, t: number) => spintaFinale(t, piano.vuoto ?? fraseFinale(piano.parole, durataTotale(piano)) ?? undefined);
+// la stessa spinta intorno al ritaglio della persona, così combacia con le clip sotto (stessa scala, stessa origine)
+export const SpintaFinale: React.FC<{ piano: Piano; children: React.ReactNode }> = ({ piano, children }) => {
+  const s = spinta(piano, useCurrentFrame() / f(1));
+  return <AbsoluteFill style={{ transform: s !== 1 ? `scale(${s})` : undefined, transformOrigin: '50% 40%' }}>{children}</AbsoluteFill>;
+};
+
+// intorno a <Clips>: lo sfondo va fuori fuoco sotto le grafiche; la spinta finale sempre (col ritaglio anche lui in SpintaFinale);
+// la scossa ai cambi d'atto solo senza la persona ritagliata (il ritaglio sopra non combacerebbe più) e solo con «Hollywood: sì»
 export const Obiettivo: React.FC<{ piano: Piano; children: React.ReactNode }> = ({ piano, children }) => {
   const fr = useCurrentFrame();
   const t = fr / f(1);
@@ -20,7 +28,7 @@ export const Obiettivo: React.FC<{ piano: Piano; children: React.ReactNode }> = 
   const mobile = !conRitaglio(piano);
   const cambi = piano.hollywood ? (piano.atti || []).map(f) : [];
   const k = mobile ? impatto(fr, cambi) : { scala: 1, gradi: 0 };
-  const s = (mobile ? spintaFinale(t, piano.vuoto) : 1) * k.scala;
+  const s = spinta(piano, t) * k.scala;
   return (
     <AbsoluteFill style={{ filter: blur > 0 ? `blur(${blur}px)` : undefined, transform: s !== 1 || k.gradi ? `scale(${s}) rotate(${k.gradi}deg)` : undefined, transformOrigin: '50% 40%' }}>
       {children}

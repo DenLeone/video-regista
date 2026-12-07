@@ -105,3 +105,16 @@ test('senza «Hollywood: sì» scossa di camera e luce anamorfica restano spente
   assert.deepEqual(regista.match(/piano\.hollywood\s*=[^=].*/g), ['piano.hollywood = true;']);
   assert.match(regista, /if \(vuoleHollywood\(BRIEF_PIENO, stileSuMisura\?\.grafica\)\) piano\.hollywood = true;/);
 });
+
+test('chiusura (Denis 7/12): spinta 100% → 106% sull\'ultima frase anche senza vuoto', async () => {
+  const { fraseFinale } = await import('../src/hollywood.ts');
+  assert.equal(SPINTA_FINALE, 1.06);
+  const parole = [{ at: 0, w: 'Ciao' }, { at: 0.5, w: 'a' }, { at: 1, w: 'tutti.' }, { at: 14.2, w: 'Fine' }, { at: 15, w: 'davvero.' }];
+  assert.deepEqual(fraseFinale(parole, 16), { at: 14.2, dur: 1.8 });
+  assert.deepEqual(fraseFinale([{ at: 0, w: 'senza' }, { at: 1, w: 'punti' }], 16), { at: 13.5, dur: 2.5 }, 'senza punto: ultimi 2,5 s');
+  assert.equal(fraseFinale(parole.slice(0, 3).concat([{ at: 1.5, w: 'poi' }]), 16).at, 11, 'mai più di 5 s');
+  assert.equal(fraseFinale(parole, 3), null, 'video troppo corto');
+  const f = fraseFinale(parole, 16);
+  assert.equal(spintaFinale(16, f), SPINTA_FINALE);
+  assert.ok(spintaFinale(15, f) > 1 && spintaFinale(15, f) < SPINTA_FINALE, 'lenta, non a scatto');
+});

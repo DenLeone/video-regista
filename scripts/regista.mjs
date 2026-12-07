@@ -3997,7 +3997,7 @@ async function main() {
     {
       const m = piano.musica?.sidechain ? { ...piano.musica, file: path.join(ROOT, 'public', piano.musica.file) } : null;
       const totale = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', outFile]).trim()) || 0;
-      const come = mixFinale(outFile, { musica: m, sfx: sfxGrafiche, totale, vuoto: piano.vuoto?.at, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log });
+      const come = mixFinale(outFile, { musica: m, sfx: sfxGrafiche, totale, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log });
       if (m && !come) piano.note = ['⚠️ musica non mixata: video senza musica', piano.note].filter(Boolean).join(' · ');
       if (come) dichiaraColori(outFile);
       fs.rmSync(sfxGrafiche, { force: true });

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { argomentiImmagini, corseImmagini, inserti3D, misureScheda, scenaInserto, STRISCIA } from './inserto-3d.mjs';
+import { argomentiImmagini, CHIARA, corseImmagini, inserti3D, luminanza, misureScheda, scenaInserto, STRISCIA, VIVO } from './inserto-3d.mjs';
 import Z from '../zone.json' with { type: 'json' };
 
 test('scheda: screenshot verticale a tutta larghezza (960) e tagliato in alto; foto orizzontale intera nella striscia', () => {
@@ -31,7 +31,7 @@ test('scena: M3.pushIn, ombra morbida, colori veri, zero rotazioni, fondo mai ne
   assert.match(c, /NoToneMapping/);
   assert.match(c, /ombra/);
   assert.match(c, /url\(assets\/fondo\.jpg\)/);
-  assert.doesNotMatch(c, /\br[xyz]\s*:|rotation|M3\.anim|M3\.oscilla/, 'niente rotazioni né oscillazioni');
+  assert.doesNotMatch(c, /\br[xyz]\s*:|rotation|M3\.oscilla/, 'niente rotazioni né oscillazioni');
   assert.doesNotMatch(c, /\d\.\d\.0/, 'numeri GLSL validi');
 });
 
@@ -91,4 +91,30 @@ test('riserva 2D in src/comune.tsx: a tutto schermo mai nero piatto, nessuna rot
   assert.match(pieno, /<FondoInserto/);
   assert.doesNotMatch(pieno.slice(0, pieno.indexOf('// fondo degli inserti')), /rotate\(/, 'zero rotazioni fuori da Ultra (laterale)');
   assert.match(src, /blur\(40px\) brightness\(0\.38\)/, 'fondo: la stessa immagine sfocata e scurita');
+});
+
+test('foto orizzontali (Denis 7/12): scheda grande (≥ 88% della larghezza), mai piccola nel vuoto', () => {
+  for (const ar of [1.32, 1.5, 1.84, 2.4]) {
+    const m = misureScheda(ar);
+    assert.ok(m.w / 1080 >= 0.88, `ar ${ar}: ${(m.w / 1080 * 100).toFixed(1)}%`);
+    assert.ok((1080 - m.w) / 2 >= Z.sicura.x0, 'dentro i margini di 60 px');
+  }
+});
+
+test('movimento continuo per tutta la durata (Ken Burns morbido) e card chiare spente un po\'', () => {
+  const c = scenaInserto({ ...misureScheda(1.84), dur: 5 });
+  assert.match(c, new RegExp(`M3\\.anim\\(scheda, \\[\\{ t: 0\\.45, s: 1 \\}, \\{ t: 5, s: ${VIVO.scheda}, ease: 'linear' \\}\\]\\)`));
+  assert.match(c, /fondo\.style\.transform = 'scale\('/, 'anche il fondo si muove');
+  assert.ok(VIVO.scheda > 1.03 && VIVO.scheda <= 1.06);
+  assert.match(c, /emissiveIntensity: 1 /);
+  assert.match(scenaInserto({ ...misureScheda(0.74), dur: 5, chiara: true }), new RegExp(`emissiveIntensity: ${CHIARA.luce} `));
+});
+
+test('luminanza: una schermata bianca è «chiara», una foto scura no (ffmpeg vero)', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ins3d-l-'));
+  const bianca = path.join(dir, 'b.png'), scura = path.join(dir, 's.png');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xf4f4f4:s=400x600', '-frames:v', '1', bianca]);
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x303030:s=400x600', '-frames:v', '1', scura]);
+  assert.ok(luminanza(bianca) >= CHIARA.soglia);
+  assert.ok(luminanza(scura) < CHIARA.soglia);
 });

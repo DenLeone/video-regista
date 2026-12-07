@@ -18,6 +18,18 @@ export const STRISCIA = { da: 240, a: 1240 };   // = PIENO di src/comune.tsx
 export const LARGA = 960;
 export const DENSO = 1;                          // sotto questo rapporto (più alta che larga) è uno screenshot da leggere
 export const FONDO = { sigma: 40, luce: 0.3, saturazione: 0.8 };   // luce = quanto resta (30%): scuro anche con una foto chiara
+// movimento continuo per tutta la durata (Denis 7/12, «addio effetto PowerPoint»; Style Guide 4.4: foto 100% → 105% lineare):
+// la scheda dopo il push-in, il fondo da subito, più lento (parallasse)
+export const VIVO = { scheda: 1.05, fondo: 1.08 };
+// schermate chiare (luminanza media sopra il 72%): la scheda si spegne un po' (82%), niente blocchi bianchi accecanti per 4–5 s
+export const CHIARA = { soglia: 0.72, luce: 0.82 };
+
+// luminanza media (0–1) di un'immagine, o null
+export function luminanza(file) {
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'scale=64:-2,format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8' });
+  const y = Number((/YAVG=([\d.]+)/.exec(r.stdout || '') || [])[1]);
+  return Number.isFinite(y) ? y / 255 : null;
+}
 
 // misure della scheda e ritaglio dell'immagine: { w, h, ritaglio } con ritaglio = altezza/larghezza tenuta (dall'alto) o null
 export function misureScheda(ar) {
@@ -41,7 +53,8 @@ export function argomentiImmagini(sorgente, scheda, fondo, ritaglio) {
 }
 
 // il codice della scena (motore BDM, 1 unità = 1 px a z 0, y verso l'alto, centro del video = 0,0)
-export function scenaInserto({ w, h }) {
+// dur = durata della scena (s), chiara = luminanza ≥ CHIARA.soglia
+export function scenaInserto({ w, h, dur = 4, chiara = false }) {
   const g = (x) => Number(x).toFixed(1); // numeri per GLSL
   const cy = H / 2 - (STRISCIA.da + STRISCIA.a) / 2;
   return `const T = M3.THREE, R = M3.R;
@@ -53,7 +66,7 @@ const stage = document.getElementById('stage'); stage.insertBefore(fondo, stage.
 for (const p of R.composer.passes) if ('strength' in p) p.enabled = false;
 const scheda = M3.card({ src: 'assets/scheda.jpg', w: ${w}, h: ${h}, r: ${h < 700 ? 30 : 40}, spessore: 10, y: ${cy} });
 const vetro = scheda.userData.fronte.material;
-Object.assign(vetro, { color: new T.Color('#000'), emissive: new T.Color('#fff'), emissiveMap: vetro.map, emissiveIntensity: 1 });
+Object.assign(vetro, { color: new T.Color('#000'), emissive: new T.Color('#fff'), emissiveMap: vetro.map, emissiveIntensity: ${chiara ? CHIARA.luce : 1} });
 // ombra morbida: una lastra sfumata dietro la scheda, un po' più in basso, che si muove con lei (l'ombra della luce era dura)
 const ombra = new T.Mesh(new T.PlaneGeometry(${w + 260}, ${h + 260}), new T.ShaderMaterial({ transparent: true, depthWrite: false,
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -61,7 +74,10 @@ const ombra = new T.Mesh(new T.PlaneGeometry(${w + 260}, ${h + 260}), new T.Shad
     + ' float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 40.0; gl_FragColor = vec4(0.0, 0.0, 0.0, 0.6 * (1.0 - smoothstep(-30.0, 110.0, d))); }' }));
 ombra.position.set(0, -36, -60); ombra.renderOrder = -1; scheda.add(ombra);
 scheda.userData.fronte.castShadow = false; scheda.traverse((o) => { o.castShadow = false; });
-M3.pushIn(scheda, 0, { dur: 0.45, da: 500, riflesso: 0.8 });`;
+M3.pushIn(scheda, 0, { dur: 0.45, da: 500, riflesso: 0.8, vivo: false });
+// poi sempre viva: 100% → ${Math.round(VIVO.scheda * 100)}% lineare fino alla fine; il fondo ${Math.round(VIVO.fondo * 100)}% da subito
+M3.anim(scheda, [{ t: 0.45, s: 1 }, { t: ${+dur.toFixed(2)}, s: ${VIVO.scheda}, ease: 'linear' }]);
+add({ fn: (t) => { fondo.style.transform = 'scale(' + (1 + ${+(VIVO.fondo - 1).toFixed(3)} * Math.min(1, t / ${+dur.toFixed(2)})) + ')'; } });`;
 }
 
 // le corse di clip di fila con la stessa immagine come inserto: [{ file, ar, da, dur, clip: [indici] }]
@@ -94,7 +110,7 @@ export async function inserti3D(piano, { media, solo = null, renderScena, run, l
     const sorgente = path.join(media, c.file);
     if (!fs.existsSync(sorgente)) continue;
     const dur = +(c.dur + 0.2).toFixed(2);
-    const chiave = crypto.createHash('md5').update(`${c.file}|${fs.statSync(sorgente).size}|${dur}|v2`).digest('hex').slice(0, 12);
+    const chiave = crypto.createHash('md5').update(`${c.file}|${fs.statSync(sorgente).size}|${dur}|v3`).digest('hex').slice(0, 12);
     const nome = `ins3d_${chiave}.mp4`, uscita = path.join(media, nome);
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ins3d-'));
     try {
@@ -103,7 +119,8 @@ export async function inserti3D(piano, { media, solo = null, renderScena, run, l
         const scheda = path.join(tmp, 'scheda.jpg'), fondo = path.join(tmp, 'fondo.jpg');
         for (const a of argomentiImmagini(sorgente, scheda, fondo, m.ritaglio)) run('ffmpeg', a);
         const mov = path.join(tmp, 'scena.mov');
-        await renderScena({ codice: scenaInserto(m), opz: { w: W, h: H, dur }, media: [{ file: scheda, nome: 'scheda.jpg' }, { file: fondo, nome: 'fondo.jpg' }], uscita: mov, fps, k });
+        const y = luminanza(scheda);
+        await renderScena({ codice: scenaInserto({ ...m, dur, chiara: y != null && y >= CHIARA.soglia }), opz: { w: W, h: H, dur }, media: [{ file: scheda, nome: 'scheda.jpg' }, { file: fondo, nome: 'fondo.jpg' }], uscita: mov, fps, k });
         run('ffmpeg', ['-y', '-v', 'error', '-i', mov, '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', `${uscita}.tmp.mp4`]);
         fs.renameSync(`${uscita}.tmp.mp4`, uscita);
       }

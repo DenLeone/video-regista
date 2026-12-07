@@ -2,11 +2,11 @@ import React from 'react';
 import { AbsoluteFill, Easing, interpolate, Sequence, useCurrentFrame } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/SofiaSans';
 import { loadFont as loadTitoli } from '@remotion/google-fonts/SofiaSansExtraCondensed';
-import { Ambiente, ANTICIPO_GANCIO, aMano, visoPerTitolo, Clips, Luci, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto } from './comune';
+import { Ambiente, ANTICIPO_GANCIO, aMano, visoPerTitolo, Clips, Luci, f, Inserti, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, via, volumeSfx, Icone, MusicaSotto, mentoSottotitoli } from './comune';
 import { Keyword, Piano, W } from './piano';
 import { dentro, SICURA } from './testo';
 import { topInZona, ZONA } from './zone';
-import { Box, topLontanoDalViso, visoTra } from './viso';
+import { Box, fondoSottotitoli, OMBRA_SOTTOTITOLI, topLontanoDalViso, visoTra } from './viso';
 import { ProveVisive } from './ProveVisive';
 import { ColpiAtto, Obiettivo } from './Hollywood';
 import { LuceAnamorfica } from './LuceAnamorfica';
@@ -23,12 +23,12 @@ const FONDO = '#0A0806';
 const OMBRA = '0 4px 24px rgba(0,0,0,0.45), 0 1px 3px rgba(0,0,0,0.6)';
 // sottotitoli: contorno scuro stretto in più, così restano leggibili anche sui B-roll chiari
 // (tasti lilla della 980, prova locale del 20/10: bianco su lilla con la sola ombra morbida)
-const OMBRA_PAROLE = '0 0 2px rgba(0,0,0,0.7), 0 2px 8px rgba(0,0,0,0.55), 0 4px 26px rgba(0,0,0,0.4)';
+const OMBRA_PAROLE = OMBRA_SOTTOTITOLI;
 // look caldo sulle clip: un filo di contrasto e saturazione, tinta calda leggera; senza
 // scurire (Giacca autunnale, 18/10: con l'I-Log convertito il volto quasi non si vedeva)
 // colori sempre naturali (Denis, 25/10): nessun filtro sul girato
 const LOOK: string | undefined = undefined;
-const CENTRO_PAROLE = 1100; // y del centro dei sottotitoli
+// sottotitoli: dal 7/12 nella fascia bassa sotto il mento (src/viso.ts fondoSottotitoli); prima centrati a y 1100, sulla faccia nello split
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
 type Gruppo = { at: number; fine: number; testo: string };
@@ -71,7 +71,7 @@ export function gruppiParole(parole: Piano['parole'] = [], titoli: Keyword[] = [
     .filter((g) => g.fine - g.at >= 0.1);
 }
 
-const Parola: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
+const Parola: React.FC<{ testo: string; len: number; mento?: number | null }> = ({ testo, len, mento = null }) => {
   const fr = useCurrentFrame();
   const entra = slancio(fr, 0, 5); // sale veloce e si posa (30/11: prima scalava da 0,9, il «pop» di serie)
   const esce = interpolate(fr, [len - 2, len], [1, 0], clamp);
@@ -79,7 +79,7 @@ const Parola: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
   return (
     <AbsoluteFill>
       <div style={{
-        position: 'absolute', top: CENTRO_PAROLE - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
+        position: 'absolute', top: fondoSottotitoli(fs * 1.2, mento, ZONA) - fs * 1.2, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
         fontFamily: TESTO, fontWeight: 700, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', letterSpacing: '-0.01em',
         textShadow: OMBRA_PAROLE, opacity: Math.min(1, entra * 3, esce), transform: `translateY(${(1 - entra) * 14}px)`,
       }}>
@@ -143,15 +143,15 @@ export const Cinematico: React.FC<Piano> = (piano) => {
       <AbsoluteFill style={{ backgroundColor: '#FF8A2A', mixBlendMode: 'soft-light', opacity: 0.1 }} />
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse 100% 80% at 50% 50%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.28) 100%)' }} />
 
-      <Inserti piano={piano} sfx={sfx} pieno={{ da: 240, a: CENTRO_PAROLE - 80 }} titoli={titoli.map((k) => ({ from: f(k.at), len: f(k.dur) }))} />
+      <Inserti piano={piano} sfx={sfx} pieno={{ da: 240, a: 1240 }} titoli={titoli.map((k) => ({ from: f(k.at), len: f(k.dur) }))} />
       <ProveVisive piano={piano} />
-      <Icone piano={piano} sfx={sfx} sopra={CENTRO_PAROLE - 80} />
+      <Icone piano={piano} sfx={sfx} sopra={1020} />
       <MusicaSotto piano={piano} />
       <Ambiente piano={piano} />
 
       {gruppi.map((g, i) => (
         <Sequence key={`p${i}`} from={f(g.at)} durationInFrames={Math.max(2, f(g.fine) - f(g.at))}>
-          <Parola testo={g.testo} len={Math.max(2, f(g.fine) - f(g.at))} />
+          <Parola testo={g.testo} len={Math.max(2, f(g.fine) - f(g.at))} mento={mentoSottotitoli(piano, g.at, g.fine)} />
         </Sequence>
       ))}
 

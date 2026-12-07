@@ -6,9 +6,9 @@ import { PaginaProfiloFondo, ScalaVideo, SchedaEditorFondo } from './schedaEdito
 import { AloneEPuntini, MosaicoSagoma, TessereVetro } from './tessere';
 import { SchermateSopra, VeliSchermate } from './SchermateSopra';
 import { ProveVisive } from './ProveVisive';
-import { ColpiAtto, Obiettivo, Profondita } from './Hollywood';
+import { ColpiAtto, Obiettivo, Profondita, SpintaFinale } from './Hollywood';
 import { LuceAnamorfica } from './LuceAnamorfica';
-import { fineMusica } from './volumi';
+import { USCITA_VOCE } from './volumi';
 import { gruppiParole } from './Cinematico';
 import { durataTotale, FontStile, GraficaStile, Keyword, Piano, Posizione, W } from './piano';
 import { clamp, DEBOLI, dentro, norm, OMBRA, pulisci, RACCORDO, SICURA, stileFont, larghezzaTesto } from './testo';
@@ -18,7 +18,7 @@ import { InsertiReazione, SchedeInfo } from './Reazione';
 import { Beat } from './Beat';
 import { Mattoni } from './Mattoni';
 import { topInZona, ZONA } from './zone';
-import { Box, fondoSottotitoli, topLontanoDalViso, visoTra } from './viso';
+import { Box, fondoSottotitoli, OMBRA_SOTTOTITOLI, topLontanoDalViso, visoTra } from './viso';
 
 // Stile "su misura": tutta la grafica arriva da Drive (Stili/<nome>/stile.txt, letto da
 // scripts/stile-su-misura.mjs) dentro piano.grafica. Nessun codice per uno stile nuovo.
@@ -44,7 +44,7 @@ const LOOK: Record<GraficaStile['look'], string | undefined> = {
 // basso: sopra la descrizione e i pulsanti di TikTok (zona sicura, testo.ts)
 const Y: Record<Posizione, number> = { alto: 420, centro: 1060, basso: 1320 };
 // sottotitoli: contorno scuro stretto in più, leggibili anche sui B-roll chiari (tasti lilla, cielo)
-const OMBRA_SOTTO = '0 0 2px rgba(0,0,0,0.75), 0 2px 8px rgba(0,0,0,0.55), 0 3px 16px rgba(0,0,0,0.45)';
+const OMBRA_SOTTO = OMBRA_SOTTOTITOLI;
 
 // carica i font dello stile prima del primo fotogramma: file messi in asset/ (copiati in
 // public/stili/…) oppure Google Fonts per nome. Se un font non arriva si va avanti col ripiego.
@@ -505,7 +505,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       {/* stile reazione: le clip dell'altro dietro a Denis (la persona ritagliata va sopra) */}
       {reazione ? <InsertiReazione piano={piano} g={g} sfx={sfx} /> : null}
       {profondita ? <Profondita piano={piano}>{insertiEl}<ProveVisive piano={piano} />{titoliEl}</Profondita> : null}
-      {g.dietro || reazione ? <Ritagli piano={piano} filtro={LOOK[g.look]} /> : null}
+      {g.dietro || reazione ? <SpintaFinale piano={piano}><Ritagli piano={piano} filtro={LOOK[g.look]} /></SpintaFinale> : null}
       {reazione ? <SchedeInfo piano={piano} g={g} sfx={sfx} /> : profondita ? null : insertiEl}
       {reazione || profondita ? null : <ProveVisive piano={piano} />}
       {g.fumo && g.transizione === 'pellicola' && g.pellicola ? <Pellicole piano={piano} file={g.pellicola.file} durata={g.pellicola.durata} /> : null}
@@ -515,7 +515,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       {animate.length ? <VeliSchermate piano={piano} compatta={carteAlte ? { scala: scalaSchermate } : undefined} /> : null}
       {strati ? <BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} medie={piano.enfasiMedia} solo={g.dietro ? 'piccole' : 'tutte'} menti={(da, a) => mentoSottotitoli(piano, da, a)} /> : <BlocchiMotion blocchi={blocchi} g={g} />}
       </ScalaVideo>
-      {g.tessere ? (g.dietro ? <MosaicoSagoma piano={piano} filtro={LOOK[g.look]} /> : <TessereVetro />) : null}
+      {g.tessere ? (g.dietro ? <SpintaFinale piano={piano}><MosaicoSagoma piano={piano} filtro={LOOK[g.look]} /></SpintaFinale> : <TessereVetro />) : null}
       {g.tessere ? <AloneEPuntini /> : null}
       {g.cornicePellicola ? <CornicePellicola file={g.cornicePellicola.file} durata={g.cornicePellicola.durata} totale={totale} /> : null}
       {cartelli.map((k, i) => {
@@ -552,8 +552,8 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
         <Sequence from={totale - CHIUSURA} durationInFrames={CHIUSURA}><Chiusura nome={g.chiusura} g={g} /></Sequence>
       ) : null}
 
-      {/* Style Guide 5.3: taglio secco della musica 0,8–1,5 s prima della fine (src/volumi.ts fineMusica), voce nuda sulla frase finale */}
-      {m && !piano.musica ? <Audio src={staticFile(m.file)} loop volume={(fr) => (fr >= f(fineMusica(totale / f(1), piano.vuoto?.at)) ? 0 : m.volume * Math.min(1, fr / 5))} /> : null}
+      {/* Denis 7/12: la musica sfuma in 0,4 s e finisce col video (src/volumi.ts USCITA_VOCE), niente vuoto prima della fine */}
+      {m && !piano.musica ? <Audio src={staticFile(m.file)} loop volume={(fr) => m.volume * Math.min(1, fr / 5, Math.max(0, (totale - fr) / f(USCITA_VOCE)))} /> : null}
       {sfx > 0 ? (
         <>
           {/* 1/12: niente più soffio e colpo su ogni scritta (il suono da modello pronto): un colpo sul gancio e sulle cifre */}

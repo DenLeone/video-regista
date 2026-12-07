@@ -36,8 +36,18 @@ export function impatto(fr: number, cambi: readonly number[]): { scala: number; 
   return { scala: 1, gradi: 0 };
 }
 
-// 🕳️ vuoto finale: durante l'ultima frase il viso avanza piano fino a 104% (la musica intanto è sparita: src/volumi.ts)
-export const SPINTA_FINALE = 1.04;
+// 🕳️ chiusura: durante l'ultima frase il viso avanza piano. Denis 7/12 (secondo render vero): fino a 106% e sempre, anche senza il
+// vuoto (fraseFinale) e con la persona ritagliata (il ritaglio si spinge uguale: src/Hollywood.tsx SpintaFinale), così il finale resta vivo
+export const SPINTA_FINALE = 1.06;
+// l'ultima frase senza vuoto: dalla prima parola dopo l'ultimo punto, tra 1,2 e 5 s prima della fine; senza punto gli ultimi 2,5 s
+export function fraseFinale(parole: readonly { at: number; w: string }[] | undefined, totale: number): Tempo | null {
+  if (!(totale >= 4)) return null;
+  let at = totale - 2.5;
+  const p = parole || [];
+  for (let i = p.length - 1; i > 0; i--) if (/[.!?…]["»”]?$/.test(p[i - 1].w) && p[i].at < totale) { at = p[i].at; break; }
+  at = Math.min(totale - 1.2, Math.max(totale - 5, at));
+  return { at: +at.toFixed(3), dur: +(totale - at).toFixed(3) };
+}
 export function spintaFinale(t: number, vuoto?: Tempo): number {
   if (!vuoto || t < vuoto.at) return 1;
   const p = c01((t - vuoto.at) / Math.max(0.5, vuoto.dur));

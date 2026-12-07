@@ -155,7 +155,8 @@ const BloccoUltra: React.FC<{ b: BloccoM; len: number; g: GraficaStile; colore: 
     return w;
   };
   let grandi = 0;
-  const ombra = 'drop-shadow(0 3px 8px rgba(0,0,0,0.45)) drop-shadow(0 1px 2px rgba(0,0,0,0.5))';
+  // le righe piccole (sottotitoli, 7/12): in più un contorno stretto scuro, leggibili anche su card chiare
+  const ombra = `drop-shadow(0 3px 8px rgba(0,0,0,0.45)) drop-shadow(0 1px 2px rgba(0,0,0,0.5))${sottotitoli ? ' drop-shadow(0 0 1.5px rgba(0,0,0,0.85))' : ''}`;
   const visibili = righe.some((x) => (solo === 'grandi' ? x.grande : solo === 'piccole' ? !x.grande : true));
   if (!visibili) return null;
   return (

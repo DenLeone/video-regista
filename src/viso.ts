@@ -96,10 +96,13 @@ export function postoIcona(box: Box | null, z: Zona, fondo = z.sicura.y1) {
   return p ? { cx: p.left + p.w / 2, cy: p.top + p.h / 2, lato: p.w } : { ...ICONA };
 }
 
-// 🔤 sottotitoli (Denis 7/12, Gita: parole sulla faccia nello split-screen): sempre nella fascia bassa, sotto volto e busto e sopra
-// i tasti. Il blocco (alto `alto` px) ha il centro a y ≈ 1250 (Style Guide 3.2: 1180–1320); se il mento è più giù scende sotto il
-// mento con `aria`, mai oltre il fondo della zona sicura (y 1530, zone.json). Ritorna la y del bordo basso del blocco
-export const SOTTOTITOLI = { centro: 1250, aria: 40 };
+// 🔤 sottotitoli (Denis 7/12, Gita: parole sulla faccia nello split-screen e sul bordo delle card): sempre nella fascia bassa,
+// sotto volto, busto e card, sopra i tasti. Il blocco (alto `alto` px) ha il centro a y ≈ 1450 (75,5% dell'altezza; Denis: 73–78%,
+// più in basso della Style Guide 3.2, 1180–1320); se il mento è più giù scende sotto il mento con `aria`, mai oltre il fondo della
+// zona sicura (y 1530, zone.json). Ritorna la y del bordo basso del blocco
+export const SOTTOTITOLI = { centro: 1450, aria: 40 };
+// ombra e contorno stretto scuro (Style Guide 3.2, il contorno più deciso: leggibili anche su card e cieli chiari)
+export const OMBRA_SOTTOTITOLI = '0 0 2px rgba(0,0,0,0.85), 0 0 1px rgba(0,0,0,0.9), 0 2px 8px rgba(0,0,0,0.6), 0 3px 16px rgba(0,0,0,0.45)';
 export function fondoSottotitoli(alto: number, mento: number | null, z: { sicura: { y1: number } }): number {
   const giu = z.sicura.y1;
   let fondo = SOTTOTITOLI.centro + alto / 2;
