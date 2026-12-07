@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, validaScaletta, vocePerTema } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, soggettoTema, validaScaletta, vocePerTema } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
 import { capoversi, esc, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
-import { animabile, htmlAnimata, numeroDaContare } from './anima.mjs';
+import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
 const buona = () => ({
   slug: 'Walkman 1979',
@@ -246,11 +246,31 @@ test('voce di Wikipedia: quella contenuta nel tema, non il primo risultato', () 
   assert.equal(vocePerTema('il Walkman', ['Sony', 'Walkman']), 'Walkman');
   assert.equal(vocePerTema('Zelda', ['The Legend of Zelda']), 'The Legend of Zelda');
   assert.equal(vocePerTema('x', []), null);
+  assert.equal(soggettoTema("Crunchyroll: cos'è e come funziona"), 'Crunchyroll');
+  assert.equal(soggettoTema('Perché il Colosseo? La storia'), 'Perché il Colosseo');
+  assert.equal(soggettoTema('il Walkman'), 'il Walkman');
+});
+
+test('fonti Wikipedia: tema a frase, se nessun titolo ci sta dentro cerca il soggetto', async () => {
+  const fetchFn = async (u) => {
+    const p = u.searchParams; const corpo = p.get('list') === 'search'
+      ? { query: { search: (p.get('srsearch') === 'Crunchyroll' ? ['Crunchyroll', 'Sony'] : ['Kamikatsu', 'Manga']).map((title) => ({ title })) } }
+      : p.get('prop') === 'extracts' ? { query: { pages: [{ extract: `testo di ${p.get('titles')}` }] } } : { query: { pages: [] } };
+    return { ok: true, json: async () => corpo };
+  };
+  const { testo } = await fontiWikipedia("Crunchyroll: cos'è e come funziona", fetchFn);
+  assert.match(testo, /testo di Crunchyroll/);
+  assert.doesNotMatch(testo, /Kamikatsu/);
 });
 
 test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto nascosta', () => {
   const s = buona().slide;
   assert.deepEqual(s.map(animabile), [true, true, false, true, false, false]);
+  // almeno il 70% con foto o grafica: senza foto si aggiungono il verdetto e poi i testi dall'ultimo (6 pagine → 5)
+  assert.deepEqual(daAnimare(s), [0, 1, 3, 4, 5]);
+  const foto = 'data:image/jpeg;base64,AAAA';
+  assert.deepEqual(daAnimare(s.map((x, i) => (i === 2 || i === 4 ? { ...x, immagine: foto } : x))), [0, 1, 3]);
+  assert.deepEqual(daAnimare(s.map((x, i) => (i === 2 ? { ...x, immagine: foto } : x))), [0, 1, 3, 5]);
   assert.deepEqual(numeroDaContare('275.000'), { prima: '', valore: 275000, decimali: 0, punti: true, dopo: '' });
   assert.equal(numeroDaContare('1,2 miliardi').valore, 1.2);
   assert.equal(numeroDaContare('1,2 miliardi').dopo, ' miliardi');
