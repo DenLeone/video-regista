@@ -115,3 +115,18 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   solo l'audio, 0,3–0,5 s, solo dentro silenzi veri (parole della sorgente): prima J (entra prima l'audio dopo), se no L, se no niente.
   Micro-crossfade di 4 fotogrammi (`audioJL` in src/comune.tsx). Mai su B-roll, clip mute, al rallentatore o con audio a parte.
 - Skill: `.claude/skills/blackden-motion` (regia ed esempi), `remotion-regole`, `anti-slop-writing` (testi).
+
+## Editoriale: carosello Instagram del giorno (7/12)
+- Modulo a parte in `editoriale/`: `tema.ts` (colori, font, layout `copertina`/`dato`/`ritaglio`/`verdetto`, limiti),
+  `stile.css`, `render.mjs` (Playwright → PNG 1080x1350 + `jpg/`), `genera.mjs`, `pubblica-ig.mjs`, test in `editoriale.test.mjs`.
+- Tema: argomento `TEMA` (dispatch o bot: `/editoriale <tema>`) oppure `00 · Preparazione/piano-editoriale.json`
+  (`{"temi":[{"data":"2026-12-08","tema":"…","note":"…"}]}` o lista semplice). I temi usati dal piano finiscono in
+  `00 · Preparazione/_editoriale-usati.json`; quelli a mano no.
+- Uscita: `03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>/` con `01..0N.png`, `jpg/`, `caption.txt`, `stato.json`.
+  Dopo la pubblicazione la cartella va in `05 · Archivio/_Editoriale/`.
+- Workflow: `editoriale-genera.yml` (cron `0 8 * * *` UTC = 09:00 d'inverno, 10:00 d'estate) e `editoriale-pubblica.yml`
+  (`30 12 * * *` UTC = 13:30 d'inverno, 14:30 d'estate). Stesso gruppo di concorrenza `editoriale`.
+- Pubblicazione automatica APPROVATA DA DENIS solo per l'Editoriale: il giro delle 13:30 pubblica solo se `stato` è
+  `pronto` E l'anteprima è arrivata su Telegram. «⏭ Salta» nel bot la ferma; «📤 Pubblica ora» pubblica subito.
+- Il bot riceve l'anteprima su `/editoriale` (route nuova: va rideployato). I link Drive delle foto sono pubblici solo
+  durante la pubblicazione. Nel log solo numeri (repo pubblico).

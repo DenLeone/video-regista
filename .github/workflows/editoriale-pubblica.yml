@@ -1,0 +1,59 @@
+name: editoriale-pubblica
+
+# 📰 Editoriale: pubblica su Instagram il carosello di oggi (editoriale/pubblica-ig.mjs), alle 13:30 italiane
+# (12:30 UTC: con l'ora legale diventano le 14:30), se è «pronto», l'anteprima è arrivata e Denis non ha premuto «Salta».
+# Dal bot: «Pubblica ora» (azione pubblica) e «Salta» (azione salta) avviano questo workflow con la data.
+# Poi la cartella va in 05 · Archivio/_Editoriale. Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN (la chiave
+# di Instagram la custodisce il bot, IG_TOKEN su Cloudflare).
+on:
+  schedule:
+    - cron: '30 12 * * *'
+  workflow_dispatch:
+    inputs:
+      azione:
+        description: 'pubblica o salta'
+        required: false
+        default: 'pubblica'
+      data:
+        description: 'Data del carosello AAAA-MM-GG (vuoto = oggi)'
+        required: false
+        default: ''
+
+env:
+  DIR_PUBBLICARE: '03 · Da pubblicare'
+
+concurrency:
+  group: editoriale
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  pubblica:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Drive (rclone)
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Pubblica
+        env:
+          AZIONE: ${{ inputs.azione || 'pubblica' }}
+          DATA: ${{ inputs.data }}
+          MANUALE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node --experimental-strip-types editoriale/pubblica-ig.mjs "$AZIONE" "$DATA"

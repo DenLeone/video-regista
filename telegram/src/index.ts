@@ -1226,6 +1226,10 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     if (nome === 'commenti') return commentiOra(env, chat);
     if (nome === 'report') return reportOra(env, chat);
     if (nome === 'radar') return schermoRadar(env, chat, resto);
+    if (nome === 'editoriale') { // 📰 carosello del giorno su un tema scelto qui (senza tema: quello del piano)
+      const r = await gh(env, '/actions/workflows/editoriale-genera.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { tema: resto.trim().slice(0, 200) } }) });
+      return invia(env, chat, { testo: r.status === 204 ? '📰 Preparo il carosello: tra qualche minuto arriva l\'anteprima.' : `⚠️ Non riesco a lanciare l'Editoriale (GitHub ${r.status}).` });
+    }
     if (nome === 'nuovo') return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} });
     if (nome === 'monta') {
       const [cartella = '', brief = ''] = resto.split('|').map((s) => s.trim());
@@ -1332,6 +1336,17 @@ async function onCallback(env: Env, cb: Callback) {
     await mem(env).scrivi(`scegli:${runId}`, { ...slot, scelta: stile });
     await avviso(`Monto in ${stile}`);
     return mostra(env, chat, { testo: `✅ <b>${esc(slot.nome)}</b>\nStile scelto: <b>${esc(stile)}</b>\nIl video intero parte adesso, senza riscaricare il girato.`, tasti: [[tasto('📊 Stato', 'stato'), MENU_TASTO]] }, msgId);
+  }
+
+  // 📰 Editoriale (7/12): «Pubblica ora» / «Salta» sotto l'anteprima del carosello → workflow editoriale-pubblica
+  if (data.startsWith('ed:')) {
+    const [, cosa, giorno] = data.split(':');
+    const azione = cosa === 's' ? 'salta' : 'pubblica';
+    const r = await gh(env, '/actions/workflows/editoriale-pubblica.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { azione, data: giorno || '' } }) });
+    if (r.status !== 204) return avviso(`Non parte: GitHub ${r.status}`);
+    await avviso(azione === 'salta' ? 'Saltato' : 'Pubblico');
+    await togliTasti(env, chat, msgId);
+    return invia(env, chat, { testo: azione === 'salta' ? `📰 Carosello del ${esc(giorno || '')}: lo salto, non va su Instagram.` : `📰 Carosello del ${esc(giorno || '')}: lo pubblico adesso. Ti scrivo il link quando è su Instagram.` });
   }
 
   if (data.startsWith('vc:')) {
@@ -1979,7 +1994,7 @@ async function onNotify(env: Env, n: Notify) {
   // 🛡️ avvisi della Guardia (guardia.yml): file troncati su main, token di Claude scaduto, chiave Gemini rifiutata
   if (n.tipo === 'avviso') {
     // l'intestazione dice chi scrive: 🛡️ Guardia (allarmi) o 🎬 Vetrina (video pronto), mai confusi
-    const chi = n.nome === 'Vetrina' ? '🎬 <b>Vetrina</b>' : '🛡️ <b>Guardia</b>';
+    const chi = n.nome === 'Vetrina' ? '🎬 <b>Vetrina</b>' : n.nome === 'Editoriale' ? '📰 <b>Editoriale</b>' : '🛡️ <b>Guardia</b>';
     for (const chat of chats) await invia(env, chat, { testo: `${chi}\n${esc(tronca(String(n.testo || ''), 3000))}`, tasti: [[MENU_TASTO]] });
     return;
   }
@@ -2144,6 +2159,29 @@ async function onCopertina(env: Env, form: FormData) {
     if (testi) await invia(env, chat, { testo: testi });
   }
   return 'ok';
+}
+
+// 📰 Editoriale (7/12): anteprima del carosello del giorno (editoriale/genera.mjs) come album, poi la didascalia
+// con «Pubblica ora» / «Salta». Senza tasti alle 13:30 lo pubblica comunque il workflow editoriale-pubblica.
+async function onEditoriale(env: Env, form: FormData) {
+  const giorno = String(form.get('data') || '').slice(0, 10);
+  const caption = String(form.get('caption') || '');
+  const foto = form.getAll('foto').filter((f): f is File => typeof f !== 'string').slice(0, 10);
+  if (!foto.length || !/^\d{4}-\d{2}-\d{2}$/.test(giorno)) return new Response('foto o data mancanti', { status: 400 });
+  let arrivato = false;
+  for (const chat of autorizzati(env)) {
+    const album = new FormData();
+    album.append('chat_id', chat);
+    album.append('media', JSON.stringify(foto.map((_, i) => ({ type: 'photo', media: `attach://p${i}` }))));
+    foto.forEach((f, i) => album.append(`p${i}`, f, `${String(i + 1).padStart(2, '0')}.jpg`));
+    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMediaGroup`, { method: 'POST', body: album });
+    const id = await invia(env, chat, {
+      testo: `📰 <b>Carosello di oggi</b> · ${foto.length} pagine\nVa su Instagram alle 13:30, se non lo salti.\n\n<pre>${esc(caption.slice(0, 3000))}</pre>`,
+      tasti: [[tasto('📤 Pubblica ora', `ed:p:${giorno}`), tasto('⏭ Salta', `ed:s:${giorno}`)]],
+    });
+    arrivato ||= r.ok && Boolean(id);
+  }
+  return arrivato ? new Response('ok') : new Response('anteprima non arrivata', { status: 502 });
 }
 
 // foto profilo del bot (workflow foto-bot, grafica/avatar-bot.jpg): la imposta con
@@ -2574,11 +2612,12 @@ export default {
       await mem(env).scrivi(K_STATO_SQUADRA, r.salvato satisfies StatoSalvato);
       return new Response('ok');
     }
-    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi')) {
+    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi')) {
       if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
       if (url.pathname === '/notify') { await onNotify(env, (await req.json()) as Notify); return new Response('ok'); }
       if (url.pathname === '/foto-profilo') return new Response(await onFotoProfilo(env, await req.formData()));
       if (url.pathname === '/copertina') return new Response(await onCopertina(env, await req.formData()));
+      if (url.pathname === '/editoriale') return onEditoriale(env, await req.formData());
       // esito dello studio di uno stile (workflow stile.yml): bozza nell'app e avviso su Telegram
       if (url.pathname === '/stile-esito') return riceviEsitoStile(env, creaOps(), await req.json().catch(() => ({})));
       // correzione di uno stile salvato nell'app (workflow stile-correggi.yml)
