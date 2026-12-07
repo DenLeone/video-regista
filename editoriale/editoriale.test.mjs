@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, validaScaletta, vocePerTema } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, soggettoTema, validaScaletta, vocePerTema } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
 import { capoversi, esc, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
 import { animabile, htmlAnimata, numeroDaContare } from './anima.mjs';
@@ -246,6 +246,21 @@ test('voce di Wikipedia: quella contenuta nel tema, non il primo risultato', () 
   assert.equal(vocePerTema('il Walkman', ['Sony', 'Walkman']), 'Walkman');
   assert.equal(vocePerTema('Zelda', ['The Legend of Zelda']), 'The Legend of Zelda');
   assert.equal(vocePerTema('x', []), null);
+  assert.equal(soggettoTema("Crunchyroll: cos'è e come funziona"), 'Crunchyroll');
+  assert.equal(soggettoTema('Perché il Colosseo? La storia'), 'Perché il Colosseo');
+  assert.equal(soggettoTema('il Walkman'), 'il Walkman');
+});
+
+test('fonti Wikipedia: tema a frase, se nessun titolo ci sta dentro cerca il soggetto', async () => {
+  const fetchFn = async (u) => {
+    const p = u.searchParams; const corpo = p.get('list') === 'search'
+      ? { query: { search: (p.get('srsearch') === 'Crunchyroll' ? ['Crunchyroll', 'Sony'] : ['Kamikatsu', 'Manga']).map((title) => ({ title })) } }
+      : p.get('prop') === 'extracts' ? { query: { pages: [{ extract: `testo di ${p.get('titles')}` }] } } : { query: { pages: [] } };
+    return { ok: true, json: async () => corpo };
+  };
+  const { testo } = await fontiWikipedia("Crunchyroll: cos'è e come funziona", fetchFn);
+  assert.match(testo, /testo di Crunchyroll/);
+  assert.doesNotMatch(testo, /Kamikatsu/);
 });
 
 test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto nascosta', () => {

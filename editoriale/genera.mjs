@@ -205,10 +205,17 @@ export async function cercaCommons(q, fetchFn) {
 
 // la voce giusta tra i primi risultati: quella il cui titolo (senza la parte tra parentesi) sta tutto nel tema,
 // la più lunga; se nessuna, la prima. «storia di Resident Evil» → «Resident Evil», non «Resident Evil Requiem» (7/12)
-export function vocePerTema(tema, titoli) {
+function voceContenuta(tema, titoli) {
   const parole = new Set(norma(tema).split(' '));
   const dentro = titoli.filter((t) => { const n = norma(String(t).replace(/\(.*?\)/g, '')); return n && n.split(' ').every((w) => parole.has(w)); });
-  return dentro.sort((a, b) => norma(b).length - norma(a).length)[0] || titoli[0] || null;
+  return dentro.sort((a, b) => norma(b).length - norma(a).length)[0] || null;
+}
+export function vocePerTema(tema, titoli) {
+  return voceContenuta(tema, titoli) || titoli[0] || null;
+}
+// il soggetto del tema: la parte prima di «:», «?», «!» o « - ». «Crunchyroll: cos'è e come funziona» → «Crunchyroll» (7/12)
+export function soggettoTema(tema) {
+  return String(tema).split(/[:?!–—]| - /)[0].trim() || String(tema).trim();
 }
 // le fonti: la voce di Wikipedia italiana e inglese sul tema (testo + le sue foto libere)
 export async function fontiWikipedia(tema, fetchFn) {
@@ -217,7 +224,13 @@ export async function fontiWikipedia(tema, fetchFn) {
   for (const [lingua, max] of [['it', 7000], ['en', 9000]]) {
     try {
       const base = `https://${lingua}.wikipedia.org`;
-      const titolo = vocePerTema(tema, ((await api(base, { action: 'query', list: 'search', srsearch: tema, srlimit: '5' }, fetchFn))?.query?.search || []).map((r) => r.title));
+      // prima il tema intero; se nessun titolo ci sta dentro, si cerca il solo soggetto (7/12: «Crunchyroll: cos'è…» dava Kamikatsu)
+      const cerca = async (q) => ((await api(base, { action: 'query', list: 'search', srsearch: q, srlimit: '5' }, fetchFn))?.query?.search || []).map((r) => r.title);
+      let titoli = await cerca(tema);
+      let titolo = voceContenuta(tema, titoli);
+      const sogg = soggettoTema(tema);
+      if (!titolo && sogg !== tema) { titoli = await cerca(sogg); titolo = voceContenuta(sogg, titoli); }
+      titolo ||= titoli[0] || null;
       if (!titolo) continue;
       const pag = (await api(base, { action: 'query', prop: 'extracts', explaintext: '1', titles: titolo }, fetchFn))?.query?.pages?.[0];
       if (pag?.extract) testo += `\n[Wikipedia ${lingua}]\n${pag.extract.replace(/\n{2,}/g, '\n').slice(0, max)}\n`;
