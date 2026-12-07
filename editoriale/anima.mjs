@@ -12,7 +12,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { TEMA } from './tema.ts';
-import { htmlSlide, apriBrowser } from './render.mjs';
+import { htmlSlide, apriBrowser, comeDataUri, variantePieno } from './render.mjs';
 
 const QUI = path.dirname(new URL(import.meta.url).pathname);
 const VENDOR = path.join(QUI, '..', 'motion', 'bdm', 'vendor');
@@ -20,6 +20,19 @@ const due = (n) => String(n).padStart(2, '0');
 export const DURATA = 6; // secondi
 export const FPS = 30;
 export const animabile = (s) => s.layout === 'copertina' || s.layout === 'dato';
+// Denis 7/12: «il 70% delle slide deve avere tassativamente o un'immagine o una grafica three.js». Oltre a copertina e dato,
+// si animano le pagine senza foto (prima il verdetto, poi le pagine di solo testo dall'ultima) finché non si arriva al 70%
+export const QUOTA_VISIVA = 0.7;
+export const conFoto = (s) => Boolean(comeDataUri(s.immagine));
+export function daAnimare(slide) {
+  const scelte = new Set(slide.map((s, i) => (animabile(s) ? i : -1)).filter((i) => i >= 0));
+  const serve = Math.ceil(QUOTA_VISIVA * slide.length - 1e-9);
+  const visive = () => slide.filter((s, i) => scelte.has(i) || conFoto(s)).length;
+  const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]))
+    .sort((a, b) => (slide[b].layout === 'verdetto') - (slide[a].layout === 'verdetto') || b - a);
+  for (const i of altre) { if (visive() >= serve) break; scelte.add(i); }
+  return [...scelte].sort((a, b) => a - b);
+}
 
 // «275.000», «5 milioni», «1,2 miliardi»: il numero iniziale (per contare) e il resto; null se non si conta (es. «N64»)
 export function numeroDaContare(testo) {
@@ -108,7 +121,22 @@ if (S.tipo === 'dato') {
     cam.position.set(Math.sin(a) * 34, Math.cos(a) * 16 - 16, D); cam.lookAt(0, 0, -600);
   });
 }
-passi.push(polvere(S.tipo === 'dato' ? 60 : 220, oro, -500, 500, 7));
+if (S.tipo === 'verdetto' || S.tipo === 'ritaglio') {
+  // pagine di testo: un icosaedro in fil di ferro oro in basso a destra, che oscilla piano (torna uguale a t = T)
+  const v = S.tipo === 'verdetto';
+  const forma = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(v ? 380 : 300, 1)),
+    new THREE.LineBasicMaterial({ color: oro, transparent: true, opacity: v ? .42 : .28, depthWrite: false }));
+  const guscio = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(v ? 560 : 450, 0)),
+    new THREE.LineBasicMaterial({ color: ardesia, transparent: true, opacity: .14, depthWrite: false }));
+  const g = new THREE.Group(); g.add(forma, guscio); g.position.set(v ? 360 : 400, v ? -330 : -470, -380); scena.add(g);
+  passi.push((t) => {
+    const a = TAU * t / T;
+    forma.rotation.set(.35 + Math.cos(a) * .22, Math.sin(a) * .7, Math.sin(a) * .12);
+    guscio.rotation.set(-.2 - Math.sin(a) * .15, -Math.sin(a) * .45, .3);
+    cam.position.set(Math.sin(a) * 30, Math.cos(a) * 14 - 14, D); cam.lookAt(0, 0, -600);
+  });
+}
+passi.push(polvere(S.tipo === 'copertina' ? 220 : 60, oro, -500, 500, 7));
 passi.push(polvere(70, ardesia, -300, 300, 5));
 
 // la parte HTML: numero che conta, punto che avanza, riflesso di luce (tutto da t)
@@ -131,8 +159,8 @@ background:linear-gradient(90deg,rgba(255,236,200,0) 0%,rgba(255,236,200,.13) 50
 .anima .foto{display:none}.anima .numero{font-variant-numeric:tabular-nums}`;
 
 // la pagina animata: quella ferma + canvas, riflesso e scena
-export function htmlAnimata(slide, i, n) {
-  const ferma = htmlSlide(slide, i, n);
+export function htmlAnimata(slide, i, n, variante = 0) {
+  const ferma = htmlSlide(slide, i, n, variante);
   const x = n > 1 ? 14 + (72 * i) / (n - 1) : 50;
   const xPrima = n > 1 && i > 0 ? 14 + (72 * (i - 1)) / (n - 1) : null;
   const foto = slide.layout === 'copertina' ? (ferma.match(/<img class="foto" src="([^"]+)"/) || [])[1] || null : null;
@@ -174,15 +202,15 @@ function codifica(uscita) {
   return { scrivi: (b) => Promise.race([fine.then(() => { throw new Error('ffmpeg chiuso'); }), new Promise((ok) => (ff.stdin.write(b) ? ok() : ff.stdin.once('drain', ok)))]), chiudi: () => { ff.stdin.end(); return fine; } };
 }
 
-// scrive dir/video/NN.mp4 per le pagine animabili e rifà NN.png e jpg/NN.jpg dall'ultimo fotogramma
+// scrive dir/video/NN.mp4 per le pagine da animare (daAnimare) e rifà NN.png e jpg/NN.jpg dall'ultimo fotogramma
 // (numero già contato, scia finita: la pagina completa) solo se il video è riuscito; restituisce i nomi dei video
 export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato = null } = {}) {
   const n = scaletta.slide.length;
-  const quali = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => animabile(s));
+  const quali = daAnimare(scaletta.slide).map((i) => ({ s: scaletta.slide[i], i }));
   if (!quali.length) return [];
   if (spawnSync('ffmpeg', ['-version']).status !== 0) { log('animazioni saltate: ffmpeg non c\'è'); return []; }
   fs.mkdirSync(path.join(dir, 'video'), { recursive: true });
-  const pagine = new Map(quali.map(({ s, i }) => [`/${due(i + 1)}.html`, htmlAnimata(s, i, n)]));
+  const pagine = new Map(quali.map(({ s, i }) => [`/${due(i + 1)}.html`, htmlAnimata(s, i, n, variantePieno(scaletta.slide, i))]));
   const srv = await server(pagine);
   const browser = dato || await apriBrowser({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const fatti = [];
