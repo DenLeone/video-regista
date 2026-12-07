@@ -5,7 +5,8 @@
 //   a metà, poi 100% → 103%). Zero rotazioni (Style Guide 4.4); colori veri dell'immagine (niente tone mapping, Style Guide 5.2);
 // - entra e esce con uno stacco netto (il fondo c'è dal primo fotogramma, niente dissolvenze);
 // - screenshot in verticale (testo fitto): la scheda prende tutta la larghezza (960) e si taglia in alto, così si legge dal telefono;
-// - pagina di testo orizzontale (Denis 7/12: «la pagina intera in piccolo»): dentro la scheda l'immagine è al 120%, parte dall'alto
+// - pagina di testo orizzontale (Denis 7/12: «la pagina intera in piccolo»): dentro la scheda l'immagine è ingrandita fino al 106%, ma le righe restano
+//   intere con un filo di margine (larghezza del testo misurata dai pixel), parte dall'alto
 //   e scende piano verso il centro; riconosciuta dai pixel (pagina chiara, grigia, piena di bordi netti), mai dal nome;
 // - foto orizzontale: fondo più chiaro (Denis 7/12: con un'immagine 16:9 già scura il fondo al 30% era quasi nero pieno).
 // La scheda sta nella striscia y 240–1240 (sopra la riga dei sottotitoli, src/comune.tsx PIENO). Se la scena non riesce,
@@ -23,7 +24,7 @@ export const DENSO = 1;                          // sotto questo rapporto (più 
 export const FONDO = { sigma: 40, luce: 0.3, saturazione: 0.8, vignetta: 'PI/3.2' };   // luce = quanto resta (30%): scuro anche con una foto chiara
 // orizzontale: come il fondo di ClipView (luce ~50%, un filo di saturazione, vignettatura morbida)
 export const FONDO_ORIZZ = { sigma: 40, luce: 0.48, saturazione: 1.1, vignetta: 'PI/4.5' };
-export const ZOOM_TESTO = 1.2;                   // 115–125% (Denis 7/12)
+export const ZOOM_TESTO = 1.06;                  // tetto 105–108%: tagliare pallini e fine riga si nota (Denis 7/12)
 
 // pagina di testo? luma media alta, quasi niente colore, tanti bordi netti (lettere). Misurato 7/12: pagina di testo
 // luma 233, sat 0,2, bordi 26; dipinto 101 / 12 / 7,7; prodotto su fondo bianco bordi 1. Senza ffmpeg: no.
@@ -36,6 +37,24 @@ export function eTesto(sorgente) {
   const { luma, sat } = misura('');
   if (!(luma > 180 && sat < 10)) return false;
   return misura('format=gray,edgedetect=low=0.1:high=0.3,').luma > 12;
+}
+
+// zoom di una pagina di testo: al massimo ZOOM_TESTO, ma le righe restano intere con un filo di margine (MARGINE per lato).
+// La larghezza del testo si misura dai pixel (bordi del testo → riquadro); se non si riesce, niente zoom.
+export const MARGINE = 0.02;
+export function zoomTesto(sorgente) {
+  if (!eTesto(sorgente)) return 1;
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', sorgente, '-frames:v', '1', '-vf', 'scale=512:-2,format=gray,edgedetect=low=0.1:high=0.3', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 24 });
+  const px = r.stdout, righe = px?.length / 512;
+  if (!righe) return 1;
+  const colonna = (c) => { let n = 0; for (let y = 0; y < righe; y++) if (px[y * 512 + c] > 60) n++; return n; };
+  const piena = (c) => colonna(c) >= 3;                                  // colonna con un po' di bordi del testo
+  let x0 = 0, x1 = 511;
+  while (x0 < 512 && !piena(x0)) x0++;
+  while (x1 > x0 && !piena(x1)) x1--;
+  if (x1 <= x0) return 1;
+  const bordo = Math.min(x0, 511 - x1) / 512 - MARGINE;
+  return bordo > 0.005 ? +Math.min(ZOOM_TESTO, 1 / (1 - 2 * bordo)).toFixed(3) : 1;
 }
 
 // misure della scheda e ritaglio dell'immagine: { w, h, ritaglio } con ritaglio = altezza/larghezza tenuta (dall'alto) o null
@@ -79,7 +98,7 @@ const ombra = new T.Mesh(new T.PlaneGeometry(${w + 260}, ${h + 260}), new T.Shad
     + ' float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 40.0; gl_FragColor = vec4(0.0, 0.0, 0.0, 0.6 * (1.0 - smoothstep(-30.0, 110.0, d))); }' }));
 ombra.position.set(0, -36, -60); ombra.renderOrder = -1; scheda.add(ombra);
 scheda.userData.fronte.castShadow = false; scheda.traverse((o) => { o.castShadow = false; });
-M3.pushIn(scheda, 0, { dur: 0.45, da: 500, riflesso: 0.8 });${zoom > 1 ? `
+M3.pushIn(scheda, 0, { dur: 0.45, da: 500, riflesso: 0.8 });${zoom > 1.01 ? `
 // testo: l'immagine al ${Math.round(zoom * 100)}% dentro la scheda, centrata in orizzontale; parte dall'alto e scende piano verso il centro
 // (M3.anim muove la «y» di un oggetto finto che sposta la texture: dipende solo dal tempo, come il resto)
 vetro.map.repeat.set(${(1 / zoom).toFixed(4)}, ${(1 / zoom).toFixed(4)}); vetro.map.offset.set(${((1 - 1 / zoom) / 2).toFixed(4)}, ${(1 - 1 / zoom).toFixed(4)});
@@ -117,7 +136,7 @@ export async function inserti3D(piano, { media, solo = null, renderScena, run, l
     const sorgente = path.join(media, c.file);
     if (!fs.existsSync(sorgente)) continue;
     const dur = +(c.dur + 0.2).toFixed(2);
-    const chiave = crypto.createHash('md5').update(`${c.file}|${fs.statSync(sorgente).size}|${dur}|v3`).digest('hex').slice(0, 12);
+    const chiave = crypto.createHash('md5').update(`${c.file}|${fs.statSync(sorgente).size}|${dur}|v4`).digest('hex').slice(0, 12);
     const nome = `ins3d_${chiave}.mp4`, uscita = path.join(media, nome);
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ins3d-'));
     try {
@@ -126,7 +145,7 @@ export async function inserti3D(piano, { media, solo = null, renderScena, run, l
         const scheda = path.join(tmp, 'scheda.jpg'), fondo = path.join(tmp, 'fondo.jpg');
         for (const a of argomentiImmagini(sorgente, scheda, fondo, m.ritaglio, orizz ? FONDO_ORIZZ : FONDO)) run('ffmpeg', a);
         const mov = path.join(tmp, 'scena.mov');
-        await renderScena({ codice: scenaInserto(m, { zoom: orizz && eTesto(sorgente) ? ZOOM_TESTO : 1, dur }), opz: { w: W, h: H, dur }, media: [{ file: scheda, nome: 'scheda.jpg' }, { file: fondo, nome: 'fondo.jpg' }], uscita: mov, fps, k });
+        await renderScena({ codice: scenaInserto(m, { zoom: orizz ? zoomTesto(sorgente) : 1, dur }), opz: { w: W, h: H, dur }, media: [{ file: scheda, nome: 'scheda.jpg' }, { file: fondo, nome: 'fondo.jpg' }], uscita: mov, fps, k });
         run('ffmpeg', ['-y', '-v', 'error', '-i', mov, '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', `${uscita}.tmp.mp4`]);
         fs.renameSync(`${uscita}.tmp.mp4`, uscita);
       }

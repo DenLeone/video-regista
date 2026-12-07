@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { argomentiImmagini, corseImmagini, eTesto, FONDO, FONDO_ORIZZ, inserti3D, misureScheda, scenaInserto, STRISCIA, ZOOM_TESTO } from './inserto-3d.mjs';
+import { argomentiImmagini, corseImmagini, eTesto, FONDO, FONDO_ORIZZ, inserti3D, MARGINE, misureScheda, scenaInserto, STRISCIA, ZOOM_TESTO, zoomTesto } from './inserto-3d.mjs';
 import Z from '../zone.json' with { type: 'json' };
 
 test('scheda: screenshot verticale a tutta larghezza (960) e tagliato in alto; foto orizzontale intera nella striscia', () => {
@@ -35,8 +35,8 @@ test('scena: M3.pushIn, ombra morbida, colori veri, zero rotazioni, fondo mai ne
   assert.doesNotMatch(c, /\d\.\d\.0/, 'numeri GLSL validi');
 });
 
-test('pagina di testo: immagine al 115–125% nella scheda, parte dall\'alto e scende piano; senza zoom niente pan', () => {
-  assert.ok(ZOOM_TESTO >= 1.15 && ZOOM_TESTO <= 1.25);
+test('pagina di testo: immagine ingrandita (tetto 105–108%), parte dall\'alto e scende piano; senza zoom niente pan', () => {
+  assert.ok(ZOOM_TESTO >= 1.05 && ZOOM_TESTO <= 1.08);
   const c = scenaInserto(misureScheda(1.32), { zoom: ZOOM_TESTO, dur: 4 });
   const rep = +c.match(/map\.repeat\.set\(([\d.]+)/)[1];
   assert.ok(Math.abs(rep - 1 / ZOOM_TESTO) < 1e-3, `repeat ${rep}`);
@@ -97,6 +97,22 @@ test('pagina di testo riconosciuta dai pixel: righe scure su fondo chiaro sì; f
   assert.equal(eTesto(foto), false);
   assert.equal(eTesto(prodotto), false);
   assert.equal(eTesto(path.join(dir, 'non-c-e.png')), false, 'file illeggibile: no');
+});
+
+test('zoom della pagina di testo: righe sempre intere con un filo di margine, mai oltre il tetto; foto e testo fino al bordo senza zoom', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ins3d-z-'));
+  const fai = (nome, args) => { const f = path.join(dir, nome); spawnSync('ffmpeg', ['-y', '-v', 'error', ...args, '-frames:v', '1', f]); return f; };
+  const pagina = (nome, da, a) => fai(nome, ['-f', 'lavfi', '-i', `color=0xF8F8F8:s=1030x780,format=gray,geq=lum='if(between(mod(Y\\,72)\\,24\\,60)*lt(mod(X-${da}\\,135)\\,100)*between(X\\,${da}\\,${a})*(lt(mod(X\\,10)\\,3)+lt(mod(Y\\,12)\\,3))\\,30\\,248)'`]);
+  for (const [da, a] of [[40, 990], [70, 960], [140, 890]]) {
+    const f = pagina(`p${da}.jpg`, da, a);
+    assert.equal(eTesto(f), true, `pagina ${da}–${a}`);
+    const z = zoomTesto(f);
+    const tagliato = (1 - 1 / z) / 2 * 1030;    // px tagliati per lato
+    assert.ok(z > 1 && z <= ZOOM_TESTO, `zoom ${z}`);
+    assert.ok(tagliato <= da - MARGINE * 1030 + 6 && tagliato <= 1030 - a - MARGINE * 1030 + 6, `pagina ${da}–${a}: taglia ${tagliato.toFixed(0)} px, testo da ${da}`);
+  }
+  assert.equal(zoomTesto(pagina('piena.jpg', 4, 1026)), 1, 'testo fino al bordo: niente zoom');
+  assert.equal(zoomTesto(fai('foto.png', ['-f', 'lavfi', '-i', 'testsrc2=s=1280x720'])), 1);
 });
 
 test('corse: clip di fila con la stessa immagine = una scena; solo immagini, niente B-roll', () => {
