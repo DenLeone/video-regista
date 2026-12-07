@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cercaPexels, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
 import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
@@ -84,15 +84,15 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   const cercate = [];
   const cerca = async (q) => { cercate.push(q); return q.includes('TPS-L2') ? [foto('TPS-L2.jpg')] : []; };
   let voci;
-  const scegli = async (v) => { voci = v; return [0, 0, null]; }; // la seconda rivuole la stessa foto, la terza nessuna
+  const scegli = async (v) => { voci = v; return [0, null, 0, null, null, null]; }; // la terza rivuole la stessa foto
   const n = await aggiungiImmagini(s, { cerca, scegli, pool: [foto('Akio Morita.jpg')], scarica: async (u) => `data:image/jpeg;base64,${u}` });
   assert.equal(n, 1);
   assert.deepEqual(cercate.slice(0, 2), ['Sony Walkman TPS-L2', 'Sony Walkman']);
-  assert.deepEqual(voci.map((v) => v.n), [1, 3, 5]);
+  assert.deepEqual(voci.map((v) => v.n), [1, 2, 3, 4, 5, 6]); // anche dato e verdetto (7/12), non la chiusura
   assert.deepEqual(voci[0].candidati.map((c) => c.titolo), ['TPS-L2.jpg', 'Akio Morita.jpg']);
   assert.equal(s.slide[0].fotoFile, 'TPS-L2.jpg');
   assert.equal(s.slide[2].immagine, undefined);
-  assert.match(PROMPT_FOTO(voci), /SLIDE 1 \(copertina\)[\s\S]*F2: Akio Morita\.jpg/);
+  assert.match(PROMPT_FOTO(voci), /SLIDE 1 \(copertina\)[\s\S]*F2 \[Commons\]: Akio Morita\.jpg/);
   assert.match(captionFinale(s), /Foto: Autore TPS-L2\.jpg · CC BY \(Wikimedia Commons\)$/);
   assert.ok(captionFinale({ ...s, caption: 'x'.repeat(3000) }).length <= 2200);
 });
@@ -105,7 +105,31 @@ test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivan
   const righe = [];
   await aggiungiImmagini(s, { cerca, scegli: async (v) => { voci = v; return v.map(() => null); }, pool: ['a', 'b', 'c'].map(foto), log: (r) => righe.push(r), scarica: async (u) => u });
   for (const v of voci) assert.ok(['a', 'b', 'c'].every((t) => v.candidati.some((c) => c.titolo === t)));
-  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 3 voce, scelta no, scaricata no$/);
+  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 0 pexels \+ 3 voce, scelta no, scaricata no$/);
+});
+
+test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segnate, scelte e accreditate', async () => {
+  const chiamate = [];
+  const fetchFn = async (u, o) => { chiamate.push({ u: String(u), auth: o.headers.authorization }); return { ok: true, json: async () => ({ photos: [{ id: 7, alt: 'Padlock on a keyboard', photographer: 'Mia Rossi', src: { large2x: 'https://images.pexels.com/7.jpg' } }, { id: 8, src: {} }] }) }; };
+  assert.deepEqual(await cercaPexels('padlock keyboard', fetchFn, ''), []);
+  assert.equal(chiamate.length, 0);
+  const trovate = await cercaPexels('padlock keyboard', fetchFn, 'chiave-finta');
+  assert.equal(chiamate[0].auth, 'chiave-finta');
+  assert.match(chiamate[0].u, /^https:\/\/api\.pexels\.com\/v1\/search\?query=padlock\+keyboard&per_page=6&orientation=portrait$/);
+  assert.deepEqual(trovate, [{ url: 'https://images.pexels.com/7.jpg', titolo: 'Pexels 7', descrizione: 'Padlock on a keyboard', anno: '', credito: 'Mia Rossi · Pexels', fonte: 'Pexels' }]);
+
+  const s = normalizzaScaletta(buona(), 'Walkman');
+  const commons = (t) => ({ url: `u:${t}`, titolo: t, descrizione: '', credito: `Autore ${t} · CC BY` });
+  let voci;
+  const scegli = async (v) => { voci = v; return v.map((x) => (x.n === 1 ? 0 : x.n === 3 ? 1 : null)); };
+  const righe = [];
+  const n = await aggiungiImmagini(s, { cerca: async (q) => (q.includes('TPS-L2') ? [commons('TPS-L2.jpg')] : []), stock: async () => trovate, scegli, log: (r) => righe.push(r), scarica: async (u) => `data:image/jpeg;base64,${u}` });
+  assert.equal(n, 2);
+  assert.match(PROMPT_FOTO(voci), /F1 \[Commons\]: TPS-L2\.jpg[\s\S]*F2 \[Pexels\]: Pexels 7 — Padlock on a keyboard/);
+  assert.deepEqual(voci.map((v) => v.n), [1, 3, 5]); // dato e verdetto senza «cerca» né foto della voce: niente candidati
+  assert.deepEqual(s.slide.map((x) => x.fotoFonte), ['Commons', undefined, 'Pexels', undefined, undefined, undefined]);
+  assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 1 pexels \+ 0 voce, scelta sì, scaricata sì$/);
+  assert.match(captionFinale(s), /Foto: Autore TPS-L2\.jpg · CC BY \(Wikimedia Commons\); Mia Rossi · Pexels$/);
 });
 
 test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza credito; cartella dal tema', async () => {

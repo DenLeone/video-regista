@@ -60,9 +60,9 @@ REGOLE
 - LUNGHEZZA: da ${LIMITI.slideMin} a ${max} slide, decisa dai fatti verificati che hai. Notizia secca o tema singolo: 6–7 slide. Articolo approfondito o cronologia con molte tappe: ${max - 1}–${max} slide. VIETATE le slide riempitive: se le fonti non hanno abbastanza fatti verificati per una slide in più, fai meno slide (mai sotto ${LIMITI.slideMin}). Ogni slide deve portare un fatto NUOVO, mai ripetere quello di un'altra.
 - La prima ha layout "copertina", l'ultima "verdetto"; in mezzo alterna "dato" e "ritaglio" (almeno uno per tipo).
   · copertina: kicker (frase corsiva breve), titolo d'impatto, niente testo o al massimo 15 parole, "cerca" per la foto, "parola" (UNA parola chiave del tema, massimo ${LIMITI.caratteriParola} caratteri, es. "BITCOIN", "1996", "ZELDA": va gigante al centro) e "descrizione" (massimo ${LIMITI.paroleDescrizione} parole: il perché leggere, con 1–2 **parole chiave**, finisce invitando a scorrere).
-  · dato: un fatto con una cifra: "numero" (una QUANTITÀ vera: copie vendute, soldi, anni, persone, es. "150 $", "4 mln", "275 mila"; mai il numero di un capitolo o di un episodio) e/o "data" (es. "22 marzo 1996"), titolo, testo. Il numero appare GIGANTE sopra il titolo, quindi il titolo NON ripete il numero ma dice CHE COSA conta, es. numero "65.000" → titolo "spettatori sulle gradinate" (NON "65.000 spettatori").
+  · dato: un fatto con una cifra: "numero" (una QUANTITÀ vera: copie vendute, soldi, anni, persone, es. "150 $", "4 mln", "275 mila"; mai il numero di un capitolo o di un episodio) e/o "data" (es. "22 marzo 1996"), titolo, testo, "cerca" per la foto di sfondo. Il numero appare GIGANTE sopra il titolo, quindi il titolo NON ripete il numero ma dice CHE COSA conta, es. numero "65.000" → titolo "spettatori sulle gradinate" (NON "65.000 spettatori").
   · ritaglio: un momento preciso (una persona, un oggetto, un luogo): "cerca" per la foto, kicker = didascalia breve, "data" se il momento ha una data, titolo, testo in 2–3 frasi (se manca la foto diventa una pagina di articolo).
-  · verdetto: la chiusura editoriale, una tesi netta e argomentata dai fatti di prima: kicker, titolo forte, testo breve.
+  · verdetto: la chiusura editoriale, una tesi netta e argomentata dai fatti di prima: kicker, titolo forte, testo breve, "cerca" per la foto di sfondo.
 - Racconta IL TEMA: se è «la storia di» una saga, un marchio o un prodotto, segui la sua storia dall'inizio (nascita, persone, svolte, numeri), non la trama di un singolo capitolo. Mai raccontare trame o finali (niente spoiler).
 - OGNI slide porta almeno un fatto concreto e verificabile: un nome di persona, una data, una cifra, un luogo, un titolo di opera. Il lettore deve imparare qualcosa a ogni pagina.
 - Racconta una storia con un filo: causa → svolta → conseguenza, non un elenco di capitoli.
@@ -70,12 +70,12 @@ REGOLE
 - titolo: massimo ${LIMITI.caratteriTitolo} caratteri. kicker: massimo ${LIMITI.caratteriKicker}. numero: massimo ${LIMITI.caratteriNumero}. data: massimo ${LIMITI.caratteriData}.
 - testo: italiano semplice, MASSIMO ${LIMITI.paroleTesto} parole per slide. Metti tra **doppi asterischi** 1–3 parole chiave del testo (un nome, una data, una cifra): andranno in grassetto.
 - evidenzia: 1 o 2 parole chiave copiate identiche dal titolo (andranno in oro).
-- cerca: in inglese, 2–5 parole per trovare su Wikimedia Commons una foto di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo). Niente concetti astratti.
+- cerca: in inglese, 2–5 parole per trovare una foto vera (Wikimedia Commons o foto stock) di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo). Se la slide parla di un'idea astratta, una cosa fotografabile che la mostra (es. "server room", "padlock on keyboard"), mai un concetto nudo.
 - Solo fatti veri e verificabili. Se non sei sicuro di una cifra, non metterla.
 - caption: la didascalia di Instagram in italiano, massimo 1800 caratteri: un attacco forte, 3–5 paragrafi brevi con fatti precisi, una domanda ai lettori, poi 5–8 hashtag.
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI:\n- ${errori.join('\n- ')}\n` : ''}
-Rispondi SOLO con JSON: {"slug":"…","slide":[{"layout":"copertina","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…","parola":"…","descrizione":"…"},{"layout":"dato","data":"…","numero":"…","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…"}],"caption":"…"}`;
+Rispondi SOLO con JSON: {"slug":"…","slide":[{"layout":"copertina","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…","parola":"…","descrizione":"…"},{"layout":"dato","data":"…","numero":"…","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…"}],"caption":"…"}`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 export function normalizzaScaletta(j, tema) {
@@ -214,6 +214,19 @@ export function fotoLibere(pagine = [], { suCommons = false } = {}) {
   }
   return fuori;
 }
+// Pexels (7/12, Denis: «solo foto vere, parti con Pexels»): foto stock vere per le pagine astratte. Senza chiave si salta.
+// Chiave nell'intestazione Authorization così com'è (niente «Bearer»); nel log solo i conteggi, mai indirizzi.
+export async function cercaPexels(q, fetchFn = globalThis.fetch, chiave = process.env.PEXELS_API_KEY) {
+  if (!chiave) return [];
+  const u = new URL('https://api.pexels.com/v1/search');
+  Object.entries({ query: q, per_page: '6', orientation: 'portrait' }).forEach(([k, v]) => u.searchParams.set(k, v));
+  const r = await fetchFn(u, { headers: { authorization: chiave }, signal: AbortSignal.timeout(30_000) });
+  if (!r.ok) return [];
+  return ((await r.json())?.photos || []).filter((f) => f?.src?.large2x).map((f) => ({
+    url: f.src.large2x, titolo: `Pexels ${f.id}`, descrizione: String(f.alt || '').slice(0, 220), anno: '',
+    credito: `${String(f.photographer || 'Pexels').slice(0, 60)} · Pexels`, fonte: 'Pexels',
+  }));
+}
 export async function cercaCommons(q, fetchFn) {
   const j = await api('https://commons.wikimedia.org', { action: 'query', generator: 'search', gsrsearch: `${q} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '8', ...PARAM_IMG }, fetchFn);
   return fotoLibere((j?.query?.pages || []).sort((a, b) => (a.index || 0) - (b.index || 0)), { suCommons: true });
@@ -258,15 +271,16 @@ export async function fontiWikipedia(tema, fetchFn) {
 }
 
 // chi sceglie: Gemini legge nome e descrizione di ogni foto e tiene solo quelle che mostrano ciò che la slide nomina
-export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram. Per ogni slide hai dei file di Wikimedia Commons (nome del file e descrizione).
+export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram. Per ogni slide hai delle foto: [Commons] sono file di Wikimedia Commons (nome del file e descrizione), [Pexels] sono foto stock vere (descrizione).
 REGOLE
-- La foto deve mostrare ESATTAMENTE ciò di cui parla la slide: la persona nominata, l'oggetto o il modello preciso, il luogo preciso.
+- Se la slide nomina una persona, un oggetto o modello preciso, un luogo preciso: solo una foto [Commons] che mostra ESATTAMENTE quello.
 - Una persona va bene solo se il suo nome è nel nome del file o nella descrizione. Se ci sono più persone, solo se la descrizione dice chi è chi.
-- Niente foto generiche per riempire (un palazzo qualsiasi, una folla, un oggetto simile ma diverso, un altro gioco o prodotto).
 - Un luogo, un edificio o un'opera vanno bene anche per una slide su un fatto passato accaduto lì (es. il Colosseo di oggi per la sua inaugurazione), meglio se si vede il dettaglio di cui parla la slide.
-- Meglio NESSUNA foto che una sbagliata o vaga: in quel caso "foto": null.
+- Una foto [Pexels] va bene quando la slide parla di un'idea, un settore o una cifra (es. sicurezza, codice, mercato, pubblico) e mostra proprio quel tema; mai al posto di una persona, un prodotto o un luogo preciso (un uomo qualsiasi per un nome, un telefono qualsiasi per un modello).
+- Nelle slide "dato" e "verdetto" la foto va dietro al testo, scurita: basta che sia del tema giusto.
+- Niente foto fuori tema solo per riempire: in quel caso "foto": null.
 - Ogni foto al massimo una volta.
-${voci.map((v) => `\nSLIDE ${v.n} (${v.slide.layout}): ${v.slide.titolo}. ${v.slide.testo || ''}\n${v.candidati.map((c, i) => `  F${i + 1}: ${c.titolo}${c.anno ? ` (${c.anno})` : ''} — ${c.descrizione || 'senza descrizione'}`).join('\n') || '  (nessun file)'}`).join('\n')}
+${voci.map((v) => `\nSLIDE ${v.n} (${v.slide.layout}): ${v.slide.titolo}. ${v.slide.testo || ''}\n${v.candidati.map((c, i) => `  F${i + 1} [${c.fonte || 'Commons'}]: ${c.titolo}${c.anno ? ` (${c.anno})` : ''} — ${c.descrizione || 'senza descrizione'}`).join('\n') || '  (nessun file)'}`).join('\n')}
 
 Rispondi SOLO con JSON: {"scelte":[{"slide":1,"foto":"F2"},{"slide":3,"foto":null}]}`;
 async function scegliConGemini(voci, opz) {
@@ -278,14 +292,14 @@ async function scegliConGemini(voci, opz) {
   });
 }
 
-// per ogni copertina/panorama/ritaglio: candidati dalla sua ricerca (intera, poi più corta) + le foto della voce di Wikipedia;
-// sceglie il modello, senza scelta resta la grafica senza foto
+// per ogni pagina tranne la chiusura (7/12: anche dato e verdetto, foto scurita dietro il testo): candidati dalla sua ricerca
+// su Commons (intera, poi più corta) + Pexels + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
 // mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, nell'ordine delle pagine con foto, senza credito
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], opz = {}, log = () => {} } = {}) {
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaPexels, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], opz = {}, log = () => {} } = {}) {
   const voci = [];
   let mia = 0;
   scaletta.slide.forEach((s, i) => {
-    if (!['copertina', 'panorama', 'ritaglio'].includes(s.layout)) return;
+    if (!['copertina', 'panorama', 'ritaglio', 'dato', 'verdetto'].includes(s.layout)) return;
     if (mia < mie.length) { Object.assign(s, { immagine: mie[mia].immagine, fotoFile: mie[mia].nome }); delete s.credito; mia++; return; }
     voci.push({ n: i + 1, slide: s, candidati: [] });
   });
@@ -299,6 +313,9 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica
     // metà posti alla ricerca, il resto alle foto della voce Wikipedia (prima le ricerche riempivano tutto)
     v.candidati = v.candidati.slice(0, 7);
     v.ricerca = v.candidati.length;
+    // Pexels: solo la ricerca intera, al massimo 4 (200 richieste l'ora col piano gratuito)
+    for (const c of (query.length ? (await stock(query[0]).catch(() => null)) || [] : []).slice(0, 4)) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
+    v.pexels = v.candidati.length - v.ricerca;
     for (const c of pool) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
     v.candidati = v.candidati.slice(0, 16);
   }
@@ -310,10 +327,10 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica
   for (const [k, v] of conCandidati.entries()) {
     const c = scelte[k] == null ? null : v.candidati[scelte[k]];
     const img = c && !usate.has(c.url) ? await scarica(c.url).catch(() => null) : null;
-    log(`foto pagina ${v.n}: ${v.ricerca} ricerca + ${v.candidati.length - v.ricerca} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
+    log(`foto pagina ${v.n}: ${v.ricerca} ricerca + ${v.pexels} pexels + ${v.candidati.length - v.ricerca - v.pexels} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
     if (!img) continue;
     usate.add(c.url);
-    Object.assign(v.slide, { immagine: img, credito: c.credito, fotoFile: c.titolo });
+    Object.assign(v.slide, { immagine: img, credito: c.credito, fotoFile: c.titolo, fotoFonte: c.fonte || 'Commons' });
     trovate++;
   }
   return trovate;
@@ -321,8 +338,10 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica
 
 // la didascalia con i crediti delle foto in fondo, entro il limite di Instagram
 export function captionFinale(scaletta) {
-  const crediti = [...new Set(scaletta.slide.map((s) => s.credito).filter(Boolean))];
-  const coda = crediti.length ? `\n\nFoto: ${crediti.join('; ')} (Wikimedia Commons)` : '';
+  const di = (pexels) => [...new Set(scaletta.slide.filter((s) => s.credito && (s.fotoFonte === 'Pexels') === pexels).map((s) => s.credito))];
+  const commons = di(false), pexels = di(true); // i crediti Pexels finiscono già con «· Pexels»
+  const tutti = [...(commons.length ? [`${commons.join('; ')} (Wikimedia Commons)`] : []), ...pexels];
+  const coda = tutti.length ? `\n\nFoto: ${tutti.join('; ')}` : '';
   return (scaletta.caption.slice(0, LIMITI.caratteriCaption - coda.length) + coda).slice(0, LIMITI.caratteriCaption);
 }
 
@@ -442,7 +461,11 @@ async function main() {
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, ...r }) => r), null, 2));
   const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, slide: pagine.length, video, anteprima_inviata: false };
   fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
-  log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video`);
+  // la regola del 70% (Denis 7/12: «solo foto vere»): pagine con una foto vera, la chiusura fissa non conta
+  const contate = scaletta.slide.filter((s) => s.layout !== 'chiusura');
+  const peso = (s) => (s.layout === 'panorama' ? 2 : 1);
+  const vere = contate.filter((s) => s.immagine).reduce((t, s) => t + peso(s), 0);
+  log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video; foto vere: ${vere}/${contate.reduce((t, s) => t + peso(s), 0)} pagine (chiusura esclusa)`);
 
   // la prova riusa la cartella se il tema è lo stesso: sync toglie i file dei giri prima (nel cestino, 7/12)
   if (PROVA) rclone('sync', dir, remote(DIR_PUBBLICARE, cartella), '--drive-use-trash');

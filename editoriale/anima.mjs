@@ -19,7 +19,8 @@ const VENDOR = path.join(QUI, '..', 'motion', 'bdm', 'vendor');
 const due = (n) => String(n).padStart(2, '0');
 export const DURATA = 6; // secondi
 export const FPS = 30;
-export const animabile = (s) => s.layout === 'copertina' || s.layout === 'dato';
+// un «dato» con la foto vera dietro (7/12) resta fermo: la scena three.js coprirebbe la foto
+export const animabile = (s) => s.layout === 'copertina' || (s.layout === 'dato' && !conFoto(s));
 // Denis 7/12: «il 70% delle slide deve avere tassativamente o un'immagine o una grafica three.js». Oltre a copertina e dato,
 // si animano le pagine senza foto (prima il verdetto, poi le pagine di solo testo dall'ultima) finché non si arriva al 70%
 export const QUOTA_VISIVA = 0.7;
