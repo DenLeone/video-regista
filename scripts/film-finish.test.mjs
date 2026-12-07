@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FILM, filtroFilm, leggiFilm, sceltaFilm, trovaLutFilm } from './film-finish.mjs';
+import { FILM, filtroFilm, leggiFilm, preparaLutFilm, scegliLut, sceltaFilm, trovaLutFilm } from './film-finish.mjs';
 
 const cartellaCon = (...nomi) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lut-film-'));
@@ -23,27 +23,80 @@ test('film look: «Film look: …» nel brief', () => {
 });
 
 test('film look: acceso su Cinematico e Ultra, il brief lo accende o spegne ovunque', () => {
-  const d = vuota();
-  assert.ok(sceltaFilm({ stile: 'Cinematico', cartella: d }));
-  assert.ok(sceltaFilm({ stile: 'Ultra', cartella: d }));
-  assert.equal(sceltaFilm({ stile: 'Kal', cartella: d }), null);
-  assert.equal(sceltaFilm({ stile: 'Ultron', cartella: d }), null);
-  assert.equal(sceltaFilm({ stile: 'Cinematico', brief: 'Film look: no', cartella: d }), null);
-  assert.deepEqual(sceltaFilm({ stile: 'Kal', brief: 'Film look: sì', cartella: d }), { lut: null, intensita: FILM.intensita });
+  assert.deepEqual(sceltaFilm({ stile: 'Cinematico' }), { nome: '', intensita: 0.5 });
+  assert.ok(sceltaFilm({ stile: 'Ultra' }));
+  assert.equal(sceltaFilm({ stile: 'Kal' }), null);
+  assert.equal(sceltaFilm({ stile: 'Ultron' }), null);
+  assert.equal(sceltaFilm({ stile: 'Cinematico', brief: 'Film look: no' }), null);
+  assert.deepEqual(sceltaFilm({ stile: 'Kal', brief: 'Film look: sì' }), { nome: '', intensita: FILM.intensita });
+  assert.deepEqual(sceltaFilm({ stile: 'Cinematico', brief: 'Film look: cinema warm 40%' }), { nome: 'cinema warm', intensita: 0.4 });
   // lo stile su misura può accenderlo nel suo testo; il brief vince
-  assert.ok(sceltaFilm({ stile: 'Viral', testoStile: 'Film look: sì', cartella: d }));
-  assert.equal(sceltaFilm({ stile: 'Viral', testoStile: 'Film look: sì', brief: 'Film look: no', cartella: d }), null);
+  assert.ok(sceltaFilm({ stile: 'Viral', testoStile: 'Film look: sì' }));
+  assert.equal(sceltaFilm({ stile: 'Viral', testoStile: 'Film look: sì', brief: 'Film look: no' }), null);
 });
 
-test('film look: la LUT di stampa si sceglie per nome, se no la prima; senza .cube niente LUT', () => {
-  const d = cartellaCon('contrasto-morbido.cube', 'Kodak_2383.cube');
-  fs.writeFileSync(path.join(d, 'leggimi.txt'), '');
-  assert.equal(trovaLutFilm(d), path.join(d, 'Kodak_2383.cube'));
-  assert.equal(trovaLutFilm(d, 'contrasto morbido'), path.join(d, 'contrasto-morbido.cube'));
-  assert.equal(trovaLutFilm(d, 'kodak 2383'), path.join(d, 'Kodak_2383.cube'));
-  assert.equal(trovaLutFilm(vuota()), null);
+// la cartella LUT di Drive com'è vista da `rclone lsjson -R --files-only`
+const DRIVE = [
+  { Path: 'Sony/Sony_ZV_E10_II_Cinema_Warm.cube', Size: 100, ModTime: '2026-12-01T10:00:00Z' },
+  { Path: 'Sony/leggimi.txt', Size: 10, ModTime: '2026-12-01T10:00:00Z' },
+  { Path: 'Moody/notte-blu.cube', Size: 120, ModTime: '2026-12-02T10:00:00Z' },
+  { Path: 'Pellicola/Kodak/Kodak_2383.CUBE', Size: 130, ModTime: '2026-12-03T10:00:00Z' },
+  { Path: 'lut-cinematico.cube', Size: 90, ModTime: '2026-12-04T10:00:00Z' },
+];
+const percorsi = DRIVE.map((v) => v.Path);
+
+test('LUT: nome del file o della sottocartella, maiuscole e separatori non contano; senza nome le predefinite', () => {
+  assert.equal(scegliLut(percorsi, 'cinema warm'), 'Sony/Sony_ZV_E10_II_Cinema_Warm.cube');
+  assert.equal(scegliLut(percorsi, 'CinemaWarm'), 'Sony/Sony_ZV_E10_II_Cinema_Warm.cube');
+  assert.equal(scegliLut(percorsi, 'kodak 2383'), 'Pellicola/Kodak/Kodak_2383.CUBE');
+  assert.equal(scegliLut(percorsi, 'moody'), 'Moody/notte-blu.cube');            // dalla sottocartella
+  assert.equal(scegliLut(percorsi, 'pellicola'), 'Pellicola/Kodak/Kodak_2383.CUBE'); // anche una cartella più in alto
+  assert.equal(scegliLut(percorsi, 'sony'), 'Sony/Sony_ZV_E10_II_Cinema_Warm.cube'); // il file vince sulla cartella, il .txt non conta
+  assert.equal(scegliLut(percorsi, 'teal orange'), null);
+  assert.equal(scegliLut(percorsi), 'lut-cinematico.cube');
+  assert.equal(scegliLut(percorsi.filter((p) => p !== 'lut-cinematico.cube')), 'Sony/Sony_ZV_E10_II_Cinema_Warm.cube');
+  assert.equal(scegliLut(['Moody/notte-blu.cube']), null);
+  assert.equal(scegliLut([]), null);
+});
+
+test('LUT da Drive (finto): si scarica una volta sola in cache, poi più niente; cambia file su Drive → si riscarica', () => {
+  const cache = vuota(), scaricate = [];
+  let drive = DRIVE;
+  const opz = () => ({ cache, elenca: () => drive, scarica: (p, f) => { scaricate.push(p); fs.writeFileSync(f, `LUT ${p}`); } });
+  const a = preparaLutFilm({ ...opz(), nome: 'cinema warm' });
+  assert.match(path.basename(a), /^[0-9a-f]{12}-Sony_ZV_E10_II_Cinema_Warm\.cube$/);
+  assert.equal(fs.readFileSync(a, 'utf8'), 'LUT Sony/Sony_ZV_E10_II_Cinema_Warm.cube');
+  assert.equal(preparaLutFilm({ ...opz(), nome: 'Cinema Warm' }), a);
+  assert.deepEqual(scaricate, ['Sony/Sony_ZV_E10_II_Cinema_Warm.cube']);
+  drive = DRIVE.map((v) => (v.Path.includes('Cinema_Warm') ? { ...v, ModTime: '2026-12-07T10:00:00Z' } : v));
+  assert.notEqual(preparaLutFilm({ ...opz(), nome: 'cinema warm' }), a);
+  assert.equal(scaricate.length, 2);
+  // senza nome: lut-cinematico; un nome che non c'è o la cartella vuota → null (solo halation e grana), niente download
+  assert.match(preparaLutFilm(opz()), /-lut-cinematico\.cube$/);
+  assert.equal(preparaLutFilm({ ...opz(), nome: 'teal orange' }), null);
+  drive = [];
+  assert.equal(preparaLutFilm(opz()), null);
+  assert.equal(scaricate.length, 3);
+  assert.equal(fs.readdirSync(cache).some((f) => f.endsWith('.tmp')), false);
+});
+
+test('LUT: Drive non raggiungibile → lut/film/ del repo; download rotto → null, mai un errore', () => {
+  const locale = cartellaCon('lut-cinematico.cube');
+  fs.mkdirSync(path.join(locale, 'Moody'));
+  fs.writeFileSync(path.join(locale, 'Moody', 'notte.cube'), 'x');
+  const giu = { cache: vuota(), locale, elenca: () => { throw new Error('rclone: directory not found'); }, scarica: () => assert.fail('non deve scaricare') };
+  const log = [];
+  assert.equal(preparaLutFilm({ ...giu, log: (m) => log.push(m) }), path.join(locale, 'lut-cinematico.cube'));
+  assert.match(log[0], /Drive non raggiungibile/);
+  assert.equal(preparaLutFilm({ ...giu, nome: 'moody' }), path.join(locale, 'Moody', 'notte.cube'));
+  assert.equal(preparaLutFilm({ ...giu, nome: 'kodak' }), null);
+  assert.equal(preparaLutFilm({ ...giu, locale: vuota() }), null);
+  const cache = vuota();
+  const rotto = { cache, elenca: () => DRIVE, scarica: () => { throw new Error('rete'); } };
+  assert.equal(preparaLutFilm(rotto), null);
+  assert.equal(preparaLutFilm({ ...rotto, scarica: (p, f) => fs.writeFileSync(f, '') }), null); // file vuoto
+  assert.deepEqual(fs.readdirSync(cache), []);
   assert.equal(trovaLutFilm(path.join(os.tmpdir(), 'non-esiste-lut-film')), null);
-  assert.deepEqual(sceltaFilm({ stile: 'Cinematico', brief: 'Film look: contrasto morbido 70%', cartella: d }), { lut: path.join(d, 'contrasto-morbido.cube'), intensita: 0.7 });
 });
 
 test('film look: filtergraph con e senza .cube', () => {

@@ -427,6 +427,15 @@ jobs:
           key: sfx-v1-${{ github.run_id }}
           restore-keys: sfx-v1-
 
+      # 🎞️ LUT del film look (7/12, scripts/film-finish.mjs): scaricate da Drive una volta, poi dalla cache (nome = file + data su Drive)
+      - name: Cache LUT
+        if: steps.check.outputs.cartella != '' && inputs.azione != 'regia' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
+        uses: actions/cache@v5
+        with:
+          path: .cache/lut
+          key: lut-v1-${{ github.run_id }}
+          restore-keys: lut-v1-
+
       - name: Dipendenze
         id: dipendenze
         # la prova della sola regia non tocca video: niente ffmpeg né Remotion

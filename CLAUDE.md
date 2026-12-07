@@ -26,7 +26,11 @@ su misura valgono solo per box, titoli e grafiche (`scripts/stile-su-misura.mjs`
 **Eccezione voluta (Denis 7/12): il film look** (`scripts/film-finish.mjs`, test `film-finish.test.mjs`), acceso su Cinematico e Ultra,
 altrove solo con «Film look: sì» nel brief o nello stile su misura; «Film look: no» lo spegne. Sul girato, al taglio dei pezzi
 (`filtroColore`, dopo la conversione tecnica e il look dello stile; sottotitoli e grafiche restano coi colori esatti):
-1. LUT di stampa `.cube` da `lut/film/` (quella nominata, «Film look: kodak 2383 40%», se no la prima) al 50%; senza `.cube` niente LUT;
+1. LUT di stampa `.cube` dalla cartella `LUT` di Drive (`12 · Risorse/Assets/LUT`, accanto a `Suoni`, con le sottocartelle; `DIR_LUT`),
+   scaricata in `.cache/lut/` (in Actions «Cache LUT»; si riscarica se il file su Drive cambia). Col nome nel brief («Film look: cinema
+   warm 40%», «Film look: moody») vale il file o la sottocartella che lo contiene (maiuscole e `_`/`-` non contano); senza nome
+   `lut-cinematico.cube`, se no `Sony_ZV_E10_II_Cinema_Warm.cube`, al 50%. Nessuna che combacia: niente LUT. `lut/film/` solo se Drive
+   non risponde. Mai `.cube` nel repo pubblico;
 2. halation: alte luci sopra 0,8, tinte rosso-arancio, sfocate (sigma 16) e in «screen» al 18%;
 3. grana 35 mm solo sulla luminanza (forza 3: arriva intatta nel finale a 20 Mbps, a 4 no).
 Esce in yuv420p 8 bit, va bene per x264 e h264_nvenc. Il taglio dei pezzi diventa ~2–5 volte più lento.
