@@ -102,10 +102,10 @@ html.largo, html.largo body, .panorama { width: 2160px; }
 .panorama .disco .parola { font-family: var(--f-titolo); font-weight: 900; text-transform: uppercase; font-size: 300px; line-height: .8; color: var(--fondo); white-space: nowrap; letter-spacing: -.005em; }
 .panorama .carta { margin: 0; background: #F4F1EA; padding: 18px 18px 22px; transform: rotate(-2deg); box-shadow: 0 40px 90px rgba(0,0,0,.65), 0 8px 16px rgba(0,0,0,.35); }
 .panorama .carta img { display: block; width: 640px; height: 860px; object-fit: cover; }
-.panorama .contenuto { top: 200px; bottom: 130px; width: 600px; justify-content: flex-end; }
+.panorama .contenuto { top: 200px; bottom: 130px; width: 540px; justify-content: flex-end; }
 .panorama .sinistra { left: var(--margine); right: auto; }
 .panorama .destra { left: auto; right: var(--margine); }
-.panorama .titolo { --fs: 150px; }
+.panorama .titolo { --fs: 150px; overflow-wrap: normal; }
 .panorama .testo { font-size: 38px; line-height: 1.45; }
 .panorama .scorri { display: flex; align-items: center; gap: 18px; font-family: var(--f-marchio); font-weight: 900; font-size: 24px; letter-spacing: .12em; color: var(--oro); }
 .panorama .scorri .riga { width: 120px; height: 3px; background: var(--oro); }
