@@ -122,6 +122,9 @@ export const largo = (s) => s?.layout === 'panorama';
 export const paginaDi = (slide, i) => i + slide.slice(0, i).filter(largo).length; // indice (da 0) della prima pagina della slide i
 export const totalePagine = (slide) => slide.length + slide.filter(largo).length;
 
+// dato e verdetto con foto (7/12): la foto vera a tutta pagina, scurita perché il testo si legga
+const sfondoFoto = (img) => `<img class="foto" src="${img}" alt=""><div class="velo"></div>`;
+
 function corpo(slide, i, n, variante = 0) {
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
   const titoloVero = slide.layout === 'dato' ? senzaNumero(slide.titolo, slide.numero) : slide.titolo;
@@ -148,7 +151,7 @@ function corpo(slide, i, n, variante = 0) {
     case 'dato': {
       const barra = slide.data ? barraHtml(slide.data, i, n) : '';
       const numero = slide.numero ? `<div class="numero">${esc(slide.numero)}</div>` : '';
-      return { classe: 'dato', html: `${parolaSfondo(slide)}<div class="contenuto">${barra}${kicker}${numero}${titolo}${testo}</div>` };
+      return { classe: `dato${img ? ' con-foto' : ''}`, html: `${img ? sfondoFoto(img) : parolaSfondo(slide)}<div class="contenuto">${barra}${kicker}${numero}${titolo}${testo}</div>` };
     }
     case 'ritaglio': {
       if (!img) { // nessuna foto vera: pagina di articolo piena, impaginazione alternata (A/B) tra una e l'altra
@@ -164,7 +167,7 @@ function corpo(slide, i, n, variante = 0) {
       return { classe: 'ritaglio', html: `<div class="contenuto">${carta}${testo}</div>` };
     }
     case 'verdetto':
-      return { classe: 'verdetto', html: `${parolaSfondo(slide)}<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}<div class="firma">${esc(TEMA.marchio)}</div></div>` };
+      return { classe: `verdetto${img ? ' con-foto' : ''}`, html: `${img ? sfondoFoto(img) : parolaSfondo(slide)}<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}<div class="firma">${esc(TEMA.marchio)}</div></div>` };
     case 'chiusura': { // pagina fissa finale: marchio, grazie, invito a seguire, social
       const c = TEMA.chiusura;
       const social = c.social.map((x) => `<div class="social">${ICONE[x.rete] || ''}<span class="rete">${esc(x.rete)}</span><span class="nome">${esc(x.nome)}</span></div>`).join('');
