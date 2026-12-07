@@ -81,6 +81,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   riflesso sottile), zero rotazioni, colori veri (niente tone mapping), niente bloom; stacco netto dentro e fuori. Screenshot verticali
   (testo fitto): tutta la larghezza (960) e tagliati in alto. Otturatore a 2 sotto-fotogrammi (a 4: 195 s per 2,4 s). Se la scena non
   riesce: riserva 2D in `SchedaView` (src/comune.tsx: `FondoInserto` sfocato e scurito, leggero scale-in, niente rotazioni).
+  Foto orizzontali (`FONDO_ORIZZ`): fondo più chiaro, luce ~48%, saturazione 1.1, vignettatura morbida (con una 16:9 scura il 30%
+  era quasi nero). Pagine di testo orizzontali (`eTesto`/`zoomTesto`, riconosciute dai pixel, mai dal nome): zoom al massimo 106%
+  (`ZOOM_TESTO`) ma le righe restano sempre intere con il 2% di margine (larghezza del testo misurata dai pixel), leggero pan
+  dall'alto verso il centro. Denis: il 120% tagliava pallini e fine riga, no. Cache dei render inserti: `v4`.
 - **Sottotitoli sempre nella fascia bassa** (`fondoSottotitoli` in src/viso.ts, `mentoSottotitoli` in src/comune.tsx): centro a y ≈ 1250,
   sotto il mento misurato (`piano.mento`, se no `piano.viso`) con 40 px d'aria, nello split-screen il volto scende di 480 px, mai oltre
   y 1530. Vale per le righe piccole degli strati (`BloccoUltra`) e per i sottotitoli dello stile in basso/centro (`Sottotitolo`); le
