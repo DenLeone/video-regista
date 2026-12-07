@@ -107,13 +107,15 @@ export function sceltaFilm({ stile = '', brief = '', testoStile = '' } = {}) {
   return { nome: chiesto?.lut || '', intensita: chiesto?.intensita ?? FILM.intensita };
 }
 
+// solo la LUT mescolata all'originale (ingresso in gbrp): la usa anche il controllo colori (scripts/lut-check.mjs)
+export const filtroLut = (lut, intensita) =>
+  `split=2[fo][fl0];[fl0]lut3d=file='${perFiltro(lut)}':interp=tetrahedral[fl];[fl][fo]blend=all_mode=normal:all_opacity=${+intensita.toFixed(2)}`;
+
 // il pezzo di filtergraph (dentro un -vf: un ingresso, un'uscita), da mettere dopo i colori del pezzo
 export function filtroFilm({ lut = null, intensita = FILM.intensita, halation = FILM.halation, grana = FILM.grana } = {}) {
   const h = halation;
   const parti = ['format=gbrp'];
-  if (lut && intensita > 0) {
-    parti.push(`split=2[fo][fl0];[fl0]lut3d=file='${perFiltro(lut)}':interp=tetrahedral[fl];[fl][fo]blend=all_mode=normal:all_opacity=${+intensita.toFixed(2)}`);
-  }
+  if (lut && intensita > 0) parti.push(filtroLut(lut, intensita));
   parti.push(`split=2[ho][hl0];[hl0]curves=all='0/0 ${h.soglia}/0 1/1',colorchannelmixer=rr=1:gg=0.35:bb=0.12,gblur=sigma=${h.sigma}[hl];[ho][hl]blend=all_mode=screen:all_opacity=${h.opacita}`);
   parti.push('format=yuv420p');
   if (grana > 0) parti.push(`noise=c0s=${grana}:c0f=t`);

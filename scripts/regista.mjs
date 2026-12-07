@@ -43,6 +43,7 @@ import { progettoDaVinci } from './davinci.mjs';
 import { filtroRampa, grigliaBattute, motoRipresa, pianoBeat, scegliTratto, tagliABattuta } from './beat.mjs';
 import { maniglie, pianoJL } from './jl-cut.mjs';
 import { DIR_LUT, filtroFilm, preparaLutFilm, sceltaFilm } from './film-finish.mjs';
+import { compatibile, controllaLut } from './lut-check.mjs';
 import { aggiornaCatalogo, analizzaBrano, argomentiMusica, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momentiParlati, richiestaMusica, scegliBrano, scegliMusica } from './musica.mjs';
 import { AUDIO_EXT, IMAGE_EXT, NOMI_DISPOSITIVO, VIDEO_EXT, dispositivo, prioritaAudio, tagsPiatti } from './sorgenti.mjs';
 import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
@@ -620,14 +621,14 @@ function trovaCartella() {
 // creativa dello stile se c'è (asset/*.cube o il look 12K) e il colore dei look in ffmpeg.
 // Look 12K: dopo la LUT la nitidezza (CAS: incide i dettagli del soggetto senza aloni né rumore
 // sulle zone lisce, come negli esempi)
-function filtroColore(c, curva = null) {
+function filtroColore(c, curva = null, film = FILM_LOOK) {
   const base = filtroTecnico(c);
   const dopo = [
     curva ? `curves=master='${curva}'` : '',
     LUT_STILE ? `lut3d=file='${perFiltro(LUT_STILE)}':interp=tetrahedral` : '',
     LOOK_12K ? `cas=strength=${NITIDEZZA_12K}` : '',
     LOOK_STILE?.filtro || '',
-    FILM_LOOK ? filtroFilm(FILM_LOOK) : '',
+    film ? filtroFilm(film) : '',
   ].filter(Boolean);
   if (!dopo.length) return base;
   return `${base.replace(/,?format=yuv420p$/, '').replace(/^$/, 'null')},${dopo.join(',')},format=yuv420p`;
@@ -692,7 +693,7 @@ export function comandiTaglio(s, start, dur, out, conAudio, senzaLook = false, z
     if (m) log(`  ${path.basename(out)}: soggetto ${m.medio.toFixed(2)}${m.pelle != null ? `, volto ${m.pelle.toFixed(2)}` : ''}, neri ${m.nero.toFixed(2)}, bianchi ${m.bianco.toFixed(2)}${curva ? ` → curva ${curva}` : ''}`);
   }
   return ['-y', '-v', 'error', '-ss', start.toFixed(3), '-i', s.originale, '-t', (rampa ? dur + 0.03 : dur * lento + 0.1).toFixed(3),
-    '-vf', `${rallenta}${ritaglio}scale='if(gt(iw,ih),1920,1080)':-2:flags=lanczos,${senzaLook ? filtroTecnico(s.colore) : filtroColore(s.colore, curva)},fps=${fps},setpts=PTS-STARTPTS`,
+    '-vf', `${rallenta}${ritaglio}scale='if(gt(iw,ih),1920,1080)':-2:flags=lanczos,${senzaLook ? filtroTecnico(s.colore) : filtroColore(s.colore, curva, filmDi(s))},fps=${fps},setpts=PTS-STARTPTS`,
     '-threads', '2',
     '-c:v', 'libx264', '-preset', QUALITA.masterPreset, '-crf', QUALITA.masterCrf, '-pix_fmt', 'yuv420p', ...TAG_709,
     ...(conAudio && lento === 1 && !rampa ? ['-c:a', 'aac', '-b:a', QUALITA.masterAudio] : ['-an']), '-movflags', '+faststart', out];
@@ -897,9 +898,14 @@ async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
   const perFile = new Map(analisi.sorgenti.filter((s) => s.tipo === 'video').map((s) => [s.file, s]));
   const lavori = [];
   const film = sceltaFilm({ stile: stileSuMisura?.nome || stileCorrente, brief: BRIEF_PIENO || analisi.brief || '', testoStile: stileSuMisura?.testoAI || '' });
-  FILM_LOOK = film && { intensita: film.intensita, lut: preparaLutFilm({ nome: film.nome, log,
+  FILM_LOOK = film && { intensita: film.intensita, forzata: Boolean(film.nome), lut: preparaLutFilm({ nome: film.nome, log,
     elenca: () => JSON.parse(rclone('lsjson', '-R', '--files-only', remote(DIR_LUT))),
     scarica: (p, file) => rclone('copyto', remote(DIR_LUT, p), file) }) };
+  if (FILM_LOOK?.lut) FILM_LOOK.nomeLut = path.basename(FILM_LOOK.lut).replace(/^[0-9a-f]{12}-/, '');
+  FILM_CLIP.clear();
+  AVVISI_FILM.length = 0;
+  // tutte le sorgenti del piano, anche quelle che taglia un'altra macchina: stesse decisioni e stesse note dappertutto
+  for (const s of new Set(piano.clips.map((c) => perFile.get(c.file)).filter(Boolean))) filmDi(s);
   if (FILM_LOOK) log(`🎞️ film look: ${FILM_LOOK.lut ? `LUT ${path.basename(FILM_LOOK.lut)} al ${Math.round(FILM_LOOK.intensita * 100)}%` : 'senza LUT (colori del girato)'}, halation e grana`);
   // ✂️ J/L-cut (7/12, scripts/jl-cut.mjs): sui tagli tra clip parlate l'audio anticipa o prosegue nei silenzi; si calcola
   // qui, sui tempi della sorgente, uguale per ogni macchina del render a pezzi
@@ -950,6 +956,7 @@ async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
       });
     }
   });
+  if (AVVISI_FILM.length) piano.note = [...AVVISI_FILM.map((a) => `⚠️ ${a}`), piano.note].filter(Boolean).join(' · ');
   const nJL = jl.filter((x) => x?.inizio).length;
   log(`taglio di ${solo ? `${solo.size} clip su ${piano.clips.length}` : `${lavori.length} pezzi`}, ${Math.min(TAGLI_INSIEME, lavori.length)} alla volta${nJL ? `, ${nJL} J/L-cut` : ''}`);
   await pool(lavori, TAGLI_INSIEME);
@@ -1951,6 +1958,29 @@ let LOOK_12K = false;
 let LOOK_STILE = null;
 // 🎞️ finishing pellicola (scripts/film-finish.mjs): Cinematico e Ultra, o «Film look: sì/no» nel brief; si decide al taglio dei pezzi
 let FILM_LOOK = null;
+// 🚦 Color Gate (scripts/lut-check.mjs): la LUT si prova su ogni clip prima del taglio; per clip: il film look con la LUT che
+// ha passato il controllo (anche ridotta) o senza LUT. Le LUT scartate finiscono nelle note del montaggio
+const FILM_CLIP = new Map();
+const AVVISI_FILM = [];
+function filmDi(s) {
+  if (!FILM_LOOK?.lut) return FILM_LOOK;
+  if (!FILM_CLIP.has(s.id)) FILM_CLIP.set(s.id, gateFilm(s));
+  return FILM_CLIP.get(s.id);
+}
+function gateFilm(s) {
+  const { lut, nomeLut, forzata, intensita } = FILM_LOOK;
+  const senza = { ...FILM_LOOK, lut: null };
+  // una LUT di una camera non va di default su altri dispositivi o su clip HDR; chiesta nel brief si prova lo stesso
+  const cam = compatibile(nomeLut, s);
+  if (!cam.ok && !forzata) { log(`  🎞️ ${s.id}: ${cam.motivo}, niente LUT (restano halation e grana)`); return senza; }
+  const r = controllaLut({ file: s.originale, durata: s.durata, base: filtroColore(s.colore, null, null), lut, intensita });
+  if (r.ok && !r.ridotta) return FILM_LOOK;
+  if (r.ok) { log(`  🎞️ ${s.id}: LUT ridotta al ${Math.round(r.intensita * 100)}% (al ${Math.round(intensita * 100)}%: ${r.motivi.join(', ')})`); return { ...FILM_LOOK, intensita: r.intensita }; }
+  const avviso = `LUT «${nomeLut}» scartata su ${s.id}: ${r.motivi.join(', ')}`;
+  log(`⚠️ ${avviso} (colori del girato, restano halation e grana)`);
+  AVVISI_FILM.push(avviso);
+  return senza;
+}
 const NITIDEZZA_12K = 0.5;
 const normNome = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 // suoni veri dal pack di Denis (scripts/suoni-veri.mjs), una volta per giro, prima dello stile
