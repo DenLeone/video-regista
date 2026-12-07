@@ -2167,13 +2167,16 @@ async function onEditoriale(env: Env, form: FormData) {
   const giorno = String(form.get('data') || '').slice(0, 10);
   const caption = String(form.get('caption') || '');
   const foto = form.getAll('foto').filter((f): f is File => typeof f !== 'string').slice(0, 10);
+  const video = form.getAll('video').filter((f): f is File => typeof f !== 'string');
   if (!foto.length || !/^\d{4}-\d{2}-\d{2}$/.test(giorno)) return new Response('foto o data mancanti', { status: 400 });
   let arrivato = false;
   for (const chat of autorizzati(env)) {
     const album = new FormData();
     album.append('chat_id', chat);
-    album.append('media', JSON.stringify(foto.map((_, i) => ({ type: 'photo', media: `attach://p${i}` }))));
-    foto.forEach((f, i) => album.append(`p${i}`, f, `${String(i + 1).padStart(2, '0')}.jpg`));
+    // pagine animate: il video NN.mp4 prende il posto della foto NN.jpg
+    const pagine = foto.map((f) => video.find((v) => v.name.replace(/\.mp4$/, '') === f.name.replace(/\.jpg$/, '')) || f);
+    album.append('media', JSON.stringify(pagine.map((f, i) => ({ type: f.name.endsWith('.mp4') ? 'video' : 'photo', media: `attach://p${i}` }))));
+    pagine.forEach((f, i) => album.append(`p${i}`, f, f.name.endsWith('.mp4') ? `${String(i + 1).padStart(2, '0')}.mp4` : `${String(i + 1).padStart(2, '0')}.jpg`));
     const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMediaGroup`, { method: 'POST', body: album });
     const id = await invia(env, chat, {
       testo: `📰 <b>Carosello di oggi</b> · ${foto.length} pagine\nVa su Instagram alle 13:30, se non lo salti.\n\n<pre>${esc(caption.slice(0, 3000))}</pre>`,

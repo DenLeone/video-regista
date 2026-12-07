@@ -123,12 +123,12 @@ async function chromium() {
 }
 
 // apre il browser: prima quello di Playwright, poi Chrome di sistema
-export async function apriBrowser() {
+export async function apriBrowser({ args = [] } = {}) {
   const cr = await chromium();
-  try { return await cr.launch(); } catch (e) {
+  try { return await cr.launch({ args }); } catch (e) {
     const exe = chromeDiSistema();
     if (!exe) throw e;
-    return cr.launch({ executablePath: exe, args: ['--no-sandbox'] });
+    return cr.launch({ executablePath: exe, args: ['--no-sandbox', ...args] });
   }
 }
 

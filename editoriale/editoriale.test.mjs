@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, validaScaletta } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, validaScaletta, vocePerTema } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
 import { esc, htmlSlide, titoloHtml } from './render.mjs';
+import { animabile, htmlAnimata, numeroDaContare } from './anima.mjs';
 
 const buona = () => ({
   slug: 'Walkman 1979',
@@ -96,6 +97,21 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   assert.ok(captionFinale({ ...s, caption: 'x'.repeat(3000) }).length <= 2200);
 });
 
+test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza credito; cartella dal tema', async () => {
+  const s = normalizzaScaletta(buona(), 'Walkman');
+  let voci = [];
+  const scegli = async (v) => { voci = v; return v.map(() => 0); };
+  const cerca = async (q) => [{ url: `u:${q}`, titolo: q, descrizione: '', credito: 'X · CC BY' }];
+  const n = await aggiungiImmagini(s, { cerca, scegli, mie: [{ nome: '01.jpg', immagine: 'data:a' }], scarica: async (u) => `data:${u}` });
+  assert.equal(n, 3);
+  assert.equal(s.slide[0].immagine, 'data:a');
+  assert.equal(s.slide[0].credito, undefined);
+  assert.deepEqual(voci.map((v) => v.n), [3, 5]);
+  assert.equal(cartellaFoto('storia di Resident Evil', ['Zelda', 'Resident Evil', 'Evil']), 'Resident Evil');
+  assert.equal(cartellaFoto('Storia del Walkman', ['walkman']), 'walkman');
+  assert.equal(cartellaFoto('storia di Zelda', ['Resident Evil']), null);
+});
+
 test('foto libere: niente file locali (non liberi), licenze chiuse, disegni o foto piccole', () => {
   const p = (title, o = {}) => ({ title, imagerepository: o.repo || 'shared', imageinfo: [{ thumburl: 't', mime: o.mime || 'image/jpeg', width: o.w || 2000,
     extmetadata: { LicenseShortName: { value: o.lic || 'CC BY-SA 4.0' }, Artist: { value: '<a>Mario</a>' }, ImageDescription: { value: '<i>Shinji Mikami</i> nel 2008' } } }] });
@@ -153,7 +169,7 @@ test('carosello: figli is_carousel_item, contenitore CAROUSEL coi figli in ordin
   const g = graphFinta();
   const attese = [];
   const r = await pubblicaCarosello({ base: 'https://g.test/v1', io: 'io', token: 'tok', urls: ['https://a/1.jpg', 'https://a/2.jpg', 'https://a/3.jpg'], caption: 'Ciao', fetch: g.fetch, attesa: async (ms) => attese.push(ms) });
-  assert.deepEqual(r, { id: 'post1', link: 'https://instagram.com/p/x' });
+  assert.deepEqual(r, { id: 'post1', link: 'https://instagram.com/p/x', video: 0 });
   const post = g.chiamate.filter((c) => c.metodo === 'POST');
   assert.deepEqual(post.slice(0, 3).map((c) => [c.corpo.image_url, c.corpo.is_carousel_item]), [['https://a/1.jpg', 'true'], ['https://a/2.jpg', 'true'], ['https://a/3.jpg', 'true']]);
   assert.deepEqual(post[3].corpo, { media_type: 'CAROUSEL', children: 'f1,f2,f3', caption: 'Ciao', access_token: 'tok' });
@@ -166,6 +182,40 @@ test('carosello: una pagina rifiutata ferma tutto prima della pubblicazione; men
   await assert.rejects(pubblicaCarosello({ base: 'https://g.test/v1', io: 'io', token: 't', urls: ['1', '2'], caption: '', fetch: g.fetch, attesa: async () => {} }), /pagina 2: immagine non valida/);
   assert.ok(!g.chiamate.some((c) => c.path.endsWith('media_publish')));
   await assert.rejects(pubblicaCarosello({ base: 'b', io: 'io', token: 't', urls: ['1'], caption: '', fetch: g.fetch }), /da 2 a 10/);
+});
+
+test('carosello misto: pagine video come VIDEO; un video rifiutato torna foto nello stesso posto', async () => {
+  const g = graphFinta({ rifiuta: 'f3' });
+  const detti = [];
+  const r = await pubblicaCarosello({ base: 'https://g.test/v1', io: 'io', token: 't', caption: 'c', fetch: g.fetch, attesa: async () => {}, log: (x) => detti.push(x),
+    urls: ['https://a/1.jpg', { foto: 'https://a/2.jpg', video: 'https://a/2.mp4' }, { foto: 'https://a/3.jpg', video: 'https://a/3.mp4' }] });
+  assert.equal(r.video, 1);
+  const figli = g.chiamate.filter((c) => c.metodo === 'POST' && c.path === '/v1/io/media' && c.corpo.media_type !== 'CAROUSEL').map((c) => c.corpo);
+  assert.deepEqual(figli.map((c) => [c.media_type, c.video_url || c.image_url, c.is_carousel_item]), [
+    [undefined, 'https://a/1.jpg', 'true'], ['VIDEO', 'https://a/2.mp4', 'true'], ['VIDEO', 'https://a/3.mp4', 'true'], [undefined, 'https://a/3.jpg', 'true']]);
+  assert.equal(g.chiamate.find((c) => c.corpo?.media_type === 'CAROUSEL').corpo.children, 'f1,f2,f4');
+  assert.match(detti[0], /pagina 3: video non accettato/);
+});
+
+test('voce di Wikipedia: quella contenuta nel tema, non il primo risultato', () => {
+  assert.equal(vocePerTema('storia di Resident Evil', ['Resident Evil Requiem', 'Resident Evil (serie)', 'Resident Evil 4']), 'Resident Evil (serie)');
+  assert.equal(vocePerTema('storia di Resident Evil', ['Resident Evil Requiem', 'Resident Evil']), 'Resident Evil');
+  assert.equal(vocePerTema('il Walkman', ['Sony', 'Walkman']), 'Walkman');
+  assert.equal(vocePerTema('Zelda', ['The Legend of Zelda']), 'The Legend of Zelda');
+  assert.equal(vocePerTema('x', []), null);
+});
+
+test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto nascosta', () => {
+  const s = buona().slide;
+  assert.deepEqual(s.map(animabile), [true, true, false, true, false, false]);
+  assert.deepEqual(numeroDaContare('275.000'), { prima: '', valore: 275000, decimali: 0, punti: true, dopo: '' });
+  assert.equal(numeroDaContare('1,2 miliardi').valore, 1.2);
+  assert.equal(numeroDaContare('1,2 miliardi').dopo, ' miliardi');
+  assert.equal(numeroDaContare('mai'), null);
+  const h = htmlAnimata({ ...s[0], immagine: 'data:image/jpeg;base64,AAAA' }, 0, 6);
+  assert.match(h, /<canvas id="anima"/);
+  assert.match(h, /"three":"\/vendor\/three\.module\.min\.js"/);
+  assert.match(h, /window\.SCENA=\{/);
 });
 
 test('decidi: alle 13:30 solo «pronto» con anteprima arrivata; il tasto non chiede l\'anteprima', () => {

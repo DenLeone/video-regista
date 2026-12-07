@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { LAYOUT, LIMITI } from './tema.ts';
 import { renderizza } from './render.mjs';
+import { animaPagine } from './anima.mjs';
 import { DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -60,6 +61,7 @@ REGOLE
   · dato: un fatto con una cifra: "numero" (una QUANTITÀ vera: copie vendute, soldi, anni, persone, es. "150 $", "4 mln", "275 mila"; mai il numero di un capitolo o di un episodio) e/o "data" (es. "22 marzo 1996"), titolo, testo.
   · ritaglio: un momento preciso (una persona, un oggetto, un luogo): "cerca" per la foto, kicker = didascalia breve, titolo, testo.
   · verdetto: la chiusura editoriale, una tesi netta e argomentata dai fatti di prima: kicker, titolo forte, testo breve.
+- Racconta IL TEMA: se è «la storia di» una saga, un marchio o un prodotto, segui la sua storia dall'inizio (nascita, persone, svolte, numeri), non la trama di un singolo capitolo. Mai raccontare trame o finali (niente spoiler).
 - OGNI slide porta almeno un fatto concreto e verificabile: un nome di persona, una data, una cifra, un luogo, un titolo di opera. Il lettore deve imparare qualcosa a ogni pagina.
 - Racconta una storia con un filo: causa → svolta → conseguenza, non un elenco di capitoli.
 - VIETATE le frasi fatte e i superlativi vuoti: «fenomeno culturale», «per sempre», «immortale», «leggendario», «iconico», «rivoluzione», «trionfo», «ha segnato un'epoca», «ridefinire», «pietra miliare», «nell'immaginario collettivo». Al loro posto: il fatto che lo dimostra.
@@ -198,6 +200,13 @@ export async function cercaCommons(q, fetchFn) {
   return fotoLibere((j?.query?.pages || []).sort((a, b) => (a.index || 0) - (b.index || 0)));
 }
 
+// la voce giusta tra i primi risultati: quella il cui titolo (senza la parte tra parentesi) sta tutto nel tema,
+// la più lunga; se nessuna, la prima. «storia di Resident Evil» → «Resident Evil», non «Resident Evil Requiem» (7/12)
+export function vocePerTema(tema, titoli) {
+  const parole = new Set(norma(tema).split(' '));
+  const dentro = titoli.filter((t) => { const n = norma(String(t).replace(/\(.*?\)/g, '')); return n && n.split(' ').every((w) => parole.has(w)); });
+  return dentro.sort((a, b) => norma(b).length - norma(a).length)[0] || titoli[0] || null;
+}
 // le fonti: la voce di Wikipedia italiana e inglese sul tema (testo + le sue foto libere)
 export async function fontiWikipedia(tema, fetchFn) {
   let testo = '';
@@ -205,7 +214,7 @@ export async function fontiWikipedia(tema, fetchFn) {
   for (const [lingua, max] of [['it', 7000], ['en', 9000]]) {
     try {
       const base = `https://${lingua}.wikipedia.org`;
-      const titolo = (await api(base, { action: 'query', list: 'search', srsearch: tema, srlimit: '1' }, fetchFn))?.query?.search?.[0]?.title;
+      const titolo = vocePerTema(tema, ((await api(base, { action: 'query', list: 'search', srsearch: tema, srlimit: '5' }, fetchFn))?.query?.search || []).map((r) => r.title));
       if (!titolo) continue;
       const pag = (await api(base, { action: 'query', prop: 'extracts', explaintext: '1', titles: titolo }, fetchFn))?.query?.pages?.[0];
       if (pag?.extract) testo += `\n[Wikipedia ${lingua}]\n${pag.extract.replace(/\n{2,}/g, '\n').slice(0, max)}\n`;
@@ -238,10 +247,14 @@ async function scegliConGemini(voci, opz) {
 
 // per ogni copertina/ritaglio: candidati dalla sua ricerca (intera, poi più corta) + le foto della voce di Wikipedia;
 // sceglie il modello, senza scelta resta la grafica senza foto
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], opz = {} } = {}) {
+// mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, nell'ordine delle pagine con foto, senza credito
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], opz = {} } = {}) {
   const voci = [];
+  let mia = 0;
   scaletta.slide.forEach((s, i) => {
-    if (s.layout === 'copertina' || s.layout === 'ritaglio') voci.push({ n: i + 1, slide: s, candidati: [] });
+    if (s.layout !== 'copertina' && s.layout !== 'ritaglio') return;
+    if (mia < mie.length) { Object.assign(s, { immagine: mie[mia].immagine, fotoFile: mie[mia].nome }); delete s.credito; mia++; return; }
+    voci.push({ n: i + 1, slide: s, candidati: [] });
   });
   for (const v of voci) {
     const visti = new Set();
@@ -254,10 +267,10 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica
     v.candidati = v.candidati.slice(0, 14);
   }
   const conCandidati = voci.filter((v) => v.candidati.length);
-  if (!conCandidati.length) return 0;
+  if (!conCandidati.length) return mia;
   const scelte = await scegli(conCandidati, opz).catch(() => conCandidati.map(() => null));
   const usate = new Set();
-  let trovate = 0;
+  let trovate = mia;
   for (const [k, v] of conCandidati.entries()) {
     const c = scelte[k] == null ? null : v.candidati[scelte[k]];
     if (!c || usate.has(c.url)) continue;
@@ -288,7 +301,8 @@ export async function avvisa(testo, fetchFn = globalThis.fetch) {
     body: JSON.stringify({ tipo: 'avviso', nome: 'Editoriale', testo }) }).catch(() => {});
 }
 
-// anteprima al bot (rotta /editoriale): le pagine JPG come album, poi i tasti Pubblica ora / Salta
+// anteprima al bot (rotta /editoriale): le pagine JPG come album (le pagine animate anche come
+// video/NN.mp4, campo «video»: il bot li mette al posto della foto), poi i tasti Pubblica ora / Salta
 export async function inviaAnteprima({ dir, data, cartella, caption, fetchFn = globalThis.fetch }) {
   if (!process.env.NOTIFY_URL) return false;
   const f = new FormData();
@@ -297,8 +311,44 @@ export async function inviaAnteprima({ dir, data, cartella, caption, fetchFn = g
   f.set('caption', caption);
   for (const nome of fs.readdirSync(path.join(dir, 'jpg')).filter((x) => x.endsWith('.jpg')).sort())
     f.append('foto', new Blob([fs.readFileSync(path.join(dir, 'jpg', nome))], { type: 'image/jpeg' }), nome);
+  const vdir = path.join(dir, 'video');
+  for (const nome of (fs.existsSync(vdir) ? fs.readdirSync(vdir) : []).filter((x) => x.endsWith('.mp4')).sort())
+    f.append('video', new Blob([fs.readFileSync(path.join(vdir, nome))], { type: 'video/mp4' }), nome);
   const r = await fetchFn(process.env.NOTIFY_URL.replace(/\/notify$/, '/editoriale'), { method: 'POST', headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: f }).catch(() => null);
   return Boolean(r?.ok);
+}
+
+// le foto di Denis per il tema: 00 · Preparazione/Editoriale foto/<cartella col nome del tema>
+export const DIR_FOTO = 'Editoriale foto';
+const norma = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// la cartella giusta: stesso nome del tema, o tutte le sue parole dentro il tema («Resident Evil» per «storia di Resident Evil»)
+export function cartellaFoto(tema, cartelle) {
+  const t = norma(tema), parole = new Set(t.split(' '));
+  const ok = cartelle.filter((c) => { const n = norma(c); return n && (n === t || n.split(' ').every((w) => parole.has(w))); });
+  return ok.sort((a, b) => norma(b).length - norma(a).length)[0] || null;
+}
+const FOTO_OK = /\.(jpe?g|png|webp)$/i;
+function fotoDiDenis(tema, tmp) {
+  const base = remote(DIR_PREPARAZIONE, DIR_FOTO);
+  let cartelle = [];
+  try { cartelle = JSON.parse(rclone('lsjson', base, '--dirs-only')).map((d) => d.Name); } catch { return []; }
+  const c = cartellaFoto(tema, cartelle);
+  if (!c) return [];
+  const nomi = JSON.parse(rclone('lsjson', `${base}/${c}`, '--files-only')).map((f) => f.Name).sort((a, b) => a.localeCompare(b, 'it', { numeric: true }));
+  const buone = nomi.filter((n) => FOTO_OK.test(n));
+  if (buone.length < nomi.length) log(`${nomi.length - buone.length} file nella cartella foto non sono jpg/png/webp: saltati`);
+  fs.mkdirSync(tmp, { recursive: true });
+  const fuori = [];
+  for (const [i, nome] of buone.entries()) {
+    const orig = path.join(tmp, `o${i}${path.extname(nome).toLowerCase()}`), piccola = path.join(tmp, `f${i}.jpg`);
+    try {
+      rclone('copyto', `${base}/${c}/${nome}`, orig);
+      // al massimo 1600 px di lato: basta per 1080×1350 e tiene leggera la pagina
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', orig, '-vf', "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease", '-q:v', '3', piccola]);
+      fuori.push({ nome, immagine: `data:image/jpeg;base64,${fs.readFileSync(piccola).toString('base64')}` });
+    } catch { log(`una foto della cartella non si apre: saltata`); }
+  }
+  return fuori;
 }
 
 async function main() {
@@ -322,18 +372,23 @@ async function main() {
   const fonti = await fontiWikipedia(scelto.tema);
   log(`fonti: ${fonti.testo.length} caratteri, ${fonti.foto.length} foto libere`);
   const scaletta = await chiediScaletta(scelto.tema, scelto.note, { fonti: fonti.testo });
-  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto });
+  const mie = fotoDiDenis(scelto.tema, path.join(ROOT, 'work', 'editoriale-foto'));
+  log(`foto di Denis: ${mie.length}`);
+  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie });
   const cartella = `${PROVA ? 'Prova editoriale - ' + oggi + ' - ' : prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
   fs.rmSync(dir, { recursive: true, force: true });
   const pagine = await renderizza(scaletta, dir);
+  // copertina e pagine dato anche in movimento (three.js); se qualcosa non va restano immagini
+  let video = [];
+  try { video = await animaPagine(scaletta, dir, { log }); } catch (e) { log(`animazioni saltate: ${String(e.message).split('\n')[0].slice(0, 160)}`); }
   const caption = captionFinale(scaletta);
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, ...r }) => r), null, 2));
-  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, slide: pagine.length, anteprima_inviata: false };
+  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, slide: pagine.length, video, anteprima_inviata: false };
   fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
-  log(`${pagine.length} pagine, ${trovate} foto`);
+  log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video`);
 
   rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
   if (PROVA) { // la prova non tocca il piano e non manda tasti: «Pubblica ora» pubblicherebbe il carosello vero di oggi
