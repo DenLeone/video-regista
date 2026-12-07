@@ -397,7 +397,9 @@ async function main() {
   fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
   log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video`);
 
-  rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
+  // la prova riusa la cartella se il tema è lo stesso: sync toglie i file dei giri prima (nel cestino, 7/12)
+  if (PROVA) rclone('sync', dir, remote(DIR_PUBBLICARE, cartella), '--drive-use-trash');
+  else rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
   if (PROVA) { // la prova non tocca il piano e non manda tasti: «Pubblica ora» pubblicherebbe il carosello vero di oggi
     log('prova: niente anteprima');
     await avvisa(`📰 Prova pronta in <b>${DIR_PUBBLICARE}</b> (cartella «Prova editoriale»): non si pubblica.`);
