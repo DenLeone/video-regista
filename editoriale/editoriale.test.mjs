@@ -97,6 +97,17 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   assert.ok(captionFinale({ ...s, caption: 'x'.repeat(3000) }).length <= 2200);
 });
 
+test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivano sempre', async () => {
+  const s = normalizzaScaletta(buona(), 'Walkman');
+  const foto = (t) => ({ url: `u:${t}`, titolo: t, descrizione: '', credito: 'CC BY' });
+  const cerca = async (q) => Array.from({ length: 14 }, (_, i) => foto(`${q}-${i}.jpg`));
+  let voci;
+  const righe = [];
+  await aggiungiImmagini(s, { cerca, scegli: async (v) => { voci = v; return v.map(() => null); }, pool: ['a', 'b', 'c'].map(foto), log: (r) => righe.push(r), scarica: async (u) => u });
+  for (const v of voci) assert.ok(['a', 'b', 'c'].every((t) => v.candidati.some((c) => c.titolo === t)));
+  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 3 voce, scelta no, scaricata no$/);
+});
+
 test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza credito; cartella dal tema', async () => {
   const s = normalizzaScaletta(buona(), 'Walkman');
   let voci = [];

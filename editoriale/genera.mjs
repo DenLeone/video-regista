@@ -249,7 +249,7 @@ async function scegliConGemini(voci, opz) {
 // per ogni copertina/ritaglio: candidati dalla sua ricerca (intera, poi più corta) + le foto della voce di Wikipedia;
 // sceglie il modello, senza scelta resta la grafica senza foto
 // mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, nell'ordine delle pagine con foto, senza credito
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], opz = {} } = {}) {
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], opz = {}, log = () => {} } = {}) {
   const voci = [];
   let mia = 0;
   scaletta.slide.forEach((s, i) => {
@@ -264,8 +264,11 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica
     for (const q of query) {
       for (const c of (await cerca(q).catch(() => null)) || []) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
     }
+    // metà posti alla ricerca, il resto alle foto della voce Wikipedia (prima le ricerche riempivano tutto)
+    v.candidati = v.candidati.slice(0, 7);
+    v.ricerca = v.candidati.length;
     for (const c of pool) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
-    v.candidati = v.candidati.slice(0, 14);
+    v.candidati = v.candidati.slice(0, 16);
   }
   const conCandidati = voci.filter((v) => v.candidati.length);
   if (!conCandidati.length) return mia;
@@ -274,8 +277,8 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, scarica
   let trovate = mia;
   for (const [k, v] of conCandidati.entries()) {
     const c = scelte[k] == null ? null : v.candidati[scelte[k]];
-    if (!c || usate.has(c.url)) continue;
-    const img = await scarica(c.url).catch(() => null);
+    const img = c && !usate.has(c.url) ? await scarica(c.url).catch(() => null) : null;
+    log(`foto pagina ${v.n}: ${v.ricerca} ricerca + ${v.candidati.length - v.ricerca} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
     if (!img) continue;
     usate.add(c.url);
     Object.assign(v.slide, { immagine: img, credito: c.credito, fotoFile: c.titolo });
@@ -375,7 +378,7 @@ async function main() {
   const scaletta = await chiediScaletta(scelto.tema, scelto.note, { fonti: fonti.testo });
   const mie = fotoDiDenis(scelto.tema, path.join(ROOT, 'work', 'editoriale-foto'));
   log(`foto di Denis: ${mie.length}`);
-  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie });
+  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, log });
   const cartella = `${PROVA ? 'Prova editoriale - ' + oggi + ' - ' : prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
   fs.rmSync(dir, { recursive: true, force: true });
