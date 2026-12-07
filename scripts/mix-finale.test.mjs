@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as volumi from '../src/volumi.ts';
-import { ALZATA, INGRESSO, USCITA, argomentiMix, curvaMusica, LUFS, mixFinale, RAMPA, SIDECHAIN, SOTTO_VOCE, TOLLERANZA_LU, TRUE_PEAK, VUOTO } from './mix-finale.mjs';
+import { ALZATA, INGRESSO, USCITA, argomentiMix, curvaMusica, fineMusica, LIVELLO_MUSICA, LUFS, TAGLIO, mixFinale, RAMPA, SIDECHAIN, SOTTO_VOCE, TOLLERANZA_LU, TRUE_PEAK, VUOTO } from './mix-finale.mjs';
 
 const conFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mix-finale-'));
@@ -52,7 +52,12 @@ test('gli stessi numeri di src/volumi.ts (qui node gira senza .ts)', () => {
   assert.equal(VUOTO, volumi.VUOTO);
   assert.deepEqual([INGRESSO, USCITA], [volumi.INGRESSO, volumi.USCITA]);
   assert.equal(SOTTO_VOCE, volumi.SOTTO_VOCE);
-  assert.deepEqual([SIDECHAIN.attacco, SIDECHAIN.rilascio, TRUE_PEAK], [30, 350, -1]);
+  assert.equal(LIVELLO_MUSICA, volumi.LIVELLO_MUSICA);
+  assert.deepEqual(TAGLIO, volumi.TAGLIO);
+  for (const [fine, v] of [[10, undefined], [10, 6], [10, 9.5], [10, 11]]) assert.equal(fineMusica(fine, v), volumi.fineMusica(fine, v));
+  // 7/12: sidechain più reattivo (attacco veloce, rilascio naturale)
+  assert.ok(SIDECHAIN.attacco <= 10 && SIDECHAIN.rilascio >= 150 && SIDECHAIN.rilascio <= 300);
+  assert.equal(TRUE_PEAK, -1);
 });
 
 test('curva della musica in ffmpeg = volumeMusica di src/volumi.ts con sidechain (livello, alzata, vuoto)', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
