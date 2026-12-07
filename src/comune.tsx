@@ -70,6 +70,19 @@ export const tempiScritta = (k: { at: number; dur: number; gancio?: boolean }, m
 // micro dissolvenza (2 fotogrammi) a inizio e fine: niente "click" sui tagli
 export const sfuma = (len: number, base = 1) => (fr: number) => base * Math.max(0, Math.min(1, (fr + 1) / 2, (len - fr) / 2));
 
+// ✂️ J/L-cut (7/12): l'audio della clip spostato rispetto all'immagine. Fotogrammi rispetto all'inizio dell'immagine:
+// da = dove parte l'audio, a = dove finisce. Dove c'è un J/L l'audio va oltre di metà crossfade (CROSSFADE = 4 fotogrammi,
+// scripts/jl-cut.mjs) e sale o scende in 4 fotogrammi, sovrapposto a quello della clip vicina; dove non c'è, la dissolvenza di 2 come sfuma
+export const CROSSFADE = 4;
+export function audioJL(jl: { inizio: number; fine: number }, len: number) {
+  const m = CROSSFADE / 2;
+  const da = jl.inizio ? f(jl.inizio) - m : 0;
+  const a = jl.fine ? len + f(jl.fine) + m : len;
+  const durata = a - da;
+  const su = jl.inizio ? CROSSFADE : 2, giu = jl.fine ? CROSSFADE : 2;
+  return { da, durata, volume: (fr: number) => Math.max(0, Math.min(1, (fr + 1) / su, (durata - fr) / giu)) };
+}
+
 // Una clip a tutto schermo. Le clip orizzontali vanno "contenute" sopra
 // una copia sfocata di sé stesse, così non si perde metà inquadratura.
 // `filtro`: correzione colore CSS dello stile (es. look caldo del Cinematico).
@@ -208,10 +221,18 @@ export const Clips: React.FC<{ piano: Piano; fondo?: string; filtro?: string; mu
             <Sequence from={from} durationInFrames={len}>
               {!c.broll ? (
                 <AbsoluteFill style={{ transform: `translateY(${i === 0 && fr < split ? SPLIT_Y : 0}px) scale(${(from < f(3) ? zoomHook : microPush(fr, from, len, push)) * zoomConcetto(fr, concetti, from, from + len)})`, transformOrigin: '50% 40%' }}>
-                  <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />
+                  <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto || Boolean(c.jl)} />
                 </AbsoluteFill>
               ) : <ClipView clip={c} len={len} fondo={fondo} filtro={filtro} muto={muto} />}
             </Sequence>
+            {c.jl && !c.broll && !muto ? (() => {
+              const a = audioJL(c.jl, len);
+              return (
+                <Sequence from={from + a.da} durationInFrames={a.durata} layout="none">
+                  <Audio src={staticFile(`media/${c.file}`)} startFrom={f(c.start) + a.da} volume={(x) => a.volume(x) * (c.volume ?? 1)} />
+                </Sequence>
+              );
+            })() : null}
           </React.Fragment>
         );
       })}

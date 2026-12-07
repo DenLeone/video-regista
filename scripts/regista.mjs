@@ -41,6 +41,7 @@ import { bloccoRemoteR2, comandiCancellaR2, comandiCopiaDrive, comandiScaricoR2,
 import { scegliCartella } from './scegli-cartella.mjs';
 import { progettoDaVinci } from './davinci.mjs';
 import { filtroRampa, grigliaBattute, motoRipresa, pianoBeat, scegliTratto, tagliABattuta } from './beat.mjs';
+import { maniglie, pianoJL } from './jl-cut.mjs';
 import { aggiornaCatalogo, analizzaBrano, argomentiMusica, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momentiParlati, richiestaMusica, scegliBrano, scegliMusica } from './musica.mjs';
 import { AUDIO_EXT, IMAGE_EXT, NOMI_DISPOSITIVO, VIDEO_EXT, dispositivo, prioritaAudio, tagsPiatti } from './sorgenti.mjs';
 import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
@@ -893,6 +894,10 @@ const ANTICIPO_BEAT = 0.4;
 async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
   const perFile = new Map(analisi.sorgenti.filter((s) => s.tipo === 'video').map((s) => [s.file, s]));
   const lavori = [];
+  // ✂️ J/L-cut (7/12, scripts/jl-cut.mjs): sui tagli tra clip parlate l'audio anticipa o prosegue nei silenzi; si calcola
+  // qui, sui tempi della sorgente, uguale per ogni macchina del render a pezzi
+  const fps = piano.fps || 30;
+  const jl = pianoJL(piano.clips, (c) => perFile.get(c.file), fps);
   piano.clips.forEach((c, i) => {
     const s = perFile.get(c.file);
     if (!s) throw new Error(`sorgente sconosciuta ${c.file}`);
@@ -908,14 +913,17 @@ async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
     // con la musica il pezzo si taglia 0,4 s più lungo: lo stacco poi si mette sulla battuta (beat.mjs tagliABattuta)
     const davanti = conMusica ? ANTICIPO_BEAT : ANTICIPO_BROLL;
     const anticipo = c.broll && prima && !prima.broll && lento === 1 && c.start >= davanti + 0.05 ? davanti : 0;
-    const start = c.start - anticipo;
+    // J/L: audio in più davanti (J) e dietro (L) nel pezzo; mai insieme all'anticipo (quello è dei B-roll)
+    const { testa: testaJL, coda } = maniglie(jl[i], fps);
+    const testa = anticipo || testaJL;
+    const start = c.start - testa;
     // render a pezzi: le clip degli altri tratti prendono solo i dati del taglio, senza tagliare
     const mia = !solo || solo.has(i);
     // la curva del look si misura adesso, in ordine: due pezzi della stessa ripresa non si pestano i piedi
-    const args = !mia ? null : comandiTaglio(s, start, dur / lento + anticipo, path.join(MEDIA, seg), !c.audio && !c.muto && s.haAudio, false, zoom, lento, piano.fps || 30, c.rampa || null);
+    const args = !mia ? null : comandiTaglio(s, start, dur / lento + testa + coda, path.join(MEDIA, seg), !c.audio && !c.muto && s.haAudio, false, zoom, lento, piano.fps || 30, c.rampa || null);
     lavori.push(async () => {
       if (args) await eseguiUno('ffmpeg', args);
-      Object.assign(c, { file: seg, start: anticipo, end: +(anticipo + dur).toFixed(3), sorgente: s.id, daSorgente: start + anticipo, ...(s.driveId ? { driveId: s.driveId } : {}), ...(anticipo ? { anticipo } : {}) });
+      Object.assign(c, { file: seg, start: testa, end: +(testa + dur).toFixed(3), sorgente: s.id, daSorgente: start + testa, ...(s.driveId ? { driveId: s.driveId } : {}), ...(anticipo ? { anticipo } : {}), ...(jl[i] ? { jl: jl[i] } : {}) });
       if (zoom > 1) c.punch = false;
       delete c.lento; // il pezzo è già al rallentatore
     });
@@ -935,7 +943,8 @@ async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
       });
     }
   });
-  log(`taglio di ${solo ? `${solo.size} clip su ${piano.clips.length}` : `${lavori.length} pezzi`}, ${Math.min(TAGLI_INSIEME, lavori.length)} alla volta`);
+  const nJL = jl.filter((x) => x?.inizio).length;
+  log(`taglio di ${solo ? `${solo.size} clip su ${piano.clips.length}` : `${lavori.length} pezzi`}, ${Math.min(TAGLI_INSIEME, lavori.length)} alla volta${nJL ? `, ${nJL} J/L-cut` : ''}`);
   await pool(lavori, TAGLI_INSIEME);
 }
 

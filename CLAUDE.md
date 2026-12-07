@@ -64,4 +64,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   Variabile: **`ELEVENLABS_API_KEY`** (GitHub Secret, la mette Denis). Ultron gira prima del mix finale e scrive gli SFX in una
   traccia a parte: `scripts/mix-finale.mjs` li abbassa sotto la voce con la musica (sidechain, 6–8 dB a −14 LUFS di voce), poi
   `loudnorm` lineare a −14 LUFS (misura con ebur128, solo se fuori di oltre 1 LU) e il limiter a −1 dBTP.
+- **Ottica 3D (7/12)**: ACES a esposizione 1,25 (misurata: 0% di pixel bruciati, anche su schede bianche). Ingresso unico
+  `M3.pushIn` (arriva da 500 px più lontano con la curva dei titoli, riflesso di luce a metà, poi 100→103%); niente rotazioni 3D
+  gratuite (Style Guide 4.4, regola nella `GUIDA` di bdm.mjs). Micro-bloom nelle fasce (forza 0,2, soglia 0,85): si accende solo sul
+  riflesso; l'alfa si salva prima del bloom e si rimette dopo, se no lo sfondo trasparente diventa un velo nero sulla faccia.
+- **Otturatore a 180° (7/12)**: ogni scena BDM si fotografa a 4 sotto-fotogrammi per fotogramma (metà del tempo del fotogramma) e
+  ffmpeg li media (`filtroMotionBlur`, con premoltiplicazione: niente aloni scuri). Render 3D ~4 volte più lento; `BDM_MBLUR=1` lo spegne.
+- **J-cut e L-cut (7/12)**: `scripts/jl-cut.mjs`. Sui tagli tra due clip parlate l'immagine resta secca (Style Guide 2.6) e si sposta
+  solo l'audio, 0,3–0,5 s, solo dentro silenzi veri (parole della sorgente): prima J (entra prima l'audio dopo), se no L, se no niente.
+  Micro-crossfade di 4 fotogrammi (`audioJL` in src/comune.tsx). Mai su B-roll, clip mute, al rallentatore o con audio a parte.
 - Skill: `.claude/skills/blackden-motion` (regia ed esempi), `remotion-regole`, `anti-slop-writing` (testi).

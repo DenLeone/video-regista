@@ -13,6 +13,8 @@ export type Clip = {
   broll?: boolean;  // B-roll (non la persona che parla): lo stile Focus ci mette il telefono
   luce?: boolean;   // transizione di luce calda (light leak) sul taglio prima di questa clip (2/12)
   anticipo?: number; // s di B-roll in più davanti al pezzo: si vede sopra la fine della clip prima (stacco che anticipa, 1/12)
+  // J/L-cut (7/12, scripts/jl-cut.mjs): l'audio parte prima (inizio < 0, J) o dopo (> 0, L) dell'immagine, e finisce prima o dopo (fine)
+  jl?: { inizio: number; fine: number };
   volume?: number;  // volume dell'audio della clip stessa (default 1)
   bn?: boolean;     // in bianco e nero (stili su misura con "Bianco e nero: momenti")
   // scheda arrotondata sopra l'inquadratura (registrazione dello schermo, screenshot, foto, B-roll

@@ -15,11 +15,38 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const M = window.M;
 const M3 = (window.M3 = { THREE });
 const caricamenti = [];
 const anim = [];
+const VERTICI = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+class SalvaAlfa extends Pass { // copia l'immagine (con l'alfa) prima del bloom, senza cambiare quella che passa avanti
+  constructor(w, h) {
+    super();
+    this.needsSwap = false;
+    this.t = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType });
+    this.q = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null } }, vertexShader: VERTICI,
+      fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }' }));
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    this.q.material.uniforms.tDiffuse.value = readBuffer.texture;
+    renderer.setRenderTarget(this.t);
+    this.q.render(renderer);
+  }
+}
+// alfa = quella di prima, o quanto è chiaro il bagliore dove prima non c'era niente (colori premoltiplicati)
+const rimettiAlfa = (tex) => {
+  const p = new ShaderPass({ uniforms: { tDiffuse: { value: null }, tPrima: { value: null } }, vertexShader: VERTICI,
+    fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tPrima; varying vec2 vUv;
+      void main() { vec4 c = texture2D(tDiffuse, vUv); float a = texture2D(tPrima, vUv).a;
+        gl_FragColor = vec4(c.rgb, max(a, clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0))); }` });
+  p.uniforms.tPrima.value = tex;
+  return p;
+};
+
 let R = null; // { renderer, scene, camera, composer, bokeh, D }
 const rad = (g) => (g || 0) * Math.PI / 180;
 const ease = (n) => (M.EASE[n || 'inOut'] || M.EASE.inOut);
@@ -82,7 +109,12 @@ M3.init = (o = {}) => {
   }
   if (o.bagliore !== false) {
     const g = o.bagliore || {};
+    // Sfondo trasparente (fasce sopra il girato): il bloom di three.js sporca l'alfa (sfondo nero al 60%, un velo sulla
+    // faccia). Si salva l'alfa della scena prima del bloom e si rimette dopo; il bagliore resta solo dove c'è luce.
+    const prima = o.bg === null ? new SalvaAlfa(W * renderer.getPixelRatio(), H * renderer.getPixelRatio()) : null;
+    if (prima) composer.addPass(prima);
     composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), g.forza ?? 0.35, g.raggio ?? 0.5, g.soglia ?? 0.82));
+    if (prima) composer.addPass(rimettiAlfa(prima.t.texture));
   }
   composer.addPass(new OutputPass());
   R = { renderer, scene, camera, composer, bokeh, D, fov };
@@ -212,6 +244,29 @@ M3.anim = (obj, keys) => {
 M3.riflesso = (card, t, dur = 0.7) => {
   anim.push((T) => { card.userData.shine.material.uniforms.p.value = -0.4 + 1.8 * Math.min(1, Math.max(0, (T - t) / dur)) - (T < t ? 1 : 0); });
   if (M.sfx) M.sfx(t, 'shimmer', { gain: 0.5 });
+};
+
+// M3.pushIn(obj, t, { dur, da, riflesso, vivo }) — l'ingresso della Style Guide (7/12, Denis: niente rotazioni 3D gratuite):
+// l'oggetto arriva da `da` px più lontano verso di noi (curva 0.16,1,0.3,1 come i titoli, ~0,45 s) e compare; a metà del
+// push-in la luce direzionale passa sul materiale (M3.riflesso, se l'oggetto ce l'ha); poi resta vivo, 100% → 103% lento.
+const EASE_ENTRATA = (u) => { // cubic-bezier(0.16, 1, 0.3, 1), risolta con Newton sulla x
+  let x = u;
+  for (let i = 0; i < 6; i++) { const bx = 3 * (1 - x) ** 2 * x * 0.16 + 3 * (1 - x) * x * x * 0.3 + x ** 3 - u; const d = 3 * (1 - x) ** 2 * 0.16 + 6 * (1 - x) * x * (0.3 - 0.16) + 3 * x * x * (1 - 0.3); if (Math.abs(d) < 1e-6) break; x -= bx / d; }
+  x = Math.min(1, Math.max(0, x));
+  return 3 * (1 - x) ** 2 * x * 1 + 3 * (1 - x) * x * x * 1 + x ** 3;
+};
+M3.pushIn = (obj, t, o = {}) => {
+  const { dur = 0.45, da = 500, riflesso = 0.8, vivo = true } = o;
+  const z = obj.position.z, s0 = obj.scale.x;
+  anim.push((T) => {
+    const u = EASE_ENTRATA(Math.min(1, Math.max(0, (T - t) / dur)));
+    obj.position.z = z - da * (1 - u);
+    obj.visible = T >= t;
+    const dopo = Math.max(0, T - t - dur);
+    obj.scale.setScalar(s0 * (vivo ? 1 + Math.min(0.03, dopo * 0.012) : 1));
+  });
+  if (riflesso && obj.userData?.shine) M3.riflesso(obj, t + dur * 0.5, riflesso);
+  return obj;
 };
 
 // Interfaccia finta per lo schermo del telefono (quando non c'è uno screenshot): come quella di P.phone
