@@ -294,15 +294,18 @@ async function scegliConGemini(voci, opz) {
 
 // per ogni pagina tranne la chiusura (7/12: anche dato e verdetto, foto scurita dietro il testo): candidati dalla sua ricerca
 // su Commons (intera, poi più corta) + Pexels + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
-// mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, nell'ordine delle pagine con foto, senza credito
+// mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, senza credito
 export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaPexels, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], opz = {}, log = () => {} } = {}) {
   const voci = [];
   let mia = 0;
-  scaletta.slide.forEach((s, i) => {
-    if (!['copertina', 'panorama', 'ritaglio', 'dato', 'verdetto'].includes(s.layout)) return;
-    if (mia < mie.length) { Object.assign(s, { immagine: mie[mia].immagine, fotoFile: mie[mia].nome }); delete s.credito; mia++; return; }
+  // le foto di Denis prima dove la foto è il soggetto (copertina, panorama, ritaglio), poi come sfondo di dato/verdetto
+  const pagine = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => ['copertina', 'panorama', 'ritaglio', 'dato', 'verdetto'].includes(s.layout));
+  const sfondo = ({ s }) => ['dato', 'verdetto'].includes(s.layout);
+  for (const { s, i } of [...pagine.filter((p) => !sfondo(p)), ...pagine.filter(sfondo)]) {
+    if (mia < mie.length) { Object.assign(s, { immagine: mie[mia].immagine, fotoFile: mie[mia].nome }); delete s.credito; mia++; continue; }
     voci.push({ n: i + 1, slide: s, candidati: [] });
-  });
+  }
+  voci.sort((a, b) => a.n - b.n);
   for (const v of voci) {
     const visti = new Set();
     const p = String(v.slide.cerca || '').split(/\s+/).filter(Boolean);
@@ -341,8 +344,12 @@ export function captionFinale(scaletta) {
   const di = (pexels) => [...new Set(scaletta.slide.filter((s) => s.credito && (s.fotoFonte === 'Pexels') === pexels).map((s) => s.credito))];
   const commons = di(false), pexels = di(true); // i crediti Pexels finiscono già con «· Pexels»
   const tutti = [...(commons.length ? [`${commons.join('; ')} (Wikimedia Commons)`] : []), ...pexels];
-  const coda = tutti.length ? `\n\nFoto: ${tutti.join('; ')}` : '';
-  return (scaletta.caption.slice(0, LIMITI.caratteriCaption - coda.length) + coda).slice(0, LIMITI.caratteriCaption);
+  let coda = tutti.length ? `\n\nFoto: ${tutti.join('; ')}` : '';
+  // la caption (domanda e hashtag in fondo) resta intera: se non c'è posto si accorcia la riga dei
+  // crediti, che sono comunque scritti in basso su ogni pagina
+  const posto = LIMITI.caratteriCaption - scaletta.caption.length;
+  if (coda.length > posto) coda = posto > 12 ? `${coda.slice(0, posto - 1)}…` : '';
+  return (scaletta.caption + coda).slice(0, LIMITI.caratteriCaption);
 }
 
 // ── 4–5. Drive e Telegram ────────────────────────────────────────────────────────────────────────────

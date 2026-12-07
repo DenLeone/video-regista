@@ -95,6 +95,8 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   assert.match(PROMPT_FOTO(voci), /SLIDE 1 \(copertina\)[\s\S]*F2 \[Commons\]: Akio Morita\.jpg/);
   assert.match(captionFinale(s), /Foto: Autore TPS-L2\.jpg · CC BY \(Wikimedia Commons\)$/);
   assert.ok(captionFinale({ ...s, caption: 'x'.repeat(3000) }).length <= 2200);
+  const lunghi = { caption: `${'x'.repeat(1900)} #walkman`, slide: Array.from({ length: 8 }, (_, i) => ({ credito: `Autore Con Un Nome Lungo ${i} · CC BY-SA 4.0` })) };
+  assert.match(captionFinale(lunghi), /#walkman\n\nFoto: .*…$/s, 'gli hashtag restano, si accorciano i crediti');
 });
 
 test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivano sempre', async () => {
@@ -142,6 +144,10 @@ test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza 
   assert.equal(s.slide[0].immagine, 'data:a');
   assert.equal(s.slide[0].credito, undefined);
   assert.deepEqual(voci.map((v) => v.n), [3, 5]);
+  const t = normalizzaScaletta(buona(), 'Walkman');
+  const tre = ['01', '02', '03', '04'].map((x) => ({ nome: `${x}.jpg`, immagine: `data:${x}` }));
+  await aggiungiImmagini(t, { cerca, scegli, mie: tre, scarica: async (u) => `data:${u}` });
+  assert.deepEqual(t.slide.map((x) => x.fotoFile || null).slice(0, 6), ['01.jpg', '04.jpg', '02.jpg', null, '03.jpg', null], 'prima copertina e ritagli, poi dato/verdetto');
   assert.equal(cartellaFoto('storia di Resident Evil', ['Zelda', 'Resident Evil', 'Evil']), 'Resident Evil');
   assert.equal(cartellaFoto('Storia del Walkman', ['walkman']), 'walkman');
   assert.equal(cartellaFoto('storia di Zelda', ['Resident Evil']), null);
