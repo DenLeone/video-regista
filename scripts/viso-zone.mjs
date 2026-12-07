@@ -38,7 +38,7 @@ export function visoNelTempo(punti, at, dur, w, h) {
 // dove mettere la fascia di un'animazione (f.w × f.h): solo sopra la testa, dal bordo alto della zona sicura
 // (Style Guide 4.3, Denis 4/12: «solo nella fascia alta, sopra la testa; mai sul viso, di lato o sul busto»).
 // null = sopra la testa non ci sta almeno al 45%: la grafica si scarta. Senza viso trovato si suppone la testa a 560–1000 px, centrata.
-const MARGINE = 30;
+const MARGINE = 60; // Style Guide 4.3: almeno 60 px d'aria sopra la testa
 export function postoFascia({ viso, w, h, f }) {
   const k = h / ZONA.h, s = ZONA.sicura;
   const V = viso || { alto: 560 * k, basso: 1000 * k, sx: 390 * (w / ZONA.w), dx: 690 * (w / ZONA.w) };

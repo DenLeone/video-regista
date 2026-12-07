@@ -40,6 +40,7 @@ test('Ultron: solo sopra la testa (Style Guide 4.3), in zona e mai sulla faccia;
   const meta = { alto: 750, basso: 1150, sx: 380, dx: 700 };
   const b = postoFascia({ viso: meta, w: 1080, h: 1920, f });
   assert.equal(b.posto, 'sopra'); assert.ok(b.scala >= 0.6 && b.y + b.sh <= 720 && inZona(b));
+  assert.ok(b.y + b.sh <= meta.alto - 60, 'almeno 60 px d\'aria sopra la testa (Style Guide 4.3)');
   // testa in alto: sopra non c'è spazio → scartata, mai sul petto (Denis 4/12)
   assert.equal(postoFascia({ viso: { alto: 300, basso: 640, sx: 380, dx: 700 }, w: 1080, h: 1920, f }), null);
   // testa in alto e spostata a sinistra: scartata, mai accanto alla testa

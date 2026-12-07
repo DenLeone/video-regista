@@ -156,7 +156,7 @@ I colori arrivano da `brand.js` come variabili CSS: `--bg`, `--fg`, `--accent`, 
 **Regola di Denis (6/12, dopo due prove A/B): ogni motion graphic si fa in 3D con three.js** (`scena-3d.html`). I testi restano in HTML
 nitido sopra. Il 2D solo per i sottotitoli dalla voce. Nel Regista una scena senza oggetti `M3` viene rifiutata dalle prove.
 
-Da usare quando serve profondità vera: schermate o loghi che volano nello spazio, una scheda che si gira e riempie lo
+Da usare quando serve profondità vera: schermate o loghi che volano nello spazio, una scheda che entra con un leggero push-in e un riflesso di luce che scorre sul materiale, e riempie lo
 schermo, un prodotto presentato come in uno spot. Il 3D è disegnato con three.js (in locale, in `vendor/`) sotto i testi
 HTML, che restano nitidi e usano tutti i preset di sopra. Si apre con `scena-3d.html` (modello completo da copiare).
 
