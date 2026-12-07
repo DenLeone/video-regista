@@ -323,12 +323,13 @@ export async function avvisa(testo, fetchFn = globalThis.fetch) {
 
 // anteprima al bot (rotta /editoriale): le pagine JPG come album (le pagine animate anche come
 // video/NN.mp4, campo «video»: il bot li mette al posto della foto), poi i tasti Pubblica ora / Salta
-export async function inviaAnteprima({ dir, data, cartella, caption, fetchFn = globalThis.fetch }) {
+export async function inviaAnteprima({ dir, data, cartella, caption, prova = false, fetchFn = globalThis.fetch }) {
   if (!process.env.NOTIFY_URL) return false;
   const f = new FormData();
   f.set('data', data);
   f.set('cartella', cartella);
   f.set('caption', caption);
+  if (prova) f.set('prova', 'true'); // il bot la manda senza tasti
   for (const nome of fs.readdirSync(path.join(dir, 'jpg')).filter((x) => x.endsWith('.jpg')).sort())
     f.append('foto', new Blob([fs.readFileSync(path.join(dir, 'jpg', nome))], { type: 'image/jpeg' }), nome);
   const vdir = path.join(dir, 'video');
@@ -413,9 +414,10 @@ async function main() {
   // la prova riusa la cartella se il tema è lo stesso: sync toglie i file dei giri prima (nel cestino, 7/12)
   if (PROVA) rclone('sync', dir, remote(DIR_PUBBLICARE, cartella), '--drive-use-trash');
   else rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
-  if (PROVA) { // la prova non tocca il piano e non manda tasti: «Pubblica ora» pubblicherebbe il carosello vero di oggi
-    log('prova: niente anteprima');
-    await avvisa(`📰 Prova pronta in <b>${DIR_PUBBLICARE}</b> (cartella «Prova editoriale»): non si pubblica.`);
+  if (PROVA) { // la prova non tocca il piano e arriva su Telegram senza tasti: «Pubblica ora» pubblicherebbe il carosello vero di oggi
+    const ok = await inviaAnteprima({ dir, data: oggi, cartella, caption, prova: true });
+    log(ok ? 'prova: anteprima inviata (senza tasti)' : 'prova: anteprima non inviata');
+    if (!ok) await avvisa(`📰 Prova pronta in <b>${DIR_PUBBLICARE}</b> (cartella «Prova editoriale»): non si pubblica.`);
     return;
   }
   if (scelto.daPiano) {
