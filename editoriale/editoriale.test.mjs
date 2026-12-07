@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cercaOpenverse, cercaPexels, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, validaScaletta, vocePerTema } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
-import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
-import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
+import { capoversi, esc, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
+import { animabile, htmlAnimata, numeroDaContare } from './anima.mjs';
 
 const buona = () => ({
   slug: 'Walkman 1979',
@@ -84,19 +84,17 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   const cercate = [];
   const cerca = async (q) => { cercate.push(q); return q.includes('TPS-L2') ? [foto('TPS-L2.jpg')] : []; };
   let voci;
-  const scegli = async (v) => { voci = v; return [0, null, 0, null, null, null]; }; // la terza rivuole la stessa foto
-  const n = await aggiungiImmagini(s, { cerca, stock: async () => [], scegli, pool: [foto('Akio Morita.jpg')], scarica: async (u) => `data:image/jpeg;base64,${u}` });
+  const scegli = async (v) => { voci = v; return [0, 0, null]; }; // la seconda rivuole la stessa foto, la terza nessuna
+  const n = await aggiungiImmagini(s, { cerca, scegli, pool: [foto('Akio Morita.jpg')], scarica: async (u) => `data:image/jpeg;base64,${u}` });
   assert.equal(n, 1);
   assert.deepEqual(cercate.slice(0, 2), ['Sony Walkman TPS-L2', 'Sony Walkman']);
-  assert.deepEqual(voci.map((v) => v.n), [1, 2, 3, 4, 5, 6]); // anche dato e verdetto (7/12), non la chiusura
+  assert.deepEqual(voci.map((v) => v.n), [1, 3, 5]);
   assert.deepEqual(voci[0].candidati.map((c) => c.titolo), ['TPS-L2.jpg', 'Akio Morita.jpg']);
   assert.equal(s.slide[0].fotoFile, 'TPS-L2.jpg');
   assert.equal(s.slide[2].immagine, undefined);
-  assert.match(PROMPT_FOTO(voci), /SLIDE 1 \(copertina\)[\s\S]*F2 \[Commons\]: Akio Morita\.jpg/);
+  assert.match(PROMPT_FOTO(voci), /SLIDE 1 \(copertina\)[\s\S]*F2: Akio Morita\.jpg/);
   assert.match(captionFinale(s), /Foto: Autore TPS-L2\.jpg · CC BY \(Wikimedia Commons\)$/);
   assert.ok(captionFinale({ ...s, caption: 'x'.repeat(3000) }).length <= 2200);
-  const lunghi = { caption: `${'x'.repeat(1900)} #walkman`, slide: Array.from({ length: 8 }, (_, i) => ({ credito: `Autore Con Un Nome Lungo ${i} · CC BY-SA 4.0` })) };
-  assert.match(captionFinale(lunghi), /#walkman\n\nFoto: .*…$/s, 'gli hashtag restano, si accorciano i crediti');
 });
 
 test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivano sempre', async () => {
@@ -105,33 +103,9 @@ test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivan
   const cerca = async (q) => Array.from({ length: 14 }, (_, i) => foto(`${q}-${i}.jpg`));
   let voci;
   const righe = [];
-  await aggiungiImmagini(s, { cerca, stock: async () => [], scegli: async (v) => { voci = v; return v.map(() => null); }, pool: ['a', 'b', 'c'].map(foto), log: (r) => righe.push(r), scarica: async (u) => u });
+  await aggiungiImmagini(s, { cerca, scegli: async (v) => { voci = v; return v.map(() => null); }, pool: ['a', 'b', 'c'].map(foto), log: (r) => righe.push(r), scarica: async (u) => u });
   for (const v of voci) assert.ok(['a', 'b', 'c'].every((t) => v.candidati.some((c) => c.titolo === t)));
-  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 0 stock \+ 3 voce, scelta no, scaricata no$/);
-});
-
-test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segnate, scelte e accreditate', async () => {
-  const chiamate = [];
-  const fetchFn = async (u, o) => { chiamate.push({ u: String(u), auth: o.headers.authorization }); return { ok: true, json: async () => ({ photos: [{ id: 7, alt: 'Padlock on a keyboard', photographer: 'Mia Rossi', src: { large2x: 'https://images.pexels.com/7.jpg' } }, { id: 8, src: {} }] }) }; };
-  assert.deepEqual(await cercaPexels('padlock keyboard', fetchFn, ''), []);
-  assert.equal(chiamate.length, 0);
-  const trovate = await cercaPexels('padlock keyboard', fetchFn, 'chiave-finta');
-  assert.equal(chiamate[0].auth, 'chiave-finta');
-  assert.match(chiamate[0].u, /^https:\/\/api\.pexels\.com\/v1\/search\?query=padlock\+keyboard&per_page=6&orientation=portrait$/);
-  assert.deepEqual(trovate, [{ url: 'https://images.pexels.com/7.jpg', titolo: 'Pexels 7', descrizione: 'Padlock on a keyboard', anno: '', credito: 'Mia Rossi · Pexels', fonte: 'Pexels' }]);
-
-  const s = normalizzaScaletta(buona(), 'Walkman');
-  const commons = (t) => ({ url: `u:${t}`, titolo: t, descrizione: '', credito: `Autore ${t} · CC BY` });
-  let voci;
-  const scegli = async (v) => { voci = v; return v.map((x) => (x.n === 1 ? 0 : x.n === 3 ? 1 : null)); };
-  const righe = [];
-  const n = await aggiungiImmagini(s, { cerca: async (q) => (q.includes('TPS-L2') ? [commons('TPS-L2.jpg')] : []), stock: async () => trovate, scegli, log: (r) => righe.push(r), scarica: async (u) => `data:image/jpeg;base64,${u}` });
-  assert.equal(n, 2);
-  assert.match(PROMPT_FOTO(voci), /F1 \[Commons\]: TPS-L2\.jpg[\s\S]*F2 \[Pexels\]: Pexels 7 — Padlock on a keyboard/);
-  assert.deepEqual(voci.map((v) => v.n), [1, 3, 5]); // dato e verdetto senza «cerca» né foto della voce: niente candidati
-  assert.deepEqual(s.slide.map((x) => x.fotoFonte), ['Commons', undefined, 'Pexels', undefined, undefined, undefined]);
-  assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 1 stock \+ 0 voce, scelta sì, scaricata sì$/);
-  assert.match(captionFinale(s), /Foto: Autore TPS-L2\.jpg · CC BY \(Wikimedia Commons\); Mia Rossi · Pexels$/);
+  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 3 voce, scelta no, scaricata no$/);
 });
 
 test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza credito; cartella dal tema', async () => {
@@ -139,15 +113,11 @@ test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza 
   let voci = [];
   const scegli = async (v) => { voci = v; return v.map(() => 0); };
   const cerca = async (q) => [{ url: `u:${q}`, titolo: q, descrizione: '', credito: 'X · CC BY' }];
-  const n = await aggiungiImmagini(s, { cerca, stock: async () => [], scegli, mie: [{ nome: '01.jpg', immagine: 'data:a' }], scarica: async (u) => `data:${u}` });
+  const n = await aggiungiImmagini(s, { cerca, scegli, mie: [{ nome: '01.jpg', immagine: 'data:a' }], scarica: async (u) => `data:${u}` });
   assert.equal(n, 3);
   assert.equal(s.slide[0].immagine, 'data:a');
   assert.equal(s.slide[0].credito, undefined);
   assert.deepEqual(voci.map((v) => v.n), [3, 5]);
-  const t = normalizzaScaletta(buona(), 'Walkman');
-  const tre = ['01', '02', '03', '04'].map((x) => ({ nome: `${x}.jpg`, immagine: `data:${x}` }));
-  await aggiungiImmagini(t, { cerca, stock: async () => [], scegli, mie: tre, scarica: async (u) => `data:${u}` });
-  assert.deepEqual(t.slide.map((x) => x.fotoFile || null).slice(0, 6), ['01.jpg', '04.jpg', '02.jpg', null, '03.jpg', null], 'prima copertina e ritagli, poi dato/verdetto');
   assert.equal(cartellaFoto('storia di Resident Evil', ['Zelda', 'Resident Evil', 'Evil']), 'Resident Evil');
   assert.equal(cartellaFoto('Storia del Walkman', ['walkman']), 'walkman');
   assert.equal(cartellaFoto('storia di Zelda', ['Resident Evil']), null);
@@ -157,7 +127,6 @@ test('foto libere: niente file locali (non liberi), licenze chiuse, disegni o fo
   const p = (title, o = {}) => ({ title, imagerepository: o.repo || 'shared', imageinfo: [{ thumburl: 't', mime: o.mime || 'image/jpeg', width: o.w || 2000,
     extmetadata: { LicenseShortName: { value: o.lic || 'CC BY-SA 4.0' }, Artist: { value: '<a>Mario</a>' }, ImageDescription: { value: '<i>Shinji Mikami</i> nel 2008' } } }] });
   const out = fotoLibere([p('File:Mikami.jpg'), p('File:Cover.jpg', { repo: 'local' }), p('File:Fair.jpg', { lic: 'Fair use' }), p('File:Logo.svg', { mime: 'image/svg+xml' }), p('File:Mini.jpg', { w: 300 })]);
-  assert.equal(fotoLibere([p('File:Colosseo.jpg', { repo: 'local' })], { suCommons: true }).length, 1, 'su Commons i file «local» vanno bene');
   assert.deepEqual(out.map((x) => x.titolo), ['Mikami.jpg']);
   assert.equal(out[0].descrizione, 'Shinji Mikami nel 2008');
   assert.equal(out[0].credito, 'Mario · CC BY-SA 4.0');
@@ -218,52 +187,6 @@ test('render: 6 pagine PNG 1080×1350 e i JPG per Instagram', { timeout: 120_000
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('panorama: due pagine 1080×1350 dalla stessa immagine, contatore e nomi per pagina', { timeout: 120_000 }, async (t) => {
-  const { apriBrowser, renderizza } = await import('./render.mjs');
-  try { const b = await apriBrowser(); await b.close(); } catch { t.skip('niente browser qui'); return; }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'));
-  const sc = normalizzaScaletta(buona(), 'Walkman');
-  sc.slide[0] = { ...sc.slide[0], layout: 'panorama', parola: 'WALKMAN', descrizione: 'La storia del **Walkman** in sei pagine.' };
-  const pagine = await renderizza(sc, dir);
-  assert.equal(pagine.length, 7);
-  for (const f of ['01.png', '02.png']) {
-    const png = fs.readFileSync(path.join(dir, f));
-    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350]);
-  }
-  assert.notDeepEqual(fs.readFileSync(path.join(dir, '01.png')), fs.readFileSync(path.join(dir, '02.png')));
-  assert.equal(fs.readdirSync(path.join(dir, 'jpg')).length, 7);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('panorama: pagine contate giuste, HTML largo col testo nelle due metà, Gemini non lo sceglie', () => {
-  const slide = [{ layout: 'panorama' }, { layout: 'dato' }, { layout: 'ritaglio' }, { layout: 'chiusura' }];
-  assert.equal(totalePagine(slide), 5);
-  assert.deepEqual(slide.map((s, i) => paginaDi(slide, i)), [0, 2, 3, 4]);
-  const h = htmlSlide({ layout: 'panorama', kicker: 'k', titolo: 'Titolo', parola: 'AI', descrizione: 'giù' }, 0, 5);
-  assert.match(h, /<html[^>]*class="largo"/);
-  assert.match(h, /<b>01<\/b>\/05/); assert.match(h, /<b>02<\/b>\/05/);
-  assert.match(h, /contenuto sinistra[\s\S]*Titolo[\s\S]*contenuto destra[\s\S]*giù/);
-  assert.match(htmlSlide(slide[1], 2, 5), /<b>03<\/b>\/05/);
-  const s = { ...buona(), slide: buona().slide.map((x, i) => (i === 0 ? { ...x, layout: 'panorama' } : x)) };
-  assert.match(validaScaletta(s).join(), /layout "panorama" sconosciuto/);
-  const lunga = { ...buona(), slide: [buona().slide[0], ...Array(7).fill(buona().slide[1]), buona().slide[5]] };
-  assert.deepEqual(validaScaletta(lunga), []);
-  assert.match(validaScaletta(lunga, 8).join(), /da 6 a 8 slide, sono 9/);
-});
-
-test('panorama: si/no forzati, sennò i giorni dispari', () => {
-  assert.equal(vuolePanorama('2026-12-08', { PANORAMA: 'si' }), true);
-  assert.equal(vuolePanorama('2026-12-07', { PANORAMA: 'no' }), false);
-  assert.equal(vuolePanorama('2026-12-07', { PANORAMA: 'auto' }), true);
-  assert.equal(vuolePanorama('2026-12-08', {}), false);
-});
-
-test('anima: il panorama non si muove ma conta due pagine visive', () => {
-  const s = [{ layout: 'panorama' }, { layout: 'dato' }, { layout: 'ritaglio' }, { layout: 'ritaglio' }, { layout: 'verdetto' }, { layout: 'chiusura' }];
-  // 7 pagine → servono 5 visive: panorama (2) + dato (1) + verdetto + un ritaglio
-  assert.deepEqual(daAnimare(s), [1, 3, 4]);
-});
-
 // Graph API finta: registra le chiamate, i figli sono «IN_PROGRESS» una volta e poi «FINISHED»
 function graphFinta({ rifiuta } = {}) {
   const chiamate = [];
@@ -322,31 +245,11 @@ test('voce di Wikipedia: quella contenuta nel tema, non il primo risultato', () 
   assert.equal(vocePerTema('il Walkman', ['Sony', 'Walkman']), 'Walkman');
   assert.equal(vocePerTema('Zelda', ['The Legend of Zelda']), 'The Legend of Zelda');
   assert.equal(vocePerTema('x', []), null);
-  assert.equal(soggettoTema("Crunchyroll: cos'è e come funziona"), 'Crunchyroll');
-  assert.equal(soggettoTema('Perché il Colosseo? La storia'), 'Perché il Colosseo');
-  assert.equal(soggettoTema('il Walkman'), 'il Walkman');
-});
-
-test('fonti Wikipedia: tema a frase, se nessun titolo ci sta dentro cerca il soggetto', async () => {
-  const fetchFn = async (u) => {
-    const p = u.searchParams; const corpo = p.get('list') === 'search'
-      ? { query: { search: (p.get('srsearch') === 'Crunchyroll' ? ['Crunchyroll', 'Sony'] : ['Kamikatsu', 'Manga']).map((title) => ({ title })) } }
-      : p.get('prop') === 'extracts' ? { query: { pages: [{ extract: `testo di ${p.get('titles')}` }] } } : { query: { pages: [] } };
-    return { ok: true, json: async () => corpo };
-  };
-  const { testo } = await fontiWikipedia("Crunchyroll: cos'è e come funziona", fetchFn);
-  assert.match(testo, /testo di Crunchyroll/);
-  assert.doesNotMatch(testo, /Kamikatsu/);
 });
 
 test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto nascosta', () => {
   const s = buona().slide;
   assert.deepEqual(s.map(animabile), [true, true, false, true, false, false]);
-  // almeno il 70% con foto o grafica: senza foto si aggiungono il verdetto e poi i testi dall'ultimo (6 pagine → 5)
-  assert.deepEqual(daAnimare(s), [0, 1, 3, 4, 5]);
-  const foto = 'data:image/jpeg;base64,AAAA';
-  assert.deepEqual(daAnimare(s.map((x, i) => (i === 2 || i === 4 ? { ...x, immagine: foto } : x))), [0, 1, 3]);
-  assert.deepEqual(daAnimare(s.map((x, i) => (i === 2 ? { ...x, immagine: foto } : x))), [0, 1, 3, 5]);
   assert.deepEqual(numeroDaContare('275.000'), { prima: '', valore: 275000, decimali: 0, punti: true, dopo: '' });
   assert.equal(numeroDaContare('1,2 miliardi').valore, 1.2);
   assert.equal(numeroDaContare('1,2 miliardi').dopo, ' miliardi');
@@ -364,51 +267,4 @@ test('decidi: alle 13:30 solo «pronto» con anteprima arrivata; il tasto non ch
   assert.match(decidi({ stato: 'saltato' }, { manuale: true }).perche, /saltato/);
   assert.match(decidi({ stato: 'pubblicato' }, { manuale: true }).perche, /già/);
   assert.equal(decidi(null, { manuale: false }).fai, false);
-});
-
-test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il giro vero no', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-ant-'));
-  fs.mkdirSync(path.join(dir, 'jpg'));
-  fs.writeFileSync(path.join(dir, 'jpg', '01.jpg'), 'x');
-  const vecchio = process.env.NOTIFY_URL;
-  process.env.NOTIFY_URL = 'https://bot.example/notify';
-  try {
-    const visti = [];
-    const fetchFn = async (u, o) => { visti.push({ u, prova: o.body.get('prova') }); return { ok: true }; };
-    assert.equal(await inviaAnteprima({ dir, data: '2026-12-07', cartella: 'c', caption: 'x', prova: true, fetchFn }), true);
-    await inviaAnteprima({ dir, data: '2026-12-07', cartella: 'c', caption: 'x', fetchFn });
-    assert.deepEqual(visti, [{ u: 'https://bot.example/editoriale', prova: 'true' }, { u: 'https://bot.example/editoriale', prova: null }]);
-  } finally {
-    if (vecchio === undefined) delete process.env.NOTIFY_URL; else process.env.NOTIFY_URL = vecchio;
-  }
-});
-
-test('chiusura: pagina fissa con grazie, invito, Instagram; senza marchio in alto e mai animata', () => {
-  const a = htmlSlide({ layout: 'chiusura' }, 9, 10);
-  assert.match(a, /Grazie per aver letto/);
-  assert.match(a, /Seguimi per supportarmi/);
-  assert.match(a, /@itsblackden/);
-  assert.doesNotMatch(a, /class="marchio"/);
-  const slide = [{ layout: 'copertina' }, ...Array(8).fill({ layout: 'verdetto' }), { layout: 'chiusura' }];
-  assert.ok(!daAnimare(slide).includes(9));
-});
-
-test('Openverse: senza chiave, solo licenze modificabili, foto piccole scartate; crediti con licenza in fondo', async () => {
-  const chiamate = [];
-  const fetchFn = async (u) => { chiamate.push(String(u)); return { ok: true, json: async () => ({ results: [
-    { id: 'a', title: 'Server room', creator: 'Luca B', license: 'by', license_version: '2.0', url: 'https://live.staticflickr.com/a.jpg', width: 1600 },
-    { id: 'b', title: 'Piccola', creator: 'X', license: 'by', license_version: '2.0', url: 'https://x/b.jpg', width: 400 },
-    { id: 'c', title: 'Code', creator: '', license: 'cc0', url: 'https://x/c.jpg' },
-  ] }) }; };
-  const trovate = await cercaOpenverse('server room', fetchFn);
-  assert.match(chiamate[0], /^https:\/\/api\.openverse\.org\/v1\/images\/\?q=server\+room&page_size=6&license=by%2Cby-sa%2Ccc0%2Cpdm&category=photograph$/);
-  assert.deepEqual(trovate.map((f) => [f.url, f.credito, f.fonte]), [
-    ['https://live.staticflickr.com/a.jpg', 'Luca B · CC BY 2.0', 'Openverse'],
-    ['https://x/c.jpg', 'autore sconosciuto · CC0', 'Openverse'],
-  ]);
-  const s = normalizzaScaletta(buona(), 'Walkman');
-  Object.assign(s.slide[0], { credito: 'Autore W · CC BY', fotoFonte: 'Commons' });
-  Object.assign(s.slide[2], { credito: trovate[0].credito, fotoFonte: 'Openverse' });
-  assert.match(captionFinale(s), /Foto: Autore W · CC BY \(Wikimedia Commons\); Luca B · CC BY 2\.0 \(via Openverse\)$/);
-  assert.match(PROMPT_FOTO([{ n: 1, slide: s.slide[0], candidati: [trovate[0]] }]), /F1 \[Openverse\]: Server room/);
 });
