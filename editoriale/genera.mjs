@@ -396,6 +396,7 @@ async function main() {
   const mie = fotoDiDenis(scelto.tema, path.join(ROOT, 'work', 'editoriale-foto'));
   log(`foto di Denis: ${mie.length}`);
   const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, log });
+  scaletta.slide.push({ layout: 'chiusura' }); // ultima pagina fissa: grazie, invito a seguire, social (9 + 1 = 10, il massimo di Instagram)
   const cartella = `${PROVA ? 'Prova editoriale - ' + oggi + ' - ' : prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
   fs.rmSync(dir, { recursive: true, force: true });

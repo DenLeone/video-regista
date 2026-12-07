@@ -28,6 +28,13 @@ export const TEMA = {
   ],
   grana: 0.09, // opacità della grana analogica
   rotazioneRitaglio: 1.5, // gradi, alternati + e −
+  // ultima pagina fissa di ogni carosello (la aggiunge genera.mjs, non Gemini): grazie, invito e social
+  chiusura: {
+    grazie: 'Grazie per aver letto',
+    invito: 'Seguimi per supportarmi',
+    social: [{ rete: 'Instagram', nome: '@itsblackden' }],
+    nota: 'Salva il post · Condividilo',
+  },
 } as const;
 
 export const LAYOUT = ['copertina', 'dato', 'ritaglio', 'verdetto'] as const;

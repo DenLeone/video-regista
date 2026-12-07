@@ -98,6 +98,11 @@ const ADATTA = `<script>
 const xBarra = (i, n) => (n > 1 ? 14 + (72 * i) / (n - 1) : 50); // il punto avanza lungo la barra slide dopo slide
 const barraHtml = (etichetta, i, n) => `<div class="barra" style="--x:${xBarra(i, n).toFixed(1)}%"><div class="linea"></div><div class="punto"></div><div class="data">${esc(etichetta)}</div></div>`;
 
+// icone dei social (contorno, colore del testo)
+const ICONE = {
+  Instagram: '<svg class="icona" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1" fill="currentColor" stroke="none"/></svg>',
+};
+
 function corpo(slide, i, n, variante = 0) {
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
   const titoloVero = slide.layout === 'dato' ? senzaNumero(slide.titolo, slide.numero) : slide.titolo;
@@ -130,6 +135,12 @@ function corpo(slide, i, n, variante = 0) {
     }
     case 'verdetto':
       return { classe: 'verdetto', html: `<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}<div class="firma">${esc(TEMA.marchio)}</div></div>` };
+    case 'chiusura': { // pagina fissa finale: marchio, grazie, invito a seguire, social
+      const c = TEMA.chiusura;
+      const social = c.social.map((x) => `<div class="social">${ICONE[x.rete] || ''}<span class="rete">${esc(x.rete)}</span><span class="nome">${esc(x.nome)}</span></div>`).join('');
+      const marchio = String(TEMA.marchio).replace(/den$/i, '');
+      return { classe: 'chiusura', html: `<div class="contenuto"><div class="kicker">${esc(c.grazie)}</div><div class="riga"></div><div class="logo">${esc(marchio)}<span class="oro">den</span></div><p class="invito">${esc(c.invito)}</p><div class="elenco">${social}</div><div class="nota">${esc(c.nota)}</div></div>` };
+    }
     default:
       throw new Error(`layout sconosciuto: ${slide.layout}`);
   }
@@ -143,7 +154,7 @@ export function htmlSlide(slide, i, n, variante = 0) {
   const crediti = slide.credito ? `<div class="crediti">FOTO · ${esc(slide.credito)}</div>` : '';
   return `<!doctype html><html lang="it"><head><meta charset="utf-8"><style>${css()}</style></head><body>
 <div class="slide ${classe}"><div class="carta-fondo"></div>${html}
-<div class="marchio">${esc(TEMA.marchio)}</div><div class="contatore"><b>${due(i + 1)}</b>/${due(n)}</div>${crediti}
+${slide.layout === 'chiusura' ? '' : `<div class="marchio">${esc(TEMA.marchio)}</div>`}<div class="contatore"><b>${due(i + 1)}</b>/${due(n)}</div>${crediti}
 <div class="vignetta"></div>${GRANA}</div>${ADATTA}</body></html>`;
 }
 
