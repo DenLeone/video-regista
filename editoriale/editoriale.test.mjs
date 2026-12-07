@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
-import { capoversi, esc, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
+import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
 const buona = () => ({
@@ -186,6 +186,52 @@ test('render: 6 pagine PNG 1080×1350 e i JPG per Instagram', { timeout: 120_000
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350]);
   assert.equal(fs.readdirSync(path.join(dir, 'jpg')).length, 6);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('panorama: due pagine 1080×1350 dalla stessa immagine, contatore e nomi per pagina', { timeout: 120_000 }, async (t) => {
+  const { apriBrowser, renderizza } = await import('./render.mjs');
+  try { const b = await apriBrowser(); await b.close(); } catch { t.skip('niente browser qui'); return; }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'));
+  const sc = normalizzaScaletta(buona(), 'Walkman');
+  sc.slide[0] = { ...sc.slide[0], layout: 'panorama', parola: 'WALKMAN', descrizione: 'La storia del **Walkman** in sei pagine.' };
+  const pagine = await renderizza(sc, dir);
+  assert.equal(pagine.length, 7);
+  for (const f of ['01.png', '02.png']) {
+    const png = fs.readFileSync(path.join(dir, f));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350]);
+  }
+  assert.notDeepEqual(fs.readFileSync(path.join(dir, '01.png')), fs.readFileSync(path.join(dir, '02.png')));
+  assert.equal(fs.readdirSync(path.join(dir, 'jpg')).length, 7);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('panorama: pagine contate giuste, HTML largo col testo nelle due metà, Gemini non lo sceglie', () => {
+  const slide = [{ layout: 'panorama' }, { layout: 'dato' }, { layout: 'ritaglio' }, { layout: 'chiusura' }];
+  assert.equal(totalePagine(slide), 5);
+  assert.deepEqual(slide.map((s, i) => paginaDi(slide, i)), [0, 2, 3, 4]);
+  const h = htmlSlide({ layout: 'panorama', kicker: 'k', titolo: 'Titolo', parola: 'AI', descrizione: 'giù' }, 0, 5);
+  assert.match(h, /<html[^>]*class="largo"/);
+  assert.match(h, /<b>01<\/b>\/05/); assert.match(h, /<b>02<\/b>\/05/);
+  assert.match(h, /contenuto sinistra[\s\S]*Titolo[\s\S]*contenuto destra[\s\S]*giù/);
+  assert.match(htmlSlide(slide[1], 2, 5), /<b>03<\/b>\/05/);
+  const s = { ...buona(), slide: buona().slide.map((x, i) => (i === 0 ? { ...x, layout: 'panorama' } : x)) };
+  assert.match(validaScaletta(s).join(), /layout "panorama" sconosciuto/);
+  const lunga = { ...buona(), slide: [buona().slide[0], ...Array(7).fill(buona().slide[1]), buona().slide[5]] };
+  assert.deepEqual(validaScaletta(lunga), []);
+  assert.match(validaScaletta(lunga, 8).join(), /da 6 a 8 slide, sono 9/);
+});
+
+test('panorama: si/no forzati, sennò i giorni dispari', () => {
+  assert.equal(vuolePanorama('2026-12-08', { PANORAMA: 'si' }), true);
+  assert.equal(vuolePanorama('2026-12-07', { PANORAMA: 'no' }), false);
+  assert.equal(vuolePanorama('2026-12-07', { PANORAMA: 'auto' }), true);
+  assert.equal(vuolePanorama('2026-12-08', {}), false);
+});
+
+test('anima: il panorama non si muove ma conta due pagine visive', () => {
+  const s = [{ layout: 'panorama' }, { layout: 'dato' }, { layout: 'ritaglio' }, { layout: 'ritaglio' }, { layout: 'verdetto' }, { layout: 'chiusura' }];
+  // 7 pagine → servono 5 visive: panorama (2) + dato (1) + verdetto + un ritaglio
+  assert.deepEqual(daAnimare(s), [1, 3, 4]);
 });
 
 // Graph API finta: registra le chiamate, i figli sono «IN_PROGRESS» una volta e poi «FINISHED»

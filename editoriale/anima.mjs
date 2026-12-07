@@ -12,7 +12,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { TEMA } from './tema.ts';
-import { htmlSlide, apriBrowser, comeDataUri, variantePieno } from './render.mjs';
+import { htmlSlide, apriBrowser, comeDataUri, variantePieno, largo, paginaDi, totalePagine } from './render.mjs';
 
 const QUI = path.dirname(new URL(import.meta.url).pathname);
 const VENDOR = path.join(QUI, '..', 'motion', 'bdm', 'vendor');
@@ -24,11 +24,12 @@ export const animabile = (s) => s.layout === 'copertina' || s.layout === 'dato';
 // si animano le pagine senza foto (prima il verdetto, poi le pagine di solo testo dall'ultima) finché non si arriva al 70%
 export const QUOTA_VISIVA = 0.7;
 export const conFoto = (s) => Boolean(comeDataUri(s.immagine));
+// si conta in pagine: il panorama (due pagine, disco d'oro o foto) è già visivo e non si anima
 export function daAnimare(slide) {
   const scelte = new Set(slide.map((s, i) => (animabile(s) ? i : -1)).filter((i) => i >= 0));
-  const serve = Math.ceil(QUOTA_VISIVA * slide.length - 1e-9);
-  const visive = () => slide.filter((s, i) => scelte.has(i) || conFoto(s)).length;
-  const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]) && slide[i].layout !== 'chiusura')
+  const serve = Math.ceil(QUOTA_VISIVA * totalePagine(slide) - 1e-9);
+  const visive = () => slide.reduce((t, s, i) => t + (scelte.has(i) || conFoto(s) || largo(s) ? (largo(s) ? 2 : 1) : 0), 0);
+  const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]) && !largo(slide[i]) && slide[i].layout !== 'chiusura')
     .sort((a, b) => (slide[b].layout === 'verdetto') - (slide[a].layout === 'verdetto') || b - a);
   for (const i of altre) { if (visive() >= serve) break; scelte.add(i); }
   return [...scelte].sort((a, b) => a - b);
@@ -205,18 +206,18 @@ function codifica(uscita) {
 // scrive dir/video/NN.mp4 per le pagine da animare (daAnimare) e rifà NN.png e jpg/NN.jpg dall'ultimo fotogramma
 // (numero già contato, scia finita: la pagina completa) solo se il video è riuscito; restituisce i nomi dei video
 export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato = null } = {}) {
-  const n = scaletta.slide.length;
-  const quali = daAnimare(scaletta.slide).map((i) => ({ s: scaletta.slide[i], i }));
+  const n = totalePagine(scaletta.slide); // contatore e nomi dei file vanno per pagina (il panorama ne occupa due)
+  const quali = daAnimare(scaletta.slide).map((i) => ({ s: scaletta.slide[i], i, pagina: paginaDi(scaletta.slide, i) }));
   if (!quali.length) return [];
   if (spawnSync('ffmpeg', ['-version']).status !== 0) { log('animazioni saltate: ffmpeg non c\'è'); return []; }
   fs.mkdirSync(path.join(dir, 'video'), { recursive: true });
-  const pagine = new Map(quali.map(({ s, i }) => [`/${due(i + 1)}.html`, htmlAnimata(s, i, n, variantePieno(scaletta.slide, i))]));
+  const pagine = new Map(quali.map(({ s, i, pagina }) => [`/${due(pagina + 1)}.html`, htmlAnimata(s, pagina, n, variantePieno(scaletta.slide, i))]));
   const srv = await server(pagine);
   const browser = dato || await apriBrowser({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const fatti = [];
   try {
-    for (const { i } of quali) {
-      const nome = due(i + 1);
+    for (const { pagina } of quali) {
+      const nome = due(pagina + 1);
       const uscita = path.join(dir, 'video', `${nome}.mp4`);
       const p = await browser.newPage({ viewport: { width: TEMA.larghezza, height: TEMA.altezza }, deviceScaleFactor: 1 });
       try {

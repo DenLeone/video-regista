@@ -26,6 +26,10 @@ export const TEMA = {
     { famiglia: 'Inter', file: 'motion/fonts/Inter-var.woff2', peso: '100 900', stile: 'normal' },
     { famiglia: 'JetBrains Mono', file: 'motion/fonts/JetBrainsMono-400.woff2', peso: '400', stile: 'normal' },
   ],
+  // font del marchio dal Drive di Denis (12 · Risorse/Assets/Fonts, licenza sua: mai nel repo). genera.mjs li scarica
+  // in una cartella temporanea e la passa in EDITORIALE_FONT_DIR; se mancano resta Inter 900 (--f-marchio)
+  fontDrive: [{ famiglia: 'Tactic Sans Wide', file: 'TacticSansExtExd-Blk.otf', peso: '900', stile: 'normal' }],
+  fontMarchio: "'Tactic Sans Wide', 'Inter', Arial, sans-serif",
   grana: 0.09, // opacità della grana analogica
   rotazioneRitaglio: 1.5, // gradi, alternati + e −
   // ultima pagina fissa di ogni carosello (la aggiunge genera.mjs, non Gemini): grazie, invito e social
@@ -37,12 +41,17 @@ export const TEMA = {
   },
 } as const;
 
-export const LAYOUT = ['copertina', 'dato', 'ritaglio', 'verdetto'] as const;
+// «panorama» (7/12, Denis): la copertina larga il doppio (2160×1350) tagliata in due pagine, titolo a sinistra,
+// descrizione a destra, immagine o grafica al centro sul taglio. La sceglie genera.mjs (circa un carosello su due)
+export const LAYOUT = ['copertina', 'panorama', 'dato', 'ritaglio', 'verdetto'] as const;
 export type Layout = (typeof LAYOUT)[number];
 
 export const LIMITI = {
   slideMin: 6,
-  slideMax: 9,
+  slideMax: 9, // senza panorama: 9 + chiusura = 10 pagine, il massimo di Instagram (col panorama una in meno)
+  pagineMax: 10,
+  caratteriParola: 12,
+  paroleDescrizione: 30, // testo a destra della doppia pagina iniziale
   paroleTesto: 40, // corpo Inter: massimo 40 parole per slide
   caratteriTitolo: 70,
   caratteriKicker: 48,
@@ -62,6 +71,8 @@ export type Slide = {
   cerca?: string; // copertina e ritaglio: ricerca dell'immagine su Wikimedia Commons (in inglese)
   immagine?: string; // data: URI o file locale, riempito da genera.mjs
   credito?: string; // autore · licenza dell'immagine
+  parola?: string; // copertina/panorama: una parola chiave, gigante sullo sfondo (e al centro del panorama senza foto)
+  descrizione?: string; // panorama: la descrizione breve della seconda pagina
 };
 
 export type Scaletta = {
