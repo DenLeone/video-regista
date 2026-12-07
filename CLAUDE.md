@@ -30,6 +30,20 @@ registrato al suo video in `_archivio.json`; `B-roll/` riusati da ogni video del
 ancora). In 01 e 02 solo collegamenti di Drive. Ogni sorgente porta il suo `driveId` (materiale, regia, piano): nei giri 98 un file
 mancante si riprende per ID. Codice e dettagli: `scripts/archivio.mjs`, `scripts/cache-clip.mjs`, PASSAGGIO.md.
 
+## Musica SEMPRE (REGOLA DI DENIS, 7/12)
+Ogni montaggio, di qualsiasi stile, ha la musica sotto; la spegne solo «Musica: no» (o «senza musica») nel brief. Libreria:
+`12 · Risorse/Assets/Suoni/Musica` + `_catalogo.json` (bpm, energia, brillantezza, entrata, durata, dimensione, id di Drive).
+- **Prefissi nei nomi dei file** (parola di mood all'inizio, separata da `_`): `cinematico_`, `kal_`, `unboxing_`, `tech_`, `ultron_`,
+  `phonk_`, `neutro_` (la riserva), o il nome di uno stile su misura (`viral_`). Stile → mood: Cinematico → cinematico; Kal e Kal
+  Orizzontale → kal/unboxing/tech; Ultron → ultron/tech; Ultra → tech (`MOOD` in `scripts/musica.mjs`).
+- Scelta (`scegliMusica`): a) brano o mood nel brief («Musica: Torque Mode», «Musica: cinematico», «Mood: phonk»); b) prefisso del
+  mood dello stile (dentro il gruppo vince la scelta dell'AI sul tono); c) senza prefissi, le misure del catalogo nel profilo del
+  mood; d) `neutro_*`, se no il brano più medio. La musica dello stile su misura (asset/) vince se il brief non ne chiede una.
+- Un file rinominato su Drive tiene le sue misure (stesso ID, `aggiornaCatalogo`) e il catalogo si riscrive da solo.
+- Il brano parte da `entrata`, se è corto si ripete con dissolvenza incrociata di 2 s (`argomentiMusica`), si taglia alla durata;
+  ingresso 0,5 s; col parlato taglio secco 1,5 s prima della fine (Style Guide 5.3), senza voce sfuma negli ultimi 2 s.
+  Livello: −18 LUFS × 0,35 ≈ −27 LUFS sotto la voce a −14 (Style Guide 5.3: −26/−30), poi sidechain e loudnorm in `mix-finale.mjs`.
+
 ## Quello che la regia decide deve arrivare nel video (2/12, Stampa)
 Il gancio a 0 s c'era nella regia e un filtro dopo (`piano-elaborato.mjs`, «niente schermate nei primi 2,4 s») lo toglieva. Ogni
 filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una regia vera (in den: agente `guarda`, poi
@@ -44,4 +58,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Motion graphic in tutti gli stili, quando servono (Denis 7/12)**: senza «Motion graphic: sì» Ultron gira «quando serve»: niente titoli
   (li fa lo stile), da 0 a 3 momenti solo su numeri/dati o un'idea, mai mentre è a schermo una grafica dello stile (`occupati`).
   «Motion graphic: no» nello stile o nel brief lo spegne.
+- **SFX delle grafiche 3D (7/12)**: Gemini scrive `sfx_prompt` (inglese) per numeri e idee; i titoli restano muti (Style Guide 5.5).
+  `scripts/sfx-cloud.mjs` lo genera con ElevenLabs Sound Effects (1,5–2,5 s, cache `.cache/sfx/<hash>.mp3`, in Actions «Cache SFX») e
+  prende il posto del suono della scena; senza chiave o con l'API giù resta il suono della scena o niente, mai un errore.
+  Variabile: **`ELEVENLABS_API_KEY`** (GitHub Secret, la mette Denis). Ultron gira prima del mix finale e scrive gli SFX in una
+  traccia a parte: `scripts/mix-finale.mjs` li abbassa sotto la voce con la musica (sidechain, 6–8 dB a −14 LUFS di voce), poi
+  `loudnorm` lineare a −14 LUFS (misura con ebur128, solo se fuori di oltre 1 LU) e il limiter a −1 dBTP.
 - Skill: `.claude/skills/blackden-motion` (regia ed esempi), `remotion-regole`, `anti-slop-writing` (testi).

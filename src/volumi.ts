@@ -9,6 +9,9 @@ export const SOTTO_VOCE = 0.4;
 export const RAMPA = 0.3;
 export const ALZATA = { min: 1.2, guadagno: 2, anticipo: 0.15 };
 export const VUOTO = 0.4;
+// 7/12 (Denis): ingresso della musica in 0,5 s (Style Guide 5.3: niente fade-in lunghi); nei video senza voce niente taglio
+// secco (non c'è una frase finale da lasciare nuda): la musica sfuma negli ultimi 2 s
+export const INGRESSO = 0.5, USCITA = 2;
 type Tratto = readonly [number, number];
 
 // 1 = sta parlando, 0 = pausa, con la rampa ai bordi
@@ -41,11 +44,12 @@ export function quantoAlzata(t: number, pause: readonly Tratto[]): number {
 // sidechain (4/12): la musica si mixa dopo il render (scripts/mix-finale.mjs) e la abbassa un compressore guidato dalla voce;
 // qui restano livello, alzate, ingresso e tagli (la curva che mix-finale.mjs rifà in ffmpeg)
 export function volumeMusica(t: number, m: { volume: number; parlato: readonly Tratto[]; sidechain?: boolean }, totale: number, vuoto?: number): number {
+  if (!m.parlato.length) return Math.min(1, m.volume) * Math.min(1, t / INGRESSO) * Math.max(0, Math.min(1, (totale - t) / USCITA));
   const stop = vuoto != null ? Math.min(vuoto - VUOTO, totale - 1.5) : totale - 1.5;
   if (t >= stop) return 0;
   const sotto = m.sidechain ? m.volume : m.volume * (1 - (1 - SOTTO_VOCE) * quantoParla(t, m.parlato));
   const alzato = Math.min(1, sotto * (1 + (ALZATA.guadagno - 1) * quantoAlzata(t, alzate(m.parlato))));
-  return alzato * Math.min(1, t / 0.2);
+  return alzato * Math.min(1, t / INGRESSO);
 }
 
 // fondo della stanza: metà volume mentre si parla, pieno nelle pause; zero nei 0,40 s del vuoto

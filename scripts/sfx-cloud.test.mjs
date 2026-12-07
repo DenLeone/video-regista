@@ -1,0 +1,61 @@
+// 🔊 SFX da ElevenLabs (scripts/sfx-cloud.mjs) con l'API finta: cache su disco, durata 1,5–2,5 s, mai un errore che fermi il montaggio
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { chiaveSfx, durataSfx, generaSfx, URL_SFX } from './sfx-cloud.mjs';
+
+const nuovaCartella = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sfx-'));
+const MP3 = Buffer.alloc(2048, 7);
+// fetch finto: registra le chiamate e risponde come gli si dice
+function finto(risposta = { ok: true, status: 200, corpo: MP3 }) {
+  const chiamate = [];
+  const f = async (url, opz) => {
+    chiamate.push({ url, opz, body: JSON.parse(opz.body) });
+    if (risposta instanceof Error) throw risposta;
+    return { ok: risposta.ok, status: risposta.status, arrayBuffer: async () => risposta.corpo.buffer.slice(risposta.corpo.byteOffset, risposta.corpo.byteOffset + risposta.corpo.length) };
+  };
+  return { f, chiamate };
+}
+
+test('ElevenLabs: chiamata giusta (endpoint, chiave nell\'header, testo, durata), poi la cache non richiama l\'API', async () => {
+  const cartella = nuovaCartella();
+  const { f, chiamate } = finto();
+  const a = await generaSfx({ prompt: 'subtle low cinematic sub whoosh', durata: 2, cartella, chiave: 'k-finta', fetch: f });
+  assert.equal(a.da, 'api');
+  assert.equal(chiamate.length, 1);
+  assert.equal(chiamate[0].url, URL_SFX);
+  assert.equal(chiamate[0].opz.headers['xi-api-key'], 'k-finta');
+  assert.deepEqual([chiamate[0].body.text, chiamate[0].body.duration_seconds], ['subtle low cinematic sub whoosh', 2]);
+  assert.equal(path.dirname(a.file), cartella);
+  assert.deepEqual(fs.readFileSync(a.file), MP3);
+  // stesso prompt (maiuscole e spazi a parte) e stessa durata: dalla cache, niente crediti
+  const b = await generaSfx({ prompt: '  Subtle low cinematic sub whoosh ', durata: 2, cartella, chiave: 'k-finta', fetch: f });
+  assert.deepEqual([b.da, b.file, chiamate.length], ['cache', a.file, 1]);
+  // la cache vale anche senza chiave
+  assert.equal((await generaSfx({ prompt: 'subtle low cinematic sub whoosh', durata: 2, cartella, chiave: '', fetch: f })).da, 'cache');
+  // durata diversa: file diverso
+  await generaSfx({ prompt: 'subtle low cinematic sub whoosh', durata: 1.5, cartella, chiave: 'k-finta', fetch: f });
+  assert.equal(chiamate.length, 2);
+});
+
+test('ElevenLabs: durata sempre tra 1,5 e 2,5 s; chiave della cache stabile', () => {
+  assert.deepEqual([durataSfx(0.4), durataSfx(2.1), durataSfx(9), durataSfx(undefined)], [1.5, 2.1, 2.5, 2]);
+  assert.equal(chiaveSfx('Tick', 2), chiaveSfx(' tick ', 2));
+  assert.notEqual(chiaveSfx('tick', 2), chiaveSfx('tick', 2.5));
+});
+
+test('ElevenLabs: senza chiave, con l\'API giù o con audio vuoto → null, mai un errore; niente file a metà', async () => {
+  const cartella = nuovaCartella();
+  const nessuna = finto();
+  assert.equal(await generaSfx({ prompt: 'tick', cartella, chiave: '', fetch: nessuna.f }), null);
+  assert.equal(nessuna.chiamate.length, 0, 'senza chiave non si chiama');
+  const righe = [];
+  for (const r of [{ ok: false, status: 401, corpo: Buffer.alloc(0) }, { ok: false, status: 500, corpo: Buffer.alloc(0) }, { ok: true, status: 200, corpo: Buffer.alloc(10) }, new TypeError('fetch failed')]) {
+    assert.equal(await generaSfx({ prompt: 'tick', cartella, chiave: 'k', fetch: finto(r).f, log: (x) => righe.push(x) }), null);
+  }
+  assert.equal(fs.readdirSync(cartella).length, 0);
+  assert.ok(righe.every((x) => !x.includes('tick')), 'nei log mai il prompt (repo pubblico)');
+  assert.equal(await generaSfx({ prompt: '   ', cartella, chiave: 'k', fetch: finto().f }), null);
+});

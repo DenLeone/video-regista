@@ -229,7 +229,7 @@ export const Sfx: React.FC<{ nome: string; da: number; volume: number }> = ({ no
   </Sequence>
 );
 
-// ---------- musica sotto la voce (solo se Denis la chiede) ----------
+// ---------- musica sotto la voce (sempre dal 7/12, tranne «Musica: no» nel brief) ----------
 // Entra in 0,6 s, esce in 1,5 s sull'ultimo fotogramma; mentre Denis parla scende a meno della metà
 // (~ -8 dB) con rampe di 0,3 s, nelle pause e sui B-roll senza parlato torna su
 export const MusicaSotto: React.FC<{ piano: Piano }> = ({ piano }) => {

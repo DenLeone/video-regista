@@ -41,7 +41,7 @@ import { bloccoRemoteR2, comandiCancellaR2, comandiCopiaDrive, comandiScaricoR2,
 import { scegliCartella } from './scegli-cartella.mjs';
 import { progettoDaVinci } from './davinci.mjs';
 import { filtroRampa, grigliaBattute, motoRipresa, pianoBeat, scegliTratto, tagliABattuta } from './beat.mjs';
-import { analizzaBrano, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momentiParlati, richiestaMusica, scegliBrano } from './musica.mjs';
+import { aggiornaCatalogo, analizzaBrano, argomentiMusica, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momentiParlati, richiestaMusica, scegliBrano, scegliMusica } from './musica.mjs';
 import { AUDIO_EXT, IMAGE_EXT, NOMI_DISPOSITIVO, VIDEO_EXT, dispositivo, prioritaAudio, tagsPiatti } from './sorgenti.mjs';
 import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
 import { costruisciMento } from './persona-misure.mjs';
@@ -1363,8 +1363,8 @@ async function faiFogli(sorgenti, frasi, { forza = false } = {}) {
   }), insieme);
 }
 
-// ---------- musica sotto il video (solo se Denis la chiede nel messaggio: scripts/musica.mjs) ----------
-let catalogoMusica = null; // { "nome file": misure } dei brani nella cartella Musica, se la musica è richiesta
+// ---------- musica sotto il video (SEMPRE dal 7/12, tranne «Musica: no» nel brief: scripts/musica.mjs) ----------
+let catalogoMusica = null; // { "nome file": misure } dei brani nella cartella Musica
 function preparaCatalogoMusica() {
   const dir = path.join(WORK, 'musica');
   fs.mkdirSync(dir, { recursive: true });
@@ -1372,36 +1372,47 @@ function preparaCatalogoMusica() {
   let catalogo = {};
   try { rclone('copyto', remote(DIR_MUSICA, '_catalogo.json'), path.join(dir, '_catalogo.json')); catalogo = JSON.parse(fs.readFileSync(path.join(dir, '_catalogo.json'), 'utf8')); } catch { /* primo giro */ }
   let nuovi = 0;
-  for (const b of brani) {
-    if (catalogo[b.Name]?.dimensione === b.Size) continue;
+  // 7/12: un brano rinominato su Drive tiene le sue misure (stesso ID), senza rianalizzarlo
+  const agg = aggiornaCatalogo(catalogo, brani);
+  catalogo = agg.catalogo;
+  for (const b of agg.daAnalizzare) {
     try {
       rclone('copyto', remote(DIR_MUSICA, b.Name), path.join(dir, b.Name));
-      catalogo[b.Name] = { ...analizzaBrano(path.join(dir, b.Name)), dimensione: b.Size };
+      catalogo[b.Name] = { ...analizzaBrano(path.join(dir, b.Name)), dimensione: b.Size, ...(b.ID ? { id: b.ID } : {}) };
       nuovi++;
     } catch (e) { log(`musica: ${b.Name} non analizzabile`, e.message.split('\n')[0]); }
   }
-  for (const k of Object.keys(catalogo)) if (!brani.some((b) => b.Name === k)) delete catalogo[k];
-  if (nuovi) {
+  if (agg.rinominati) log(`musica: ${agg.rinominati} brani rinominati, misure tenute`);
+  if (nuovi || agg.rinominati || agg.tolti) {
     fs.writeFileSync(path.join(dir, '_catalogo.json'), JSON.stringify(catalogo, null, 1));
     rclone('copyto', path.join(dir, '_catalogo.json'), remote(DIR_MUSICA, '_catalogo.json'));
   }
   log(`musica: ${Object.keys(catalogo).length} brani nel catalogo (${nuovi} analizzati ora)`);
   return catalogo;
 }
-// il brano scelto, a volume uniforme (-18 LUFS), in public/media; volumi e momenti parlati per il render
+// il brano scelto, a volume uniforme (-18 LUFS), in public/media; volumi e momenti parlati per il render.
+// 7/12: scelta per stile (scegliMusica: brief → prefisso nel nome → catalogo → neutro_*); il brano parte da `entrata`, si
+// ripete con una dissolvenza incrociata se è più corto del video e si taglia alla sua durata (argomentiMusica): da = 0
+const COME_MUSICA = { brief: 'chiesta da Denis', nome: 'mood dal nome', catalogo: 'mood dalle misure', ai: "scelta dall'AI", riserva: 'di riserva', stile: 'dello stile' };
 function preparaMusica(piano, regia, richiesta) {
-  if (!catalogoMusica || !Object.keys(catalogoMusica).length) return null;
-  const nomeBrano = scegliBrano(catalogoMusica, { richiesto: richiesta?.nome, dellAI: regia?.musica });
-  if (!nomeBrano) return null;
-  const sorgente = path.join(WORK, 'musica', nomeBrano);
+  // la musica dello stile su misura (asset/, «Musica: sì» in stile.txt) vince sulla libreria, se il brief non ne chiede una
+  const dalloStile = !richiesta?.nome && stileSuMisura?.grafica?.musica?.file ? path.join(ROOT, 'public', stileSuMisura.grafica.musica.file) : null;
+  if (!dalloStile && (!catalogoMusica || !Object.keys(catalogoMusica).length)) return null;
+  const scelta = dalloStile ? { nome: path.basename(dalloStile), come: 'stile' } : scegliMusica(catalogoMusica, { richiesto: richiesta?.nome, dellAI: regia?.musica, stile: stileSuMisura?.nome || stileCorrente });
+  if (!scelta) return null;
+  const nomeBrano = scelta.nome;
+  const sorgente = dalloStile || path.join(WORK, 'musica', nomeBrano);
   if (!fs.existsSync(sorgente)) rclone('copyto', remote(DIR_MUSICA, nomeBrano), sorgente);
   // solo l'audio: gli mp3 di Suno hanno la copertina come flusso video e l'.m4a la rifiutava (14/11, AJ139 V3 senza musica)
   // video senza voce (unboxing a tempo, 14/11): la musica è la protagonista, piena e al volume dei social
   const parlato = momentiParlati(piano.parole);
   const soloMusica = !parlato.length;
-  run('ffmpeg', ['-y', '-v', 'error', '-i', sorgente, '-map', '0:a:0', '-vn', '-af', `loudnorm=I=${soloMusica ? -14 : -18}:TP=-1.5:LRA=11`, '-ar', '48000', '-ac', '2', '-c:a', 'aac', '-b:a', '192k', path.join(MEDIA, 'musica.m4a')]);
-  log(`musica: ${nomeBrano}${regia?.musica && !richiesta?.nome ? ' (scelta dall\'AI)' : richiesta?.nome ? ' (chiesta da Denis)' : ''}${soloMusica ? ' · senza voce: volume pieno' : ''}`);
-  return { file: 'media/musica.m4a', nome: nomeBrano, da: catalogoMusica[nomeBrano].entrata || 0, volume: soloMusica ? 1 : 0.35, parlato };
+  const misure = dalloStile ? analizzaBrano(sorgente) : catalogoMusica[nomeBrano];
+  const totale = piano.clips.reduce((t, c) => t + c.end - c.start, 0);
+  const pronta = argomentiMusica({ sorgente, uscita: path.join(MEDIA, 'musica.m4a'), entrata: misure.entrata || 0, durata: misure.durata, serve: +(totale + 3).toFixed(2), lufs: soloMusica ? -14 : -18 });
+  run('ffmpeg', pronta.args);
+  log(`musica: ${nomeBrano} (${COME_MUSICA[scelta.come]})${pronta.copie > 1 ? ` · ripetuta ${pronta.copie} volte con dissolvenza` : ''}${soloMusica ? ' · senza voce: volume pieno' : ''}`);
+  return { file: 'media/musica.m4a', nome: nomeBrano, da: 0, volume: soloMusica ? 1 : 0.35, parlato };
 }
 
 // ---------- stile Beat: montaggio a tempo di musica, senza regia dell'AI (scripts/beat.mjs) ----------
@@ -3848,11 +3859,11 @@ async function main() {
             log(`tagli sul tempo: ${tagliABattuta(piano.clips, g.battute.map((b) => b - piano.musica.da))} stacchi sulla battuta`);
           } catch (e) { tagliABattuta(piano.clips, []); log('tagli sul tempo saltati', String(e.message).split('\n')[0]); }
         }
-        else piano.note = ['⚠️ musica chiesta ma nessun brano nella cartella Musica', piano.note].filter(Boolean).join(' · ');
+        else piano.note = ['⚠️ nessun brano nella cartella Musica: video senza musica', piano.note].filter(Boolean).join(' · ');
       } catch (e) {
         log('musica non preparata', e.message.split('\n')[0]);
         // si vede nel messaggio a Denis: un video senza la musica chiesta non deve sembrare riuscito
-        piano.note = [`⚠️ musica chiesta («${musicaChiesta.nome || 'a scelta'}») ma non preparata: video senza musica`, piano.note].filter(Boolean).join(' · ');
+        piano.note = [`⚠️ musica («${musicaChiesta.nome || 'a scelta'}») non preparata: video senza musica`, piano.note].filter(Boolean).join(' · ');
       }
       // senza musica lo stacco anticipa come sempre (0,2 s)
       if (!piano.musica) for (const c of piano.clips) if (c.anticipo) c.anticipo = Math.min(c.anticipo, ANTICIPO_BROLL);
@@ -3906,16 +3917,12 @@ async function main() {
       await pacchettoPronto;
       renderizza(outFile, stile);
     }
-    // 🎚️ mix finale (4/12, scripts/mix-finale.mjs): musica con sidechain sulla voce + limiter −1 dBTP; senza musica solo il limiter
-    {
-      const m = piano.musica?.sidechain ? { ...piano.musica, file: path.join(ROOT, 'public', piano.musica.file) } : null;
-      const totale = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', outFile]).trim()) || 0;
-      const come = mixFinale(outFile, { musica: m, totale, vuoto: piano.vuoto?.at, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log });
-      if (m && !come) piano.note = ['⚠️ musica non mixata: video senza musica', piano.note].filter(Boolean).join(' · ');
-      if (come) dichiaraColori(outFile);
-    }
     // ✨ Ultron (17/11): con «Motion graphic: sì» nello stile (o nel brief) le motion graphic si creano sul parlato
     // del video montato e si sovrappongono sulle parole giuste. Se non riesce, il video resta com'era
+    // 7/12: Ultron prima del mix finale; gli SFX delle grafiche (ElevenLabs o della scena) escono in una traccia a parte,
+    // che il mix finale abbassa sotto la voce insieme alla musica
+    const sfxGrafiche = outFile.replace(/(\.mp4)?$/i, '.sfx.wav');
+    fs.rmSync(sfxGrafiche, { force: true });
     const testoMotion = `${stileSuMisura?.testoAI || ''}\n${brief || ''}`;
     const quandoServe = !vuoleMotion(testoMotion);
     if (!PROVA_SECONDI && !(quandoServe && rifiutaMotion(testoMotion))) {
@@ -3928,9 +3935,18 @@ async function main() {
         const g0 = (piano.keywords || []).find((k) => k.gancio);
         // «quando serve»: mai sopra le grafiche dello stile (parola grande, icone, schede)
         const occupati = quandoServe ? [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || [])].map((k) => [k.at, k.at + (k.dur || 3)]) : [];
-        const fatte = await ultron({ video: outFile, brief: briefPerAI(brief || ''), spazi, libero: g0 ? +(g0.at + g0.dur + 0.3).toFixed(2) : 0, quandoServe, occupati });
+        const fatte = await ultron({ video: outFile, brief: briefPerAI(brief || ''), spazi, libero: g0 ? +(g0.at + g0.dur + 0.3).toFixed(2) : 0, quandoServe, occupati, sfxUscita: sfxGrafiche });
         if (fatte?.length) { motionFatte = fatte; log(`Ultron: ${fatte.length} motion graphic (${fatte.map((m) => m.tipo).join(', ')})`); }
       } catch (e) { log('Ultron saltato, il video resta senza motion graphic:', e.message.slice(0, 200)); }
+    }
+    // 🎚️ mix finale (4/12, scripts/mix-finale.mjs): musica e SFX delle grafiche con sidechain sulla voce, loudnorm −14 LUFS, limiter −1 dBTP
+    {
+      const m = piano.musica?.sidechain ? { ...piano.musica, file: path.join(ROOT, 'public', piano.musica.file) } : null;
+      const totale = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', outFile]).trim()) || 0;
+      const come = mixFinale(outFile, { musica: m, sfx: sfxGrafiche, totale, vuoto: piano.vuoto?.at, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log });
+      if (m && !come) piano.note = ['⚠️ musica non mixata: video senza musica', piano.note].filter(Boolean).join(' · ');
+      if (come) dichiaraColori(outFile);
+      fs.rmSync(sfxGrafiche, { force: true });
     }
     // 🛒 Sponsor (24/11): «Sponsor: carrello» nel brief → freccia sul carrello + «Aggiungi al carrello» ogni 5-6 s per 2 s
     if (!PROVA_SECONDI && vuoleCarrello(brief || '')) {
