@@ -233,8 +233,8 @@ export async function cercaPexels(q, fetchFn = globalThis.fetch, chiave = proces
 export async function cercaOpenverse(q, fetchFn = globalThis.fetch) {
   const u = new URL('https://api.openverse.org/v1/images/');
   Object.entries({ q, page_size: '6', license: 'by,by-sa,cc0,pdm', category: 'photograph' }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const r = await fetchFn(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30_000) });
-  if (!r.ok) return [];
+  const r = await fetchFn(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30_000) }).catch((e) => ({ ok: false, status: e.name }));
+  if (!r.ok) { log(`openverse: risposta ${r.status}`); return []; }
   return ((await r.json())?.results || []).filter((f) => f?.url && (!f.width || f.width >= 700)).map((f) => ({
     url: f.url, titolo: String(f.title || `Openverse ${f.id}`).slice(0, 120), descrizione: String(f.title || '').slice(0, 220), anno: '',
     credito: `${String(f.creator || 'autore sconosciuto').slice(0, 60)} · ${['cc0', 'pdm'].includes(f.license) ? String(f.license).toUpperCase() : `CC ${String(f.license).toUpperCase()} ${f.license_version || ''}`.trim()}`,
