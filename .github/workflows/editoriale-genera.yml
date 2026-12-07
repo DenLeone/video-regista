@@ -47,6 +47,18 @@ jobs:
         with:
           node-version: 22
 
+      # ffmpeg per le pagine animate: dalla cache di GitHub come negli altri giri (apt solo se serve)
+      - name: Cache strumenti
+        uses: actions/cache@v5
+        with:
+          path: ~/opt/regista-strumenti
+          key: regista-strumenti-v2-${{ runner.os }}
+
+      - name: Strumenti
+        timeout-minutes: 12
+        continue-on-error: true
+        run: command -v ffmpeg > /dev/null || bash scripts/programma-video.sh
+
       # solo la libreria: Chrome c'è già sulla macchina di GitHub
       - name: Playwright
         run: npm i --no-save --no-audit --no-fund playwright-core

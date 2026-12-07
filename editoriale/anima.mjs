@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { TEMA } from './tema.ts';
 import { htmlSlide, apriBrowser } from './render.mjs';
 
@@ -152,9 +152,13 @@ function codifica(uscita) {
     '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', uscita], { stdio: ['pipe', 'ignore', 'pipe'] });
   let err = '';
   ff.stderr.on('data', (d) => { err += d; });
-  const fine = new Promise((ok, ko) => ff.on('close', (c) => (c === 0 ? ok() : ko(new Error(`ffmpeg: ${err.slice(0, 200)}`)))));
+  const fine = new Promise((ok, ko) => {
+    ff.on('error', (e) => ko(new Error(`ffmpeg: ${e.code || e.message}`)));
+    ff.on('close', (c) => (c === 0 ? ok() : ko(new Error(`ffmpeg: ${err.slice(0, 200)}`))));
+  });
+  fine.catch(() => {});
   ff.stdin.on('error', () => {});
-  return { scrivi: (b) => new Promise((ok) => (ff.stdin.write(b) ? ok() : ff.stdin.once('drain', ok))), chiudi: () => { ff.stdin.end(); return fine; } };
+  return { scrivi: (b) => Promise.race([fine.then(() => { throw new Error('ffmpeg chiuso'); }), new Promise((ok) => (ff.stdin.write(b) ? ok() : ff.stdin.once('drain', ok)))]), chiudi: () => { ff.stdin.end(); return fine; } };
 }
 
 // scrive dir/video/NN.mp4 per le pagine animabili e rifà NN.png e jpg/NN.jpg dall'ultimo fotogramma
@@ -163,6 +167,7 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
   const n = scaletta.slide.length;
   const quali = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => animabile(s));
   if (!quali.length) return [];
+  if (spawnSync('ffmpeg', ['-version']).status !== 0) { log('animazioni saltate: ffmpeg non c\'è'); return []; }
   fs.mkdirSync(path.join(dir, 'video'), { recursive: true });
   const pagine = new Map(quali.map(({ s, i }) => [`/${due(i + 1)}.html`, htmlAnimata(s, i, n)]));
   const srv = await server(pagine);
