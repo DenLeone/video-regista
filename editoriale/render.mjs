@@ -52,7 +52,8 @@ export function capoversi(testo) {
   return [frasi.slice(0, k).join(' '), frasi.slice(k).join(' ')];
 }
 
-const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
+const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.otf': 'font/otf', '.ttf': 'font/ttf' };
+const FORMATO = { '.woff2': 'woff2', '.otf': 'opentype', '.ttf': 'truetype' };
 export function comeDataUri(src) {
   if (!src) return '';
   if (/^data:/.test(src)) return src;
@@ -64,15 +65,18 @@ export function comeDataUri(src) {
 let cssCache = null;
 function css() {
   if (cssCache) return cssCache;
-  const font = TEMA.fileFont.map((f) => `@font-face{font-family:'${f.famiglia}';src:url(${comeDataUri(f.file)}) format('woff2');font-weight:${f.peso};font-style:${f.stile};font-display:block}`).join('\n');
+  // i font del Drive di Denis solo se genera.mjs li ha scaricati (EDITORIALE_FONT_DIR); sennò restano i ripieghi
+  const dirDrive = process.env.EDITORIALE_FONT_DIR || '';
+  const drive = dirDrive ? TEMA.fontDrive.map((f) => ({ ...f, file: path.join(dirDrive, f.file) })).filter((f) => fs.existsSync(f.file)) : [];
+  const font = [...TEMA.fileFont, ...drive].map((f) => `@font-face{font-family:'${f.famiglia}';src:url(${comeDataUri(f.file)}) format('${FORMATO[path.extname(f.file).toLowerCase()] || 'woff2'}');font-weight:${f.peso};font-style:${f.stile};font-display:block}`).join('\n');
   const c = TEMA.colori;
-  const variabili = `:root{--fondo:${c.fondo};--testo:${c.testo};--oro:${c.oro};--ardesia:${c.ardesia};--f-titolo:${TEMA.font.titolo};--f-kicker:${TEMA.font.kicker};--f-corpo:${TEMA.font.corpo};--f-mono:${TEMA.font.mono};--grana:${TEMA.grana};--margine:${TEMA.margine}px}`;
+  const variabili = `:root{--fondo:${c.fondo};--testo:${c.testo};--oro:${c.oro};--ardesia:${c.ardesia};--f-titolo:${TEMA.font.titolo};--f-kicker:${TEMA.font.kicker};--f-corpo:${TEMA.font.corpo};--f-mono:${TEMA.font.mono};--f-marchio:${TEMA.fontMarchio};--grana:${TEMA.grana};--margine:${TEMA.margine}px}`;
   cssCache = `${font}\n${variabili}\n${fs.readFileSync(path.join(QUI, 'stile.css'), 'utf8')}`;
   return cssCache;
 }
 
 // grana analogica: rumore SVG, sopra a tutto in «overlay»
-const GRANA = `<svg class="grana" xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>`;
+const GRANA = `<svg class="grana" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>`;
 
 // il titolo si rimpicciolisce finché il blocco non entra; poi la pagina dice «pronta»
 const ADATTA = `<script>
@@ -91,6 +95,11 @@ const ADATTA = `<script>
       while (fs > 44 && (el.scrollWidth > el.clientWidth + 1 || !entra(box))) { fs *= 0.95; el.style.setProperty(v, fs + 'px'); }
     }
   }
+  // panorama senza foto: la parola nel disco si stringe finché non entra
+  for (const el of document.querySelectorAll('.disco .parola')) {
+    let fs = parseFloat(getComputedStyle(el).fontSize);
+    while (fs > 40 && el.scrollWidth > el.parentElement.clientWidth * .86) { fs *= 0.95; el.style.fontSize = fs + 'px'; }
+  }
   window.__pronto = true;
 })();
 </script>`;
@@ -103,6 +112,16 @@ const ICONE = {
   Instagram: '<svg class="icona" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1" fill="currentColor" stroke="none"/></svg>',
 };
 
+// la parola gigante e sbiadita dietro al testo (come le scritte dietro a Denis nei video)
+const parolaSfondo = (slide) => {
+  const p = slide.parola || slide.evidenzia?.[0] || '';
+  return p ? `<div class="parola-sfondo">${esc(p)}</div>` : '';
+};
+// pagine: il panorama ne occupa due, tutte le altre slide una
+export const largo = (s) => s?.layout === 'panorama';
+export const paginaDi = (slide, i) => i + slide.slice(0, i).filter(largo).length; // indice (da 0) della prima pagina della slide i
+export const totalePagine = (slide) => slide.length + slide.filter(largo).length;
+
 function corpo(slide, i, n, variante = 0) {
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
   const titoloVero = slide.layout === 'dato' ? senzaNumero(slide.titolo, slide.numero) : slide.titolo;
@@ -113,12 +132,23 @@ function corpo(slide, i, n, variante = 0) {
     case 'copertina':
       return {
         classe: img ? 'copertina' : 'copertina senza-foto',
-        html: `${img ? `<img class="foto" src="${img}" alt="">` : ''}<div class="sfumatura"></div><div class="contenuto">${kicker}${titolo}${testo}</div>`,
+        html: `${img ? `<img class="foto" src="${img}" alt="">` : parolaSfondo(slide)}<div class="sfumatura"></div><div class="contenuto">${kicker}${titolo}${testo}</div>`,
       };
+    case 'panorama': { // due pagine: titolo a sinistra, descrizione a destra, foto o disco d'oro sul taglio
+      const parola = slide.parola || slide.evidenzia?.[0] || TEMA.marchio;
+      const centro = img ? `<figure class="carta"><img src="${img}" alt=""></figure>` : `<div class="anello"></div><div class="disco"><span class="parola">${esc(parola)}</span></div>`;
+      const descr = slide.descrizione || slide.testo || '';
+      return {
+        classe: `panorama${img ? ' con-foto' : ''}`,
+        html: `${img ? parolaSfondo(slide) : ''}<div class="centro">${centro}</div>`
+          + `<div class="contenuto sinistra">${kicker}${titolo}</div>`
+          + `<div class="contenuto destra">${descr ? `<p class="testo">${testoHtml(descr)}</p>` : ''}<div class="scorri"><span class="riga"></span><span>SCORRI</span><span class="freccia">→</span></div></div>`,
+      };
+    }
     case 'dato': {
       const barra = slide.data ? barraHtml(slide.data, i, n) : '';
       const numero = slide.numero ? `<div class="numero">${esc(slide.numero)}</div>` : '';
-      return { classe: 'dato', html: `<div class="contenuto">${barra}${kicker}${numero}${titolo}${testo}</div>` };
+      return { classe: 'dato', html: `${parolaSfondo(slide)}<div class="contenuto">${barra}${kicker}${numero}${titolo}${testo}</div>` };
     }
     case 'ritaglio': {
       if (!img) { // nessuna foto vera: pagina di articolo piena, impaginazione alternata (A/B) tra una e l'altra
@@ -127,14 +157,14 @@ function corpo(slide, i, n, variante = 0) {
         const occhiello = slide.data && slide.kicker ? kicker : '';
         const par = capoversi(slide.testo).map((p) => `<p class="testo">${testoHtml(p)}</p>`).join('');
         const chiusura = '<div class="chiusura"><span class="riga"></span><span class="freccia">→</span></div>';
-        return { classe: `ritaglio pieno ${variante % 2 ? 'pieno-b' : 'pieno-a'}`, html: `<div class="contenuto">${sopra}${occhiello}${titolo}<div class="paragrafi">${par}</div>${chiusura}</div>` };
+        return { classe: `ritaglio pieno ${variante % 2 ? 'pieno-b' : 'pieno-a'}`, html: `${parolaSfondo(slide)}<div class="contenuto">${sopra}${occhiello}${titolo}<div class="paragrafi">${par}</div>${chiusura}</div>` };
       }
       const rot = (i % 2 ? 1 : -1) * TEMA.rotazioneRitaglio;
       const carta = `<figure class="carta" style="--rot:${rot}deg"><img src="${img}" alt="">${slide.kicker ? `<figcaption class="didascalia">${esc(slide.kicker)}</figcaption>` : ''}</figure>${titolo}`;
       return { classe: 'ritaglio', html: `<div class="contenuto">${carta}${testo}</div>` };
     }
     case 'verdetto':
-      return { classe: 'verdetto', html: `<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}<div class="firma">${esc(TEMA.marchio)}</div></div>` };
+      return { classe: 'verdetto', html: `${parolaSfondo(slide)}<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}<div class="firma">${esc(TEMA.marchio)}</div></div>` };
     case 'chiusura': { // pagina fissa finale: marchio, grazie, invito a seguire, social
       const c = TEMA.chiusura;
       const social = c.social.map((x) => `<div class="social">${ICONE[x.rete] || ''}<span class="rete">${esc(x.rete)}</span><span class="nome">${esc(x.nome)}</span></div>`).join('');
@@ -149,12 +179,17 @@ function corpo(slide, i, n, variante = 0) {
 // quante pagine «ritaglio senza foto» vengono prima di questa: serve ad alternare la loro impaginazione
 export const variantePieno = (slide, i) => slide.slice(0, i).filter((s) => s.layout === 'ritaglio' && !comeDataUri(s.immagine)).length;
 
+// i = indice della PAGINA (da 0), n = pagine totali (paginaDi / totalePagine): il panorama prende i e i + 1
 export function htmlSlide(slide, i, n, variante = 0) {
   const { classe, html } = corpo(slide, i, n, variante);
   const crediti = slide.credito ? `<div class="crediti">FOTO · ${esc(slide.credito)}</div>` : '';
-  return `<!doctype html><html lang="it"><head><meta charset="utf-8"><style>${css()}</style></head><body>
+  const marchio = `<div class="marchio">${esc(TEMA.marchio)}</div>`;
+  const righe = largo(slide) // una riga per metà: marchio e contatore su entrambe le pagine
+    ? `${marchio}<div class="contatore sx"><b>${due(i + 1)}</b>/${due(n)}</div><div class="marchio dx">${esc(TEMA.marchio)}</div><div class="contatore"><b>${due(i + 2)}</b>/${due(n)}</div>`
+    : `${slide.layout === 'chiusura' ? '' : marchio}<div class="contatore"><b>${due(i + 1)}</b>/${due(n)}</div>`;
+  return `<!doctype html><html lang="it"${largo(slide) ? ' class="largo"' : ''}><head><meta charset="utf-8"><style>${css()}</style></head><body>
 <div class="slide ${classe}"><div class="carta-fondo"></div>${html}
-${slide.layout === 'chiusura' ? '' : `<div class="marchio">${esc(TEMA.marchio)}</div>`}<div class="contatore"><b>${due(i + 1)}</b>/${due(n)}</div>${crediti}
+${righe}${crediti}
 <div class="vignetta"></div>${GRANA}</div>${ADATTA}</body></html>`;
 }
 
@@ -189,15 +224,21 @@ export async function renderizza(scaletta, dir) {
   const browser = await apriBrowser();
   const fatti = [];
   try {
-    const pagina = await browser.newPage({ viewport: { width: TEMA.larghezza, height: TEMA.altezza }, deviceScaleFactor: 1 });
-    const n = scaletta.slide.length;
+    const W = TEMA.larghezza, H = TEMA.altezza;
+    const pagina = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+    const n = totalePagine(scaletta.slide);
     for (const [i, s] of scaletta.slide.entries()) {
-      await pagina.setContent(htmlSlide(s, i, n, variantePieno(scaletta.slide, i)), { waitUntil: 'load' });
+      const p = paginaDi(scaletta.slide, i), meta = largo(s) ? 2 : 1;
+      await pagina.setViewportSize({ width: W * meta, height: H });
+      await pagina.setContent(htmlSlide(s, p, n, variantePieno(scaletta.slide, i)), { waitUntil: 'load' });
       await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
-      const nome = `${due(i + 1)}.png`;
-      await pagina.screenshot({ path: path.join(dir, nome), type: 'png' });
-      await pagina.screenshot({ path: path.join(dir, 'jpg', `${due(i + 1)}.jpg`), type: 'jpeg', quality: 92 });
-      fatti.push(nome);
+      for (let k = 0; k < meta; k++) { // il panorama: due fotografie della stessa pagina, metà sinistra e metà destra
+        const clip = { x: W * k, y: 0, width: W, height: H };
+        const nome = `${due(p + k + 1)}.png`;
+        await pagina.screenshot({ path: path.join(dir, nome), type: 'png', clip });
+        await pagina.screenshot({ path: path.join(dir, 'jpg', `${due(p + k + 1)}.jpg`), type: 'jpeg', quality: 92, clip });
+        fatti.push(nome);
+      }
     }
   } finally {
     await browser.close();

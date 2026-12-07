@@ -17,6 +17,11 @@ on:
         description: 'Solo prova: cartella «Prova editoriale», niente anteprima e niente pubblicazione'
         type: boolean
         default: false
+      panorama:
+        description: 'Prime due pagine come un''unica immagine tagliata a metà (auto = giorni dispari)'
+        type: choice
+        options: [auto, si, 'no']
+        default: auto
 
 env:
   DIR_PUBBLICARE: '03 · Da pubblicare'
@@ -67,6 +72,7 @@ jobs:
         env:
           TEMA: ${{ inputs.tema }}
           PROVA: ${{ inputs.prova }}
+          PANORAMA: ${{ inputs.panorama }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}

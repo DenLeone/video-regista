@@ -14,6 +14,7 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 .marchio { top: 60px; left: var(--margine); font-size: 22px; color: rgba(244,241,234,.72); }
 .contatore { top: 60px; right: var(--margine); font-size: 22px; color: rgba(244,241,234,.72); }
 .contatore b { color: var(--testo); font-weight: 400; }
+.marchio { font-family: var(--f-marchio); font-weight: 900; font-size: 24px; letter-spacing: .03em; color: var(--testo); }
 .crediti { bottom: 50px; left: var(--margine); right: var(--margine); font-size: 16px; letter-spacing: .06em; color: rgba(244,241,234,.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* tipografia */
@@ -48,7 +49,12 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 .carta img { display: block; width: 820px; height: 540px; object-fit: cover; filter: saturate(.92) contrast(1.03); }
 .carta .didascalia { font-family: var(--f-mono); font-size: 15px; color: #55534e; margin-top: 12px; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 820px; }
 .ritaglio .titolo { --fs: 92px; }
-.testo b { font-weight: 700; color: var(--testo); }
+/* parole chiave del testo: fascia d'oro con grassetto scuro (come le frasi evidenziate dei caroselli editoriali) */
+.testo b { font-weight: 800; color: var(--fondo); background: var(--oro); padding: .02em .2em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+/* la parola gigante e sbiadita dietro al testo */
+.parola-sfondo { position: absolute; z-index: 3; left: -40px; bottom: -70px; font-family: var(--f-titolo); font-weight: 900; text-transform: uppercase; font-size: 460px; line-height: .8; white-space: nowrap; color: rgba(244,241,234,.045); pointer-events: none; }
+.verdetto .parola-sfondo { top: 40px; bottom: auto; color: rgba(245,176,65,.06); }
 
 /* RITAGLIO SENZA FOTO: pagina di articolo piena (linea del tempo, titolo grande, due capoversi, chiusura) */
 .pieno .contenuto { top: 140px; bottom: 120px; justify-content: space-between; gap: 34px; }
@@ -84,3 +90,26 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 .chiusura .social .icona { width: 46px; height: 46px; color: var(--oro); }
 .chiusura .social .rete { display: none; }
 .chiusura .nota { font-family: var(--f-mono); font-size: 24px; letter-spacing: .18em; text-transform: uppercase; color: rgba(244,241,234,.6); }
+
+/* PANORAMA: una pagina 2160×1350 fotografata in due metà (01 e 02); niente testo sul taglio a x 1080 */
+html.largo, html.largo body, .panorama { width: 2160px; }
+.panorama .carta-fondo { background: radial-gradient(ellipse 34% 60% at 50% 46%, rgba(245,176,65,.16), rgba(245,176,65,0) 70%), radial-gradient(ellipse 85% 70% at 50% 42%, #1c1c1f 0%, var(--fondo) 62%, #0d0d0f 100%); }
+.panorama .vignetta { background: radial-gradient(ellipse 60% 78% at 50% 46%, rgba(0,0,0,0) 62%, rgba(0,0,0,.5) 100%); }
+.panorama .parola-sfondo { left: 50%; bottom: -60px; transform: translateX(-50%); font-size: 620px; }
+.panorama .centro { position: absolute; z-index: 10; left: 1080px; top: 640px; transform: translate(-50%, -50%); }
+.panorama .anello { position: absolute; left: 50%; top: 50%; width: 900px; height: 900px; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid rgba(245,176,65,.35); }
+.panorama .disco { position: relative; width: 700px; height: 700px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 35% 30%, #FFD27A 0%, var(--oro) 45%, #B9791E 100%); box-shadow: 0 0 120px rgba(245,176,65,.35), 0 40px 80px rgba(0,0,0,.55); }
+.panorama .disco .parola { font-family: var(--f-titolo); font-weight: 900; text-transform: uppercase; font-size: 300px; line-height: .8; color: var(--fondo); white-space: nowrap; letter-spacing: -.005em; }
+.panorama .carta { margin: 0; background: #F4F1EA; padding: 18px 18px 22px; transform: rotate(-2deg); box-shadow: 0 40px 90px rgba(0,0,0,.65), 0 8px 16px rgba(0,0,0,.35); }
+.panorama .carta img { display: block; width: 640px; height: 860px; object-fit: cover; }
+.panorama .contenuto { top: 200px; bottom: 130px; width: 600px; justify-content: flex-end; }
+.panorama .sinistra { left: var(--margine); right: auto; }
+.panorama .destra { left: auto; right: var(--margine); }
+.panorama .titolo { --fs: 150px; }
+.panorama .testo { font-size: 38px; line-height: 1.45; }
+.panorama .scorri { display: flex; align-items: center; gap: 18px; font-family: var(--f-marchio); font-weight: 900; font-size: 24px; letter-spacing: .12em; color: var(--oro); }
+.panorama .scorri .riga { width: 120px; height: 3px; background: var(--oro); }
+.panorama .scorri .freccia { font-family: var(--f-corpo); font-size: 40px; line-height: 1; }
+.panorama .contatore.sx { right: calc(1080px + var(--margine)); }
+.panorama .marchio.dx { left: calc(1080px + var(--margine)); }
+.panorama .crediti { left: calc(1080px + var(--margine)); }
