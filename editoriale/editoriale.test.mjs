@@ -267,7 +267,7 @@ test('panorama: pagine contate giuste, HTML largo col testo nelle due metà, Gem
   assert.match(htmlSlide(slide[1], 2, 5), /<b>03<\/b>\/05/);
   const s = { ...buona(), slide: buona().slide.map((x, i) => (i === 0 ? { ...x, layout: 'panorama' } : x)) };
   assert.match(validaScaletta(s).join(), /layout "panorama" sconosciuto/);
-  const lunga = { ...buona(), slide: [buona().slide[0], ...Array(7).fill(buona().slide[1]), buona().slide[5]] };
+  const lunga = { ...buona(), slide: [buona().slide[0], ...Array(7).fill(buona().slide[2]), buona().slide[5]] };
   assert.deepEqual(validaScaletta(lunga), []);
   assert.match(validaScaletta(lunga, 8).join(), /da 6 a 8 slide, sono 9/);
 });
@@ -478,4 +478,16 @@ test('articolo: le sue foto vengono prima e la caption chiude con «Fonte: testa
   assert.ok(lunga.length <= 2200);
   assert.match(lunga, /Fonte: Il Post, 1 dicembre 2026/, 'la fonte non si taglia mai');
   assert.doesNotMatch(captionFinale(s), /Fonte:/, 'senza articolo niente riga Fonte');
+});
+
+test('dettagli 7/12: niente firma nel verdetto, massimo 2 «dato»', () => {
+  const h = htmlSlide({ layout: 'verdetto', titolo: 'Tesi', testo: 'x' }, 7, 9);
+  assert.doesNotMatch(h, /class="firma"/);
+  const s = buona();
+  const dato = { layout: 'dato', numero: '18 MESI', titolo: 'di lavoro' };
+  s.slide.splice(1, 0, dato, dato);
+  assert.match(validaScaletta(s).join(), /massimo 2 slide "dato", sono 4/);
+  const css = fs.readFileSync(new URL('./stile.css', import.meta.url), 'utf8');
+  assert.match(css, /\.numero \{[^}]*white-space: nowrap/);
+  assert.match(css, /\.ritaglio \.carta img \{ object-position: center 15%/);
 });
