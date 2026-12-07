@@ -114,3 +114,50 @@ test('scene 3D dei titoli: ingressi puliti, niente rotazioni gratuite (Style Gui
   assert.match(t.prompt, /push-in/);
   assert.match(t.prompt, /niente rotazioni/);
 });
+
+// 7/12 sound design: sfx_prompt da Gemini per numeri e idee, titoli muti, SFX sul fotogramma della grafica
+test('ultron SFX: Gemini scrive sfx_prompt; tenuto per numeri e idee, mai per i titoli; arriva fino agli spazi', async () => {
+  const { momentiInSpazi, spaziValidi } = await import('./ultron.mjs');
+  assert.match(PROMPT([{ a: 0, b: 2, t: 'ciao' }], 10, ''), /"sfx_prompt"/);
+  assert.match(PROMPT([{ a: 0, b: 2, t: 'ciao' }], 10, '', 0, true), /"sfx_prompt"/);
+  const m = pulisciMomenti([
+    { at: 0.4, tipo: 'titolo', testo: 'Cambia tutto', sfx_prompt: 'big whoosh' },
+    { at: 5, tipo: 'numero', testo: '40 ore', sfx_prompt: '  a single  dry soft tick ' },
+    { at: 10, tipo: 'idea', prompt: 'batteria che si riempie', sfx_prompt: 'subtle low cinematic sub whoosh' },
+  ], 20);
+  assert.deepEqual(m.map((x) => x.sfx_prompt), [undefined, 'a single dry soft tick', 'subtle low cinematic sub whoosh']);
+  const spazi = spaziValidi(momentiInSpazi(m), 20, 5);
+  assert.deepEqual(spazi.map((x) => x.sfx_prompt), [undefined, 'a single dry soft tick', 'subtle low cinematic sub whoosh']);
+});
+
+test('ultron SFX: ElevenLabs al posto del suono della scena; se non arriva resta la scena; titoli muti', async () => {
+  const { suoniGrafiche, LIVELLO_SFX } = await import('./ultron.mjs');
+  const fatti = [
+    { tipo: 'titolo 3D', at: 1, dur: 3.8, wav: 'scena-titolo.wav' },
+    { tipo: 'numero 3D', at: 6, dur: 3.2, wav: 'scena-numero.wav', sfx_prompt: 'tick' },
+    { tipo: 'animazione', at: 11, dur: 3.6, wav: 'scena-idea.wav', sfx_prompt: 'whoosh' },
+    { tipo: 'animazione', at: 16, dur: 3.6, wav: 'scena-mano.wav' },
+  ];
+  const chieste = [];
+  const genera = async ({ prompt, durata }) => { chieste.push([prompt, durata]); return prompt === 'tick' ? { file: 'el-tick.mp3', da: 'api' } : null; };
+  assert.equal(await suoniGrafiche(fatti, { genera, log: () => {} }), 1);
+  assert.equal(fatti[0].wav, undefined, 'titolo muto');
+  assert.deepEqual([fatti[1].wav, fatti[1].volume, fatti[1].sfx], ['el-tick.mp3', LIVELLO_SFX, 'elevenlabs']);
+  assert.equal(fatti[2].wav, 'scena-idea.wav', 'ElevenLabs giù: resta il suono della scena');
+  assert.equal(fatti[3].wav, 'scena-mano.wav', 'scena fatta a mano senza sfx_prompt: com\'era');
+  assert.ok(chieste.every(([, d]) => d >= 1.5 && d <= 2.5), JSON.stringify(chieste));
+  assert.ok(Math.abs(20 * Math.log10(LIVELLO_SFX) + 16) < 0.1);
+});
+
+test('ultron SFX: ingresso sul fotogramma esatto, ritardo dell\'SFX uguale all\'ingresso della grafica, volume per suono', async () => {
+  const { aFotogramma, filtroSuoni } = await import('./ultron.mjs');
+  assert.equal(aFotogramma(2.41, 30), 2.4);
+  assert.equal(aFotogramma(2.44, 30), 2.433);
+  assert.equal(aFotogramma(7.25, 25), 7.24);
+  const at = aFotogramma(2.44, 30);
+  const { filtro } = filtroSovrapposizioni([{ at, dur: 3.2 }], 1080, 1920);
+  assert.match(filtro, /setpts=PTS-STARTPTS\+2\.433\/TB.*between\(t,2\.433,/);
+  const a = filtroSuoni([{ at, volume: 0.158 }, { at: 7 }], 1);
+  assert.match(a, /\[1:a\]aresample=48000,adelay=2433:all=1,volume=0\.158\[s0\]/);
+  assert.match(a, /\[2:a\].*adelay=7000:all=1,volume=0\.32\[s1\]/);
+});

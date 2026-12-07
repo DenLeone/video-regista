@@ -3906,16 +3906,12 @@ async function main() {
       await pacchettoPronto;
       renderizza(outFile, stile);
     }
-    // 🎚️ mix finale (4/12, scripts/mix-finale.mjs): musica con sidechain sulla voce + limiter −1 dBTP; senza musica solo il limiter
-    {
-      const m = piano.musica?.sidechain ? { ...piano.musica, file: path.join(ROOT, 'public', piano.musica.file) } : null;
-      const totale = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', outFile]).trim()) || 0;
-      const come = mixFinale(outFile, { musica: m, totale, vuoto: piano.vuoto?.at, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log });
-      if (m && !come) piano.note = ['⚠️ musica non mixata: video senza musica', piano.note].filter(Boolean).join(' · ');
-      if (come) dichiaraColori(outFile);
-    }
     // ✨ Ultron (17/11): con «Motion graphic: sì» nello stile (o nel brief) le motion graphic si creano sul parlato
     // del video montato e si sovrappongono sulle parole giuste. Se non riesce, il video resta com'era
+    // 7/12: Ultron prima del mix finale; gli SFX delle grafiche (ElevenLabs o della scena) escono in una traccia a parte,
+    // che il mix finale abbassa sotto la voce insieme alla musica
+    const sfxGrafiche = outFile.replace(/(\.mp4)?$/i, '.sfx.wav');
+    fs.rmSync(sfxGrafiche, { force: true });
     const testoMotion = `${stileSuMisura?.testoAI || ''}\n${brief || ''}`;
     const quandoServe = !vuoleMotion(testoMotion);
     if (!PROVA_SECONDI && !(quandoServe && rifiutaMotion(testoMotion))) {
@@ -3928,9 +3924,18 @@ async function main() {
         const g0 = (piano.keywords || []).find((k) => k.gancio);
         // «quando serve»: mai sopra le grafiche dello stile (parola grande, icone, schede)
         const occupati = quandoServe ? [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || [])].map((k) => [k.at, k.at + (k.dur || 3)]) : [];
-        const fatte = await ultron({ video: outFile, brief: briefPerAI(brief || ''), spazi, libero: g0 ? +(g0.at + g0.dur + 0.3).toFixed(2) : 0, quandoServe, occupati });
+        const fatte = await ultron({ video: outFile, brief: briefPerAI(brief || ''), spazi, libero: g0 ? +(g0.at + g0.dur + 0.3).toFixed(2) : 0, quandoServe, occupati, sfxUscita: sfxGrafiche });
         if (fatte?.length) { motionFatte = fatte; log(`Ultron: ${fatte.length} motion graphic (${fatte.map((m) => m.tipo).join(', ')})`); }
       } catch (e) { log('Ultron saltato, il video resta senza motion graphic:', e.message.slice(0, 200)); }
+    }
+    // 🎚️ mix finale (4/12, scripts/mix-finale.mjs): musica e SFX delle grafiche con sidechain sulla voce, loudnorm −14 LUFS, limiter −1 dBTP
+    {
+      const m = piano.musica?.sidechain ? { ...piano.musica, file: path.join(ROOT, 'public', piano.musica.file) } : null;
+      const totale = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', outFile]).trim()) || 0;
+      const come = mixFinale(outFile, { musica: m, sfx: sfxGrafiche, totale, vuoto: piano.vuoto?.at, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log });
+      if (m && !come) piano.note = ['⚠️ musica non mixata: video senza musica', piano.note].filter(Boolean).join(' · ');
+      if (come) dichiaraColori(outFile);
+      fs.rmSync(sfxGrafiche, { force: true });
     }
     // 🛒 Sponsor (24/11): «Sponsor: carrello» nel brief → freccia sul carrello + «Aggiungi al carrello» ogni 5-6 s per 2 s
     if (!PROVA_SECONDI && vuoleCarrello(brief || '')) {

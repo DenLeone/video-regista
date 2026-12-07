@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as volumi from '../src/volumi.ts';
-import { ALZATA, argomentiMix, curvaMusica, mixFinale, RAMPA, SIDECHAIN, SOTTO_VOCE, TRUE_PEAK, VUOTO } from './mix-finale.mjs';
+import { ALZATA, argomentiMix, curvaMusica, LUFS, mixFinale, RAMPA, SIDECHAIN, SOTTO_VOCE, TOLLERANZA_LU, TRUE_PEAK, VUOTO } from './mix-finale.mjs';
 
 const conFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mix-finale-'));
@@ -40,6 +40,10 @@ function truePeak(file) {
   const r = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8' });
   return Number(/True peak:\s*Peak:\s*(-?[\d.]+|-inf)/s.exec(r.stderr)?.[1]);
 }
+function integrata(file) {
+  const r = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128', '-f', 'null', '-'], { encoding: 'utf8' });
+  return Number(/I:\s*(-?[\d.]+) LUFS/.exec(r.stderr.split('Summary:').pop())?.[1]);
+}
 const MUS = { file: MUSICA, da: 0, volume: 0.8, parlato: PARLATO };
 
 test('gli stessi numeri di src/volumi.ts (qui node gira senza .ts)', () => {
@@ -69,14 +73,18 @@ for (const [nome, a] of [['voce pulita o broadcast a −14 LUFS nel video', 0.21
     ff(['-f', 'lavfi', '-i', `aevalsrc='0.3*sin(2*PI*200*t)|0.3*sin(2*PI*200*t)':s=48000:d=${TOT + 5}`, MUSICA]);
     const video = videoFinto(`voce-${a}.mp4`, a);
     assert.equal(mixFinale(video, { musica: MUS, totale: TOT, vuoto: VUOTO_AT, run, log: () => {} }), 'sidechain');
+    // 7/12: dopo il mix, loudnorm porta tutto a −14 LUFS con un guadagno unico (g): la voce cambia solo di g, la musica si misura al netto di g
+    const g = dB(livello(video, 1000, 1.5, 2.5) / a);
+    assert.ok(Math.abs(g) < 3.5, `guadagno di loudnorm ${g.toFixed(1)} dB`);
+    assert.ok(Math.abs(integrata(video) - LUFS) <= TOLLERANZA_LU + 0.2, `mix a ${integrata(video)} LUFS`);
     const piena = 0.3 * 0.8;
-    const parla = dB(livello(video, 200, 1.5, 2.5) / piena);
+    const parla = dB(livello(video, 200, 1.5, 2.5) / piena) - g;
     assert.ok(parla <= -4 && parla >= -14, `sotto la voce ${parla.toFixed(1)} dB (prima −8 a gradini)`);
-    const alzata = dB(livello(video, 200, 3.8, 4.3) / 0.3); // alzata: ×2, ma mai oltre 1 → 0,3
+    if (a === 0.216) assert.ok(parla <= -6 && parla >= -8.5, `ducking a −14 LUFS di voce: ${parla.toFixed(1)} dB (richiesta 6–8 dB)`);
+    const alzata = dB(livello(video, 200, 3.8, 4.3) / 0.3) - g; // alzata: ×2, ma mai oltre 1 → 0,3
     assert.ok(Math.abs(alzata) < 1.5, `alzata nella pausa ${alzata.toFixed(1)} dB da 0,3`);
     assert.ok(livello(video, 200, VUOTO_AT - VUOTO + 0.03, VUOTO_AT) < 0.003, 'vuoto: musica a zero prima della frase finale');
     assert.ok(livello(video, 200, 8.8, 9.4) < 0.003, 'la musica non torna sulla frase finale');
-    assert.ok(Math.abs(dB(livello(video, 1000, 1.5, 2.5) / a)) < 1, 'la voce resta com\'era');
     assert.ok(truePeak(video) <= TRUE_PEAK + 0.1, `true peak ${truePeak(video)}`);
   });
 }
@@ -101,4 +109,35 @@ test('ripiego: se il sidechain non va, musica fissa a −8 dB (mai un video senz
   assert.equal(mixFinale(video, { musica: MUS, totale: TOT, vuoto: VUOTO_AT, run: rotto, log: () => {} }), 'ripiego');
   assert.ok(Math.abs(dB(livello(video, 200, 1.5, 2.5) / (0.3 * 0.8 * SOTTO_VOCE))) < 1);
   assert.ok(!argomentiMix('a', 'b', { musica: MUS, totale: TOT, ripiego: true }).join(' ').includes('sidechaincompress'));
+});
+
+// 7/12: SFX delle grafiche 3D (traccia a parte di Ultron) sotto lo stesso compressore della musica, poi loudnorm a −14 LUFS
+test('SFX: scendono di 6–8 dB mentre parla e tornano pieni nelle pause; anche senza musica', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
+  const sfx = path.join(dir, 'sfx.wav');
+  ff(['-f', 'lavfi', '-i', `aevalsrc='0.1*sin(2*PI*3000*t)|0.1*sin(2*PI*3000*t)':s=48000:d=${TOT}`, sfx]);
+  const video = videoFinto('sfx.mp4', 0.216);
+  assert.equal(mixFinale(video, { sfx, totale: TOT, vuoto: VUOTO_AT, run, log: () => {} }), 'sidechain');
+  const giu = dB(livello(video, 3000, 1.5, 2.5) / livello(video, 3000, 3.8, 4.3));
+  assert.ok(giu <= -6 && giu >= -8.5, `SFX sotto la voce ${giu.toFixed(1)} dB`);
+  assert.ok(argomentiMix('a', 'b', { sfx, totale: TOT }).join(' ').includes('[1:a]aformat'), 'SFX come secondo ingresso senza musica');
+  const conMusica = argomentiMix('a', 'b', { musica: MUS, sfx, totale: TOT }).join(' ');
+  assert.match(conMusica, /\[m0\]\[f0\]amix=inputs=2.*\[mus\]\[chiave\]sidechaincompress/);
+  assert.match(conMusica, /-stream_loop -1 -i .*musica\.wav -i .*sfx\.wav/);
+  // traccia SFX mancante (ElevenLabs e scena senza suono): il mix va come prima
+  const solo = videoFinto('senza-sfx.mp4', 0.2);
+  assert.equal(mixFinale(solo, { sfx: path.join(dir, 'non-esiste.wav'), totale: TOT, run, log: () => {} }), 'limiter');
+});
+
+test('loudnorm: un mix troppo basso arriva a −14 LUFS (±1 LU) con true peak ≤ −1 dBTP; dentro la tolleranza non si tocca', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
+  const basso = videoFinto('basso.mp4', 0.06);
+  assert.ok(integrata(basso) < -20);
+  const righe = [];
+  mixFinale(basso, { totale: TOT, run, log: (r) => righe.push(r) });
+  assert.ok(Math.abs(integrata(basso) - LUFS) <= 0.5, `dopo loudnorm ${integrata(basso)} LUFS`);
+  assert.ok(truePeak(basso) <= TRUE_PEAK + 0.1, `true peak ${truePeak(basso)}`);
+  assert.ok(righe.some((r) => /loudnorm da -2\d\.\d a -14 LUFS/.test(r)), righe.join(' | '));
+  const giusto = videoFinto('giusto.mp4', 0.216);
+  const dette = [];
+  mixFinale(giusto, { totale: TOT, run, log: (r) => dette.push(r) });
+  assert.ok(!dette.some((r) => /loudnorm/.test(r)), 'già a −14: niente seconda passata');
 });

@@ -417,6 +417,16 @@ jobs:
           path: ~/.cache/regista-allinea
           key: allinea-v1-${{ vars.ALLINEA_MODELLO_URL }}-${{ vars.ALLINEA_DIZIONARIO_URL }}
 
+      # 🔊 SFX di ElevenLabs (7/12, scripts/sfx-cloud.mjs): la cache .cache/sfx passa da un giro all'altro, così un prompt
+      # già generato non consuma crediti. Chiave per giro, ripresa dall'ultima
+      - name: Cache SFX
+        if: steps.check.outputs.cartella != '' && inputs.azione != 'regia' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
+        uses: actions/cache@v5
+        with:
+          path: .cache/sfx
+          key: sfx-v1-${{ github.run_id }}
+          restore-keys: sfx-v1-
+
       - name: Dipendenze
         id: dipendenze
         # la prova della sola regia non tocca video: niente ffmpeg né Remotion
@@ -448,6 +458,7 @@ jobs:
         if: steps.check.outputs.cartella != ''
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # AI principale di default; se manca si usa Claude
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -714,6 +725,7 @@ jobs:
         if: steps.quale.outputs.via == '1'
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
@@ -767,6 +779,12 @@ jobs:
         with:
           path: ~/.cache/regista-pacchetto
           key: pacchetto-v2-${{ hashFiles('src/**', 'package-lock.json', 'tsconfig.json') }}
+      - name: Cache SFX
+        uses: actions/cache@v5
+        with:
+          path: .cache/sfx
+          key: sfx-v1-${{ github.run_id }}-riunisce
+          restore-keys: sfx-v1-
       - name: Dipendenze
         timeout-minutes: 16
         env:
@@ -802,6 +820,7 @@ jobs:
       - name: Riunisce, copertina, descrizione e carico
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}

@@ -44,4 +44,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Motion graphic in tutti gli stili, quando servono (Denis 7/12)**: senza «Motion graphic: sì» Ultron gira «quando serve»: niente titoli
   (li fa lo stile), da 0 a 3 momenti solo su numeri/dati o un'idea, mai mentre è a schermo una grafica dello stile (`occupati`).
   «Motion graphic: no» nello stile o nel brief lo spegne.
+- **SFX delle grafiche 3D (7/12)**: Gemini scrive `sfx_prompt` (inglese) per numeri e idee; i titoli restano muti (Style Guide 5.5).
+  `scripts/sfx-cloud.mjs` lo genera con ElevenLabs Sound Effects (1,5–2,5 s, cache `.cache/sfx/<hash>.mp3`, in Actions «Cache SFX») e
+  prende il posto del suono della scena; senza chiave o con l'API giù resta il suono della scena o niente, mai un errore.
+  Variabile: **`ELEVENLABS_API_KEY`** (GitHub Secret, la mette Denis). Ultron gira prima del mix finale e scrive gli SFX in una
+  traccia a parte: `scripts/mix-finale.mjs` li abbassa sotto la voce con la musica (sidechain, 6–8 dB a −14 LUFS di voce), poi
+  `loudnorm` lineare a −14 LUFS (misura con ebur128, solo se fuori di oltre 1 LU) e il limiter a −1 dBTP.
 - Skill: `.claude/skills/blackden-motion` (regia ed esempi), `remotion-regole`, `anti-slop-writing` (testi).

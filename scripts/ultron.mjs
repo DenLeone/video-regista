@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { renderMotion } from './motion.mjs';
 import { creaIdea, gemini } from './motion-ai.mjs';
 import { creaScena, renderScena, prova, FASCIA } from './bdm.mjs';
+import { generaSfx, durataSfx } from './sfx-cloud.mjs';
 import { tracciaViso, visoNelTempo, postoFascia, postoOrizzontale, ORIZZONTALE } from './viso-zone.mjs';
 import { pathToFileURL } from 'node:url';
 
@@ -26,6 +27,9 @@ function esegui(cmd, args) {
   return r.stdout;
 }
 const durataDi = (f) => Number(esegui('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).trim()) || 0;
+// fotogrammi al secondo del video montato (r_frame_rate, es. «30/1»): gli ingressi delle grafiche e dei loro SFX cadono su un fotogramma
+const fpsDi = (f) => { const [a, b] = esegui('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate', '-of', 'csv=p=0', f]).trim().split('/').map(Number); return a / (b || 1) || 30; };
+export const aFotogramma = (t, fps) => +(Math.round(t * fps) / fps).toFixed(3);
 const dimensioni = (f) => esegui('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', f]).trim().split(',').map(Number);
 
 async function trascrivi(video, dir) {
@@ -60,11 +64,14 @@ Tipi:
   "sotto" = facoltativo, 2–5 parole.`}
 - "numero": SOLO quando dice un numero o un dato (prezzo, ore, percentuale, quantità). "testo" = il numero con l'unità come lo dice («40 ore», «29 €», «3 trucchi»),
   "sotto" = cosa misura in 1–4 parole («di autonomia»).
+  "sfx_prompt" = in inglese, 4–12 parole: il micro-effetto sonoro dell'ingresso, secco e pulito («a single dry soft tick, clean digital click»).
 - "idea": AL MASSIMO UNA, sul momento più visivo: una piccola animazione che illustra quello di cui parla (un'icona che si trasforma, un processo, un confronto).
   "prompt" = descrizione in italiano dell'animazione (oggetti, movimenti, colori), niente testo lungo dentro. Niente loghi di marchi.
+  "sfx_prompt" = in inglese, 4–12 parole: un micro-effetto sonoro cinematografico pulito e non invasivo, coerente con come entra
+  l'animazione («subtle low cinematic sub whoosh with soft metallic tail»). Niente musica, niente voci.
 Regole: "at" = il secondo in cui inizia la parola giusta (dentro la sua frase). Almeno 5 s tra un momento e l'altro. Mai negli ultimi 2 s.
 Non inventare dati che non dice. Testi in italiano, maiuscola solo all'inizio.
-Rispondi SOLO con JSON: {"momenti":[${quandoServe ? '' : '{"at":0.4,"tipo":"titolo","testo":"…","sotto":"…"},'}{"at":7.2,"tipo":"numero","testo":"…","sotto":"…"},{"at":15.1,"tipo":"idea","prompt":"…"}]}`;
+Rispondi SOLO con JSON: {"momenti":[${quandoServe ? '' : '{"at":0.4,"tipo":"titolo","testo":"…","sotto":"…"},'}{"at":7.2,"tipo":"numero","testo":"…","sotto":"…","sfx_prompt":"…"},{"at":15.1,"tipo":"idea","prompt":"…","sfx_prompt":"…"}]}`;
 
 // tiene i momenti sensati: tempi dentro il video, distanza minima, un solo «idea», testi corti
 // `libero`: fine del gancio del render (30/11), che sta in alto come le grafiche: prima di lì niente
@@ -80,10 +87,13 @@ export function pulisciMomenti(momenti, durata, libero = 0, { quandoServe = fals
     if (at + dur > durata - 0.3) continue;
     if (occupati.some(([a, b]) => at < b + 0.3 && at + dur > a - 0.3)) continue;
     if (ok.length && at < ok[ok.length - 1].at + ok[ok.length - 1].dur + 0.3) continue;
-    if (tipo === 'idea') { if (idee++ || !String(m.prompt || '').trim()) continue; ok.push({ tipo, at, dur, prompt: String(m.prompt).slice(0, 600) }); continue; }
+    // SFX solo per numeri e idee: titoli muti (Style Guide 5.5, Denis 7/12)
+    const sfx = tipo !== 'titolo' && String(m.sfx_prompt || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const conSfx = sfx ? { sfx_prompt: sfx } : {};
+    if (tipo === 'idea') { if (idee++ || !String(m.prompt || '').trim()) continue; ok.push({ tipo, at, dur, prompt: String(m.prompt).slice(0, 600), ...conSfx }); continue; }
     const testo = String(m.testo || '').replace(/\s+/g, ' ').trim();
     if (!testo || (tipo === 'numero' && !/\d/.test(testo))) continue;
-    ok.push({ tipo, at, dur, testo: testo.slice(0, tipo === 'titolo' ? 50 : 20), sotto: String(m.sotto || '').replace(/\s+/g, ' ').trim().slice(0, 36) });
+    ok.push({ tipo, at, dur, testo: testo.slice(0, tipo === 'titolo' ? 50 : 20), sotto: String(m.sotto || '').replace(/\s+/g, ' ').trim().slice(0, 36), ...conSfx });
   }
   return ok.slice(0, quandoServe ? 3 : 5);
 }
@@ -108,7 +118,7 @@ export function filtroSovrapposizioni(momenti, w, h) {
 // i suoni delle scene (wav) sotto la voce: ognuno parte al suo «at», volume basso, la voce non si tocca
 export function filtroSuoni(suoni, primoIngresso, volume = 0.32) {
   if (!suoni.length) return null;
-  const parti = suoni.map((s, i) => `[${primoIngresso + i}:a]aresample=48000,adelay=${Math.round(s.at * 1000)}:all=1,volume=${volume}[s${i}]`);
+  const parti = suoni.map((s, i) => `[${primoIngresso + i}:a]aresample=48000,adelay=${Math.round(s.at * 1000)}:all=1,volume=${s.volume ?? volume}[s${i}]`);
   parti.push(`[0:a]aresample=48000[voce];[voce]${suoni.map((_, i) => `[s${i}]`).join('')}amix=inputs=${suoni.length + 1}:duration=first:normalize=0[a]`);
   return parti.join(';');
 }
@@ -120,7 +130,8 @@ export function spaziValidi(spazi, durata, massimo = 3) {
   return (spazi || []).filter((x) => x && Number.isFinite(+x.at) && +x.at >= 0 && +x.at < durata - 1 && (x.prompt || x.testo || x.scena))
     .map((x) => ({ at: +(+x.at).toFixed(2), dur: +Math.min(x.scena ? 8 : 4.5, Math.max(1.5, +x.dur || 3.5), durata - 0.2 - x.at).toFixed(2), prompt: String(x.prompt || '').slice(0, 600), testo: String(x.testo || '').slice(0, 40),
       ...(x.scena ? { scena: String(x.scena), dati: x.dati || {} } : {}),
-      ...(x.modello ? { modello: x.modello, sotto: String(x.sotto || '').slice(0, 36) } : {}) }))
+      ...(x.modello ? { modello: x.modello, sotto: String(x.sotto || '').slice(0, 36) } : {}),
+      ...(x.sfx_prompt ? { sfx_prompt: String(x.sfx_prompt).slice(0, 200) } : {}) }))
     // le scene fatte a mano (anche le 10 voci di una classifica) restano tutte; le altre animazioni al massimo 3 (5 dai momenti di Ultron)
     .filter((x, i, a) => x.scena || a.slice(0, i).filter((y) => !y.scena).length < massimo);
 }
@@ -130,12 +141,13 @@ export function spaziValidi(spazi, durata, massimo = 3) {
 export function momentiInSpazi(momenti) {
   const cita = (t) => `«${String(t).replace(/[«»]/g, '')}»`;
   return momenti.map((m) => {
-    if (m.tipo === 'idea') return { at: m.at, dur: m.dur, prompt: m.prompt };
+    const sfx = m.sfx_prompt ? { sfx_prompt: m.sfx_prompt } : {};
+    if (m.tipo === 'idea') return { at: m.at, dur: m.dur, prompt: m.prompt, ...sfx };
     const sotto = m.sotto ? `, e sotto più piccolo ${cita(m.sotto)}` : '';
     const prompt = m.tipo === 'numero'
       ? `Dato in 3D: il numero ${cita(m.testo)} sale con un contatore (testo HTML esatto, non cambiarlo)${sotto}. Dietro, un oggetto 3D che fa sentire il dato (barre o grafico che crescono, un simbolo con spessore), entra veloce e resta vivo.`
       : `Titolo in 3D: il testo esatto ${cita(m.testo)} in HTML grande e nitido${sotto}. Dietro, un elemento 3D che lo accompagna (una scheda, una forma o un simbolo con spessore): entra pulito con un leggero push-in e una scala con easing, poi resta vivo con una micro-parallasse o un riflesso di luce che scorre sul materiale; niente rotazioni, niente testo nel 3D.`;
-    return { at: m.at, dur: m.dur, prompt, testo: m.testo, sotto: m.sotto || '', modello: m.tipo };
+    return { at: m.at, dur: m.dur, prompt, testo: m.testo, sotto: m.sotto || '', modello: m.tipo, ...sfx };
   });
 }
 // i loghi veri e le foto del video (public/media/img_*): la scena usa quelli, mai loghi disegnati a memoria
@@ -162,10 +174,29 @@ function sfondiFascia(video, m, dir, i, w, formato = 'verticale') {
   });
 }
 
-async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore = gemini, massimo = 3 }) {
+// 🔊 suoni delle grafiche (7/12, Denis): i titoli restano muti (Style Guide 5.5); dove Gemini ha scritto `sfx_prompt`
+// (numeri e idee) l'SFX di ElevenLabs prende il posto del suono della scena; se non arriva resta quello della scena, o niente.
+// Livello: −16 dB, che col ducking sotto la voce (6–8 dB, scripts/mix-finale.mjs) arriva intorno ai −22 dB della Style Guide.
+export const LIVELLO_SFX = +(10 ** (-16 / 20)).toFixed(3);
+export async function suoniGrafiche(fatti, { genera = generaSfx, log: scrivi = log } = {}) {
+  let nuovi = 0;
+  for (const m of fatti) {
+    if (/^titolo/.test(m.tipo)) { delete m.wav; continue; }
+    if (!m.sfx_prompt) continue;
+    const s = await genera({ prompt: m.sfx_prompt, durata: durataSfx(Math.min(m.dur * 0.6, 2.5)), log: scrivi });
+    if (s) { m.wav = s.file; m.volume = LIVELLO_SFX; m.sfx = 'elevenlabs'; nuovi++; }
+  }
+  return nuovi;
+}
+
+async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore = gemini, massimo = 3, sfxUscita }) {
   let fatti = [];
-  for (const [i, m] of spaziValidi(spazi, durata, massimo).entries()) {
+  const fps = fpsDi(video);
+  for (const [i, m0] of spaziValidi(spazi, durata, massimo).entries()) {
+    // ingresso sul fotogramma esatto: la grafica e il suo SFX partono insieme
+    const m = { ...m0, at: aFotogramma(m0.at, fps) };
     const clip = path.join(dir, `a${i}.mov`);
+    const prima = fatti.length;
     try {
       // 0) scena fatta a mano (motion/scene, «Animazione: <nome>» nel brief): si prova e si renderizza così com'è
       if (m.scena) {
@@ -214,7 +245,7 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
         await renderMotion({ modello: riserva, testi: { testo: m.testo, sotto: m.sotto }, formato, uscita: clip, alfa: true });
         fatti.push({ tipo: riserva, at: m.at, dur: Math.min(m.dur, DURATE[riserva]), clip });
       } catch (e2) { log(`anche la riserva è saltata: ${e2.message.slice(0, 100)}`); }
-    }
+    } finally { if (fatti.length > prima && m.sfx_prompt) fatti[fatti.length - 1].sfx_prompt = m.sfx_prompt; }
   }
   if (!fatti.length) return null;
   // zone.json (tassative): le fasce stanno tra il bordo alto della zona sicura e la testa di Denis, mai sopra la faccia
@@ -230,26 +261,35 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
     fatti = fatti.filter((m) => !m.via);
     if (!fatti.length) return null;
   }
+  const nuovi = await suoniGrafiche(fatti);
   const { filtro, uscita: v } = filtroSovrapposizioni(fatti, w, h);
   const conAudio = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout.trim() !== '';
   const suoni = conAudio ? fatti.filter((m) => m.wav) : [];
-  const fa = filtroSuoni(suoni, fatti.length + 1);
+  // con `sfxUscita` gli SFX vanno in una traccia a parte (silenzio lungo quanto il video): il mix finale li abbassa sotto la
+  // voce insieme alla musica. Senza, si mixano nel video come prima
+  if (sfxUscita) {
+    fs.rmSync(sfxUscita, { force: true });
+    const fx = filtroSuoni(suoni, 1);
+    if (fx) esegui('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo:d=${durata}`, ...suoni.flatMap((m) => ['-i', m.wav]), '-filter_complex', fx, '-map', '[a]', '-c:a', 'pcm_s16le', sfxUscita]);
+  }
+  const fa = sfxUscita ? null : filtroSuoni(suoni, fatti.length + 1);
   const tmp = path.join(dir, 'ultron.mp4');
   esegui('ffmpeg', ['-y', '-v', 'error', '-i', video, ...fatti.flatMap((m) => ['-i', m.clip]), ...suoni.flatMap((m) => ['-i', m.wav]),
     '-filter_complex', fa ? `${filtro};${fa}` : filtro, '-map', v, '-map', fa ? '[a]' : '0:a?',
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-pix_fmt', 'yuv420p', ...(fa ? ['-c:a', 'aac', '-b:a', '256k'] : ['-c:a', 'copy']), '-movflags', '+faststart', tmp]);
   fs.copyFileSync(tmp, uscita || video);
-  log(`fatto: ${fatti.length} animazioni negli spazi (${fatti.filter((m) => m.motore === 'bdm').length} Black Den Motion, ${suoni.length} con suoni) in ${Math.round((Date.now() - t0) / 1000)} s`);
+  log(`fatto: ${fatti.length} animazioni negli spazi (${fatti.filter((m) => m.motore === 'bdm').length} Black Den Motion, ${suoni.length} con suoni, ${nuovi} da ElevenLabs) in ${Math.round((Date.now() - t0) / 1000)} s`);
   return fatti.map(({ clip, wav, fascia, ...m }) => m);
 }
 
-export async function ultron({ video, uscita, brief = '', spazi = null, scrittore, libero = 0, quandoServe = false, occupati = [] }) {
+// sfxUscita: file .wav dove scrivere la traccia degli SFX (per il mix finale con ducking); se non serve, gli SFX vanno nel video
+export async function ultron({ video, uscita, brief = '', spazi = null, scrittore, libero = 0, quandoServe = false, occupati = [], sfxUscita }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultron-'));
   const t0 = Date.now();
   try {
     const durata = durataDi(video), [w, h] = dimensioni(video);
     const formato = w > h ? 'orizzontale' : 'verticale';
-    if (Array.isArray(spazi)) return await riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore });
+    if (Array.isArray(spazi)) return await riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore, sfxUscita });
     const { frasi } = await trascrivi(video, dir);
     if (!frasi.length) { log('nessun parlato: niente grafiche'); return null; }
     const { testo } = await gemini([{ text: PROMPT(frasi, durata, brief, libero, quandoServe) }], 'Rispondi solo con JSON valido.', true);
@@ -257,7 +297,7 @@ export async function ultron({ video, uscita, brief = '', spazi = null, scrittor
     log(`${momenti.length} momenti (${momenti.map((m) => m.tipo).join(', ')})`);
     if (!momenti.length) return null;
     // tutto in 3D (Black Den Motion sopra la testa nel verticale, accanto nell'orizzontale); ULTRON_BDM=0 torna ai modelli 2D
-    if (process.env.ULTRON_BDM !== '0') return await riempiSpazi({ video, uscita, spazi: momentiInSpazi(momenti), dir, durata, w, h, formato, t0, scrittore, massimo: quandoServe ? 3 : 5 });
+    if (process.env.ULTRON_BDM !== '0') return await riempiSpazi({ video, uscita, spazi: momentiInSpazi(momenti), dir, durata, w, h, formato, t0, scrittore, massimo: quandoServe ? 3 : 5, sfxUscita });
     const fatti = [];
     for (const [i, m] of momenti.entries()) {
       const clip = path.join(dir, `m${i}.mov`);
