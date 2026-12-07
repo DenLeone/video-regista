@@ -123,6 +123,12 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   (`{"temi":[{"data":"2026-12-08","tema":"…","note":"…"}]}` o lista semplice). I temi usati dal piano finiscono in
   `00 · Preparazione/_editoriale-usati.json`; quelli a mano no.
 - Uscita: `03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>/` con `01..0N.png`, `jpg/`, `caption.txt`, `stato.json`.
+- Foto: prima quelle di Denis in `00 · Preparazione/Editoriale foto/<tema>` (solo jpg/png/webp, in ordine di nome:
+  la prima va in copertina, niente riga di credito), poi Wikipedia/Commons. La voce Wikipedia è quella che sta tutta
+  dentro il tema (`vocePerTema`): «storia di Resident Evil» prende la serie, non l'ultimo capitolo. Niente trame/spoiler.
+- Animazioni (`anima.mjs`, three.js da `motion/bdm/vendor/`): copertina e pagine `dato` diventano `video/NN.mp4`
+  (6 s, 1080x1350, H.264); `jpg/NN.jpg` resta per ogni pagina (preso dall'ultimo fotogramma). Se un video fallisce o
+  Instagram lo rifiuta, quella pagina va come foto. `PROVA=true`: cartella `Prova editoriale - …`, niente anteprima.
   Dopo la pubblicazione la cartella va in `05 · Archivio/_Editoriale/`.
 - Workflow: `editoriale-genera.yml` (cron `0 8 * * *` UTC = 09:00 d'inverno, 10:00 d'estate) e `editoriale-pubblica.yml`
   (`30 12 * * *` UTC = 13:30 d'inverno, 14:30 d'estate). Stesso gruppo di concorrenza `editoriale`.
