@@ -18,6 +18,10 @@ on:
         description: 'Data del carosello AAAA-MM-GG (vuoto = oggi)'
         required: false
         default: ''
+      risposta:
+        description: 'Indirizzo della Squadra per avvisi e anteprima (lo mette il bot)'
+        required: false
+        default: ''
 
 env:
   DIR_PUBBLICARE: '03 · Da pubblicare'
@@ -28,6 +32,7 @@ concurrency:
 
 permissions:
   contents: read
+  id-token: write # il «tesserino» OIDC per avvisi e anteprima alla Squadra (editoriale/squadra.mjs)
 
 jobs:
   pubblica:
@@ -55,5 +60,6 @@ jobs:
           MANUALE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
           NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          RISPOSTA: ${{ inputs.risposta || vars.SQUADRA_URL || 'https://den-squadra.denisnusinovic.workers.dev' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node --experimental-strip-types editoriale/pubblica-ig.mjs "$AZIONE" "$DATA"

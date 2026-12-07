@@ -119,7 +119,8 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 ## Editoriale: carosello Instagram del giorno (7/12)
 - Modulo a parte in `editoriale/`: `tema.ts` (colori, font, layout `copertina`/`dato`/`ritaglio`/`verdetto`, limiti),
   `stile.css`, `render.mjs` (Playwright → PNG 1080x1350 + `jpg/`), `genera.mjs`, `pubblica-ig.mjs`, test in `editoriale.test.mjs`.
-- Tema: input `tema` (dispatch o bot: `/editoriale <tema>`) oppure `00 · Preparazione/piano-editoriale.json`
+- Tema: input `tema` (dispatch o tasto 📰 Editoriale nella Squadra, repo Den) o input `testo` (testo/script di Denis,
+  fonte primaria; il tema viene dalla prima riga) oppure `00 · Preparazione/piano-editoriale.json`
   (`{"temi":[{"data":"2026-12-08","tema":"…","note":"…"}]}` o lista semplice). I temi usati dal piano finiscono in
   `00 · Preparazione/_editoriale-usati.json`; quelli a mano no.
 - Uscita: `03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>/` con `01..0N.png`, `jpg/`, `caption.txt`, `stato.json`.
@@ -141,18 +142,18 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   (`30 12 * * *` UTC = 13:30 d'inverno, 14:30 d'estate). Stesso gruppo di concorrenza `editoriale`.
 - Pubblicazione automatica APPROVATA DA DENIS solo per l'Editoriale: il giro delle 13:30 pubblica solo se `stato` è
   `pronto` E l'anteprima è arrivata su Telegram. «⏭ Salta» nel bot la ferma; «📤 Pubblica ora» pubblica subito.
-- Il bot riceve l'anteprima su `/editoriale` (route nuova: va rideployato). I link Drive delle foto sono pubblici solo
+- Anteprima, avvisi e tasti «Pubblica ora»/«Salta» (7/12 sera): nel bot della Squadra (Den, `bot/src/editoriale.js`),
+  rotte `/editoriale-anteprima` e `/editoriale-avviso` col tesserino OIDC (`editoriale/squadra.mjs`, permesso
+  `id-token: write`). Se la Squadra non risponde si torna al bot Regista su `/editoriale` (resta come riserva). I link Drive delle foto sono pubblici solo
   durante la pubblicazione. Nel log solo numeri (repo pubblico).
 - Fonti (7/12, contro i dati vecchi: «Claude 2» nel 2026): il prompt ha sempre `Data odierna: AAAA-MM-GG` e la regola
   di non presentare come attuali modelli, versioni, prezzi o cariche superati. Senza link: Wikipedia + ricerca Google
   di Gemini (`tools:[{googleSearch:{}}]`; se un modello risponde 400 si riprova senza). Si ferma solo se Wikipedia è
   sotto 800 caratteri E la ricerca non è stata usata.
-- Link da Telegram: un messaggio con un `https://` (più una nota facoltativa) → workflow `editoriale-accoda.yml`
+- Link: un messaggio con un `https://` (più una nota facoltativa) → workflow `editoriale-accoda.yml`
   (`accoda.mjs`) lo aggiunge al piano nel primo giorno libero (oggi se prima delle 08 UTC e oggi è vuoto), con
   `da:"telegram"`; copia di sicurezza in `_piano-editoriale-prima.json`; lo stesso link non entra due volte; il giorno
-  arriva su Telegram. Il bot risponde col titolo della pagina e «⚡ Genera subito» (= `editoriale-genera` col link;
-  se il carosello di oggi c'è già si ferma). `/editoriale <url> [nota]` genera subito. Drive, Telegram e social non
-  contano come articoli (`telegram/src/editoriale-link.ts`).
+  arriva su Telegram. Il link si manda dal tasto 📰 Editoriale della Squadra (non più dal bot Regista).
 - Con un link (`estrai-articolo.mjs`): titolo, testata, data, testo e foto dalla pagina; se è chiusa o corta si passa
   da `r.jina.ai`. L'articolo è la fonte UNICA e vincolante (niente Wikipedia né ricerca); se non si legge, niente
   carosello. Le sue foto vengono subito dopo quelle di Denis; la caption chiude con `Fonte: <Testata>, <data>` (mai
