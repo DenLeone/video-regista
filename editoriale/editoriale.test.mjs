@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cercaPexels, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cercaOpenverse, cercaPexels, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
 import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
 import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
@@ -85,7 +85,7 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   const cerca = async (q) => { cercate.push(q); return q.includes('TPS-L2') ? [foto('TPS-L2.jpg')] : []; };
   let voci;
   const scegli = async (v) => { voci = v; return [0, null, 0, null, null, null]; }; // la terza rivuole la stessa foto
-  const n = await aggiungiImmagini(s, { cerca, scegli, pool: [foto('Akio Morita.jpg')], scarica: async (u) => `data:image/jpeg;base64,${u}` });
+  const n = await aggiungiImmagini(s, { cerca, stock: async () => [], scegli, pool: [foto('Akio Morita.jpg')], scarica: async (u) => `data:image/jpeg;base64,${u}` });
   assert.equal(n, 1);
   assert.deepEqual(cercate.slice(0, 2), ['Sony Walkman TPS-L2', 'Sony Walkman']);
   assert.deepEqual(voci.map((v) => v.n), [1, 2, 3, 4, 5, 6]); // anche dato e verdetto (7/12), non la chiusura
@@ -105,9 +105,9 @@ test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivan
   const cerca = async (q) => Array.from({ length: 14 }, (_, i) => foto(`${q}-${i}.jpg`));
   let voci;
   const righe = [];
-  await aggiungiImmagini(s, { cerca, scegli: async (v) => { voci = v; return v.map(() => null); }, pool: ['a', 'b', 'c'].map(foto), log: (r) => righe.push(r), scarica: async (u) => u });
+  await aggiungiImmagini(s, { cerca, stock: async () => [], scegli: async (v) => { voci = v; return v.map(() => null); }, pool: ['a', 'b', 'c'].map(foto), log: (r) => righe.push(r), scarica: async (u) => u });
   for (const v of voci) assert.ok(['a', 'b', 'c'].every((t) => v.candidati.some((c) => c.titolo === t)));
-  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 0 pexels \+ 3 voce, scelta no, scaricata no$/);
+  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 0 stock \+ 3 voce, scelta no, scaricata no$/);
 });
 
 test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segnate, scelte e accreditate', async () => {
@@ -130,7 +130,7 @@ test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segna
   assert.match(PROMPT_FOTO(voci), /F1 \[Commons\]: TPS-L2\.jpg[\s\S]*F2 \[Pexels\]: Pexels 7 — Padlock on a keyboard/);
   assert.deepEqual(voci.map((v) => v.n), [1, 3, 5]); // dato e verdetto senza «cerca» né foto della voce: niente candidati
   assert.deepEqual(s.slide.map((x) => x.fotoFonte), ['Commons', undefined, 'Pexels', undefined, undefined, undefined]);
-  assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 1 pexels \+ 0 voce, scelta sì, scaricata sì$/);
+  assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 1 stock \+ 0 voce, scelta sì, scaricata sì$/);
   assert.match(captionFinale(s), /Foto: Autore TPS-L2\.jpg · CC BY \(Wikimedia Commons\); Mia Rossi · Pexels$/);
 });
 
@@ -139,14 +139,14 @@ test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza 
   let voci = [];
   const scegli = async (v) => { voci = v; return v.map(() => 0); };
   const cerca = async (q) => [{ url: `u:${q}`, titolo: q, descrizione: '', credito: 'X · CC BY' }];
-  const n = await aggiungiImmagini(s, { cerca, scegli, mie: [{ nome: '01.jpg', immagine: 'data:a' }], scarica: async (u) => `data:${u}` });
+  const n = await aggiungiImmagini(s, { cerca, stock: async () => [], scegli, mie: [{ nome: '01.jpg', immagine: 'data:a' }], scarica: async (u) => `data:${u}` });
   assert.equal(n, 3);
   assert.equal(s.slide[0].immagine, 'data:a');
   assert.equal(s.slide[0].credito, undefined);
   assert.deepEqual(voci.map((v) => v.n), [3, 5]);
   const t = normalizzaScaletta(buona(), 'Walkman');
   const tre = ['01', '02', '03', '04'].map((x) => ({ nome: `${x}.jpg`, immagine: `data:${x}` }));
-  await aggiungiImmagini(t, { cerca, scegli, mie: tre, scarica: async (u) => `data:${u}` });
+  await aggiungiImmagini(t, { cerca, stock: async () => [], scegli, mie: tre, scarica: async (u) => `data:${u}` });
   assert.deepEqual(t.slide.map((x) => x.fotoFile || null).slice(0, 6), ['01.jpg', '04.jpg', '02.jpg', null, '03.jpg', null], 'prima copertina e ritagli, poi dato/verdetto');
   assert.equal(cartellaFoto('storia di Resident Evil', ['Zelda', 'Resident Evil', 'Evil']), 'Resident Evil');
   assert.equal(cartellaFoto('Storia del Walkman', ['walkman']), 'walkman');
@@ -391,4 +391,24 @@ test('chiusura: pagina fissa con grazie, invito, Instagram; senza marchio in alt
   assert.doesNotMatch(a, /class="marchio"/);
   const slide = [{ layout: 'copertina' }, ...Array(8).fill({ layout: 'verdetto' }), { layout: 'chiusura' }];
   assert.ok(!daAnimare(slide).includes(9));
+});
+
+test('Openverse: senza chiave, solo licenze modificabili, foto piccole scartate; crediti con licenza in fondo', async () => {
+  const chiamate = [];
+  const fetchFn = async (u) => { chiamate.push(String(u)); return { ok: true, json: async () => ({ results: [
+    { id: 'a', title: 'Server room', creator: 'Luca B', license: 'by', license_version: '2.0', url: 'https://live.staticflickr.com/a.jpg', width: 1600 },
+    { id: 'b', title: 'Piccola', creator: 'X', license: 'by', license_version: '2.0', url: 'https://x/b.jpg', width: 400 },
+    { id: 'c', title: 'Code', creator: '', license: 'cc0', url: 'https://x/c.jpg' },
+  ] }) }; };
+  const trovate = await cercaOpenverse('server room', fetchFn);
+  assert.match(chiamate[0], /^https:\/\/api\.openverse\.org\/v1\/images\/\?q=server\+room&page_size=6&license=by%2Cby-sa%2Ccc0%2Cpdm&category=photograph$/);
+  assert.deepEqual(trovate.map((f) => [f.url, f.credito, f.fonte]), [
+    ['https://live.staticflickr.com/a.jpg', 'Luca B · CC BY 2.0', 'Openverse'],
+    ['https://x/c.jpg', 'autore sconosciuto · CC0', 'Openverse'],
+  ]);
+  const s = normalizzaScaletta(buona(), 'Walkman');
+  Object.assign(s.slide[0], { credito: 'Autore W · CC BY', fotoFonte: 'Commons' });
+  Object.assign(s.slide[2], { credito: trovate[0].credito, fotoFonte: 'Openverse' });
+  assert.match(captionFinale(s), /Foto: Autore W · CC BY \(Wikimedia Commons\); Luca B · CC BY 2\.0 \(via Openverse\)$/);
+  assert.match(PROMPT_FOTO([{ n: 1, slide: s.slide[0], candidati: [trovate[0]] }]), /F1 \[Openverse\]: Server room/);
 });

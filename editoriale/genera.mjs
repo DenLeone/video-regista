@@ -180,6 +180,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
 
 // ── 3. immagini ──────────────────────────────────────────────────────────────────────────────────────
 const UA = 'blackden-editoriale/1.0 (caroselli Instagram)';
+const FONTI_MINIME = 800; // caratteri di Wikipedia sotto cui il carosello non si fa
 async function scaricaDataUri(url, fetchFn = globalThis.fetch) {
   const r = await fetchFn(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(60_000) });
   if (!r.ok) return null;
@@ -227,6 +228,21 @@ export async function cercaPexels(q, fetchFn = globalThis.fetch, chiave = proces
     credito: `${String(f.photographer || 'Pexels').slice(0, 60)} · Pexels`, fonte: 'Pexels',
   }));
 }
+// Openverse (7/12, Pexels non dà più chiavi): foto vere con licenza libera (Flickr e altri), senza chiave.
+// Solo licenze che permettono di modificare (scurire, ritagliare): niente «nd» né «nc».
+export async function cercaOpenverse(q, fetchFn = globalThis.fetch) {
+  const u = new URL('https://api.openverse.org/v1/images/');
+  Object.entries({ q, page_size: '6', license: 'by,by-sa,cc0,pdm', category: 'photograph' }).forEach(([k, v]) => u.searchParams.set(k, v));
+  const r = await fetchFn(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30_000) });
+  if (!r.ok) return [];
+  return ((await r.json())?.results || []).filter((f) => f?.url && (!f.width || f.width >= 700)).map((f) => ({
+    url: f.url, titolo: String(f.title || `Openverse ${f.id}`).slice(0, 120), descrizione: String(f.title || '').slice(0, 220), anno: '',
+    credito: `${String(f.creator || 'autore sconosciuto').slice(0, 60)} · ${['cc0', 'pdm'].includes(f.license) ? String(f.license).toUpperCase() : `CC ${String(f.license).toUpperCase()} ${f.license_version || ''}`.trim()}`,
+    fonte: 'Openverse',
+  }));
+}
+// le foto stock: Pexels se c'è la chiave, altrimenti Openverse
+export const cercaStock = (q, fetchFn) => (process.env.PEXELS_API_KEY ? cercaPexels(q, fetchFn) : cercaOpenverse(q, fetchFn));
 export async function cercaCommons(q, fetchFn) {
   const j = await api('https://commons.wikimedia.org', { action: 'query', generator: 'search', gsrsearch: `${q} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '8', ...PARAM_IMG }, fetchFn);
   return fotoLibere((j?.query?.pages || []).sort((a, b) => (a.index || 0) - (b.index || 0)), { suCommons: true });
@@ -271,12 +287,12 @@ export async function fontiWikipedia(tema, fetchFn) {
 }
 
 // chi sceglie: Gemini legge nome e descrizione di ogni foto e tiene solo quelle che mostrano ciò che la slide nomina
-export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram. Per ogni slide hai delle foto: [Commons] sono file di Wikimedia Commons (nome del file e descrizione), [Pexels] sono foto stock vere (descrizione).
+export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram. Per ogni slide hai delle foto: [Commons] sono file di Wikimedia Commons (nome del file e descrizione), [Pexels] e [Openverse] sono foto stock vere (descrizione o titolo).
 REGOLE
 - Se la slide nomina una persona, un oggetto o modello preciso, un luogo preciso: solo una foto [Commons] che mostra ESATTAMENTE quello.
 - Una persona va bene solo se il suo nome è nel nome del file o nella descrizione. Se ci sono più persone, solo se la descrizione dice chi è chi.
 - Un luogo, un edificio o un'opera vanno bene anche per una slide su un fatto passato accaduto lì (es. il Colosseo di oggi per la sua inaugurazione), meglio se si vede il dettaglio di cui parla la slide.
-- Una foto [Pexels] va bene quando la slide parla di un'idea, un settore o una cifra (es. sicurezza, codice, mercato, pubblico) e mostra proprio quel tema; mai al posto di una persona, un prodotto o un luogo preciso (un uomo qualsiasi per un nome, un telefono qualsiasi per un modello).
+- Una foto [Pexels] o [Openverse] va bene quando la slide parla di un'idea, un settore o una cifra (es. sicurezza, codice, mercato, pubblico) e mostra proprio quel tema; mai al posto di una persona, un prodotto o un luogo preciso (un uomo qualsiasi per un nome, un telefono qualsiasi per un modello).
 - Nelle slide "dato" e "verdetto" la foto va dietro al testo, scurita: basta che sia del tema giusto.
 - Niente foto fuori tema solo per riempire: in quel caso "foto": null.
 - Ogni foto al massimo una volta.
@@ -293,9 +309,9 @@ async function scegliConGemini(voci, opz) {
 }
 
 // per ogni pagina tranne la chiusura (7/12: anche dato e verdetto, foto scurita dietro il testo): candidati dalla sua ricerca
-// su Commons (intera, poi più corta) + Pexels + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
+// su Commons (intera, poi più corta) + foto stock (Pexels o Openverse) + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
 // mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, senza credito
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaPexels, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], opz = {}, log = () => {} } = {}) {
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], opz = {}, log = () => {} } = {}) {
   const voci = [];
   let mia = 0;
   // le foto di Denis prima dove la foto è il soggetto (copertina, panorama, ritaglio), poi come sfondo di dato/verdetto
@@ -316,9 +332,9 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     // metà posti alla ricerca, il resto alle foto della voce Wikipedia (prima le ricerche riempivano tutto)
     v.candidati = v.candidati.slice(0, 7);
     v.ricerca = v.candidati.length;
-    // Pexels: solo la ricerca intera, al massimo 4 (200 richieste l'ora col piano gratuito)
+    // foto stock: solo la ricerca intera, al massimo 4 (Pexels: 200 richieste l'ora col piano gratuito)
     for (const c of (query.length ? (await stock(query[0]).catch(() => null)) || [] : []).slice(0, 4)) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
-    v.pexels = v.candidati.length - v.ricerca;
+    v.stock = v.candidati.length - v.ricerca;
     for (const c of pool) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
     v.candidati = v.candidati.slice(0, 16);
   }
@@ -330,7 +346,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   for (const [k, v] of conCandidati.entries()) {
     const c = scelte[k] == null ? null : v.candidati[scelte[k]];
     const img = c && !usate.has(c.url) ? await scarica(c.url).catch(() => null) : null;
-    log(`foto pagina ${v.n}: ${v.ricerca} ricerca + ${v.pexels} pexels + ${v.candidati.length - v.ricerca - v.pexels} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
+    log(`foto pagina ${v.n}: ${v.ricerca} ricerca + ${v.stock} stock + ${v.candidati.length - v.ricerca - v.stock} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
     if (!img) continue;
     usate.add(c.url);
     Object.assign(v.slide, { immagine: img, credito: c.credito, fotoFile: c.titolo, fotoFonte: c.fonte || 'Commons' });
@@ -341,9 +357,10 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
 
 // la didascalia con i crediti delle foto in fondo, entro il limite di Instagram
 export function captionFinale(scaletta) {
-  const di = (pexels) => [...new Set(scaletta.slide.filter((s) => s.credito && (s.fotoFonte === 'Pexels') === pexels).map((s) => s.credito))];
-  const commons = di(false), pexels = di(true); // i crediti Pexels finiscono già con «· Pexels»
-  const tutti = [...(commons.length ? [`${commons.join('; ')} (Wikimedia Commons)`] : []), ...pexels];
+  const di = (fonte) => [...new Set(scaletta.slide.filter((s) => s.credito && (s.fotoFonte || 'Commons') === fonte).map((s) => s.credito))];
+  // i crediti Pexels finiscono già con «· Pexels»; quelli Openverse hanno autore e licenza
+  const commons = di('Commons'), openverse = di('Openverse');
+  const tutti = [...(commons.length ? [`${commons.join('; ')} (Wikimedia Commons)`] : []), ...di('Pexels'), ...(openverse.length ? [`${openverse.join('; ')} (via Openverse)`] : [])];
   let coda = tutti.length ? `\n\nFoto: ${tutti.join('; ')}` : '';
   // la caption (domanda e hashtag in fondo) resta intera: se non c'è posto si accorcia la riga dei
   // crediti, che sono comunque scritti in basso su ogni pagina
@@ -446,6 +463,12 @@ async function main() {
 
   const fonti = await fontiWikipedia(scelto.tema);
   log(`fonti: ${fonti.testo.length} caratteri, ${fonti.foto.length} foto libere`);
+  // senza fonti il modello scrive a memoria: dati vecchi o inventati (7/12, Claude: prezzi del 2024). Meglio fermarsi.
+  if (fonti.testo.length < FONTI_MINIME) {
+    log('fonti troppo corte: niente carosello');
+    await avvisa(`📰 Su «${String(scelto.tema).replace(/[<>&]/g, '')}» non ho trovato fonti su Wikipedia: non scrivo a memoria (dati vecchi o sbagliati). Prova un tema col nome preciso (es. <b>Claude: …</b>) o un altro tema.`);
+    return;
+  }
   const panorama = vuolePanorama(oggi);
   const scaletta = await chiediScaletta(scelto.tema, scelto.note, { fonti: fonti.testo, panorama });
   if (panorama) scaletta.slide[0].layout = 'panorama';
