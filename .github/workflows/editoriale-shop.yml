@@ -4,13 +4,20 @@ name: editoriale-shop
 # (editoriale/shop.mjs). Lo lancia solo il tasto «🛍 Genera Editoriale Shop» della Squadra (/shop): l'input è una
 # chiave, schermate, link della cartella e note si chiedono al bot col tesserino. Pagine e caption.txt in
 # 03 · Da pubblicare/Editoriale Shop - AAAA-MM-GG - <Slug>; poi a Denis su Telegram. Niente pubblicazione automatica.
+# Fabbrica (8/12): il bot lo lancia anche senza chiave con «auto» = 1…4 (Roma 8–11): prende il prodotto più vecchio
+# da 12 · Risorse/Shop da fare (una cartella per prodotto), max 4 al giorno; i fatti in 00 · Preparazione/_shop-fatti.json.
 # Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN, GEMINI_API_KEY_GRATIS e/o GEMINI_API_KEY (già presenti).
 on:
   workflow_dispatch:
     inputs:
       chiave:
         description: 'Chiave della richiesta /shop (la mette il bot)'
-        required: true
+        required: false
+        default: ''
+      auto:
+        description: 'Fabbrica: numero del giro del giorno (vuoto con la chiave)'
+        required: false
+        default: ''
       risposta:
         description: 'Indirizzo della Squadra (lo mette il bot)'
         required: false
