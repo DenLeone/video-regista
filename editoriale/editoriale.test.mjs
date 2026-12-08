@@ -18,6 +18,7 @@ const buona = () => ({
     { layout: 'ritaglio', kicker: 'Pubblicità', titolo: 'Ascoltare camminando', cerca: 'Walkman advertisement' },
     { layout: 'verdetto', kicker: 'Il verdetto', titolo: 'Ha inventato la colonna sonora personale', evidenzia: ['colonna sonora'] },
   ],
+  chiusura: { punto: 'Sony aveva torto. Per fortuna.', sintesi: 'Il primo ordine era di 30.000 pezzi: ne vendettero 400 milioni.' },
   caption: 'Nel 1979 Sony cambiò il modo di ascoltare. #walkman #sony',
 });
 
@@ -373,9 +374,10 @@ test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto
   assert.equal(numeroDaContare('1,2 miliardi').dopo, ' miliardi');
   assert.equal(numeroDaContare('mai'), null);
   const h = htmlAnimata({ ...s[0], immagine: 'data:image/jpeg;base64,AAAA' }, 0, 6);
-  assert.match(h, /<canvas id="anima"/);
-  assert.match(h, /"three":"\/vendor\/three\.module\.min\.js"/);
+  assert.match(h, /window\.__seek *=/);
   assert.match(h, /window\.SCENA=\{/);
+  assert.doesNotMatch(h, /three|<canvas/, 'niente poliedri 3D: si muove la pagina vera');
+  assert.doesNotMatch(h, /parola-sfondo/);
 });
 
 test('anima: almeno il 30% delle pagine si muove anche quando tutte hanno la foto vera (7/12: 9 jpg, 0 video)', () => {
@@ -386,7 +388,7 @@ test('anima: almeno il 30% delle pagine si muove anche quando tutte hanno la fot
   // 9 pagine → almeno 3 in movimento: prima il dato, poi il verdetto, poi il primo ritaglio; mai panorama e chiusura
   assert.deepEqual(daAnimare(s), [1, 2, 4]);
   const h = htmlAnimata({ layout: 'dato', numero: '275.000', titolo: 'x', immagine: foto }, 2, 9);
-  assert.match(h, /"foto":"data:image\/jpeg/);
+  assert.match(h, /class="banda"[\s\S]*__seek/, 'la foto resta nella banda e si muove (Ken Burns)');
 });
 
 test('decidi: alle 13:30 solo «pronto» con anteprima arrivata; il tasto non chiede l\'anteprima', () => {
@@ -415,14 +417,72 @@ test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il g
   }
 });
 
-test('chiusura: pagina fissa con grazie, invito, Instagram; senza marchio in alto e mai animata', () => {
-  const a = htmlSlide({ layout: 'chiusura' }, 9, 10);
-  assert.match(a, /Grazie per aver letto/);
-  assert.match(a, /Seguimi per supportarmi/);
-  assert.match(a, /@itsblackden/);
+test('chiusura (8/12): il punto in grande, la sintesi, la firma sobria; niente grazie/seguimi, mai animata', async () => {
+  const { paginaChiusura } = await import('./genera.mjs');
+  const p = paginaChiusura(buona());
+  assert.deepEqual(p, { layout: 'chiusura', titolo: 'Sony aveva torto. Per fortuna.', punto: 'Sony aveva torto. Per fortuna.', sintesi: buona().chiusura.sintesi });
+  const log = [];
+  const senza = paginaChiusura({ slide: buona().slide }, (x) => log.push(x));
+  assert.equal(senza.punto, 'Ha inventato la colonna sonora personale');
+  assert.match(log.join(), /verdetto/);
+  const a = htmlSlide(p, 9, 10);
+  assert.match(a, /class="titolo"[^>]*>Sony aveva torto/);
+  assert.match(a, /class="sintesi"[^>]*>Il primo ordine/);
+  assert.match(a, /class="firma"[\s\S]*@itsblackden/);
+  assert.doesNotMatch(a, /Grazie|Seguimi|Salva il post/i);
   assert.doesNotMatch(a, /class="marchio"/);
   const slide = [{ layout: 'copertina' }, ...Array(8).fill({ layout: 'verdetto' }), { layout: 'chiusura' }];
   assert.ok(!daAnimare(slide).includes(9));
+});
+
+test('voce (8/12): il prompt vieta il linguaggio da tema e le domande; la validazione rimanda indietro i doppioni', async () => {
+  const { PROMPT, ripete } = await import('./genera.mjs');
+  const p = PROMPT('Walkman', '');
+  assert.match(p, /anzitutto/); assert.match(p, /NON ripetono MAI il titolo/); assert.match(p, /"chiusura":\{"punto"/);
+  assert.doesNotMatch(p, /domanda ai lettori, poi/);
+  assert.doesNotMatch(p, /invitando a scorrere/);
+  assert.equal(ripete('Come il Walkman ha cambiato la musica', 'Il Walkman ha cambiato la musica'), true);
+  assert.equal(ripete('Sony ne ordinò 30.000. Ne vendette 200 milioni.', 'Il Walkman ha cambiato la musica'), false);
+  const s = normalizzaScaletta(buona(), 'Walkman');
+  s.slide[0].testo = 'Il giorno in cui la musica uscì per strada';
+  s.slide[5].testo = 'Chi lo sa davvero?';
+  s.chiusura = { punto: 'Ha inventato la colonna sonora personale', sintesi: 'x' };
+  const e = validaScaletta(s).join('\n');
+  assert.match(e, /sottotitolo ripete il titolo/);
+  assert.match(e, /verdetto finisce con una domanda/);
+  assert.match(e, /"punto" ripete il titolo del verdetto/);
+  delete s.chiusura;
+  assert.match(validaScaletta(s).join(), /manca "chiusura"/);
+  // dopo 3 tentativi restano solo errori di stile: il carosello esce lo stesso
+  const fetch = async () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ ...buona(), chiusura: undefined }) }] } }] });
+  const t = await chiediScaletta('Walkman', '', { fetch, env: { GEMINI_API_KEY: 'p' }, attese: [0] });
+  assert.equal(t.slide.length, 6);
+});
+
+test('confronto e barre (8/12): la cifra in più diventa una barra solo con la stessa unità', async () => {
+  const { grafica } = await import('./render.mjs');
+  const c = grafica({ layout: 'dato', numero: '200 mln', kicker: 'vendute', confronto: { numero: '50 mln', etichetta: 'il rivale' } });
+  assert.equal(c.tipo, 'confronto');
+  assert.deepEqual(c.voci.map((v) => v.p), [1, 0.25]);
+  assert.equal(grafica({ layout: 'dato', numero: '200 mln', confronto: { numero: '30 %', etichetta: 'x' } }).tipo, 'filo');
+  assert.deepEqual(grafica({ layout: 'dato', numero: '42%' }), { tipo: 'percento', p: 0.42 });
+  assert.equal(grafica({ layout: 'dato', numero: '420' }).tipo, 'filo');
+  assert.equal(grafica({ layout: 'dato', data: '1979' }).tipo, 'tempo');
+  const n = normalizzaScaletta({ ...buona(), slide: buona().slide.map((x, i) => (i === 3 ? { ...x, confronto: { numero: '50 mln', etichetta: 'il Discman' } } : x)) }, 'Walkman');
+  assert.deepEqual(n.slide[3].confronto, { numero: '50 mln', etichetta: 'il Discman' });
+  assert.match(htmlSlide(n.slide[3], 3, 8), /viz confronto[\s\S]*400 mln[\s\S]*50 mln/);
+});
+
+test('niente decorazioni finte (8/12): via le lettere giganti, il numero mai sopra la foto, etichetta da rivista', () => {
+  const foto = 'data:image/jpeg;base64,AAAA';
+  for (const x of buona().slide) assert.doesNotMatch(htmlSlide({ ...x, immagine: foto }, 1, 8), /parola-sfondo/);
+  const d = htmlSlide({ layout: 'dato', numero: '275.000', titolo: 'x', data: '2024', immagine: foto }, 2, 8);
+  const banda = d.match(/<div class="banda">[\s\S]*?<\/div><\/div>/)[0];
+  assert.doesNotMatch(banda, /numero/);
+  assert.match(d, /class="banda"[\s\S]*class="contenuto"[\s\S]*class="numero"/);
+  const r = htmlSlide({ layout: 'ritaglio', kicker: 'Il TPS-L2', titolo: 't', immagine: foto, credito: 'Wikimedia' }, 3, 8);
+  assert.doesNotMatch(r, /didascalia/);
+  assert.match(r, /<figcaption class="etichetta"><span class="filo"><\/span><span class="voce">Il TPS-L2<\/span><span class="fonte">Wikimedia<\/span>/);
 });
 
 test('prompt: c\'è sempre la data di oggi e la regola contro i modelli superati', async () => {
@@ -489,5 +549,5 @@ test('dettagli 7/12: niente firma nel verdetto, massimo 2 «dato»', () => {
   assert.match(validaScaletta(s).join(), /massimo 2 slide "dato", sono 4/);
   const css = fs.readFileSync(new URL('./stile.css', import.meta.url), 'utf8');
   assert.match(css, /\.numero \{[^}]*white-space: nowrap/);
-  assert.match(css, /\.ritaglio \.carta img \{ object-position: center 15%/);
+  assert.match(css, /\.ritaglio \.carta img \{[^}]*object-position: center 15%/);
 });

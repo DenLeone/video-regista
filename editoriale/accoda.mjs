@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { trovaLink } from './estrai-articolo.mjs';
 import { avvisa } from './squadra.mjs';
 
-// come in genera.mjs (che non si importa: si porta dietro three.js e il resto del render, qui non servono)
+// come in genera.mjs (che non si importa: si porta dietro il render e il resto, qui non servono)
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
 const DIR_PREPARAZIONE = process.env.DIR_PREPARAZIONE || '00 · Preparazione';
 const PIANO = 'piano-editoriale.json';

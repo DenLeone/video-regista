@@ -122,23 +122,49 @@ const ADATTA = `<script>
 const xBarra = (i, n) => (n > 1 ? 14 + (72 * i) / (n - 1) : 50); // il punto avanza lungo la barra slide dopo slide
 const barraHtml = (etichetta, i, n) => `<div class="barra" style="--x:${xBarra(i, n).toFixed(1)}%"><div class="linea"></div><div class="punto"></div><div class="data">${esc(etichetta)}</div></div>`;
 
-// icone dei social (contorno, colore del testo)
-const ICONE = {
-  Instagram: '<svg class="icona" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1" fill="currentColor" stroke="none"/></svg>',
-};
+// «275.000», «5 milioni», «1,2 miliardi», «38%»: il numero iniziale (per contare e disegnare) e il resto; null se
+// non è una quantità (es. «N64»)
+export function numeroDaContare(testo) {
+  const m = String(testo || '').match(/^(\D{0,2}?)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(.*)$/s);
+  if (!m) return null;
+  const intero = Number(m[2].replace(/\./g, ''));
+  const decimali = m[3] ? m[3].length : 0;
+  return { prima: m[1], valore: intero + (decimali ? Number(`0.${m[3]}`) : 0), decimali, punti: m[2].includes('.'), dopo: m[4] };
+}
 
-// la parola gigante e sbiadita dietro al testo (come le scritte dietro a Denis nei video)
-const parolaSfondo = (slide) => {
-  const p = slide.parola || slide.evidenzia?.[0] || '';
-  return p ? `<div class="parola-sfondo">${esc(p)}</div>` : '';
-};
+// la grafica della pagina «dato» (8/12, Denis: «ogni grafica deve dimostrare qualcosa»), scelta dai numeri veri:
+//   · percentuale (0–100%) → barra piena fino a quella quota;
+//   · «confronto» con la stessa unità → due barre in proporzione vera (la più grande è piena);
+//   · solo la data → la linea del tempo (barraHtml, sopra); niente di tutto questo → un filetto d'oro.
+// Se i numeri non si leggono non si disegna niente di inventato.
+export function grafica(slide) {
+  const a = numeroDaContare(slide.numero);
+  if (a && /^\s*%/.test(a.dopo) && a.valore > 0 && a.valore <= 100) return { tipo: 'percento', p: a.valore / 100 };
+  const c = slide.confronto, b = numeroDaContare(c?.numero);
+  const unita = (x) => `${x.prima.trim()}|${x.dopo.trim().toLowerCase()}`;
+  if (a && b && c?.etichetta && a.valore > 0 && b.valore > 0 && unita(a) === unita(b)) {
+    const max = Math.max(a.valore, b.valore);
+    return { tipo: 'confronto', voci: [{ numero: slide.numero, etichetta: slide.kicker || slide.data || '', p: a.valore / max, questa: true }, { numero: c.numero, etichetta: c.etichetta, p: b.valore / max }] };
+  }
+  if (slide.data) return { tipo: 'tempo' };
+  return { tipo: 'filo' };
+}
+function graficaHtml(g) {
+  if (g.tipo === 'percento') return `<div class="viz percento"><div class="traccia"><div class="riempi" data-p="${g.p.toFixed(4)}" style="--p:${g.p.toFixed(4)}"></div></div><div class="scala"><span>0</span><span>100%</span></div></div>`;
+  if (g.tipo === 'confronto') {
+    return `<div class="viz confronto">${g.voci.map((v) => `<div class="voce${v.questa ? ' questa' : ''}"><div class="traccia"><div class="riempi" data-p="${v.p.toFixed(4)}" style="--p:${v.p.toFixed(4)}"></div></div><div class="cifra"><b>${esc(v.numero)}</b>${v.etichetta ? ` <span>${esc(v.etichetta)}</span>` : ''}</div></div>`).join('')}</div>`;
+  }
+  if (g.tipo === 'filo') return '<div class="viz"><div class="filo"></div></div>';
+  return '';
+}
 // pagine: il panorama ne occupa due, tutte le altre slide una
 export const largo = (s) => s?.layout === 'panorama';
 export const paginaDi = (slide, i) => i + slide.slice(0, i).filter(largo).length; // indice (da 0) della prima pagina della slide i
 export const totalePagine = (slide) => slide.length + slide.filter(largo).length;
 
-// dato e verdetto con foto (7/12): la foto vera a tutta pagina, scurita perché il testo si legga
-const sfondoFoto = (img) => `<img class="foto" src="${img}" alt=""><div class="velo"></div>`;
+// dato e verdetto con foto (8/12, Denis: mai il numero o il titolo sopra un volto): la foto sta in una fascia in alto,
+// in bicromia antracite/oro, e il testo sotto su fondo pulito
+const bandaFoto = (img) => `<div class="banda"><img class="foto" src="${img}" alt=""><div class="tono"></div></div>`;
 
 function corpo(slide, i, n, variante = 0) {
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
@@ -150,7 +176,7 @@ function corpo(slide, i, n, variante = 0) {
     case 'copertina':
       return {
         classe: img ? 'copertina' : 'copertina senza-foto',
-        html: `${img ? `<img class="foto" src="${img}" alt="">` : parolaSfondo(slide)}<div class="sfumatura"></div><div class="contenuto">${kicker}${titolo}${testo}</div>`,
+        html: `${img ? `<img class="foto" src="${img}" alt="">` : ''}<div class="sfumatura"></div><div class="contenuto">${kicker}<div class="filetto"></div>${titolo}${testo}</div>`,
       };
     case 'panorama': { // due pagine: titolo a sinistra, descrizione a destra, foto o disco d'oro sul taglio
       const parola = slide.parola || slide.evidenzia?.[0] || TEMA.marchio;
@@ -158,15 +184,18 @@ function corpo(slide, i, n, variante = 0) {
       const descr = slide.descrizione || slide.testo || '';
       return {
         classe: `panorama${img ? ' con-foto' : ''}`,
-        html: `${img ? parolaSfondo(slide) : ''}<div class="centro">${centro}</div>`
+        html: `<div class="centro">${centro}</div>`
           + `<div class="contenuto sinistra">${kicker}${titolo}</div>`
           + `<div class="contenuto destra">${descr ? `<p class="testo">${testoHtml(descr)}</p>` : ''}<div class="scorri"><span class="riga"></span><span>SCORRI</span><span class="freccia">→</span></div></div>`,
       };
     }
     case 'dato': {
-      const barra = slide.data ? barraHtml(slide.data, i, n) : '';
+      const g = grafica(slide);
+      // con la foto lo spazio è metà: la data va accanto al kicker, la linea del tempo resta alle pagine senza foto
+      const barra = slide.data && !img ? barraHtml(slide.data, i, n) : '';
+      const sopra = img && slide.data ? `<div class="kicker"><span class="quando">${esc(slide.data)}</span>${slide.kicker ? ` · ${esc(slide.kicker)}` : ''}</div>` : kicker;
       const numero = slide.numero ? `<div class="numero">${esc(slide.numero)}</div>` : '';
-      return { classe: `dato${img ? ' con-foto' : ''}`, html: `${img ? sfondoFoto(img) : parolaSfondo(slide)}<div class="contenuto">${barra}${kicker}${numero}${titolo}${testo}</div>` };
+      return { classe: `dato${img ? ' con-foto' : ''}`, html: `${img ? bandaFoto(img) : ''}<div class="contenuto">${barra}${sopra}${numero}${graficaHtml(g)}${titolo}${testo}</div>` };
     }
     case 'ritaglio': {
       if (!img) { // nessuna foto vera: pagina di articolo piena, impaginazione alternata (A/B) tra una e l'altra
@@ -175,19 +204,25 @@ function corpo(slide, i, n, variante = 0) {
         const occhiello = slide.data && slide.kicker ? kicker : '';
         const par = capoversi(slide.testo).map((p) => `<p class="testo">${testoHtml(p)}</p>`).join('');
         const chiusura = '<div class="chiusura"><span class="riga"></span><span class="freccia">→</span></div>';
-        return { classe: `ritaglio pieno ${variante % 2 ? 'pieno-b' : 'pieno-a'}`, html: `${parolaSfondo(slide)}<div class="contenuto">${sopra}${occhiello}${titolo}<div class="paragrafi">${par}</div>${chiusura}</div>` };
+        return { classe: `ritaglio pieno ${variante % 2 ? 'pieno-b' : 'pieno-a'}`, html: `<div class="contenuto">${sopra}${occhiello}${titolo}<div class="paragrafi">${par}</div>${chiusura}</div>` };
       }
-      const rot = (i % 2 ? 1 : -1) * TEMA.rotazioneRitaglio;
-      const carta = `<figure class="carta" style="--rot:${rot}deg"><img src="${img}" alt="">${slide.kicker ? `<figcaption class="didascalia">${esc(slide.kicker)}</figcaption>` : ''}</figure>${titolo}`;
-      return { classe: 'ritaglio', html: `<div class="contenuto">${carta}${testo}</div>` };
+      // 8/12: foto dritta col suo tono, sotto l'etichetta da rivista: filetto d'oro, il soggetto, la fonte in ardesia
+      const fonte = slide.credito ? `<span class="fonte">${esc(slide.credito)}</span>` : '';
+      const etichetta = slide.kicker || fonte ? `<figcaption class="etichetta"><span class="filo"></span>${slide.kicker ? `<span class="voce">${esc(slide.kicker)}</span>` : ''}${fonte}</figcaption>` : '';
+      return { classe: 'ritaglio', html: `<div class="contenuto"><figure class="carta"><div class="scatto"><img src="${img}" alt=""></div>${etichetta}</figure>${titolo}${testo}</div>` };
     }
     case 'verdetto':
-      return { classe: `verdetto${img ? ' con-foto' : ''}`, html: `${img ? sfondoFoto(img) : parolaSfondo(slide)}<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}</div>` };
-    case 'chiusura': { // pagina fissa finale: marchio, grazie, invito a seguire, social
+      return { classe: `verdetto${img ? ' con-foto' : ''}`, html: `${img ? bandaFoto(img) : ''}<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}</div>` };
+    case 'chiusura': { // 8/12: il punto finale della storia in grande, una riga di sintesi, la firma sobria in basso
       const c = TEMA.chiusura;
-      const social = c.social.map((x) => `<div class="social">${ICONE[x.rete] || ''}<span class="rete">${esc(x.rete)}</span><span class="nome">${esc(x.nome)}</span></div>`).join('');
-      const marchio = String(TEMA.marchio).replace(/den$/i, '');
-      return { classe: 'chiusura', html: `<div class="contenuto"><div class="kicker">${esc(c.grazie)}</div><div class="riga"></div><div class="logo">${esc(marchio)}<span class="oro">den</span></div><p class="invito">${esc(c.invito)}</p><div class="elenco">${social}</div><div class="nota">${esc(c.nota)}</div></div>` };
+      const punto = slide.punto || slide.titolo || '';
+      const sintesi = slide.sintesi ? `<p class="sintesi">${testoHtml(slide.sintesi)}</p>` : '';
+      const nome = String(c.firma).replace(/den$/i, '');
+      return {
+        classe: 'chiusura',
+        html: `<div class="contenuto"><div class="riga"></div><h1 class="titolo">${esc(punto)}</h1>${sintesi}</div>`
+          + `<div class="firma"><span class="nome">${esc(nome)}<span class="oro">den</span></span><span class="handle">${esc(c.handle)}</span></div>`,
+      };
     }
     default:
       throw new Error(`layout sconosciuto: ${slide.layout}`);
@@ -200,7 +235,7 @@ export const variantePieno = (slide, i) => slide.slice(0, i).filter((s) => s.lay
 // i = indice della PAGINA (da 0), n = pagine totali (paginaDi / totalePagine): il panorama prende i e i + 1
 export function htmlSlide(slide, i, n, variante = 0) {
   const { classe, html } = corpo(slide, i, n, variante);
-  const crediti = slide.credito ? `<div class="crediti">FOTO · ${esc(slide.credito)}</div>` : '';
+  const crediti = slide.credito && !(slide.layout === 'ritaglio' && comeDataUri(slide.immagine)) ? `<div class="crediti">FOTO · ${esc(slide.credito)}</div>` : '';
   const marchio = `<div class="marchio">${esc(TEMA.marchio)}</div>`;
   const righe = largo(slide) // una riga per metà: marchio e contatore su entrambe le pagine
     ? `${marchio}<div class="contatore sx"><b>${due(i + 1)}</b>/${due(n)}</div><div class="marchio dx">${esc(TEMA.marchio)}</div><div class="contatore"><b>${due(i + 2)}</b>/${due(n)}</div>`

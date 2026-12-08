@@ -31,14 +31,9 @@ export const TEMA = {
   fontDrive: [{ famiglia: 'Tactic Sans Wide', file: 'TacticSansExtExd-Blk.otf', peso: '900', stile: 'normal' }],
   fontMarchio: "'Tactic Sans Wide', 'Inter', Arial, sans-serif",
   grana: 0.09, // opacità della grana analogica
-  rotazioneRitaglio: 1.5, // gradi, alternati + e −
-  // ultima pagina fissa di ogni carosello (la aggiunge genera.mjs, non Gemini): grazie, invito e social
-  chiusura: {
-    grazie: 'Grazie per aver letto',
-    invito: 'Seguimi per supportarmi',
-    social: [{ rete: 'Instagram', nome: '@itsblackden' }],
-    nota: 'Salva il post · Condividilo',
-  },
+  // ultima pagina di ogni carosello (8/12): il punto finale della storia in grande, una riga di sintesi
+  // (da Gemini, se no dal verdetto) e in basso la firma sobria, niente «grazie / seguimi / salva»
+  chiusura: { firma: 'itsblackden', handle: '@itsblackden' },
 } as const;
 
 // «panorama» (7/12, Denis): la copertina larga il doppio (2160×1350) tagliata in due pagine, titolo a sinistra,
@@ -71,8 +66,11 @@ export type Slide = {
   cerca?: string; // copertina e ritaglio: ricerca dell'immagine su Wikimedia Commons (in inglese)
   immagine?: string; // data: URI o file locale, riempito da genera.mjs
   credito?: string; // autore · licenza dell'immagine
-  parola?: string; // copertina/panorama: una parola chiave, gigante sullo sfondo (e al centro del panorama senza foto)
+  parola?: string; // panorama: una parola chiave, al centro della doppia pagina quando manca la foto
   descrizione?: string; // panorama: la descrizione breve della seconda pagina
+  confronto?: { numero: string; etichetta: string }; // «dato»: la cifra di paragone, per la barra a confronto
+  punto?: string; // chiusura: il verdetto netto della storia, in grande (3–7 parole)
+  sintesi?: string; // chiusura: l'ultima riga, una frase
 };
 
 export type Scaletta = {

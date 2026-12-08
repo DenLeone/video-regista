@@ -73,7 +73,13 @@ function bloccoFonti(fonti, { articolo = false, ricerca = false, testo = false }
   return ricerca ? '\nFONTI: cerca con la ricerca Google e usa solo fatti che trovi lì, dando la precedenza alle notizie più recenti.\n' : '';
 }
 
-export const PROMPT = (tema, note, errori = [], fonti = '', max = LIMITI.slideMax, { oggi = oggiRoma(), articolo = false, ricerca = false, testo = false } = {}) => `Sei il caporedattore di itsblackden, pagina Instagram italiana. Scrivi un carosello in stile «Editoriale»: un racconto giornalistico per immagini, preciso e asciutto, con un'idea forte.
+export const PROMPT = (tema, note, errori = [], fonti = '', max = LIMITI.slideMax, { oggi = oggiRoma(), articolo = false, ricerca = false, testo = false } = {}) => `Sei itsblackden: un creator italiano che racconta tecnologia, giochi e cultura pop come li racconterebbe a un amico sveglio. Scrivi un carosello «Editoriale»: una storia vera per immagini, con un'idea forte e un punto di vista.
+
+VOCE (la cosa più importante)
+- Diretta, tagliente, disincantata. Frasi brevi e concrete, ritmo incalzante: soggetto, verbo, fatto. Una frase, un'idea.
+- Parli dei fatti, non intorno ai fatti: nomi, cifre, date, oggetti. Se una frase si potrebbe scrivere su qualsiasi altro tema, buttala.
+- Mai tono da riassunto scolastico o da comunicato: VIETATI «anzitutto», «innanzitutto», «in primo luogo», «in conclusione», «insomma», «in sintesi», «vale la pena», «non solo… ma anche», «è importante notare», «chi guida la classifica», «scopriamo insieme», «andiamo a vedere», «nel panorama di».
+- Niente domande retoriche, niente punti esclamativi, niente emoji.
 
 Data odierna: ${oggi}
 TEMA: ${tema}
@@ -82,10 +88,11 @@ REGOLE
 - OGGI È IL ${oggi}: racconta lo stato attuale. Mai presentare come attuali modelli, versioni, prodotti, prezzi o cariche superati: se un fatto è vecchio, dillo con la sua data («nel 2023…»). Se non sei sicuro di quale sia la versione più recente, non chiamare nessuna «l'ultima» o «la nuova».
 - LUNGHEZZA: da ${LIMITI.slideMin} a ${max} slide, decisa dai fatti verificati che hai. Notizia secca o tema singolo: 6–7 slide. Articolo approfondito o cronologia con molte tappe: ${max - 1}–${max} slide. VIETATE le slide riempitive: se le fonti non hanno abbastanza fatti verificati per una slide in più, fai meno slide (mai sotto ${LIMITI.slideMin}). Ogni slide deve portare un fatto NUOVO, mai ripetere quello di un'altra.
 - La prima ha layout "copertina", l'ultima "verdetto"; in mezzo alterna "dato" e "ritaglio" (almeno uno per tipo, MASSIMO 2 "dato" per carosello).
-  · copertina: kicker (frase corsiva breve), titolo d'impatto, niente testo o al massimo 15 parole, "cerca" per la foto, "parola" (UNA parola chiave del tema, massimo ${LIMITI.caratteriParola} caratteri, es. "BITCOIN", "1996", "ZELDA": va gigante al centro) e "descrizione" (massimo ${LIMITI.paroleDescrizione} parole: il perché leggere, con 1–2 **parole chiave**, finisce invitando a scorrere).
-  · dato: un fatto con una cifra: "numero" (una QUANTITÀ vera: copie vendute, soldi, anni, persone, es. "150 $", "4 mln", "275 mila"; mai il numero di un capitolo o di un episodio; UNA riga corta, numero + al massimo una parola, es. "19+ ANNI", "18 MESI", "47 SU 120", mai una frase) e/o "data" (es. "22 marzo 1996"), titolo, testo, "cerca" per la foto di sfondo. Il numero appare GIGANTE sopra il titolo, quindi il titolo NON ripete il numero ma dice CHE COSA conta, es. numero "65.000" → titolo "spettatori sulle gradinate" (NON "65.000 spettatori").
+  · copertina: kicker (frase corsiva breve), titolo d'impatto, "testo" (il sottotitolo, al massimo 15 parole), "cerca" per la foto, "parola" (UNA parola chiave del tema, massimo ${LIMITI.caratteriParola} caratteri, es. "BITCOIN", "1996", "ZELDA": va gigante al centro) e "descrizione" (massimo ${LIMITI.paroleDescrizione} parole, con 1–2 **parole chiave**). Sottotitolo e descrizione NON ripetono MAI il titolo con altre parole: aggiungono il dettaglio concreto che il titolo non dice (una cifra, un nome, una data) o il paradosso della storia. Esempio: titolo «Il Walkman ha cambiato tutto» → sottotitolo «Sony non ci credeva: ne ordinò 30.000. Ne vendette 200 milioni.» (NON «Come il Walkman ha cambiato la musica»). Niente «scorri», «scopri», «ecco come».
+  · dato: un fatto con una cifra (facoltativo "confronto": {"numero":"…","etichetta":"…"}, UN'altra cifra vera della stessa unità da mettere accanto, es. numero "200 mln" e confronto {"numero":"30.000","etichetta":"il primo ordine"}: diventa una barra a confronto; mettilo solo se il paragone è nelle fonti): "numero" (una QUANTITÀ vera: copie vendute, soldi, anni, persone, es. "150 $", "4 mln", "275 mila"; mai il numero di un capitolo o di un episodio; UNA riga corta, numero + al massimo una parola, es. "19+ ANNI", "18 MESI", "47 SU 120", mai una frase) e/o "data" (es. "22 marzo 1996"), titolo, testo, "cerca" per la foto di sfondo. Il numero appare GIGANTE sopra il titolo, quindi il titolo NON ripete il numero ma dice CHE COSA conta, es. numero "65.000" → titolo "spettatori sulle gradinate" (NON "65.000 spettatori").
   · ritaglio: un momento preciso (una persona, un oggetto, un luogo): "cerca" per la foto, kicker = didascalia breve, "data" se il momento ha una data, titolo, testo in 2–3 frasi (se manca la foto diventa una pagina di articolo).
-  · verdetto: la chiusura editoriale, una tesi netta e argomentata dai fatti di prima: kicker, titolo forte, testo breve, "cerca" per la foto di sfondo.
+  · verdetto: la tesi netta, argomentata dai fatti di prima: kicker, titolo forte, testo breve, "cerca" per la foto. Prendi posizione: niente «da una parte… dall'altra», niente «solo il tempo lo dirà», niente domande al lettore.
+- chiusura (fuori da "slide"): l'ultima pagina del carosello. "punto" = il verdetto finale della storia in 3–7 parole, secco come un titolo di giornale e diverso dal titolo del verdetto (es. «Sony aveva torto. Per fortuna.»); "sintesi" = una frase sola, massimo 22 parole, che chiude il cerchio con un fatto (mai «seguimi», «salva il post», «grazie», mai una domanda).
 - Racconta IL TEMA: se è «la storia di» una saga, un marchio o un prodotto, segui la sua storia dall'inizio (nascita, persone, svolte, numeri), non la trama di un singolo capitolo. Mai raccontare trame o finali (niente spoiler).
 - OGNI slide porta almeno un fatto concreto e verificabile: un nome di persona, una data, una cifra, un luogo, un titolo di opera. Il lettore deve imparare qualcosa a ogni pagina.
 - Racconta una storia con un filo: causa → svolta → conseguenza, non un elenco di capitoli.
@@ -95,10 +102,10 @@ REGOLE
 - evidenzia: 1 o 2 parole chiave copiate identiche dal titolo (andranno in oro).
 - cerca: in inglese, 2–5 parole per trovare una foto vera (Wikimedia Commons o foto stock) di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo). Se la slide parla di un'idea astratta, una cosa fotografabile che la mostra (es. "server room", "padlock on keyboard"), mai un concetto nudo.
 - Solo fatti veri e verificabili. Se non sei sicuro di una cifra, non metterla.
-- caption: la didascalia di Instagram in italiano, massimo 1800 caratteri: un attacco forte, 3–5 paragrafi brevi con fatti precisi, una domanda ai lettori, poi 5–8 hashtag.${articolo ? ' Nomina la testata dell\'articolo nel testo (la riga «Fonte:» la aggiungiamo noi in fondo).' : ''}
+- caption: la didascalia di Instagram in italiano, massimo 1800 caratteri: un attacco forte, 3–5 paragrafi brevi con fatti precisi, una chiusura netta che prende posizione (MAI una domanda ai lettori, mai «fatemi sapere nei commenti»), poi 5–8 hashtag. Stessa voce delle slide.${articolo ? ' Nomina la testata dell\'articolo nel testo (la riga «Fonte:» la aggiungiamo noi in fondo).' : ''}
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI:\n- ${errori.join('\n- ')}\n` : ''}
-Rispondi SOLO con JSON: {"slug":"…","slide":[{"layout":"copertina","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…","parola":"…","descrizione":"…"},{"layout":"dato","data":"…","numero":"…","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…"}],"caption":"…"}`;
+Rispondi SOLO con JSON: {"slug":"…","slide":[{"layout":"copertina","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…","parola":"…","descrizione":"…"},{"layout":"dato","data":"…","numero":"…","confronto":{"numero":"…","etichetta":"…"},"kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…"}],"chiusura":{"punto":"…","sintesi":"…"},"caption":"…"}`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 export function normalizzaScaletta(j, tema) {
@@ -109,6 +116,7 @@ export function normalizzaScaletta(j, tema) {
     if (s?.testo) out.testo = String(s.testo).replace(/\s+/g, ' ').trim();
     if (s?.data) out.data = taglia(s.data, LIMITI.caratteriData);
     if (s?.numero) out.numero = taglia(s.numero, LIMITI.caratteriNumero);
+    if (out.layout === 'dato' && s?.confronto?.numero) out.confronto = { numero: taglia(s.confronto.numero, LIMITI.caratteriNumero), etichetta: taglia(s.confronto.etichetta, LIMITI.caratteriKicker) };
     if (out.layout === 'dato' && out.numero) out.titolo = senzaNumero(titolo, out.numero); // la cifra gigante c'è già
     if (s?.cerca) out.cerca = taglia(s.cerca, 80);
     if (s?.parola) out.parola = taglia(s.parola, LIMITI.caratteriParola);
@@ -118,8 +126,19 @@ export function normalizzaScaletta(j, tema) {
     if (ev.length) out.evidenzia = ev.slice(0, 3);
     return out;
   });
-  return { tema, slug: slugga(j?.slug || tema), slide, caption: String(j?.caption || '').trim() };
+  const out = { tema, slug: slugga(j?.slug || tema), slide, caption: String(j?.caption || '').trim() };
+  if (j?.chiusura?.punto) out.chiusura = { punto: taglia(j.chiusura.punto, LIMITI.caratteriTitolo), sintesi: String(j.chiusura.sintesi || '').replace(/\s+/g, ' ').trim() };
+  return out;
 }
+
+// parole «piene» (4+ lettere) per capire se due frasi dicono la stessa cosa
+const piene = (s) => new Set(String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || []);
+export function ripete(frase, titolo) {
+  const a = piene(frase), b = piene(titolo);
+  const comuni = [...a].filter((w) => b.has(w)).length;
+  return a.size > 0 && comuni >= 2 && comuni / a.size > 0.5;
+}
+const domanda = (s) => /\?\s*$/.test(String(s || '').replace(/\*/g, ''));
 
 // errori da correggere (vuoto = va bene)
 // max: con la doppia pagina iniziale (panorama) una slide in meno, perché la copertina occupa due pagine
@@ -137,12 +156,32 @@ export function validaScaletta(s, max = LIMITI.slideMax) {
     if (parole(x.testo) > LIMITI.paroleTesto) e.push(`${k}: testo di ${parole(x.testo)} parole (massimo ${LIMITI.paroleTesto})`);
     if (parole(x.descrizione) > LIMITI.paroleDescrizione) e.push(`${k}: descrizione di ${parole(x.descrizione)} parole (massimo ${LIMITI.paroleDescrizione})`);
     if (x.layout === 'dato' && !x.numero && !x.data) e.push(`${k}: un "dato" vuole "numero" o "data"`);
+    // errori di voce: «stile:» = tornano a Gemini, ma all'ultimo tentativo non fermano il carosello
+    if (x.layout === 'copertina') for (const c of ['testo', 'descrizione']) if (ripete(x[c], x.titolo)) e.push(`stile: ${k}: il ${c === 'testo' ? 'sottotitolo' : 'la descrizione'} ripete il titolo, deve aggiungere un fatto o il paradosso`);
+    if (x.layout === 'verdetto' && (domanda(x.titolo) || domanda(x.testo))) e.push(`stile: ${k}: il verdetto finisce con una domanda, deve prendere posizione`);
   });
+  const ultimo = s?.slide?.[n - 1];
+  if (!s?.chiusura?.punto) e.push('stile: manca "chiusura" con "punto" e "sintesi"');
+  else {
+    const w = parole(s.chiusura.punto);
+    if (w < 3 || w > 7) e.push(`stile: chiusura: "punto" di ${w} parole (da 3 a 7)`);
+    if (domanda(s.chiusura.punto) || domanda(s.chiusura.sintesi)) e.push('stile: chiusura: niente domande, un verdetto netto');
+    if (ultimo && ripete(s.chiusura.punto, ultimo.titolo)) e.push('stile: chiusura: "punto" ripete il titolo del verdetto');
+  }
   const dati = (s?.slide || []).filter((x) => x.layout === 'dato').length;
   if (dati > 2) e.push(`massimo 2 slide "dato", sono ${dati}`);
   if (!s?.caption) e.push('manca la caption');
   else if (s.caption.length > LIMITI.caratteriCaption - 300) e.push(`caption di ${s.caption.length} caratteri (massimo ${LIMITI.caratteriCaption - 300})`);
   return e;
+}
+
+// l'ultima pagina (8/12): il punto e la sintesi scritti da Gemini; se mancano, titolo e testo del verdetto
+export function paginaChiusura(scaletta, log = () => {}) {
+  const c = scaletta.chiusura;
+  if (c?.punto) return { layout: 'chiusura', titolo: c.punto, punto: c.punto, ...(c.sintesi ? { sintesi: c.sintesi } : {}) };
+  const v = scaletta.slide.findLast((s) => s.layout === 'verdetto') || {};
+  log('chiusura: niente punto da Gemini, uso il verdetto');
+  return { layout: 'chiusura', titolo: v.titolo || '', punto: v.titolo || '', ...(v.testo ? { sintesi: v.testo } : {}) };
 }
 
 // panorama = copertina su due pagine (2160×1350 tagliata a metà): la sceglie genera, non Gemini.
@@ -220,6 +259,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     errori = validaScaletta(s, max);
     if (!errori.length) return s;
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
+    if (t === 3 && errori.every((x) => x.startsWith('stile:'))) { log('scaletta: restano solo errori di stile, la tengo'); return s; }
   }
   throw new Error(`scaletta non valida dopo 3 tentativi (${errori.length} errori)`);
 }
@@ -550,12 +590,12 @@ async function main() {
   const mie = fotoDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'));
   log(`foto di Denis: ${mie.length}`);
   const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, articolo: articolo?.immagini || [], log });
-  scaletta.slide.push({ layout: 'chiusura' }); // ultima pagina fissa: grazie, invito a seguire, social (al massimo 10 pagine, il limite di Instagram)
+  scaletta.slide.push(paginaChiusura(scaletta, log)); // ultima pagina: il punto, la sintesi, la firma (al massimo 10 pagine, il limite di Instagram)
   const cartella = `${PROVA ? 'Prova editoriale - ' + oggi + ' - ' : prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
   fs.rmSync(dir, { recursive: true, force: true });
   const pagine = await renderizza(scaletta, dir);
-  // copertina, dato e pagine senza foto fino al 70% in movimento (three.js); se qualcosa non va restano immagini
+  // copertina, dato e pagine senza foto fino al 70% in movimento (la pagina che si compone); se qualcosa non va restano immagini
   let video = [];
   try { video = await animaPagine(scaletta, dir, { log }); } catch (e) { log(`animazioni saltate: ${String(e.message).split('\n')[0].slice(0, 160)}`); }
   const caption = captionFinale(scaletta, articolo);
