@@ -3,7 +3,7 @@
 //      Il workflow riceve solo una chiave; dati e schermate si chiedono al bot (/editoriale-shop-dati, -foto).
 //   2. Gemini Vision legge le schermate → scheda JSON (nome esatto, prezzo e sconto solo se si vedono, stelle,
 //      recensioni, specifiche, pro e almeno un contro). Tono oggettivo, niente hype.
-//   3. fotogrammi del girato (estrai-frame-shop.mjs); senza video: ritagli delle schermate sul prodotto.
+//   3. fotogrammi del girato (estrai-frame-shop.mjs); senza video o senza B-roll: la foto del prodotto ritagliata dalle schermate.
 //   4. 4–5 pagine 1080×1920 (PNG, mai MP4) → 03 · Da pubblicare/Editoriale Shop - AAAA-MM-GG - <Slug>/ + caption.txt
 //   5. le pagine (come file, senza ricompressione) e caption.txt a Denis su Telegram. Niente pubblicazione automatica.
 // Zone: quelle tassative del verticale (zone.json) strette con quelle di TikTok (sopra 180, sotto 450, destra 120).
@@ -60,15 +60,17 @@ export function mdHtml(testo) {
 export const senzaMarcatori = (s) => marchio(String(s ?? '').replace(/\*+/g, ''));
 
 // ── scheda prodotto (Gemini Vision sulle schermate) ───────────────────────────
-export const LIMITI_SHOP = { specifiche: [2, 5], pro: [1, 3], contro: [1, 3], gancio: 70, parole: 40, caption: 2200 };
+export const LIMITI_SHOP = { specifiche: [2, 5], pro: [1, 3], contro: [1, 3], gancio: 70, parole: 40, caption: 2200, nome: 48, badge: 14 };
 
 export const PROMPT_SCHEDA = (n, nota = '', errori = []) => `Sei il redattore di itsblackden: recensioni di prodotti oneste, per TikTok Shop. Ti mando ${n} schermate della scheda di un prodotto (pagina del negozio, recensioni).${nota ? `\nNote di Denis (le ha provato lui, valgono più della scheda): ${nota}` : ''}
-Leggi SOLO quello che si vede. Il nome del prodotto esatto come sulla scheda. Prezzo, prezzo barrato, sconto, stelle e numero di recensioni: solo se si leggono nelle schermate, altrimenti "" o null. Mai inventare un numero.
+Leggi SOLO quello che si vede. Il nome del prodotto esatto come sulla scheda; "nome_pulito" è quello da mostrare: marca, modello e 1-2 dati chiave, max ${LIMITI_SHOP.nome} caratteri, mai il titolo SEO del negozio (niente UFFICIALE, NUOVO, elenchi di usi, virgole, parentesi, parole in maiuscolo), es. "Anker Laptop Power Bank 25.000 mAh · 165W".
+Solo unità metriche: cm, m, g, kg, ml (mai ft, in, oz, lbs). Numeri all'italiana (25.000 mAh, 1,5 kg). Prezzo, prezzo barrato, sconto, stelle e numero di recensioni: solo se si leggono nelle schermate, altrimenti "" o null. Mai inventare un numero.
 Tono oggettivo, asciutto, italiano: niente hype, niente superlativi vuoti, niente emoji. Almeno un contro concreto (un limite vero: dalle recensioni negative, dalle specifiche o dalle note di Denis).
 Puoi usare *corsivo* e **grassetto** (poche parole). Il marchio si scrive solo itsblackden.
 Rispondi solo JSON:
 {
  "prodotto": "<nome esatto>",
+ "nome_pulito": "<nome breve da mostrare>",
  "categoria": "<2-3 parole>",
  "prezzo": "<es. 39,99 €, o "">",
  "prezzo_barrato": "<o "">",
@@ -77,42 +79,102 @@ Rispondi solo JSON:
  "recensioni": <numero intero o null>,
  "gancio": "<frase di copertina, max ${LIMITI_SHOP.gancio} caratteri>",
  "come_funziona": "<max ${LIMITI_SHOP.parole} parole>",
+ "dati_chiave": ["<2-3 numeri chiave brevissimi, max ${LIMITI_SHOP.badge} caratteri, es. 165W, 25.000 mAh, 320 g>"],
  "specifiche": ["<dato tecnico breve>", "... (${LIMITI_SHOP.specifiche[0]}-${LIMITI_SHOP.specifiche[1]})"],
  "pro": ["<breve>", "... (${LIMITI_SHOP.pro[0]}-${LIMITI_SHOP.pro[1]})"],
  "contro": ["<breve e concreto>", "... (${LIMITI_SHOP.contro[0]}-${LIMITI_SHOP.contro[1]})"],
  "contesto": "<facoltativo: per chi è, alternative o confronto, max ${LIMITI_SHOP.parole} parole, o "">",
  "verdetto": "<max 30 parole: vale la pena o no, e per chi>",
  "caption": "<didascalia TikTok: 2-4 frasi oggettive, poi 3-5 hashtag>",
- "prodotto_in": [{"schermata": <indice da 0>, "box_2d": [ymin, xmin, ymax, xmax]}]
+ "foto_prodotto": {"schermata": <indice da 0>, "box_2d": [ymin, xmin, ymax, xmax]}
 }
-"prodotto_in": dove si vede la foto del prodotto nelle schermate (coordinate 0-1000), per ritagliarla; [] se non c'è.${errori.length ? `\nLa risposta precedente aveva questi errori, correggili: ${errori.join('; ')}` : ''}`;
+"foto_prodotto": la foto principale del prodotto (quella grande della scheda), coordinate 0-1000, stretta sul prodotto: dentro niente prezzo, tasti, scritte o icone dell'app; null se non c'è.${errori.length ? `\nLa risposta precedente aveva questi errori, correggili: ${errori.join('; ')}` : ''}`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 const lista = (v, max) => (Array.isArray(v) ? v : []).map((x) => taglia(x, 90)).filter(Boolean).slice(0, max);
 const numero = (v) => { const n = Number(String(v ?? '').replace(',', '.')); return v !== null && v !== '' && Number.isFinite(n) ? n : null; };
 const box = (b) => (Array.isArray(b) && b.length === 4 && b.every((x) => Number.isFinite(x) && x >= 0 && x <= 1000) && b[2] > b[0] && b[3] > b[1] ? b.map(Number) : null);
 
+// unità imperiali → metriche, all'italiana (pura): ft/in → cm o m, oz → g, fl oz → ml, lb/lbs → kg.
+// "3 in 1", "2 in parallelo": "in" vale pollici solo se dopo non viene una parola o un numero
+const UNITA = [
+  [/fl\.?\s?oz\b/i, 29.5735, 'ml'],
+  [/(?:ft|feet|foot)\b/i, 30.48, 'cm'],
+  [/(?:inch(?:es)?\b|in\b\.?(?!\s*[\p{L}\d])|″)/iu, 2.54, 'cm'], // mai " (nella prosa è una virgoletta)
+  [/(?:oz|ounces?)\b/i, 28.3495, 'g'],
+  [/(?:lbs?|pounds?)\b/i, 453.592, 'g'],
+];
+const NUM = String.raw`\d+(?:[.,]\d+)?`;
+const it = (n, dec) => n.toFixed(dec).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',');
+function inMetrico(v, unita) {
+  if (unita === 'cm' && v >= 100) return `${it(v / 100, 2)} m`;
+  if (unita === 'cm') return `${it(v, v < 10 ? 1 : 0)} cm`;
+  if (unita === 'g' && v >= 1000) return `${it(v / 1000, 2)} kg`;
+  return `${it(v, v < 10 ? 1 : 0)} ${unita}`;
+}
+export function metrico(testo) {
+  let t = String(testo ?? '');
+  for (const [re, f, unita] of UNITA) {
+    const tutto = new RegExp(String.raw`(${NUM}(?:\s?[x×]\s?${NUM})*)\s?(?:${re.source})`, re.flags.includes('u') ? 'giu' : 'gi');
+    t = t.replace(tutto, (_, numeri) => numeri.split(/\s?[x×]\s?/).map((n) => inMetrico(Number(n.replace(',', '.')) * f, unita))
+      .map((x, k, a) => (k < a.length - 1 ? x.replace(/ (cm|m|g|kg|ml)$/, '') : x)).join(' × '));
+  }
+  return t;
+}
+
+// il nome da mostrare (pura): nome_pulito di Gemini se c'è, se no il titolo del negozio ripulito; mai il titolo SEO
+// troncato ("UFFICIALE …,"), mai oltre LIMITI_SHOP.nome caratteri (si taglia a fine parola, senza puntini)
+const SEO = /\b(ufficiale|official|originale|original|nuovo|nuova|new|novità|hot|offerta|promo|bestseller|best seller|top|20\d\d)\b/gi;
+const MINUSCOLE = new Set(['a', 'al', 'da', 'dal', 'di', 'del', 'e', 'in', 'con', 'per', 'su', 'tra', 'fra', 'il', 'la', 'lo', 'le', 'gli', 'un', 'una']);
+export function pulisciNome(nomePulito, prodotto = '') {
+  const pulito = String(nomePulito || '').trim();
+  // nome_pulito di Gemini: si fida (niente tagli su virgole o parole tipo "New"); il titolo del negozio si ripulisce
+  let t = pulito ? metrico(pulito).replace(/\s+/g, ' ') : metrico(String(prodotto || ''))
+    .replace(/[【\[(（][^】\])）]*[】\])）]/g, ' ')
+    .replace(SEO, ' ')
+    .split(/\s*(?<!\d),(?!\d)\s*|\s*[|;]\s*|\s+[-–—]\s+/)[0]
+    .replace(/(\.{2,}|…)\s*$/, '')
+    .replace(/\s+/g, ' ').trim()
+    .replace(/[\s,.;:·\-–—]+$/, '').replace(/^[\s,.;:·\-–—]+/, '');
+  // tutto maiuscolo (titoli SEO): solo l'iniziale delle parole lunghe, sigle e numeri come sono
+  if (!pulito && t.length > 8 && t === t.toUpperCase()) {
+    t = t.split(' ').map((p) => (MINUSCOLE.has(p.toLowerCase()) ? p.toLowerCase() : p.length <= 3 ? p : p[0] + p.slice(1).toLowerCase())).join(' ');
+  }
+  if (t.length > LIMITI_SHOP.nome) t = t.slice(0, LIMITI_SHOP.nome + 1).replace(/\s+\S*$/, '').replace(/[\s,.;:·\-–—]+$/, '');
+  return t;
+}
+
+// i 3 badge del verdetto (pura): dati chiave brevi con almeno una cifra, poi le stelle se lette
+export function badgeChiave(s) {
+  const dati = [...new Set((s.datiChiave || []).filter((x) => x.length <= LIMITI_SHOP.badge && /\d/.test(x)))];
+  const stelle = s.stelle !== null && s.stelle !== undefined ? [{ testo: fmtStelle(s.stelle), stella: true }] : [];
+  return [...dati.slice(0, 3 - stelle.length).map((testo) => ({ testo, stella: false })), ...stelle];
+}
+
 export function normalizzaScheda(j = {}, nSchermate = 0) {
   const stelle = numero(j.stelle), rec = numero(j.recensioni);
+  const m = (x, n) => metrico(taglia(x, n));
+  const lm = (v, max) => lista(v, max).map(metrico);
+  const fp = { schermata: Number(j.foto_prodotto?.schermata), box: box(j.foto_prodotto?.box_2d) };
   return {
     prodotto: taglia(j.prodotto, 90),
+    nomePulito: pulisciNome(taglia(j.nome_pulito, 90), taglia(j.prodotto, 90)),
     categoria: taglia(j.categoria, 40),
     prezzo: taglia(j.prezzo, 20),
     prezzoBarrato: taglia(j.prezzo_barrato, 20),
     sconto: taglia(j.sconto, 12),
     stelle: stelle !== null && stelle > 0 && stelle <= 5 ? Math.round(stelle * 10) / 10 : null,
     recensioni: rec !== null && rec >= 0 ? Math.round(rec) : null,
-    gancio: taglia(j.gancio, LIMITI_SHOP.gancio + 10),
-    comeFunziona: taglia(j.come_funziona, 400),
-    specifiche: lista(j.specifiche, LIMITI_SHOP.specifiche[1]),
-    pro: lista(j.pro, LIMITI_SHOP.pro[1]),
-    contro: lista(j.contro, LIMITI_SHOP.contro[1]),
-    contesto: taglia(j.contesto, 400),
-    verdetto: taglia(j.verdetto, 300),
-    caption: String(j.caption ?? '').trim().slice(0, LIMITI_SHOP.caption),
-    prodottoIn: (Array.isArray(j.prodotto_in) ? j.prodotto_in : [])
-      .map((p) => ({ schermata: Number(p?.schermata), box: box(p?.box_2d) }))
-      .filter((p) => Number.isInteger(p.schermata) && p.schermata >= 0 && p.schermata < nSchermate && p.box),
+    gancio: m(j.gancio, LIMITI_SHOP.gancio + 10),
+    comeFunziona: m(j.come_funziona, 400),
+    datiChiave: lm(j.dati_chiave, 5).map((x) => x.replace(/[.,;]+$/, '')),
+    specifiche: lm(j.specifiche, LIMITI_SHOP.specifiche[1]),
+    pro: lm(j.pro, LIMITI_SHOP.pro[1]),
+    contro: lm(j.contro, LIMITI_SHOP.contro[1]),
+    contesto: m(j.contesto, 400),
+    verdetto: m(j.verdetto, 300),
+    caption: metrico(String(j.caption ?? '').trim()).slice(0, LIMITI_SHOP.caption),
+    fotoProdotto: Number.isInteger(fp.schermata) && fp.schermata >= 0 && fp.schermata < nSchermate && fp.box ? fp : null,
   };
 }
 
@@ -121,6 +183,7 @@ const conta = (s) => String(s || '').split(/\s+/).filter(Boolean).length;
 export function validaScheda(s) {
   const e = [];
   if (!s.prodotto) e.push('manca il nome del prodotto');
+  if (!s.nomePulito) e.push('manca nome_pulito');
   if (!s.gancio) e.push('manca il gancio');
   if (!s.verdetto) e.push('manca il verdetto');
   if (s.contro.length < LIMITI_SHOP.contro[0]) e.push('serve almeno un contro concreto');
@@ -163,20 +226,22 @@ export function filtroRitaglio(b, margine = 40) {
 }
 
 // ── pagine ───────────────────────────────────────────────────────────────────
-// slide da scheda + immagini ({ copertina, dettagli: [] }, percorsi o data: URI)
+// slide da scheda + immagini ({ copertina, dettagli: [], foto }, percorsi o data: URI); foto = la foto del prodotto
+// dalle schermate: si mostra intera (contain), i fotogrammi del girato riempiono la cornice (cover)
 export function slideShop(s, img = {}) {
   const det = img.dettagli || [];
+  const conFoto = (immagine) => ({ immagine: immagine || '', foto: !!immagine && immagine === img.foto });
   const out = [
-    { tipo: 'copertina', immagine: img.copertina || '' },
-    { tipo: 'come', immagine: det[0] || '' },
+    { tipo: 'copertina', ...conFoto(img.copertina) },
+    { tipo: 'come', ...conFoto(det[0]) },
     { tipo: 'prezzo' },
   ];
-  if (s.contesto) out.push({ tipo: 'contesto', immagine: det[1] || '' });
+  if (s.contesto) out.push({ tipo: 'contesto', ...conFoto(det[1]) });
   out.push({ tipo: 'verdetto' });
   return out;
 }
 
-const fmtStelle = (n) => String(n).replace('.', ',');
+function fmtStelle(n) { return String(n).replace('.', ','); }
 const fmtRec = (n) => new Intl.NumberFormat('it-IT').format(n);
 const STELLA = '<svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.2 6.8.7-5.1 4.6 1.4 6.7L12 17.3l-6 3.4 1.4-6.7-5.1-4.6 6.8-.7z"/></svg>';
 function stelleHtml(n) {
@@ -184,6 +249,8 @@ function stelleHtml(n) {
   return `<div class="stelle">${Array.from({ length: 5 }, (_, k) => `<span class="stella" style="--p:${Math.max(0, Math.min(1, piene - k)) * 100}%">${STELLA}<i>${STELLA}</i></span>`).join('')}</div>`;
 }
 const img = (src, cls = '') => (src ? `<img class="${cls}" src="${comeDataUri(src)}" alt="">` : '');
+// cornice verticale 4:5 (mai tagliare in orizzontale un video verticale)
+const cornice = (slide) => `<div class="cornice z${slide.foto ? ' foto' : ''}">${img(slide.immagine)}</div>`;
 const voci = (arr, segno) => arr.map((x) => `<li><span class="segno">${segno}</span><span>${mdHtml(x)}</span></li>`).join('');
 
 function corpoShop(slide, s, i, n) {
@@ -191,12 +258,17 @@ function corpoShop(slide, s, i, n) {
   const piede = `<div class="contatore">${String(i + 1).padStart(2, '0')} / ${String(n).padStart(2, '0')}</div>`;
   switch (slide.tipo) {
     case 'copertina':
+      // foto del negozio (fondo bianco): in cornice 4:5 sopra il titolo, mai a tutto schermo sotto la sfumatura (diventa grigia)
+      if (slide.foto) return `<div class="area copertina">${testa}${cornice(slide)}<div class="spinta"></div>
+        <div class="categoria z">${mdHtml(s.categoria || 'Provato da me')}</div>
+        <h1 class="gancio z adatta">${mdHtml(s.gancio)}</h1>
+        <div class="nome z">${esc(s.nomePulito)}</div>${piede}</div>`;
       return `${img(slide.immagine, 'pieno')}<div class="sfuma"></div><div class="area copertina">${testa}<div class="spinta"></div>
         <div class="categoria z">${mdHtml(s.categoria || 'Provato da me')}</div>
         <h1 class="gancio z adatta">${mdHtml(s.gancio)}</h1>
-        <div class="nome z">${mdHtml(s.prodotto)}</div>${piede}</div>`;
+        <div class="nome z">${esc(s.nomePulito)}</div>${piede}</div>`;
     case 'come':
-      return `<div class="area">${testa}${slide.immagine ? `<div class="cornice z">${img(slide.immagine)}</div>` : ''}
+      return `<div class="area">${testa}${slide.immagine ? cornice(slide) : ''}
         <h2 class="titolo z">Come <em>funziona</em></h2>
         <p class="testo z adatta">${mdHtml(s.comeFunziona)}</p>
         <ul class="specifiche z">${voci(s.specifiche, '—')}</ul>${piede}</div>`;
@@ -207,18 +279,21 @@ function corpoShop(slide, s, i, n) {
         <div class="bilancia z adatta"><div class="col pro"><h3>Pro</h3><ul>${voci(s.pro, '+')}</ul></div><div class="col contro"><h3>Contro</h3><ul>${voci(s.contro, '–')}</ul></div></div><div class="spinta"></div>${piede}</div>`;
     }
     case 'contesto':
-      return `<div class="area">${testa}${slide.immagine ? `<div class="cornice z">${img(slide.immagine)}</div>` : '<div class="spinta"></div>'}
+      return `<div class="area">${testa}${slide.immagine ? cornice(slide) : '<div class="spinta"></div>'}
         <h2 class="titolo z">Per <em>chi è</em></h2><p class="testo z adatta">${mdHtml(s.contesto)}</p><div class="spinta"></div>${piede}</div>`;
-    case 'verdetto':
-      return `<div class="area verdetto">${testa}<div class="spinta"></div><h2 class="titolo z">Il <em>verdetto</em></h2>
-        <p class="sentenza z adatta">${mdHtml(s.verdetto)}</p><div class="nome z">${mdHtml(s.prodotto)}</div><div class="spinta"></div>
+    case 'verdetto': {
+      const b = badgeChiave(s);
+      const badge = b.length ? `<div class="badge z">${b.map((x) => `<span class="dato">${esc(x.testo)}${x.stella ? `<span class="stella" style="--p:100%">${STELLA}<i>${STELLA}</i></span>` : ''}</span>`).join('<span class="punto">·</span>')}</div>` : '';
+      return `<div class="area verdetto">${badge}${testa}<div class="spinta"></div><h2 class="titolo z">Il <em>verdetto</em></h2>
+        <p class="sentenza z adatta">${mdHtml(s.verdetto)}</p><div class="nome z">${esc(s.nomePulito)}</div><div class="spinta"></div>
         <div class="cta z"><span class="linea"></span>Lo trovi nel carrello TikTok Shop</div>${piede}</div>`;
+    }
     default: return '';
   }
 }
 
 // il CSS delle pagine Shop (tutto qui: le pagine 1080×1350 dell'Editoriale hanno il loro stile.css)
-function cssShop() {
+export function cssShop() {
   const c = TEMA.colori, z = ZONA_SHOP;
   return `${fontFace()}
 :root{--fondo:${c.fondo};--testo:${c.testo};--oro:${c.oro};--ardesia:${c.ardesia};--f-titolo:${TEMA.font.titolo};--f-kicker:${TEMA.font.kicker};--f-corpo:${TEMA.font.corpo};--f-marchio:${TEMA.fontMarchio};--k:1}
@@ -228,7 +303,9 @@ html,body{width:${W}px;height:${H}px;overflow:hidden;background:var(--fondo)}
   background:radial-gradient(ellipse 85% 60% at 50% 40%,#1c1c1f 0%,var(--fondo) 62%,#0d0d0f 100%)}
 .grana{position:absolute;inset:0;z-index:41;pointer-events:none;opacity:${TEMA.grana};mix-blend-mode:overlay}
 .pieno{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
-.sfuma{position:absolute;inset:0;z-index:2;background:linear-gradient(to bottom,rgba(20,20,22,.7) 0%,rgba(20,20,22,0) 22%,rgba(20,20,22,0) 42%,rgba(20,20,22,.85) 66%,var(--fondo) 92%)}
+.sfuma{position:absolute;inset:0;z-index:2;background:linear-gradient(180deg,rgba(20,20,22,0.85) 0%,rgba(20,20,22,0.35) 38%,rgba(20,20,22,0.94) 100%)}
+/* copertina: ombra leggera sui testi sopra la foto (Style Guide 3.2) */
+.copertina .occhiello,.copertina .gancio,.copertina .categoria,.copertina .nome,.copertina .contatore{text-shadow:0 2px 8px rgba(0,0,0,.55)}
 /* area dei contenuti: tutta dentro le zone (${z.x0 + 24}–${z.tasti.x1 - 20} di larghezza: vale anche accanto ai tasti) */
 .area{position:absolute;z-index:20;left:${z.x0 + 24}px;width:${z.tasti.x1 - 20 - (z.x0 + 24)}px;top:${z.y0 + 20}px;height:${z.y1 - 10 - (z.y0 + 20)}px;display:flex;flex-direction:column;gap:calc(34px*var(--k));overflow:hidden}
 .spinta{flex:1}
@@ -243,8 +320,10 @@ strong{font-weight:800;color:var(--fondo);background:var(--oro);padding:0 .18em;
 .gancio{font-family:var(--f-titolo);font-weight:800;text-transform:uppercase;font-size:calc(150px*var(--k));line-height:.9}
 .gancio em{text-transform:none;font-size:.82em}
 .nome{font-family:var(--f-corpo);font-weight:600;font-size:calc(32px*var(--k));letter-spacing:.02em;color:var(--ardesia)}
-.cornice{flex-shrink:0;height:calc(640px*var(--k));border-radius:6px;overflow:hidden;box-shadow:0 30px 60px rgba(0,0,0,.55)}
-.cornice img{width:100%;height:100%;object-fit:cover;display:block}
+.cornice{flex-shrink:0;height:calc(680px*var(--k));aspect-ratio:4/5;width:auto;max-width:100%;align-self:center;border-radius:6px;overflow:hidden;box-shadow:0 30px 60px rgba(0,0,0,.55)}
+.cornice img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
+.cornice.foto{background:#fff}
+.cornice.foto img{object-fit:contain}
 ul{list-style:none;display:flex;flex-direction:column;gap:calc(16px*var(--k))}
 li{display:flex;gap:18px;font-size:calc(34px*var(--k));line-height:1.3}
 .segno{flex-shrink:0;width:28px;color:var(--ardesia);font-weight:700}
@@ -268,7 +347,12 @@ li{display:flex;gap:18px;font-size:calc(34px*var(--k));line-height:1.3}
 .sentenza{font-family:var(--f-kicker);font-style:italic;font-size:calc(64px*var(--k));line-height:1.2}
 .sentenza em{color:var(--oro)}
 .cta{display:flex;align-items:center;gap:18px;font-size:28px;letter-spacing:.04em;color:rgba(244,241,234,.78)}
-.cta .linea{width:60px;height:2px;background:var(--oro)}`;
+.cta .linea{width:60px;height:2px;background:var(--oro)}
+.badge{display:flex;align-items:center;flex-wrap:wrap;gap:14px;font-family:var(--f-marchio);font-weight:900;font-size:calc(40px*var(--k));color:var(--oro);line-height:1}
+.badge .dato{display:flex;align-items:center;gap:8px;border:2px solid rgba(201,162,39,.55);border-radius:6px;padding:10px 16px}
+.badge .punto{color:var(--ardesia)}
+.badge .stella{width:calc(34px*var(--k));height:calc(34px*var(--k))}
+.badge .stella i svg{width:calc(34px*var(--k))}`;
 }
 
 // adatta (rimpicciolisce --k finché l'area non trabocca), poi misura le zone: window.__fuori = elementi fuori
@@ -341,18 +425,16 @@ function fontDiDenis(tmp) {
   log(`font del marchio: ${n}/${TEMA.fontDrive.length}`);
 }
 
-// immagini di riserva: ritagli del prodotto dalle schermate (o le schermate intere)
-function ritagliSchermate(s, file, dir) {
-  const out = [];
-  const usati = s.prodottoIn.length ? s.prodottoIn : file.map((_, k) => ({ schermata: k, box: null }));
-  for (const [k, p] of usati.slice(0, 3).entries()) {
-    const dest = path.join(dir, `ritaglio${k}.jpg`);
-    try {
-      execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file[p.schermata], ...(p.box ? ['-vf', filtroRitaglio(p.box)] : []), '-q:v', '2', dest]);
-      out.push(dest);
-    } catch { /* niente ritaglio */ }
-  }
-  return out;
+// foto_prodotto_shop: la foto principale del prodotto ritagliata dalla schermata (box di Gemini, margine stretto
+// per non prendere scritte dell'app); senza box la prima schermata intera
+function fotoShop(s, file, dir) {
+  const p = s.fotoProdotto;
+  if (!p) return file[0] || '';
+  const dest = path.join(dir, 'foto-prodotto.jpg');
+  try {
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file[p.schermata], '-vf', filtroRitaglio(p.box, 10), '-q:v', '2', dest]);
+    return dest;
+  } catch { return file[0] || ''; }
 }
 
 export async function inviaShop({ dir, cartella, fetchFn = globalThis.fetch, env = process.env }) {
@@ -401,12 +483,13 @@ async function main() {
     frame = await frameShop({ cartella: dati.cartella, tmp, rclone, gemini: geminiVero, log,
       filtroColore: (f) => { try { return filtroTecnico(probe(f).colore); } catch { return 'format=yuv420p'; } } });
   } catch { log('fotogrammi: errore, uso le schermate'); }
-  const ritagli = ritagliSchermate(s, schermate, tmp);
+  const foto = fotoShop(s, schermate, tmp);
   const immagini = {
-    copertina: frame?.copertina || ritagli[0] || schermate[0],
-    dettagli: [...(frame?.dettagli || []), ...ritagli.slice(frame?.copertina ? 0 : 1)].slice(0, 2),
+    copertina: frame?.copertina || foto,
+    dettagli: [...new Set([...(frame?.dettagli || []), foto].filter(Boolean))].slice(0, 2),
+    foto,
   };
-  log(`immagini: copertina ${frame?.copertina ? 'dal girato' : 'dalle schermate'}, dettagli ${immagini.dettagli.length}`);
+  log(`immagini: copertina ${frame?.copertina ? 'dal parlato' : 'foto dello shop'}, dettagli dal B-roll ${frame?.dettagli?.length || 0}, foto ritagliata ${s.fotoProdotto ? 'sì' : 'no'}`);
 
   fontDiDenis(path.join(tmp, 'font'));
   const dir = path.join(tmp, 'uscita');
@@ -417,7 +500,7 @@ async function main() {
 
   let esistenti = [];
   try { esistenti = JSON.parse(rclone('lsjson', remote(DIR_PUBBLICARE), '--dirs-only')).map((v) => v.Name); } catch { /* cartella vuota o nuova */ }
-  const cartella = nomeLibero(`${prefissoShop(oggiRoma())}${slugga(s.prodotto) || 'Prodotto'}`, esistenti);
+  const cartella = nomeLibero(`${prefissoShop(oggiRoma())}${slugga(s.nomePulito) || 'Prodotto'}`, esistenti);
   rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
   log('salvato su Drive');
   if (!(await inviaShop({ dir, cartella }))) await avvisaShop(`🛍 Editoriale Shop pronto in <b>03 · Da pubblicare</b>, ma l'anteprima non è arrivata.`);
