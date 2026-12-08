@@ -70,7 +70,8 @@ export function decidi(stato, { manuale }) {
   if (stato.stato === 'pubblicato') return { fai: false, perche: 'già pubblicato' };
   if (stato.stato === 'saltato') return { fai: false, perche: 'saltato da Denis' };
   // una prova si pubblica solo col tasto (o all'orario scelto da Denis): mai dal giro delle 13:30
-  if (stato.stato === 'prova' && manuale) return { fai: true };
+  // il generatore del PC (Ollama) scrive «prova: true» senza il campo stato
+  if ((stato.stato === 'prova' || (!stato.stato && stato.prova === true)) && manuale) return { fai: true };
   if (stato.stato !== 'pronto') return { fai: false, perche: `stato «${stato.stato}»` };
   if (!manuale && !stato.anteprima_inviata) return { fai: false, perche: 'anteprima mai arrivata su Telegram' };
   // programmato da Denis a un'altra ora: lo pubblica il bot a quell'ora, non il giro delle 13:30

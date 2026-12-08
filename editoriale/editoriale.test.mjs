@@ -526,3 +526,10 @@ test('nota di Denis: direttiva editoriale prioritaria nel prompt (copertina, svi
   assert.equal(scegliTema({ piano: { temi: [{ data: '2026-12-07', tema: 'https://x.it/a', nota: 'tesi' }] }, oggi: '2026-12-07' }).note, 'tesi');
   assert.equal(scegliTema({ piano: { temi: [{ data: '2026-12-07', tema: 'https://x.it/a', note: 'vecchia' }] }, oggi: '2026-12-07' }).note, 'vecchia');
 });
+
+test('decidi: la prova del PC (prova: true, senza campo stato) si pubblica solo a mano', () => {
+  const pc = { data: '2026-12-08', prova: true, motore: 'pc-rtx-ollama' };
+  assert.equal(decidi(pc, { manuale: true }).fai, true);
+  assert.equal(decidi(pc, { manuale: false }).fai, false);
+  assert.equal(decidi({ ...pc, stato: 'pubblicato' }, { manuale: true }).fai, false, 'mai due volte');
+});
