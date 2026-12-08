@@ -39,12 +39,13 @@ const F_LARGA = 740;
 // sottotitolo parlato: una riga in basso, entra da sfocato a nitido come le parole chiave
 const Sottotitolo: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
   const fr = useCurrentFrame();
-  const v = Math.min(interpolate(fr, [0, 4], [0, 1], clamp), interpolate(fr, [len - 2, len], [1, 0], clamp));
-  const fs = dentro(testo, { famiglia: SOFIA, peso: 600 }, 54, 1300);
+  const v = Math.min(interpolate(fr, [0, 3], [0, 1], clamp), interpolate(fr, [len - 2, len], [1, 0], clamp));
+  // come i sottotitoli di Kal (Style Guide 3.2): niente sfocatura in entrata, solo le parole chiave sfocano
+  const fs = dentro(testo, { famiglia: SOFIA, peso: 600 }, 58, 1300);
   return (
     <div style={{ position: 'absolute', top: Y_SOTTOTITOLI - fs * 0.6, left: MARGINE, right: MARGINE, textAlign: 'center',
       fontFamily: SOFIA, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO,
-      opacity: v, filter: `blur(${(1 - Math.min(1, interpolate(fr, [0, 4], [0, 1], clamp))) * 6}px)` }}>
+      opacity: v }}>
       {testo}
     </div>
   );
