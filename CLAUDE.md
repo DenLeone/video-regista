@@ -160,3 +160,22 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   tagliata) e i crediti foto con la testata. Il link finisce in `_editoriale-usati.json`.
 - Gli input dei workflow (tema, url, nota) si leggono dall'evento (`GITHUB_EVENT_PATH`), mai da `env:`: le env si
   vedono nell'intestazione del log pubblico.
+
+## Editoriale Shop: carosello TikTok Shop da screenshot (8/12)
+- `editoriale/shop.mjs` (+ `estrai-frame-shop.mjs`, test in `shop.test.mjs`), workflow `editoriale-shop.yml`
+  (solo `workflow_dispatch`, input `chiave` letto dall'evento, concorrenza `editoriale-shop`, `id-token: write`).
+- Si parte SOLO dal tasto «🛍 Genera Editoriale Shop» del bot Squadra (Den, `bot/src/shop.js`): `/shop` con foto o album
+  (didascalia `/shop <link Drive> [nota]`) oppure `/shop` e poi screenshot, link e note. Sessione `shop:<chat>`, 15 minuti.
+- Il giro chiede al bot (tesserino OIDC) `/editoriale-shop-dati` e `/editoriale-shop-foto`; Gemini Vision legge gli
+  screenshot → scheda JSON (nome esatto, prezzo, prezzo barrato, sconto, stelle, recensioni, specifiche, almeno un contro
+  concreto; tono oggettivo; 3 tentativi con gli errori nel prompt).
+- Frame dal video della cartella Drive (`estrai-frame-shop.mjs`): 1 ogni 1,5 s, via neri/sfocati/transizioni, Gemini
+  sceglie copertina e dettagli; solo conversione HDR→SDR (`filtroTecnico`), niente color correction. Senza video o senza
+  frame buoni: ritagli degli screenshot (box del prodotto), poi gli screenshot interi.
+- Uscita: 4-5 PNG 1080x1920 (mai MP4), occhiello `EDITORIALE SHOP · itsblackden` (marchio sempre `itsblackden`), ultima
+  pagina con CTA TikTok Shop. Zone più strette del verticale (`ZONA_SHOP`: x 60–960, y 240–1470, sotto y 970 non oltre
+  x 920); il render si ferma se qualcosa esce o il testo trabocca.
+- Drive: `03 · Da pubblicare/Editoriale Shop - AAAA-MM-GG - <Slug>/` con `01..0N.png` e `caption.txt`; se esiste già
+  si aggiunge ` (2)`, ` (3)`… (mai sovrascrivere). Su Telegram arrivano i PNG come documenti (niente compressione) e
+  `caption.txt`, rotta `/editoriale-shop-anteprima`; errori su `/editoriale-shop-avviso`.
+- NIENTE pubblicazione automatica: l'eccezione dell'Editoriale non vale qui, pubblica Denis a mano.

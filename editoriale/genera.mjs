@@ -191,14 +191,16 @@ export function jsonDaTesto(t) {
 
 // ricerca: true = Gemini cerca su Google prima di rispondere (7/12: senza, scriveva di Claude 2 nel 2026). Se un
 // modello di riserva non ha lo strumento (400) si riprova lo stesso modello senza. info.ricerca = la risposta usa la ricerca.
-export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000], ricerca = false, info = {} } = {}) {
+// `immagini` (Editoriale Shop, 8/12): [{ mime, dati (base64) }] dopo il testo, per leggere schermate e fotogrammi
+export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000], ricerca = false, info = {}, immagini = [] } = {}) {
+  const parti = [{ text: testo }, ...immagini.map((i) => ({ inline_data: { mime_type: i.mime, data: i.dati } }))];
   for (const [chiave, modello] of giriGemini(env)) {
     let conRicerca = ricerca;
     for (let t = 0; t <= attese.length; t++) {
       try {
         const body = conRicerca
-          ? { contents: [{ role: 'user', parts: [{ text: testo }] }], tools: [{ googleSearch: {} }], generationConfig: { temperature: 0.7 } }
-          : { contents: [{ role: 'user', parts: [{ text: testo }] }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json' } };
+          ? { contents: [{ role: 'user', parts: parti }], tools: [{ googleSearch: {} }], generationConfig: { temperature: 0.7 } }
+          : { contents: [{ role: 'user', parts: parti }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json' } };
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modello}:generateContent`, {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chiave }, signal: AbortSignal.timeout(120_000),
           body: JSON.stringify(body),
