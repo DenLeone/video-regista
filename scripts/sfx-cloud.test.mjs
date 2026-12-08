@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { chiaveSfx, durataSfx, generaSfx, URL_SFX } from './sfx-cloud.mjs';
+import { chiaveSfx, durataSfx, generaSfx, trascriviElevenLabs, URL_SFX, URL_STT } from './sfx-cloud.mjs';
 
 const nuovaCartella = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sfx-'));
 const MP3 = Buffer.alloc(2048, 7);
@@ -58,4 +58,38 @@ test('ElevenLabs: senza chiave, con l\'API giù o con audio vuoto → null, mai 
   assert.equal(fs.readdirSync(cartella).length, 0);
   assert.ok(righe.every((x) => !x.includes('tick')), 'nei log mai il prompt (repo pubblico)');
   assert.equal(await generaSfx({ prompt: '   ', cartella, chiave: 'k', fetch: finto().f }), null);
+});
+
+test('ElevenLabs Scribe v2 (trascriviElevenLabs): endpoint, xi-api-key, lingua ita e tempi parola { w, s, e }', async () => {
+  const dir = nuovaCartella();
+  const mp3 = path.join(dir, 'voce.mp3');
+  fs.writeFileSync(mp3, MP3);
+  assert.equal(await trascriviElevenLabs(mp3, { chiave: '' }), null);
+  let seenUrl = '', seenKey = '', seenLang = '', seenModel = '';
+  const fakeFetch = async (u, init) => {
+    seenUrl = String(u);
+    seenKey = init?.headers?.['xi-api-key'] || '';
+    seenLang = init?.body?.get('language_code') || '';
+    seenModel = init?.body?.get('model_id') || '';
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        words: [
+          { text: 'Ciao', start: 0.123, end: 0.456, type: 'word' },
+          { text: ' ', start: 0.456, end: 0.5, type: 'spacing' },
+          { text: 'Denis', start: 0.5, end: 0.912, type: 'word' },
+        ],
+      }),
+    };
+  };
+  const parole = await trascriviElevenLabs(mp3, { lingua: 'it', chiave: 'sk-stt-1', fetch: fakeFetch });
+  assert.equal(seenUrl, URL_STT);
+  assert.equal(seenKey, 'sk-stt-1');
+  assert.equal(seenLang, 'ita');
+  assert.equal(seenModel, 'scribe_v2');
+  assert.deepEqual(parole, [
+    { w: 'Ciao', s: 0.12, e: 0.46 },
+    { w: 'Denis', s: 0.5, e: 0.91 },
+  ]);
 });

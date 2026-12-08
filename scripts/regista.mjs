@@ -63,7 +63,8 @@ import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalis
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
 import { allineaParole } from './allinea.mjs';
 import { heroFrame } from './hero-frame.mjs';
-import { chiedeVoceBroadcast, chiedeVocePulita, pulisciVoce, volumeFinale } from './voce-pulita.mjs';
+import { chiedeVoceBroadcast, chiedeVocePulita, pulisciVoceAsync, volumeFinale } from './voce-pulita.mjs';
+import { trascriviElevenLabs } from './sfx-cloud.mjs';
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
 const IN_DIR = DIR_EDITARE;
@@ -1106,14 +1107,14 @@ function preparaAmbiente(piano) {
   } catch (e) { log('fondo della stanza non preparato', String(e.message).split('\n')[0]); }
 }
 
-function voceStile(piano) {
+async function voceStile(piano) {
   const broadcast = piano.grafica?.voce === 'broadcast' || chiedeVoceBroadcast(BRIEF_PIENO);
   const pulita = broadcast || piano.grafica?.voce === 'pulita' || chiedeVocePulita(BRIEF_PIENO);
   if (piano.grafica?.voce !== 'podcast' && !pulita) return;
   // video già montato da Denis con l'audio finito («audio pronto», «già montato da me» nel brief, 19/11): la voce non si tocca
   if (/(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) { log('voce già pronta (brief): la voce non si tocca'); return; }
   for (const f of new Set(piano.clips.map((c) => c.audio?.file).filter(Boolean))) {
-    if (pulita) pulisciVoce(path.join(MEDIA, f), { run, log, dir: WORK, broadcast });
+    if (pulita) await pulisciVoceAsync(path.join(MEDIA, f), { run, log, dir: WORK, broadcast });
     if (piano.grafica?.voce !== 'podcast') continue;
     const p = path.join(MEDIA, f), segno = `${p}.podcast`;
     if (!fs.existsSync(p) || fs.existsSync(segno)) continue;
@@ -1266,7 +1267,14 @@ async function trascrivi(file, lingua = 'it', nomi = []) {
       const j = await res.json();
       return (j.words || []).map((w) => ({ w: w.word, s: +w.start.toFixed(2), e: +w.end.toFixed(2) }));
     } catch (e) {
-      if (modello.endsWith('turbo')) throw e;
+      if (modello.endsWith('turbo')) {
+        if (process.env.ELEVENLABS_API_KEY) {
+          log(`trascrizione Groq non riuscita (${e.message}), passo a ElevenLabs Scribe v2`);
+          const parole11 = await trascriviElevenLabs(mp3, { lingua });
+          if (parole11) return parole11;
+        }
+        throw e;
+      }
       log(`trascrizione con ${modello} non riuscita (${e.message}), provo whisper-large-v3-turbo`);
     }
   }
@@ -3883,7 +3891,7 @@ async function main() {
     }
     { const g = guardiaZone(piano, { conViso: !PEZZO }); if (g.rientrate || g.spostate) log(`guardia zone: ${g.rientrate} scritte rientrate nella zona, ${g.spostate} spostate fuori dalla faccia (su ${g.controllate})`); }
     tappa('prima del render');
-    voceStile(piano);
+    await voceStile(piano);
     preparaAmbiente(piano);
     await preparaMappe(piano, { dir: WORK, log });
     // prima di cancellarli, gli originali devono essere su Drive; se la copia fallisce il video si consegna lo stesso

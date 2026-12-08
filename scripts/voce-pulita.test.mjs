@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { azzeraDeepFilter, CATENA_BROADCAST, chiedeVoceBroadcast, chiedeVocePulita, LIVELLO_BROADCAST, LIVELLO_VOCE, pulisciVoce, volumeFinale } from './voce-pulita.mjs';
+import { azzeraDeepFilter, CATENA_BROADCAST, chiedeVoceBroadcast, chiedeVocePulita, LIVELLO_BROADCAST, LIVELLO_VOCE, pulisciVoce, pulisciVoceAsync, URL_AUDIO_ISOLATION, volumeFinale } from './voce-pulita.mjs';
 import { leggiStile } from './stile-su-misura.mjs';
 
 const conFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -110,6 +110,49 @@ test('«Voce: broadcast»: catena da radio a −14 LUFS mono (= −14 nel video:
     assert.ok(Math.abs(durata(f) - prima) < 0.001, `durata ${durata(f)} invece di ${prima}`);
     const v = volumeFinale(f);
     assert.ok(v && Math.abs(v.lufs + 14) <= 1 && v.picco <= -1, `volume ${v?.lufs} LUFS, picco ${v?.picco}`);
+  } finally {
+    if (vecchio === undefined) delete process.env.DEEPFILTER_BIN; else process.env.DEEPFILTER_BIN = vecchio;
+    azzeraDeepFilter();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ElevenLabs Audio Isolation (pulisciVoceAsync): usa xi-api-key, mantiene durata e −14 LUFS; ripiega su ffmpeg se l’API fallisce', { skip: !conFfmpeg && 'senza ffmpeg' }, async () => {
+  assert.equal(chiedeVocePulita('Voce: studio'), true);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voce-11labs-'));
+  const vecchio = process.env.DEEPFILTER_BIN;
+  try {
+    process.env.DEEPFILTER_BIN = path.join(dir, 'non-esiste');
+    azzeraDeepFilter();
+    const f = sporco(dir);
+    const prima = durata(f);
+    const pulitoMp3 = path.join(dir, 'fake-clean.mp3');
+    run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=220:d=5.95,volume=0.2', '-ar', '48000', '-ac', '1', '-b:a', '128k', pulitoMp3]);
+    const cleanBytes = fs.readFileSync(pulitoMp3);
+    let vistoUrl = '', vistoKey = '';
+    const fetchOk = async (u, init) => {
+      vistoUrl = String(u);
+      vistoKey = init?.headers?.['xi-api-key'] || '';
+      return { ok: true, status: 200, arrayBuffer: async () => cleanBytes.buffer.slice(cleanBytes.byteOffset, cleanBytes.byteOffset + cleanBytes.byteLength) };
+    };
+    const esito = await pulisciVoceAsync(f, { run, log: () => {}, dir, chiave: 'sk-test-11', fetch: fetchOk });
+    assert.equal(esito, 'elevenlabs');
+    assert.equal(vistoUrl, URL_AUDIO_ISOLATION);
+    assert.equal(vistoKey, 'sk-test-11');
+    assert.equal(fs.readFileSync(`${f}.pulita`, 'utf8'), 'elevenlabs');
+    assert.ok(Math.abs(durata(f) - prima) < 0.01, `durata ${durata(f)} invece di ${prima}`);
+    const v = volumeFinale(f);
+    assert.ok(v && Math.abs(v.lufs + 14) <= 1.2, `volume ${v?.lufs} LUFS invece di ~−14`);
+
+    // Ripiego automatico su ffmpeg se ElevenLabs restituisce 500
+    const f2 = sporco(fs.mkdtempSync(path.join(dir, 'rip-')));
+    const log = [];
+    const esitoRip = await pulisciVoceAsync(f2, {
+      run, log: (m) => log.push(m), dir, chiave: 'sk-test-11',
+      fetch: async () => ({ ok: false, status: 500, arrayBuffer: async () => new ArrayBuffer(0) }),
+    });
+    assert.equal(esitoRip, 'ffmpeg');
+    assert.ok(log.every((m) => !m.includes('sk-test-11')), 'mai la chiave nei log');
   } finally {
     if (vecchio === undefined) delete process.env.DEEPFILTER_BIN; else process.env.DEEPFILTER_BIN = vecchio;
     azzeraDeepFilter();

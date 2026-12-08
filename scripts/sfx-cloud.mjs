@@ -10,6 +10,35 @@ import { fileURLToPath } from 'node:url';
 
 export const CACHE_SFX = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.cache', 'sfx');
 export const URL_SFX = 'https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128';
+export const URL_STT = 'https://api.elevenlabs.io/v1/speech-to-text';
+
+const LINGUA_ISO3 = { it: 'ita', en: 'eng', es: 'spa', fr: 'fra', de: 'deu' };
+
+/** Trascrizione di riserva con ElevenLabs Scribe v2 (tempi parola { w, s, e }). Null se manca la chiave. */
+export async function trascriviElevenLabs(mp3Path, { lingua = 'it', chiave = process.env.ELEVENLABS_API_KEY, fetch: chiama = globalThis.fetch, url = URL_STT } = {}) {
+  if (!chiave || !mp3Path || !fs.existsSync(mp3Path)) return null;
+  const form = new FormData();
+  form.append('file', new Blob([fs.readFileSync(mp3Path)], { type: 'audio/mpeg' }), path.basename(mp3Path));
+  form.append('model_id', 'scribe_v2');
+  form.append('timestamps_granularity', 'word');
+  form.append('diarize', 'false');
+  if (lingua) form.append('language_code', LINGUA_ISO3[String(lingua).toLowerCase()] || String(lingua));
+  const r = await chiama(url, {
+    method: 'POST',
+    headers: { 'xi-api-key': chiave },
+    body: form,
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!r.ok) throw new Error(`ElevenLabs STT HTTP ${r.status}`);
+  const j = await r.json();
+  return (j.words || [])
+    .filter((w) => (!w.type || w.type === 'word') && String(w.text || '').trim())
+    .map((w) => ({
+      w: String(w.text).trim(),
+      s: +Number(w.start || 0).toFixed(2),
+      e: +Number(w.end || 0).toFixed(2),
+    }));
+}
 
 export const durataSfx = (d) => +Math.min(2.5, Math.max(1.5, Number(d) || 2)).toFixed(2);
 export const chiaveSfx = (prompt, durata) => crypto.createHash('sha256').update(`${String(prompt).trim().toLowerCase()}|${durataSfx(durata)}`).digest('hex').slice(0, 32);
