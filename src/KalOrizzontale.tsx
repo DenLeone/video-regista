@@ -171,7 +171,7 @@ export const KalOrizzontale: React.FC<Piano> = (piano) => {
         <Sequence key={`w${i}`} from={da} durationInFrames={len}><Finestra clip={c} len={len} /></Sequence>
       ))}
       {disegna(false)}
-      <Sequence from={0} durationInFrames={15}><Lampo /></Sequence>
+      {piano.lampo !== false && <Sequence from={0} durationInFrames={15}><Lampo /></Sequence>}
       <MusicaSotto piano={piano} />
       <SuoniScritte scritte={titoli} sfx={sfx} />
     </AbsoluteFill>

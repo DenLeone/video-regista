@@ -166,6 +166,19 @@ test('«solo silenzi» (Denis, 30/11): conta come «senza tagli» e tiene tutte 
   assert.equal(soloSilenzi('Stile: Elaborato. Senza tagli.'), false);
 });
 
+test('«già montato da me» (Denis, 8/12, AIDEN): solo scritte sopra, il resto del suo montaggio non si tocca', async () => {
+  const { giaMontato, senzaTagli, rifiutaMotion } = await import('./regista.mjs');
+  const { richiestaMusica } = await import('./musica.mjs');
+  const { leggiFilm } = await import('./film-finish.mjs');
+  const brief = 'Stile: KalOrizzontale. Senza tagli. Già montato da me.\nMusica: no\nMotion graphic: no\nFilm look: no';
+  assert.equal(giaMontato(brief), true);
+  assert.equal(senzaTagli(brief), true);
+  assert.equal(rifiutaMotion(brief), true);
+  assert.equal(richiestaMusica(brief), null);
+  assert.equal(leggiFilm(brief)?.acceso, false);
+  assert.equal(giaMontato('Stile: KalOrizzontale. Audio pronto.'), false);
+});
+
 // ⏸️ Pausa prima del dato (Style Guide 4, 3/12): prima di un numero o di un prezzo resta un respiro fino a 300 ms,
 // preso solo dal silenzio vero del girato. Le altre pause non cambiano, e nel gancio (primi 3 s) niente.
 test('pausa prima del dato: la frase col numero parte un po\' prima, solo nel silenzio, mai nel gancio', async () => {

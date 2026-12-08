@@ -313,6 +313,8 @@ export function modoDiscorso(nVideo, brief = '') {
 }
 // «senza tagli» nel brief (Denis, 15/11): il girato resta intero, pause comprese; l'AI sceglie solo la grafica
 export const senzaTagli = (brief = '') => /\bsenza\s+tagli\b|\bsolo\s+silenzi\b/i.test(brief);
+// «già montato da me» (Denis, 8/12, AIDEN): il montaggio è suo e finito (B-roll, musica, lampo e SFX già dentro): Kal Orizzontale non rimette il lampo
+export const giaMontato = (brief = '') => /già montato da me/i.test(brief);
 // «solo silenzi» (Denis, 30/11): tutto il discorso resta, escono solo le pause tra una frase e l'altra; mai un pezzo di discorso tolto a metà
 export const soloSilenzi = (brief = '') => /\bsolo\s+silenzi\b/i.test(brief);
 let SENZA_TAGLI = false;
@@ -3830,6 +3832,7 @@ async function main() {
     const nomeStile = stileSuMisura?.nome || stile;
     // Kal: inquadratura fissa come nei riferimenti, niente zoom alternato sui tagli
     if (stile === 'Kal' || stile === 'KalOrizzontale') for (const c of piano.clips) c.punch = false;
+    if (stile === 'KalOrizzontale' && giaMontato(BRIEF_PIENO)) piano.lampo = false;
     // 🎬 «Hollywood: sì» (brief o stile): luce anamorfica e Camera Impact (scripts/hollywood.mjs)
     if (vuoleHollywood(BRIEF_PIENO, stileSuMisura?.grafica)) piano.hollywood = true;
     // 🛑 critico del gancio (scripts/controlli-video.mjs): primi 3 s da scroll-stopper, corretto dove si può; nel log solo numeri

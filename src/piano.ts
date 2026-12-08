@@ -80,6 +80,7 @@ export type Piano = {
   // il viso sotto le schede [t, x, y, s] (frazioni del fotogramma, s = altezza del viso): src/viso.ts, scripts/regista.mjs misuraViso
   viso?: [number, number, number, number][];
   ambiente?: { file: string }; // fondo della stanza dai silenzi veri della voce (scripts/regista.mjs preparaAmbiente)
+  lampo?: boolean; // false = niente lampo bianco all'apertura di Kal Orizzontale (brief «già montato da me»)
   microPush?: boolean; // false = niente avanzamento lento sulle clip parlate (src/camera.ts): Kal, brief «camera fissa»
   zoomConcetti?: boolean | 'pochi' | 'normali' | 'tanti'; // false = niente zoom sui concetti (Kal); pochi = 1 ogni 5 s, normali 3 s, tanti 2 s
   // immagini della cartella (nomi in public/media) usate come anteprime dei post nella pagina profilo
