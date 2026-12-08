@@ -13,6 +13,7 @@
 // Variabili: GEMINI_API_KEY_GRATIS / GEMINI_API_KEY, RCLONE_REMOTE, NOTIFY_URL, NOTIFY_TOKEN, TEMA
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -30,6 +31,12 @@ const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
 export const DIR_PREPARAZIONE = process.env.DIR_PREPARAZIONE || '00 · Preparazione';
 export const PIANO = 'piano-editoriale.json';
 export const USATI = '_editoriale-usati.json'; // lo scriviamo noi: il piano di Denis non si tocca mai
+// 🏭 Fabbrica (8/12): i link che Denis mette da parte, uno per riga (con una nota dopo, se vuole). Il file è suo:
+// non lo tocchiamo mai, un link fatto finisce in USATI
+export const FILE_LINK = process.env.EDITORIALE_LINK || '12 · Risorse/Link Editoriale.txt';
+export const MAX_AL_GIORNO = Number(process.env.EDITORIALI_AL_GIORNO) || 3;
+// gli orari di Instagram del giorno (ora di Roma): il 1° col giro delle 13:30, gli altri li pubblica il bot
+export const ORARI = ['13:30', '17:30', '20:30'];
 const log = (...a) => console.log('[editoriale]', ...a);
 const PROVA = process.env.PROVA === 'true'; // giro di prova: cartella «Prova editoriale - …», niente anteprima né pubblicazione
 
@@ -43,6 +50,14 @@ export function slugga(s) {
 }
 const parole = (s) => String(s || '').trim().split(/\s+/).filter(Boolean).length;
 
+// il carosello n° «gia» di oggi (0 = il primo) va al primo orario libero da lì in poi, ad almeno 45 minuti da
+// adesso (minuti dalla mezzanotte, ora di Roma). '' = oggi non c'è più un orario: lo pubblica Denis
+export function orarioLibero(gia, adesso) {
+  const min = (o) => { const [h, m] = o.split(':').map(Number); return h * 60 + m; };
+  return ORARI.slice(gia).find((o) => min(o) >= adesso + 45) || '';
+}
+const minutiRoma = (d = new Date()) => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d).split(':').map(Number); return h * 60 + m; };
+
 // ── 1. tema ──────────────────────────────────────────────────────────────────────────────────────────
 // testo incollato: al massimo 20.000 caratteri; il tema (per il nome della cartella e i doppioni) è la
 // prima riga, senza link (un link nel tema farebbe partire la modalità articolo)
@@ -52,14 +67,19 @@ export function temaDaTesto(testo) {
   return riga.length > 120 ? `${riga.slice(0, 119).replace(/\s+\S*$/, '')}…` : riga;
 }
 
-export function scegliTema({ diretto, piano, usati = [], oggi }) {
+export function scegliTema({ diretto, piano, usati = [], oggi, fileLink = '' }) {
   if (String(diretto || '').trim()) return { tema: String(diretto).trim(), note: '', daPiano: false };
   const voci = (Array.isArray(piano) ? piano : piano?.temi || [])
     .map((v) => (typeof v === 'string' ? { tema: v } : v))
     .filter((v) => String(v?.tema || '').trim());
   const fatti = new Set(usati.map((u) => String(u).trim().toLowerCase()));
   const libera = (v) => !fatti.has(String(v.tema).trim().toLowerCase());
-  const scelta = voci.find((v) => v.data === oggi && libera(v)) || voci.find((v) => !v.data && libera(v));
+  const delGiorno = voci.find((v) => v.data === oggi && libera(v));
+  // poi il file dei link di Denis: il primo non ancora fatto (riga o link già in USATI = fatto)
+  const riga = delGiorno ? null : String(fileLink || '').split(/\r?\n/).map((r) => r.trim())
+    .find((r) => { const l = trovaLink(r); return l && !fatti.has(r.toLowerCase()) && !fatti.has(l.url.toLowerCase()); });
+  if (riga) return { tema: riga, note: '', daPiano: true, daFile: true };
+  const scelta = delGiorno || voci.find((v) => !v.data && libera(v));
   return scelta ? { tema: String(scelta.tema).trim(), note: String(scelta.nota || scelta.note || '').trim(), daPiano: true } : null;
 }
 
@@ -440,17 +460,19 @@ export function captionFinale(scaletta, articolo = null) {
 // ── 4–5. Drive e Telegram ────────────────────────────────────────────────────────────────────────────
 const rclone = (...args) => String(execFileSync('rclone', args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }));
 const remote = (...parti) => `${REMOTE}:${parti.join('/')}`;
+const leggiTesto = (percorso) => { try { return rclone('cat', percorso); } catch { return ''; } };
 const leggiJson = (percorso) => { try { return JSON.parse(rclone('cat', percorso)); } catch { return null; } };
 
 // anteprima alla Squadra (rotta /editoriale-anteprima; se non risponde, al bot Regista su /editoriale): le
 // pagine JPG come album (le pagine animate anche come video/NN.mp4, campo «video»: il bot li mette al posto
 // della foto), poi i tasti Pubblica ora / Salta. true solo se il bot l'ha mandata davvero su Telegram.
-export async function inviaAnteprima({ dir, data, cartella, caption, prova = false, fetchFn = globalThis.fetch, env = process.env }) {
+export async function inviaAnteprima({ dir, data, cartella, caption, prova = false, ora = '', fetchFn = globalThis.fetch, env = process.env }) {
   const f = new FormData();
   f.set('data', data);
   f.set('cartella', cartella);
   f.set('caption', caption);
   if (prova) f.set('prova', 'true'); // il bot la manda senza tasti
+  if (ora) f.set('ora', ora); // HH:MM = il bot lo pubblica a quell'ora; «-» = oggi niente orario, lo pubblica Denis
   for (const nome of fs.readdirSync(path.join(dir, 'jpg')).filter((x) => x.endsWith('.jpg')).sort())
     f.append('foto', new Blob([fs.readFileSync(path.join(dir, 'jpg', nome))], { type: 'image/jpeg' }), nome);
   const vdir = path.join(dir, 'video');
@@ -512,20 +534,29 @@ async function main() {
   const pub = remote(DIR_PUBBLICARE);
   let cartelle = [];
   try { cartelle = JSON.parse(rclone('lsjson', pub, '--dirs-only')).map((d) => d.Name); } catch { /* cartella vuota o assente */ }
-  if (!PROVA && cartelle.some((c) => c.startsWith(prefissoCartella(oggi)))) {
-    log('il carosello di oggi c\'è già: non ne faccio un altro');
-    await avvisa('📰 Il carosello di oggi è già in <b>03 · Da pubblicare</b>: non ne ho fatto un secondo.');
+  // al massimo MAX_AL_GIORNO al giorno (anche quelli saltati contano)
+  const gia = cartelle.filter((c) => c.startsWith(prefissoCartella(oggi))).length;
+  if (!PROVA && gia >= MAX_AL_GIORNO) {
+    log(`i caroselli di oggi ci sono già (${gia}): non ne faccio un altro`);
+    await avvisa(`📰 Oggi ci sono già ${gia} caroselli in <b>03 · Da pubblicare</b>: non ne ho fatto un altro.`);
     return;
   }
   const usati = leggiJson(remote(DIR_PREPARAZIONE, USATI)) || [];
   // il testo incollato da Denis nella Squadra: anche lui dall'evento, mai in env né nel log (solo la lunghezza)
   const suo = inputEvento('testo').trim().slice(0, TESTO_MAX);
   // il tema dal bot arriva nell'evento del workflow, non in env: le env finiscono nell'intestazione del log pubblico
-  const scelto = scegliTema({ diretto: process.argv.slice(2).join(' ') || inputEvento('tema') || temaDaTesto(suo) || process.env.TEMA, piano: leggiJson(remote(DIR_PREPARAZIONE, PIANO)), usati, oggi });
+  const scelto = scegliTema({ diretto: process.argv.slice(2).join(' ') || inputEvento('tema') || temaDaTesto(suo) || process.env.TEMA, piano: leggiJson(remote(DIR_PREPARAZIONE, PIANO)), usati, oggi, fileLink: leggiTesto(remote(FILE_LINK)) });
   if (!scelto) {
     log('nessun tema: niente carosello oggi');
+    if (gia && !PROVA) return; // i giri in più della Fabbrica: niente link nuovi, niente messaggio (il primo l'ha già detto)
     await avvisa(`📰 Nessun tema per oggi: aggiungilo in <b>${DIR_PREPARAZIONE}/${PIANO}</b> o premi <b>📰 Editoriale</b> nella Squadra.`);
     return;
+  }
+  // un link del file si segna subito: se l'articolo non si legge non blocca la coda dei giorni dopo (l'avviso lo dice)
+  if (scelto.daFile && !PROVA) {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'usati-')), USATI);
+    fs.writeFileSync(f, JSON.stringify([...new Set([...usati, scelto.tema])], null, 2));
+    rclone('copyto', f, remote(DIR_PREPARAZIONE, USATI));
   }
 
   // un link (mandato da Denis su Telegram) = l'articolo è la fonte unica; senza link Wikipedia + ricerca Google
@@ -578,6 +609,9 @@ async function main() {
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, ...r }) => r), null, 2));
   const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, slide: pagine.length, video, anteprima_inviata: false };
+  // dal 2° del giorno: il suo orario (lo pubblica il bot a quell'ora, il giro delle 13:30 lo lascia stare)
+  const ora = PROVA ? ORARI[0] : orarioLibero(gia, minutiRoma());
+  if (ora !== ORARI[0]) stato.programmato = ora || 'a mano';
   fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
   // la regola del 70% (Denis 7/12: «solo foto vere»): pagine con una foto vera, la chiusura fissa non conta
   const contate = scaletta.slide.filter((s) => s.layout !== 'chiusura');
@@ -601,14 +635,14 @@ async function main() {
     rclone('copyto', f, remote(DIR_PREPARAZIONE, USATI));
   }
   // senza anteprima su Telegram niente pubblicazione automatica: Denis deve poter dire «Salta»
-  if (await inviaAnteprima({ dir, data: oggi, cartella, caption })) {
+  if (await inviaAnteprima({ dir, data: oggi, cartella, caption, ora: ora === ORARI[0] ? '' : ora || '-' })) {
     stato.anteprima_inviata = true;
     fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
     rclone('copyto', path.join(dir, 'stato.json'), remote(DIR_PUBBLICARE, cartella, 'stato.json'));
     log('anteprima inviata');
   } else {
     log('anteprima non inviata: niente pubblicazione automatica');
-    await avvisa('📰 Carosello pronto in <b>03 · Da pubblicare</b>, ma l\'anteprima non è partita: alle 13:30 non lo pubblico.');
+    await avvisa('📰 Carosello pronto in <b>03 · Da pubblicare</b>, ma l\'anteprima non è partita: non lo pubblico da solo.');
   }
 }
 

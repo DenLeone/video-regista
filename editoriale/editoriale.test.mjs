@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
-import { decidi, scegliCartella, pubblicaCarosello } from './pubblica-ig.mjs';
+import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama, orarioLibero } from './genera.mjs';
+import { decidi, scegliCartella, cartelleDelGiorno, pubblicaCarosello } from './pubblica-ig.mjs';
+import { scegliProdotto, leggiNotaShop, fattiOggi } from './shop.mjs';
 import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
@@ -532,4 +533,49 @@ test('decidi: la prova del PC (prova: true, senza campo stato) si pubblica solo 
   assert.equal(decidi(pc, { manuale: true }).fai, true);
   assert.equal(decidi(pc, { manuale: false }).fai, false);
   assert.equal(decidi({ ...pc, stato: 'pubblicato' }, { manuale: true }).fai, false, 'mai due volte');
+});
+
+test('Fabbrica: il file dei link dà il primo non usato, il piano del giorno vince', () => {
+  const file = 'appunti\nhttps://a.it/uno\nNota https://b.it/due\n';
+  assert.deepEqual(scegliTema({ oggi: '2026-12-08', fileLink: file }), { tema: 'https://a.it/uno', note: '', daPiano: true, daFile: true });
+  assert.equal(scegliTema({ oggi: '2026-12-08', fileLink: file, usati: ['https://a.it/uno'] }).tema, 'Nota https://b.it/due');
+  assert.equal(scegliTema({ oggi: '2026-12-08', fileLink: file, usati: ['https://a.it/uno', 'https://b.it/due'] }), null);
+  assert.equal(scegliTema({ oggi: '2026-12-08', fileLink: file, piano: [{ tema: 'Oggi', data: '2026-12-08' }] }).tema, 'Oggi');
+  assert.equal(scegliTema({ oggi: '2026-12-08', fileLink: file, piano: ['Senza data'] }).tema, 'https://a.it/uno');
+});
+
+test('Fabbrica: orario libero per il 2° e 3° carosello', () => {
+  assert.equal(orarioLibero(1, 11 * 60), '17:30');
+  assert.equal(orarioLibero(1, 17 * 60), '20:30');
+  assert.equal(orarioLibero(2, 15 * 60), '20:30');
+  assert.equal(orarioLibero(2, 20 * 60), '');
+  assert.equal(orarioLibero(3, 9 * 60), '');
+});
+
+test('pubblica: tutte le cartelle del giorno, in ordine', () => {
+  const c = ['Editoriale - 2026-12-08 - b', 'Editoriale - 2026-12-08 - a', 'Editoriale - 2026-12-07 - x'];
+  assert.deepEqual(cartelleDelGiorno(c, { data: '2026-12-08' }), ['Editoriale - 2026-12-08 - a', 'Editoriale - 2026-12-08 - b']);
+  assert.deepEqual(cartelleDelGiorno(c, { data: '2026-12-08', cartella: 'nessuna' }), []);
+  assert.equal(scegliCartella(c, { data: '2026-12-08' }), 'Editoriale - 2026-12-08 - a');
+});
+
+test('Shop Fabbrica: il prodotto più vecchio non fatto, fermo da 30 minuti', () => {
+  const ora = Date.parse('2026-12-08T10:00:00Z');
+  const v = [
+    { ID: 'c', Name: 'C', IsDir: true, ModTime: '2026-12-08T09:50:00Z' }, // troppo fresco
+    { ID: 'b', Name: 'B', IsDir: true, ModTime: '2026-12-05T09:00:00Z' },
+    { ID: 'a', Name: 'A', IsDir: true, ModTime: '2026-12-01T09:00:00Z' },
+    { ID: 'd', Name: 'D', IsDir: true, ModTime: '2026-11-01T09:00:00Z' },
+  ];
+  assert.equal(scegliProdotto(v, {}, ora).ID, 'd');
+  assert.equal(scegliProdotto(v, { d: { data: '2026-12-07' } }, ora).ID, 'a');
+  assert.equal(scegliProdotto(v, { d: { tentativi: 2 }, a: { tentativi: 1 } }, ora).ID, 'a');
+  assert.equal(scegliProdotto(v, { d: { data: 'x' }, a: { data: 'x' }, b: { data: 'x' } }, ora), null);
+  assert.equal(fattiOggi({ a: { data: '2026-12-08' }, b: { data: '2026-12-07' }, c: { tentativi: 1 } }, '2026-12-08'), 1);
+});
+
+test('Shop Fabbrica: nel .txt il link di Drive è la cartella del video, il resto la nota', () => {
+  assert.deepEqual(leggiNotaShop('https://drive.google.com/drive/folders/abc123\nBatteria ottima,\nscalda un po\''), { cartella: 'https://drive.google.com/drive/folders/abc123', nota: 'Batteria ottima, scalda un po\'' });
+  assert.deepEqual(leggiNotaShop('solo nota'), { cartella: '', nota: 'solo nota' });
+  assert.deepEqual(leggiNotaShop(''), { cartella: '', nota: '' });
 });
