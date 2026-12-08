@@ -188,7 +188,7 @@ Il **signature look** per numeri, date e concetti cardine: la scritta sta *dietr
 ### 3.4 bis Eccezione: Kal Orizzontale (Denis, 8/12)
 
 Solo nello stile **Kal Orizzontale** (16:9), voluto da Denis dal suo montaggio di AIDEN:
-- **Niente sottotitoli parlati** (3.2 non vale): solo parole chiave bianche, Sofia Sans Black 800/900, lettere strette (−0,04 em), con lunghe pause senza testo.
+- **Sottotitoli parlati come in 3.2** (bianchi, in basso, muti sotto una parola chiave) e parole chiave bianche, Sofia Sans Black 800/900, lettere strette (−0,04 em), con lunghe pause senza testo.
 - Entrata **da sfocata a nitida**, parola per parola sull'accento; alcune escono **sfocandosi**. La sfocatura è **solo sul testo**, mai sul video.
 - **Scritte dietro la testa** anche per frasi di 3–5 parole, non solo numeri e date (3.4): due righe grandi in alto, la persona ritagliata ci passa sopra; senza ritaglio la scritta va davanti, mai sopra la faccia.
 - Registrazioni dello schermo in una **finestra in alto a sinistra** coi bordi sfumati, mentre parlo; B-roll orizzontali a tutto schermo; lampo bianco di 0,5 s all'apertura.

@@ -4,26 +4,29 @@ import { loadFont as loadSofia } from '@remotion/google-fonts/SofiaSans';
 import { Clips, f, MusicaSotto, Ritagli, SuoniScritte, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { dentro } from './testo';
-import { Tappetino } from './Kal';
+import { gruppiKal, Tappetino } from './Kal';
 import { dueRighe, Posto, postoCrisp, tempiParole } from './crisp';
 
 // Stile "Kal Orizzontale" (Denis, 23/11: il primo video orizzontale per TikTok), 1920x1080.
-// Dall'8/12 (il montaggio di Denis di AIDEN e l'esempio in 12): niente parola Tiffany né sottotitoli in basso.
-// Solo le parole chiave, bianche «crisp» (Sofia Sans Black, lettere strette), con lunghe pause senza testo:
+// Dall'8/12 (il montaggio di Denis di AIDEN e l'esempio in 12): niente parola Tiffany. Sottotitoli parlati bianchi in basso
+// (Denis, 8/12: «mancano dei veri e propri sottotitoli»), muti mentre c'è una parola chiave, e le parole chiave
+// bianche «crisp» (Sofia Sans Black, lettere strette):
 // - davanti: 1–2 parole sul petto, entrano una alla volta sull'accento;
 // - dietro: frase grande su due righe dietro la testa (la persona ritagliata ci passa sopra; senza ritaglio va davanti);
 // - lato: piccola a sinistra, lontana dal viso.
 // Entrano da sfocate a nitide; con `sfoca` escono sfocandosi. La sfocatura è solo sul testo, mai sul video (Denis, 8/12).
 // Registrazioni dello schermo e immagini: finestra in alto a sinistra coi bordi sfumati, mentre Denis parla.
 // B-roll orizzontali a tutto schermo; i verticali (Insta360) nel riquadro sul tappetino. Lampo bianco all'apertura.
-// Eccezione alla Style Guide 3.2/3.4 voluta da Denis, solo per questo stile (vedi STYLE-GUIDE.md).
+// Eccezione alla Style Guide 3.4 voluta da Denis, solo per questo stile (vedi STYLE-GUIDE.md); i sottotitoli parlati seguono la 3.2.
 
-const { fontFamily: SOFIA } = loadSofia('normal', { weights: ['800', '900'], subsets: ['latin'] });
+const { fontFamily: SOFIA } = loadSofia('normal', { weights: ['600', '800', '900'], subsets: ['latin'] });
 const L = 1920;
 const H = 1080;
 const MARGINE = 96; // 5% del lato lungo
 const STRETTO = '-0.04em';
 const OMBRA = '0 2px 22px rgba(0,0,0,0.35)';
+const OMBRA_SOTTO = '0 0 2px rgba(0,0,0,0.75), 0 2px 8px rgba(0,0,0,0.55)';
+const Y_SOTTOTITOLI = 950;
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 // riquadro dei B-roll verticali, sul tappetino
 const R_TOP = 120;
@@ -32,6 +35,20 @@ const R_H = H - MARGINE / 2 - R_TOP;
 const F_LEFT = 150;
 const F_TOP = 265;
 const F_LARGA = 740;
+
+// sottotitolo parlato: una riga in basso, entra da sfocato a nitido come le parole chiave
+const Sottotitolo: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
+  const fr = useCurrentFrame();
+  const v = Math.min(interpolate(fr, [0, 4], [0, 1], clamp), interpolate(fr, [len - 2, len], [1, 0], clamp));
+  const fs = dentro(testo, { famiglia: SOFIA, peso: 600 }, 54, 1300);
+  return (
+    <div style={{ position: 'absolute', top: Y_SOTTOTITOLI - fs * 0.6, left: MARGINE, right: MARGINE, textAlign: 'center',
+      fontFamily: SOFIA, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO,
+      opacity: v, filter: `blur(${(1 - Math.min(1, interpolate(fr, [0, 4], [0, 1], clamp))) * 6}px)` }}>
+      {testo}
+    </div>
+  );
+};
 
 // una parola dentro la scritta: entra da sfocata a nitida al suo tempo
 const ParolaCrisp: React.FC<{ testo: string; da: number }> = ({ testo, da }) => {
@@ -146,6 +163,7 @@ export const KalOrizzontale: React.FC<Piano> = (piano) => {
   usaFps(piano);
   const sfx = volumeSfx(piano);
   const titoli = piano.keywords;
+  const gruppi = gruppiKal(piano.parole, titoli);
   let t = 0;
   const pezzi = piano.clips.map((c) => { const da = t; const len = Math.max(1, f(durataClip(c))); t += f(durataClip(c)); return { c, da, len }; });
   // «dietro» solo dove la persona è ritagliata per tutta la scritta
@@ -171,6 +189,10 @@ export const KalOrizzontale: React.FC<Piano> = (piano) => {
         <Sequence key={`w${i}`} from={da} durationInFrames={len}><Finestra clip={c} len={len} /></Sequence>
       ))}
       {disegna(false)}
+      {gruppi.map((g, i) => {
+        const len = Math.max(2, f(g.fine) - f(g.at));
+        return <Sequence key={`s${i}`} from={f(g.at)} durationInFrames={len}><Sottotitolo testo={g.testo} len={len} /></Sequence>;
+      })}
       {piano.lampo !== false && <Sequence from={0} durationInFrames={15}><Lampo /></Sequence>}
       <MusicaSotto piano={piano} />
       <SuoniScritte scritte={titoli} sfx={sfx} />
