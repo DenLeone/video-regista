@@ -140,6 +140,17 @@ test('frameShop: senza cartella o senza video non scarica niente', async () => {
   assert.equal(chiamate, 1);
 });
 
+test('frameShop: scarica anche dalle sottocartelle (B-roll/) col percorso intero', async () => {
+  const chiamate = [];
+  const rclone = (...a) => { chiamate.push(a); if (a[0] === 'lsjson') return JSON.stringify([{ Name: 'p.mp4', Path: 'p.mp4', Size: 9 }, { Name: 'b.mp4', Path: 'B-roll/b.mp4', Size: 3 }]); throw new Error('finto'); };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-frame-'));
+  assert.equal(await frameShop({ cartella: '1AbCdEfGhIjKlMnOpQrStUv', tmp, rclone, gemini: async () => ({}) }), null);
+  assert.ok(chiamate[0].includes('-R'));
+  const copie = chiamate.filter((a) => a[0] === 'copyto').map((a) => a[1]);
+  assert.equal(copie.length, 2);
+  assert.ok(copie.some((c) => c.endsWith(':B-roll/b.mp4')), copie.join(' '));
+});
+
 // ── testi ──
 test('marchio: solo itsblackden', () => {
   assert.equal(marchio('segui .blackden'), 'segui itsblackden');
@@ -188,6 +199,10 @@ test('pulisciNome: mai il titolo SEO; nome_pulito di Gemini se c\'è, max 48 car
   assert.ok(lungo.length <= 48 && !/[\s,.…]$/.test(lungo), lungo);
   assert.ok('Supporto Monitor Doppio Braccio Regolabile Altezza Inclinazione'.startsWith(lungo));
   assert.equal(pulisciNome('Ventilatore 12 in', ''), 'Ventilatore 30 cm');
+  // decimali all'italiana: la virgola fra due cifre non taglia il nome
+  assert.equal(pulisciNome('', 'Cavo USB-C 6 ft, intrecciato'), 'Cavo USB-C 1,83 m');
+  assert.equal(pulisciNome('Bilancia 0,1 g', ''), 'Bilancia 0,1 g');
+  assert.equal(pulisciNome('New Balance 530, grigie', 'x'), 'New Balance 530, grigie', 'il nome di Gemini non si taglia');
 });
 
 test('metrico: ft, in, oz, fl oz, lbs → cm, m, g, ml, kg all\'italiana; "3 in 1" resta', () => {
@@ -195,7 +210,9 @@ test('metrico: ft, in, oz, fl oz, lbs → cm, m, g, ml, kg all\'italiana; "3 in 
   assert.equal(metrico('cavo da 6 ft'), 'cavo da 1,83 m');
   assert.equal(metrico('1.5 lbs, 12 oz, 3 lb'), '680 g, 340 g, 1,36 kg');
   assert.equal(metrico('16 fl oz'), '473 ml');
-  assert.equal(metrico('schermo da 5"'), 'schermo da 13 cm');
+  assert.equal(metrico('schermo da 5″'), 'schermo da 13 cm');
+  assert.equal(metrico('il vero "3 in 1"'), 'il vero "3 in 1"', 'le virgolette non sono pollici');
+  assert.equal(metrico('Il "numero 1" dei microfoni'), 'Il "numero 1" dei microfoni');
   assert.equal(metrico('3 in 1 e 2 in parallelo'), '3 in 1 e 2 in parallelo');
   assert.equal(metrico('pesa 320 g'), 'pesa 320 g');
 });
@@ -275,6 +292,16 @@ test('cornici di Come funziona e Per chi è: verticali 4:5, cover al centro (mai
   for (const sl of slideShop(s, { dettagli: ['a.jpg', 'b.jpg'] }).filter((x) => x.tipo === 'come' || x.tipo === 'contesto')) {
     assert.match(htmlShop(sl, s, 1, 5), /<div class="cornice z">/);
   }
+});
+
+test('htmlShop: copertina con la foto del negozio in cornice, non a tutto schermo', () => {
+  const s = normalizzaScheda(SCHEDA, 1);
+  const [cop] = slideShop(s, { copertina: 'data:image/jpeg;base64,AA', foto: 'data:image/jpeg;base64,AA' });
+  const h = htmlShop(cop, s, 0, 5);
+  assert.match(h, /class="cornice z foto"/);
+  assert.doesNotMatch(h, /class="pieno|class="sfuma"/);
+  const [vid] = slideShop(s, { copertina: 'data:image/jpeg;base64,BB', foto: 'data:image/jpeg;base64,AA' });
+  assert.match(htmlShop(vid, s, 0, 5), /class="pieno"[\s\S]*class="sfuma"/);
 });
 
 test('htmlShop: occhiello, 1080×1920, nessun asterisco o emoji, CTA solo sul verdetto', () => {

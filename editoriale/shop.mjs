@@ -100,7 +100,7 @@ const box = (b) => (Array.isArray(b) && b.length === 4 && b.every((x) => Number.
 const UNITA = [
   [/fl\.?\s?oz\b/i, 29.5735, 'ml'],
   [/(?:ft|feet|foot)\b/i, 30.48, 'cm'],
-  [/(?:inch(?:es)?\b|in\b\.?(?!\s*[\p{L}\d])|″|"|'')/iu, 2.54, 'cm'],
+  [/(?:inch(?:es)?\b|in\b\.?(?!\s*[\p{L}\d])|″)/iu, 2.54, 'cm'], // mai " (nella prosa è una virgoletta)
   [/(?:oz|ounces?)\b/i, 28.3495, 'g'],
   [/(?:lbs?|pounds?)\b/i, 453.592, 'g'],
 ];
@@ -127,16 +127,17 @@ export function metrico(testo) {
 const SEO = /\b(ufficiale|official|originale|original|nuovo|nuova|new|novità|hot|offerta|promo|bestseller|best seller|top|20\d\d)\b/gi;
 const MINUSCOLE = new Set(['a', 'al', 'da', 'dal', 'di', 'del', 'e', 'in', 'con', 'per', 'su', 'tra', 'fra', 'il', 'la', 'lo', 'le', 'gli', 'un', 'una']);
 export function pulisciNome(nomePulito, prodotto = '') {
-  const base = String(nomePulito || '').trim() || String(prodotto || '');
-  let t = metrico(base)
+  const pulito = String(nomePulito || '').trim();
+  // nome_pulito di Gemini: si fida (niente tagli su virgole o parole tipo "New"); il titolo del negozio si ripulisce
+  let t = pulito ? metrico(pulito).replace(/\s+/g, ' ') : metrico(String(prodotto || ''))
     .replace(/[【\[(（][^】\])）]*[】\])）]/g, ' ')
     .replace(SEO, ' ')
-    .split(/\s*[,|;]\s*|\s+[-–—]\s+/)[0]
+    .split(/\s*(?<!\d),(?!\d)\s*|\s*[|;]\s*|\s+[-–—]\s+/)[0]
     .replace(/(\.{2,}|…)\s*$/, '')
     .replace(/\s+/g, ' ').trim()
     .replace(/[\s,.;:·\-–—]+$/, '').replace(/^[\s,.;:·\-–—]+/, '');
   // tutto maiuscolo (titoli SEO): solo l'iniziale delle parole lunghe, sigle e numeri come sono
-  if (t.length > 8 && t === t.toUpperCase()) {
+  if (!pulito && t.length > 8 && t === t.toUpperCase()) {
     t = t.split(' ').map((p) => (MINUSCOLE.has(p.toLowerCase()) ? p.toLowerCase() : p.length <= 3 ? p : p[0] + p.slice(1).toLowerCase())).join(' ');
   }
   if (t.length > LIMITI_SHOP.nome) t = t.slice(0, LIMITI_SHOP.nome + 1).replace(/\s+\S*$/, '').replace(/[\s,.;:·\-–—]+$/, '');
@@ -257,7 +258,12 @@ function corpoShop(slide, s, i, n) {
   const piede = `<div class="contatore">${String(i + 1).padStart(2, '0')} / ${String(n).padStart(2, '0')}</div>`;
   switch (slide.tipo) {
     case 'copertina':
-      return `${img(slide.immagine, slide.foto ? 'pieno foto' : 'pieno')}<div class="sfuma"></div><div class="area copertina">${testa}<div class="spinta"></div>
+      // foto del negozio (fondo bianco): in cornice 4:5 sopra il titolo, mai a tutto schermo sotto la sfumatura (diventa grigia)
+      if (slide.foto) return `<div class="area copertina">${testa}${cornice(slide)}<div class="spinta"></div>
+        <div class="categoria z">${mdHtml(s.categoria || 'Provato da me')}</div>
+        <h1 class="gancio z adatta">${mdHtml(s.gancio)}</h1>
+        <div class="nome z">${esc(s.nomePulito)}</div>${piede}</div>`;
+      return `${img(slide.immagine, 'pieno')}<div class="sfuma"></div><div class="area copertina">${testa}<div class="spinta"></div>
         <div class="categoria z">${mdHtml(s.categoria || 'Provato da me')}</div>
         <h1 class="gancio z adatta">${mdHtml(s.gancio)}</h1>
         <div class="nome z">${esc(s.nomePulito)}</div>${piede}</div>`;
@@ -277,7 +283,7 @@ function corpoShop(slide, s, i, n) {
         <h2 class="titolo z">Per <em>chi è</em></h2><p class="testo z adatta">${mdHtml(s.contesto)}</p><div class="spinta"></div>${piede}</div>`;
     case 'verdetto': {
       const b = badgeChiave(s);
-      const badge = b.length ? `<div class="badge z">${b.map((x) => `<span class="dato">${x.stella ? `<span class="stella" style="--p:100%">${STELLA}<i>${STELLA}</i></span>` : ''}${esc(x.testo)}</span>`).join('<span class="punto">·</span>')}</div>` : '';
+      const badge = b.length ? `<div class="badge z">${b.map((x) => `<span class="dato">${esc(x.testo)}${x.stella ? `<span class="stella" style="--p:100%">${STELLA}<i>${STELLA}</i></span>` : ''}</span>`).join('<span class="punto">·</span>')}</div>` : '';
       return `<div class="area verdetto">${badge}${testa}<div class="spinta"></div><h2 class="titolo z">Il <em>verdetto</em></h2>
         <p class="sentenza z adatta">${mdHtml(s.verdetto)}</p><div class="nome z">${esc(s.nomePulito)}</div><div class="spinta"></div>
         <div class="cta z"><span class="linea"></span>Lo trovi nel carrello TikTok Shop</div>${piede}</div>`;
@@ -297,7 +303,6 @@ html,body{width:${W}px;height:${H}px;overflow:hidden;background:var(--fondo)}
   background:radial-gradient(ellipse 85% 60% at 50% 40%,#1c1c1f 0%,var(--fondo) 62%,#0d0d0f 100%)}
 .grana{position:absolute;inset:0;z-index:41;pointer-events:none;opacity:${TEMA.grana};mix-blend-mode:overlay}
 .pieno{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
-.pieno.foto{object-fit:contain;object-position:center 30%;background:#fff}
 .sfuma{position:absolute;inset:0;z-index:2;background:linear-gradient(180deg,rgba(20,20,22,0.85) 0%,rgba(20,20,22,0.35) 38%,rgba(20,20,22,0.94) 100%)}
 /* copertina: ombra leggera sui testi sopra la foto (Style Guide 3.2) */
 .copertina .occhiello,.copertina .gancio,.copertina .categoria,.copertina .nome,.copertina .contatore{text-shadow:0 2px 8px rgba(0,0,0,.55)}
