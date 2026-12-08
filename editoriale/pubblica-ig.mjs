@@ -69,27 +69,54 @@ export function decidi(stato, { manuale }) {
   if (!stato) return { fai: false, perche: 'stato.json mancante' };
   if (stato.stato === 'pubblicato') return { fai: false, perche: 'già pubblicato' };
   if (stato.stato === 'saltato') return { fai: false, perche: 'saltato da Denis' };
+  // una prova si pubblica solo col tasto (o all'orario scelto da Denis): mai dal giro delle 13:30
+  // il generatore del PC (Ollama) scrive «prova: true» senza il campo stato
+  if ((stato.stato === 'prova' || (!stato.stato && stato.prova === true)) && manuale) return { fai: true };
   if (stato.stato !== 'pronto') return { fai: false, perche: `stato «${stato.stato}»` };
   if (!manuale && !stato.anteprima_inviata) return { fai: false, perche: 'anteprima mai arrivata su Telegram' };
+  // programmato da Denis a un'altra ora: lo pubblica il bot a quell'ora, non il giro delle 13:30
+  if (!manuale && stato.programmato) return { fai: false, perche: `programmato alle ${stato.programmato}` };
   return { fai: true };
+}
+
+// la cartella in 03 · Da pubblicare: per nome esatto (tasti del bot, anche le prove) o la prima della data
+export function scegliCartella(cartelle, { data, cartella = '' }) {
+  if (cartella) return cartelle.includes(cartella) ? cartella : null;
+  return cartelle.filter((c) => c.startsWith(prefissoCartella(data))).sort()[0] || null;
 }
 
 async function main() {
   const [azione = 'pubblica', dataArg] = process.argv.slice(2).filter(Boolean);
-  const manuale = process.env.MANUALE === '1'; // tasto «Pubblica ora» dal bot
+  const manuale = process.env.MANUALE === '1'; // tasto «Pubblica ora» dal bot (o l'orario scelto con «Programma»)
   const data = dataArg || oggiRoma();
-  if (!['pubblica', 'salta'].includes(azione)) throw new Error(`azione «${azione}» sconosciuta (pubblica o salta)`);
+  const nome = String(process.env.CARTELLA || '').trim(); // nome esatto della cartella (dal bot)
+  const ora = String(process.env.ORA || '').trim(); // azione «programma»: HH:MM, vuoto = togli
+  if (!['pubblica', 'salta', 'programma'].includes(azione)) throw new Error(`azione «${azione}» sconosciuta (pubblica, salta o programma)`);
+  if (nome && /[\/]/.test(nome)) throw new Error('cartella: solo il nome, senza «/»');
+  if (ora && !/^\d{1,2}:\d{2}$/.test(ora)) throw new Error('ora: HH:MM');
 
   let cartelle = [];
   try { cartelle = JSON.parse(rclone('lsjson', remote(DIR_PUBBLICARE), '--dirs-only')).map((d) => d.Name); } catch { /* vuota */ }
-  const cartella = cartelle.filter((c) => c.startsWith(prefissoCartella(data))).sort()[0];
-  if (!cartella) { log('nessun carosello per la data'); if (manuale) await avvisa(`📰 Nessun carosello del ${data} in <b>${DIR_PUBBLICARE}</b>.`); return; }
+  const cartella = scegliCartella(cartelle, { data, cartella: nome });
+  if (!cartella) {
+    log(nome ? 'cartella non trovata' : 'nessun carosello per la data');
+    if (manuale) await avvisa(nome ? `📰 Non trovo «${nome}» in <b>${DIR_PUBBLICARE}</b> (pubblicato o spostato?).` : `📰 Nessun carosello del ${data} in <b>${DIR_PUBBLICARE}</b>.`);
+    return;
+  }
 
   const dir = remote(DIR_PUBBLICARE, cartella);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'editoriale-'));
   let stato = null;
   try { stato = JSON.parse(rclone('cat', `${dir}/stato.json`)); } catch { /* manca */ }
   const salvaStato = () => { fs.writeFileSync(path.join(tmp, 'stato.json'), JSON.stringify(stato, null, 2)); rclone('copyto', path.join(tmp, 'stato.json'), `${dir}/stato.json`); };
+
+  if (azione === 'programma') { // il bot lo pubblica a quell'ora; qui solo il segno, così le 13:30 non lo anticipano
+    if (!stato || stato.stato === 'pubblicato') { log('niente da programmare'); return; }
+    stato = { ...stato, programmato: ora || undefined };
+    salvaStato();
+    log(ora ? `programmato alle ${ora}` : 'programmazione tolta');
+    return;
+  }
 
   if (azione === 'salta') {
     if (stato?.stato === 'pubblicato') { await avvisa('📰 Troppo tardi per saltarlo: il carosello è già pubblicato.'); return; }

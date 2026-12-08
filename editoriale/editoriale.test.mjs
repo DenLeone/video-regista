@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
-import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
+import { decidi, scegliCartella, pubblicaCarosello } from './pubblica-ig.mjs';
 import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
@@ -398,6 +398,21 @@ test('decidi: alle 13:30 solo «pronto» con anteprima arrivata; il tasto non ch
   assert.equal(decidi(null, { manuale: false }).fai, false);
 });
 
+test('decidi: la prova si pubblica solo col tasto; «programmato» ferma il giro delle 13:30 ma non il bot', () => {
+  assert.equal(decidi({ stato: 'prova' }, { manuale: true }).fai, true);
+  assert.equal(decidi({ stato: 'prova' }, { manuale: false }).fai, false);
+  assert.match(decidi({ stato: 'pronto', anteprima_inviata: true, programmato: '18:30' }, { manuale: false }).perche, /18:30/);
+  assert.equal(decidi({ stato: 'pronto', anteprima_inviata: true, programmato: '18:30' }, { manuale: true }).fai, true);
+});
+
+test('scegliCartella: nome esatto (anche una prova) o la prima della data', () => {
+  const c = ['Prova editoriale - 2026-12-08 - lego', 'Editoriale - 2026-12-08 - lego', 'Editoriale - 2026-12-07 - ieri'];
+  assert.equal(scegliCartella(c, { data: '2026-12-08', cartella: 'Prova editoriale - 2026-12-08 - lego' }), 'Prova editoriale - 2026-12-08 - lego');
+  assert.equal(scegliCartella(c, { data: '2026-12-08', cartella: 'non c\'è' }), null);
+  assert.equal(scegliCartella(c, { data: '2026-12-08' }), 'Editoriale - 2026-12-08 - lego');
+  assert.equal(scegliCartella(c, { data: '2026-12-09' }), null);
+});
+
 test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il giro vero no', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-ant-'));
   fs.mkdirSync(path.join(dir, 'jpg'));
@@ -510,4 +525,11 @@ test('nota di Denis: direttiva editoriale prioritaria nel prompt (copertina, svi
   // la nota dal piano: campo «nota» (nuovo) o «note» (voci vecchie)
   assert.equal(scegliTema({ piano: { temi: [{ data: '2026-12-07', tema: 'https://x.it/a', nota: 'tesi' }] }, oggi: '2026-12-07' }).note, 'tesi');
   assert.equal(scegliTema({ piano: { temi: [{ data: '2026-12-07', tema: 'https://x.it/a', note: 'vecchia' }] }, oggi: '2026-12-07' }).note, 'vecchia');
+});
+
+test('decidi: la prova del PC (prova: true, senza campo stato) si pubblica solo a mano', () => {
+  const pc = { data: '2026-12-08', prova: true, motore: 'pc-rtx-ollama' };
+  assert.equal(decidi(pc, { manuale: true }).fai, true);
+  assert.equal(decidi(pc, { manuale: false }).fai, false);
+  assert.equal(decidi({ ...pc, stato: 'pubblicato' }, { manuale: true }).fai, false, 'mai due volte');
 });
