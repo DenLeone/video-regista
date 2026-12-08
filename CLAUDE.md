@@ -169,9 +169,16 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Il giro chiede al bot (tesserino OIDC) `/editoriale-shop-dati` e `/editoriale-shop-foto`; Gemini Vision legge gli
   screenshot → scheda JSON (nome esatto, prezzo, prezzo barrato, sconto, stelle, recensioni, specifiche, almeno un contro
   concreto; tono oggettivo; 3 tentativi con gli errori nel prompt).
-- Frame dal video della cartella Drive (`estrai-frame-shop.mjs`): 1 ogni 1,5 s, via neri/sfocati/transizioni, Gemini
-  sceglie copertina e dettagli; solo conversione HDR→SDR (`filtroTecnico`), niente color correction. Senza video o senza
-  frame buoni: ritagli degli screenshot (box del prodotto), poi gli screenshot interi.
+- Frame dal video della cartella Drive (`estrai-frame-shop.mjs`, anche `B-roll/`): ogni clip è **parlato** (≥ 20 s con
+  voce ≥ 40%, silencedetect) o **B-roll** (in `B-roll/`, corta o senza audio); 1 frame al secondo, via neri, transizioni e
+  mossi/sfocati (varianza del Laplaciano: minimo 20 e 0,45 × la mediana del video) prima di Gemini. Gemini scarta **sempre**
+  i frame con sottotitoli/scritte/grafiche (`con_testo`); copertina solo dal parlato (pausa, volto + prodotto in mano
+  separati), dettagli dal B-roll (≥ 60% del prodotto, a fuoco). Se Gemini non risponde: niente frame. Solo HDR→SDR
+  (`filtroTecnico`), niente color correction.
+- `foto_prodotto`: la foto principale ritagliata dagli screenshot (box di Gemini, senza scritte dell'app); copertina se
+  manca il parlato, dettaglio se manca il B-roll (mostrata intera su bianco). Cornici di «Come funziona» e «Per chi è»
+  sempre verticali 4:5 (`object-fit: cover`, centro). Nome mostrato = `nome_pulito` (`pulisciNome`, max 48 caratteri, mai
+  il titolo SEO); unità imperiali → metriche (`metrico`); verdetto con 3 badge (`dati_chiave` + stelle) sopra l'occhiello.
 - Uscita: 4-5 PNG 1080x1920 (mai MP4), occhiello `EDITORIALE SHOP · itsblackden` (marchio sempre `itsblackden`), ultima
   pagina con CTA TikTok Shop. Zone più strette del verticale (`ZONA_SHOP`: x 60–960, y 240–1470, sotto y 970 non oltre
   x 920); il render si ferma se qualcosa esce o il testo trabocca.
