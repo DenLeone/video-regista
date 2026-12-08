@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
-import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
+import { decidi, scegliCartella, pubblicaCarosello } from './pubblica-ig.mjs';
 import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
@@ -396,6 +396,21 @@ test('decidi: alle 13:30 solo «pronto» con anteprima arrivata; il tasto non ch
   assert.match(decidi({ stato: 'saltato' }, { manuale: true }).perche, /saltato/);
   assert.match(decidi({ stato: 'pubblicato' }, { manuale: true }).perche, /già/);
   assert.equal(decidi(null, { manuale: false }).fai, false);
+});
+
+test('decidi: la prova si pubblica solo col tasto; «programmato» ferma il giro delle 13:30 ma non il bot', () => {
+  assert.equal(decidi({ stato: 'prova' }, { manuale: true }).fai, true);
+  assert.equal(decidi({ stato: 'prova' }, { manuale: false }).fai, false);
+  assert.match(decidi({ stato: 'pronto', anteprima_inviata: true, programmato: '18:30' }, { manuale: false }).perche, /18:30/);
+  assert.equal(decidi({ stato: 'pronto', anteprima_inviata: true, programmato: '18:30' }, { manuale: true }).fai, true);
+});
+
+test('scegliCartella: nome esatto (anche una prova) o la prima della data', () => {
+  const c = ['Prova editoriale - 2026-12-08 - lego', 'Editoriale - 2026-12-08 - lego', 'Editoriale - 2026-12-07 - ieri'];
+  assert.equal(scegliCartella(c, { data: '2026-12-08', cartella: 'Prova editoriale - 2026-12-08 - lego' }), 'Prova editoriale - 2026-12-08 - lego');
+  assert.equal(scegliCartella(c, { data: '2026-12-08', cartella: 'non c\'è' }), null);
+  assert.equal(scegliCartella(c, { data: '2026-12-08' }), 'Editoriale - 2026-12-08 - lego');
+  assert.equal(scegliCartella(c, { data: '2026-12-09' }), null);
 });
 
 test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il giro vero no', async () => {
