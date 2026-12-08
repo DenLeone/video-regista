@@ -62,13 +62,18 @@ export function comeDataUri(src) {
   return `data:${MIME[path.extname(file).toLowerCase()] || 'application/octet-stream'};base64,${fs.readFileSync(file).toString('base64')}`;
 }
 
+// le @font-face di tutti i font (repo + Drive), come data: URI; anche per l'Editoriale Shop
+export function fontFace() {
+  const dirDrive = process.env.EDITORIALE_FONT_DIR || '';
+  const drive = dirDrive ? TEMA.fontDrive.map((f) => ({ ...f, file: path.join(dirDrive, f.file) })).filter((f) => fs.existsSync(f.file)) : [];
+  return [...TEMA.fileFont, ...drive].map((f) => `@font-face{font-family:'${f.famiglia}';src:url(${comeDataUri(f.file)}) format('${FORMATO[path.extname(f.file).toLowerCase()] || 'woff2'}');font-weight:${f.peso};font-style:${f.stile};font-display:block}`).join('\n');
+}
+
 let cssCache = null;
 function css() {
   if (cssCache) return cssCache;
   // i font del Drive di Denis solo se genera.mjs li ha scaricati (EDITORIALE_FONT_DIR); sennò restano i ripieghi
-  const dirDrive = process.env.EDITORIALE_FONT_DIR || '';
-  const drive = dirDrive ? TEMA.fontDrive.map((f) => ({ ...f, file: path.join(dirDrive, f.file) })).filter((f) => fs.existsSync(f.file)) : [];
-  const font = [...TEMA.fileFont, ...drive].map((f) => `@font-face{font-family:'${f.famiglia}';src:url(${comeDataUri(f.file)}) format('${FORMATO[path.extname(f.file).toLowerCase()] || 'woff2'}');font-weight:${f.peso};font-style:${f.stile};font-display:block}`).join('\n');
+  const font = fontFace();
   const c = TEMA.colori;
   const variabili = `:root{--fondo:${c.fondo};--testo:${c.testo};--oro:${c.oro};--ardesia:${c.ardesia};--f-titolo:${TEMA.font.titolo};--f-kicker:${TEMA.font.kicker};--f-corpo:${TEMA.font.corpo};--f-mono:${TEMA.font.mono};--f-marchio:${TEMA.fontMarchio};--grana:${TEMA.grana};--margine:${TEMA.margine}px}`;
   cssCache = `${font}\n${variabili}\n${fs.readFileSync(path.join(QUI, 'stile.css'), 'utf8')}`;
@@ -76,7 +81,7 @@ function css() {
 }
 
 // grana analogica: rumore SVG, sopra a tutto in «overlay»
-const GRANA = `<svg class="grana" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>`;
+export const GRANA = `<svg class="grana" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>`;
 
 // il titolo si rimpicciolisce finché il blocco non entra; poi la pagina dice «pronta»
 const ADATTA = `<script>

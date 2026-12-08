@@ -11,15 +11,19 @@ export async function tesserino(env = process.env, fetchFn = globalThis.fetch) {
   return String((await r.json().catch(() => ({}))).value || '');
 }
 
-// true solo se la Squadra ha risposto 2xx (per l'anteprima: Telegram l'ha presa davvero)
-export async function allaSquadra(rotta, corpo, { env = process.env, fetchFn = globalThis.fetch } = {}) {
+// la risposta della Squadra (o null): l'Editoriale Shop ci legge i dati e le schermate che Denis ha mandato al bot
+export async function chiediSquadra(rotta, corpo, { env = process.env, fetchFn = globalThis.fetch } = {}) {
   const base = String(env.RISPOSTA || '').replace(/\/+$/, '');
-  if (!/^https:\/\//.test(base)) return false;
+  if (!/^https:\/\//.test(base)) return null;
   const tess = await tesserino(env, fetchFn);
-  if (!tess) return false;
+  if (!tess) return null;
   const json = !(corpo instanceof FormData);
-  const r = await fetchFn(`${base}/${rotta}`, { method: 'POST', headers: { authorization: `Bearer ${tess}`, ...(json ? { 'content-type': 'application/json' } : {}) }, body: json ? JSON.stringify(corpo) : corpo }).catch(() => null);
-  return Boolean(r?.ok);
+  return fetchFn(`${base}/${rotta}`, { method: 'POST', headers: { authorization: `Bearer ${tess}`, ...(json ? { 'content-type': 'application/json' } : {}) }, body: json ? JSON.stringify(corpo) : corpo }).catch(() => null);
+}
+
+// true solo se la Squadra ha risposto 2xx (per l'anteprima: Telegram l'ha presa davvero)
+export async function allaSquadra(rotta, corpo, opz = {}) {
+  return Boolean((await chiediSquadra(rotta, corpo, opz))?.ok);
 }
 
 export async function avvisa(testo, { env = process.env, fetchFn = globalThis.fetch } = {}) {
