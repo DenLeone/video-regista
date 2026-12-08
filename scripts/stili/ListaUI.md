@@ -13,4 +13,9 @@ Video a lista ("3 cose che…", "i miei 3 trucchi…") come i reel tech american
 - `titolo`: 2–4 parole, il tema del video in grande verde menta in apertura sopra il volto (es. "Montaggio AI" / "3 trucchi"). `soggetto`: il tema in breve. `tavola`: "".
 - `keywords`: [] (questo stile usa le schermate). `flickers`: [].
 - `sponsor`: null; se il brief cita uno sponsor, fagli una schermata `app` col suo nome sulla frase in cui viene nominato.
+- **Direttive Moviola Denis (08/12)**:
+  - **Blur morbido sul soggetto** quando compare una `pillola`/lista sopra l'inquadratura: sfoca leggermente lo sfondo per mettere in risalto la lista (solo blur ottico, **NO COLOR CORRECTION** sul girato).
+  - **Font**: usa i font del canale / `12 · Risorse/Font` (mai copiare font di video altrui).
+  - **Safe zone verticali**: tutto dentro `x 60–1020`, `y 240–1530`; sotto `y 970` mai oltre `x 920`; mai testo sopra la faccia.
+  - **Setup consigliato sul set**: piano medio con Sony S-Log3 20mm, key frontale, fill laterale, rim alto su testa, sfondo neutro chiaro.
 - `note`: una riga per Denis con dubbi o scelte fatte.

@@ -274,16 +274,34 @@ const Sottotitolo: React.FC<{ testo: string; suCarta: boolean }> = ({ testo, suC
 
 export const ListaUI: React.FC<Piano> = (piano) => {
   usaFps(piano);
+  const frame = useCurrentFrame();
   const sfx = volumeSfx(piano);
   const schermate = piano.schermate || [];
   const piene = schermate.filter((s) => PIENE.has(s.tipo));
+  const pillole = schermate.filter((s) => !PIENE.has(s.tipo));
   const titolo = (piano.titolo || '').trim();
   const lenTitolo = f(2.6);
   const suCarta = (t: number) => piene.some((s) => t >= s.at && t < s.at + s.dur);
 
+  // Blur ottico morbido sul soggetto quando una lista/pillola è in sovrimpressione (Moviola Denis 08/12, NO color correction)
+  const BLUR_FADE = 6;
+  let blurFactor = 0;
+  for (const s of pillole) {
+    const start = f(s.at);
+    const end = start + Math.max(1, f(s.dur));
+    if (frame >= start && frame < end) {
+      const inF = interpolate(frame, [start, start + BLUR_FADE], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+      const outF = interpolate(frame, [end - BLUR_FADE, end], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+      blurFactor = Math.max(blurFactor, Math.min(inF, outF));
+    }
+  }
+  const blurPx = Math.round(blurFactor * 70) / 10; // fino a 7px morbido sul soggetto
+
   return (
     <AbsoluteFill style={{ backgroundColor: NERO }}>
-      <Clips piano={piano} />
+      <AbsoluteFill style={blurPx > 0 ? { filter: `blur(${blurPx}px)`, transform: 'scale(1.03)' } : undefined}>
+        <Clips piano={piano} />
+      </AbsoluteFill>
       <Inserti piano={piano} sfx={sfx} />
       <Icone piano={piano} sfx={sfx} />
       <MusicaSotto piano={piano} />

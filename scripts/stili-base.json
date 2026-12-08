@@ -17,8 +17,7 @@
   {
     "nome": "ListaUI",
     "tasto": "🗂️ Lista UI",
-    "cosa": "lista numerata con schermate animate stile app: cartelle No.1, chat che si scrive, finestra di file, griglia del profilo, scheda di un'app",
-    "archiviato": true
+    "cosa": "lista ordinata con blur morbido sul soggetto per far risaltare le schede e le schermate animate stile app (cartelle No.1, chat, finestra file, griglia, app)"
   },
   {
     "nome": "Focus",
