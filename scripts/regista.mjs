@@ -299,9 +299,13 @@ export function unisciBrief(briefFile = '', extra = '', briefPrima = '') {
 export function discorsoConBroll(sorgenti, brief = '') {
   if (!modoDiscorso(1, brief)) return false;
   const voci = sorgenti.filter((s) => s.principale);
-  return voci.length === 1 && voci[0].tipo === 'video' && !sorgenti.some((s) => s.sync || (!s.principale && s.parlato && !s.soloImmagini))
+  return voci.length === 1 && voci[0].tipo === 'video' && !sorgenti.some((s) => s.sync || (!s.principale && s.parlato && !s.soloImmagini && !nomeDaBroll(s.file || s.originale)))
     && sorgenti.some((s) => s.tipo === 'video' && !s.principale);
 }
+// nome da B-roll (prefisso BR_ dell'archivio o «broll»/«b-roll» nel nome): mai voce principale, anche se dentro
+// c'è una voce (Aiden, 8/12: lo screen recording «accensione aiden broll» con la voce di AIDEN era diventato una
+// seconda voce, con le sue frasi; il montaggio lo metteva in fondo, piccolo su nero, e il B-roll vero restava fuori)
+export const nomeDaBroll = (nome = '') => /^BR_|(^|[^a-z])b[\s_-]?roll([^a-z]|$)/i.test(path.basename(String(nome)));
 export function modoDiscorso(nVideo, brief = '') {
   if (/\bregia\s+(completa|normale)\b|\bmontaggio\s+completo\b|\bdurata\s*:\s*\d/i.test(brief)) return false;
   if (/\bmodalit[àa]\s+discorso\b|\bsolo\s+pulizia\b|\bniente\s+regia\b/i.test(brief) || senzaTagli(brief)) return true;
@@ -1370,14 +1374,14 @@ async function fogliProvino(file, id, durata, offset = 0, colore = null) {
   return { fogli, passo: +passo.toFixed(1), etichette };
 }
 
-// Fogli di tutte le clip insieme (3 alla volta). Nel discorso non servono: niente scelte di inquadratura.
-// forza: la correzione li vuole comunque, l'AI deve vedere i B-roll.
+// Fogli di tutte le clip insieme (3 alla volta). Nel discorso quelli della voce non servono (niente scelte di
+// inquadratura), quelli dei B-roll sì: senza fogli il prompt dice all'AI di ignorare i B-roll (Aiden 2, 8/12: con
+// «senza tagli» il B-roll di 14 s restava fuori). forza: la correzione li vuole tutti.
+export const clipDaFogli = (sorgenti, discorso) => sorgenti.filter((x) => x.tipo === 'video' && (!discorso || (!x.principale && !x.sync)));
 async function faiFogli(sorgenti, frasi, { forza = false } = {}) {
-  const clip = sorgenti.filter((x) => x.tipo === 'video');
-  if (!forza && DISCORSO && frasi.length >= 3) {
-    for (const s of clip) s.fogli = [];
-    return;
-  }
+  const clip = clipDaFogli(sorgenti, !forza && DISCORSO && frasi.length >= 3);
+  for (const s of sorgenti) if (s.tipo === 'video' && !clip.includes(s)) s.fogli = [];
+  if (!clip.length) return;
   const insieme = Math.max(1, Math.min(3, os.availableParallelism() - 1));
   await pool(clip.map((s) => async () => {
     const fp = await fogliProvino(s.originale, s.id, s.durata, s.sync ? s.sync.offset : 0, s.colore);
@@ -2910,7 +2914,7 @@ export async function analizza(nome, brief, cache) {
 
   // audio principale: mic esterno > Insta360 > iPhone > altre camere > Sony.
   // Chi è sincronizzato con una voce migliore diventa solo un'inquadratura.
-  const candidati = sorgenti.filter((s) => s.parlato).sort((a, b) => prioritaAudio(a.dispositivo) - prioritaAudio(b.dispositivo) || b.durata - a.durata);
+  const candidati = sorgenti.filter((s) => s.parlato && !nomeDaBroll(s.file || s.originale)).sort((a, b) => prioritaAudio(a.dispositivo) - prioritaAudio(b.dispositivo) || b.durata - a.durata);
   const principali = [];
   const prova = (s) => {
     for (const p of principali) {
@@ -2928,6 +2932,7 @@ export async function analizza(nome, brief, cache) {
     principali.push(s);
   }
   for (const s of sorgenti) if (!s.principale && !s.sync && db.has(s.id) && s.tipo === 'video') prova(s);
+  for (const s of sorgenti) if (s.parlato && nomeDaBroll(s.file || s.originale)) log(`${s.id}: ha una voce ma il nome dice B-roll, non è una voce principale`);
 
   // trascrizione solo delle voci principali (le altre camere non servono)
   const tutteFrasi = [];

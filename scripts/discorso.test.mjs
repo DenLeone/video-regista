@@ -381,3 +381,35 @@ test('attacco appeso: «…ad Israele e ci» col seguito tolto dalla regia si ch
   assert.ok(c.end - c.start + c.audio.start <= 14.86, `F004 finisce a ${c.audio.start + c.end - c.start}: prima di «ci»`);
   assert.ok(c.audio.start + c.end - c.start >= 14.52 - 1 / 30, 'e dopo «Israele» (a un fotogramma: «e» comincia subito)');
 });
+
+// 🩵 Aiden (8/12): lo screen recording «accensione aiden broll» con la voce di AIDEN era diventato una seconda voce
+test('nome da B-roll: mai voce principale (BR_, «broll», «b-roll»)', async () => {
+  const { nomeDaBroll, discorsoConBroll } = await import('./regista.mjs');
+  assert.equal(nomeDaBroll('BR_TikTok broll usando aiden HQ grade.mp4'), true);
+  assert.equal(nomeDaBroll('/mnt/regista/in/TikTok accensione aiden broll- HQ grade.mp4'), true);
+  assert.equal(nomeDaBroll('Prova B-roll 2.mov'), true);
+  assert.equal(nomeDaBroll('TikTok Parlato AIDEN HQ grade.mp4'), false);
+  assert.equal(nomeDaBroll('VID_20261207_trollface.mp4'), false);
+  // con l'accensione fuori dalle voci, Aiden 2 è di nuovo «un parlato + B-roll»
+  const sorgenti = [
+    { id: 'BR', tipo: 'video', parlato: false },
+    { id: 'P', tipo: 'video', parlato: true, principale: true },
+    { id: 'A', file: 'TikTok accensione aiden broll- HQ grade.mp4', tipo: 'video', parlato: true },
+  ];
+  assert.equal(discorsoConBroll(sorgenti, 'Stile: KalOrizzontale. senza tagli'), true);
+  sorgenti[2].file = 'Seconda camera.mp4'; // una seconda voce vera resta una seconda voce
+  assert.equal(discorsoConBroll(sorgenti, 'Stile: KalOrizzontale. senza tagli'), false);
+});
+
+// 🩵 Aiden 2 (8/12): «senza tagli» = discorso dall'inizio, e i fogli dei B-roll non si facevano → l'AI non li usava
+test('discorso: i fogli si fanno solo per i B-roll, non per la voce', async () => {
+  const { clipDaFogli } = await import('./regista.mjs');
+  const sorgenti = [
+    { id: 'P', tipo: 'video', principale: true },
+    { id: 'S', tipo: 'video', sync: { con: 'P' } },
+    { id: 'BR', tipo: 'video' },
+    { id: 'M', tipo: 'audio' },
+  ];
+  assert.deepEqual(clipDaFogli(sorgenti, true).map((s) => s.id), ['BR']);
+  assert.deepEqual(clipDaFogli(sorgenti, false).map((s) => s.id), ['P', 'S', 'BR']);
+});
