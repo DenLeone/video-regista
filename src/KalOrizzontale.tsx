@@ -1,142 +1,178 @@
 import React from 'react';
-import { AbsoluteFill, Easing, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from 'remotion';
-import { loadFont as loadAnton } from '@remotion/google-fonts/Anton';
-import { loadFont as loadMarker } from '@remotion/google-fonts/PermanentMarker';
+import { AbsoluteFill, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from 'remotion';
 import { loadFont as loadSofia } from '@remotion/google-fonts/SofiaSans';
-import { aMano, Clips, f, MusicaSotto, Sfx, Sottolineatura, SuoniScritte, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
+import { Clips, f, MusicaSotto, Ritagli, SuoniScritte, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { dentro } from './testo';
-import { gruppiKal, Tappetino } from './Kal';
+import { Tappetino } from './Kal';
+import { dueRighe, Posto, postoCrisp, tempiParole } from './crisp';
 
-// Stile "Kal Orizzontale" (Denis, 23/11: il primo video orizzontale per TikTok): Kal in 16:9, 1920x1080.
-// Stessa grafica di Kal: parola grande Tiffany in alto con la scritta blu a mano, sottotitoli bianchi piccoli in basso,
-// B-roll in un riquadro FISSO sul tappetino verde. Il riquadro prende la forma del B-roll: stretto per i verticali
-// (Insta360), largo per gli orizzontali (Sony). Le zone di zone.json sono del verticale: qui un margine del 5%.
+// Stile "Kal Orizzontale" (Denis, 23/11: il primo video orizzontale per TikTok), 1920x1080.
+// Dall'8/12 (il montaggio di Denis di AIDEN e l'esempio in 12): niente parola Tiffany né sottotitoli in basso.
+// Solo le parole chiave, bianche «crisp» (Sofia Sans Black, lettere strette), con lunghe pause senza testo:
+// - davanti: 1–2 parole sul petto, entrano una alla volta sull'accento;
+// - dietro: frase grande su due righe dietro la testa (la persona ritagliata ci passa sopra; senza ritaglio va davanti);
+// - lato: piccola a sinistra, lontana dal viso.
+// Entrano da sfocate a nitide; con `sfoca` escono sfocandosi. La sfocatura è solo sul testo, mai sul video (Denis, 8/12).
+// Registrazioni dello schermo e immagini: finestra in alto a sinistra coi bordi sfumati, mentre Denis parla.
+// B-roll orizzontali a tutto schermo; i verticali (Insta360) nel riquadro sul tappetino. Lampo bianco all'apertura.
+// Eccezione alla Style Guide 3.2/3.4 voluta da Denis, solo per questo stile (vedi STYLE-GUIDE.md).
 
-const { fontFamily: ANTON } = loadAnton('normal', { weights: ['400'], subsets: ['latin'] });
-const { fontFamily: MARKER } = loadMarker('normal', { weights: ['400'], subsets: ['latin'] });
-// sottotitoli nei caratteri BlackDen (1/12, prima Montserrat); la parola grande resta Anton, la firma di Kal
-const { fontFamily: SOFIA } = loadSofia('normal', { weights: ['600', '700'], subsets: ['latin'] });
-const TIFFANY = '#81D8D0';
-const BLU = '#1F4FE0';
-const OMBRA = '0 4px 18px rgba(0,0,0,0.5), 0 1px 3px rgba(0,0,0,0.6)';
-const OMBRA_SOTTO = '0 0 2px rgba(0,0,0,0.75), 0 2px 8px rgba(0,0,0,0.55)';
+const { fontFamily: SOFIA } = loadSofia('normal', { weights: ['800', '900'], subsets: ['latin'] });
 const L = 1920;
+const H = 1080;
 const MARGINE = 96; // 5% del lato lungo
-const LARGO_TESTO = L - 2 * 160;
-const Y_SOTTOTITOLI = 950;
-const TOP_PAROLA = 50;
-// riquadro dei B-roll: sotto la parola grande, fino al margine basso
-const R_TOP = 215;
-const R_H = 1080 - MARGINE / 2 - R_TOP;
+const STRETTO = '-0.04em';
+const OMBRA = '0 2px 22px rgba(0,0,0,0.35)';
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+// riquadro dei B-roll verticali, sul tappetino
+const R_TOP = 120;
+const R_H = H - MARGINE / 2 - R_TOP;
+// finestra dello schermo (dal montaggio di Denis: x 150–890, y 265–650)
+const F_LEFT = 150;
+const F_TOP = 265;
+const F_LARGA = 740;
 
-const Sottotitolo: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
-  const fr = useCurrentFrame();
-  const v = Math.min(interpolate(fr, [0, 3], [0, 1], clamp), interpolate(fr, [len - 2, len], [1, 0], clamp));
-  const fs = dentro(testo, { famiglia: SOFIA, peso: 600 }, 50, 1300);
+// una parola dentro la scritta: entra da sfocata a nitida al suo tempo
+const ParolaCrisp: React.FC<{ testo: string; da: number }> = ({ testo, da }) => {
+  const fr = useCurrentFrame() - da;
+  const v = interpolate(fr, [0, 6], [0, 1], clamp);
   return (
-    <div style={{ position: 'absolute', top: Y_SOTTOTITOLI - fs * 0.6, left: MARGINE, right: MARGINE, textAlign: 'center',
-      fontFamily: SOFIA, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO, opacity: v }}>
+    <span style={{ display: 'inline-block', opacity: v, filter: `blur(${(1 - v) * 12}px)`, transform: `translateY(${(1 - v) * 10}px)` }}>
       {testo}
-    </div>
+    </span>
   );
 };
 
-// una riga sola: nel 16:9 c'è spazio in larghezza, non in altezza (sopra un B-roll più piccola, deve stare sopra il riquadro)
-const Parola: React.FC<{ k: Keyword; len: number; sopraRiquadro: boolean }> = ({ k, len, sopraRiquadro }) => {
+const Parole: React.FC<{ pezzi: { w: string; da: number }[] }> = ({ pezzi }) => (
+  <>{pezzi.map((p, i) => <React.Fragment key={i}>{i ? ' ' : ''}<ParolaCrisp testo={p.w} da={p.da} /></React.Fragment>)}</>
+);
+
+const Crisp: React.FC<{ k: Keyword; len: number; posto: Posto; parole: Piano['parole'] }> = ({ k, len, posto, parole }) => {
   const fr = useCurrentFrame();
-  const entra = slancio(fr, 0, 9); // come Kal (30/11): slancio al posto del «pop»
-  const esce = interpolate(fr, [len - 5, len], [1, 0], clamp);
   const parola = k.word.toUpperCase();
-  const massimo = sopraRiquadro ? (k.tag ? 105 : 140) : 190;
-  const fs = Math.min(massimo, dentro(parola, { famiglia: ANTON, peso: 400 }, massimo, LARGO_TESTO));
-  const mano = (k.note || '').replace(/^\/\/\s*/, '').trim();
-  const scrive = slancio(fr, 5, 8 + Math.min(4, Math.round(mano.length / 3)));
-  const deriva = aMano(k.word, 0.7); // 1/12: posata a occhio
+  const tempi = tempiParole(k.word, k.at, k.dur, parole ?? []);
+  const pezzi = parola.split(/\s+/).filter(Boolean).map((w, i) => ({ w, da: f(tempi[i] ?? 0) }));
+  // uscita: sfocata (solo il testo) o una dissolvenza rapida
+  const fuori = interpolate(fr, k.sfoca ? [len - 9, len] : [len - 4, len], [0, 1], clamp);
+  const uscita: React.CSSProperties = k.sfoca
+    ? { opacity: 1 - fuori, filter: `blur(${fuori * 18}px)`, transform: `scale(${1 + fuori * 0.06})` }
+    : { opacity: 1 - fuori };
+  const base: React.CSSProperties = { position: 'absolute', fontFamily: SOFIA, fontWeight: 900, color: '#FFFFFF', letterSpacing: STRETTO, textShadow: OMBRA };
+  const font = { famiglia: SOFIA, peso: 900 };
+  if (posto === 'dietro') {
+    const righe = dueRighe(parola);
+    const fs = Math.min(...righe.map((r) => dentro(r, font, 230, 1500)));
+    let n = 0;
+    return (
+      <AbsoluteFill style={uscita}>
+        <div style={{ ...base, top: 60, left: 0, right: 0, textAlign: 'center', fontSize: fs, lineHeight: 0.92 }}>
+          {righe.map((r, i) => {
+            const p = pezzi.slice(n, n + r.split(' ').length);
+            n += p.length;
+            return <div key={i} style={{ whiteSpace: 'nowrap' }}><Parole pezzi={p} /></div>;
+          })}
+        </div>
+      </AbsoluteFill>
+    );
+  }
+  if (posto === 'lato') {
+    return (
+      <AbsoluteFill style={uscita}>
+        <div style={{ ...base, top: 380, left: MARGINE, width: 500, fontSize: 64, lineHeight: 1.02, fontWeight: 800 }}>
+          <Parole pezzi={pezzi} />
+        </div>
+      </AbsoluteFill>
+    );
+  }
+  const fs = dentro(parola, font, 150, 900);
   return (
-    <AbsoluteFill style={{ opacity: esce }}>
-      <div style={{ position: 'absolute', top: TOP_PAROLA, left: MARGINE, right: MARGINE, textAlign: 'center',
-        transform: `translateX(${deriva.dx}px) rotate(${deriva.rot}deg) scale(${deriva.scala})` }}>
-        {k.tag ? <div style={{ fontFamily: ANTON, fontSize: 44, color: '#FFFFFF', letterSpacing: '0.02em', textShadow: OMBRA, opacity: Math.min(1, entra * 3) }}>{k.tag.toUpperCase()}</div> : null}
-        <div style={{ fontFamily: ANTON, fontSize: fs, lineHeight: 0.95, color: TIFFANY, letterSpacing: '0.01em', textShadow: OMBRA,
-          transform: `translateY(${(1 - entra) * 36}px) scale(${1.06 - 0.06 * entra})`, opacity: Math.min(1, entra * 3) }}>{parola}</div>
-        {mano ? (
-          <div style={{ position: 'relative', marginTop: -fs * 0.42, fontFamily: MARKER, fontSize: Math.min(96, fs * 0.62), color: BLU, lineHeight: 1,
-            transform: 'rotate(-6deg)', textShadow: '0 3px 10px rgba(0,0,0,0.45)', clipPath: `inset(0 ${(1 - scrive) * 100}% 0 0)` }}>{mano}</div>
-        ) : null}
-        {k.gancio ? <Sottolineatura larghezza={Math.min(1100, fs * 0.42 * parola.length)} colore={BLU} da={mano ? 10 : 4} /> : null}
+    <AbsoluteFill style={uscita}>
+      <div style={{ ...base, top: 640 - fs / 2, left: 0, right: 0, textAlign: 'center', fontSize: fs, lineHeight: 1, whiteSpace: 'nowrap' }}>
+        <Parole pezzi={pezzi} />
       </div>
     </AbsoluteFill>
   );
 };
 
-// forma del riquadro: quella del B-roll (ar dell'immagine, o 16:9 / 9:16 dall'orientamento), sempre alto R_H e centrato
-export function riquadroOrizzontale(clip: Clip): { left: number; top: number; width: number; height: number } {
-  const ins = clip.inserto;
-  const ar = ins?.ar ?? ((ins?.orient ?? clip.orient) === 'h' ? 16 / 9 : 9 / 16);
-  const width = Math.round(Math.min(L - 2 * MARGINE, R_H * ar));
-  const height = Math.round(Math.min(R_H, width / ar));
-  return { left: Math.round((L - width) / 2), top: R_TOP + Math.round((R_H - height) / 2), width, height };
-}
-
-const Riquadro: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
+// registrazione dello schermo o immagine: finestra in alto a sinistra, bordi sfumati, Denis resta visibile
+const Finestra: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
   const fr = useCurrentFrame();
-  const entra = slancio(fr, 0, 12);
-  const ins = clip.inserto;
-  const r = riquadroOrizzontale(clip);
+  const v = Math.min(interpolate(fr, [0, 8], [0, 1], clamp), interpolate(fr, [len - 6, len], [1, 0], clamp));
+  const ins = clip.inserto!;
+  const ar = ins.ar ?? (ins.orient === 'v' ? 9 / 16 : 16 / 9);
+  const width = ar >= 1 ? F_LARGA : Math.round(600 * ar);
+  const height = ar >= 1 ? Math.min(450, Math.round(F_LARGA / ar)) : 600;
+  const top = ar >= 1 ? F_TOP : 240;
+  const sfuma = 'linear-gradient(to right, transparent, #000 7%, #000 93%, transparent), linear-gradient(to bottom, transparent, #000 9%, #000 91%, transparent)';
   return (
     <AbsoluteFill>
-      <Tappetino larghezza={L} />
-      <div style={{ position: 'absolute', ...r, borderRadius: 30, overflow: 'hidden',
-        backgroundColor: '#0d0d0d', boxShadow: '0 30px 70px rgba(0,0,0,0.55), 0 6px 18px rgba(0,0,0,0.4)',
-        transform: `translateY(${(1 - entra) * 80}px) scale(${0.96 + 0.04 * entra})`, opacity: Math.min(1, entra * 2.5) }}>
-        {ins?.tipo === 'immagine'
-          ? <Img src={staticFile(`media/${ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'contain', backgroundColor: '#111' }} />
-          : ins
-          ? <OffthreadVideo src={staticFile(`media/${ins.file}`)} startFrom={f(ins.start || 0)} endAt={f(ins.start || 0) + len} muted
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          : <OffthreadVideo src={staticFile(`media/${clip.file}`)} startFrom={f(clip.start)} endAt={f(clip.start) + len} muted
+      <div style={{ position: 'absolute', left: F_LEFT, top, width, height, opacity: v, backgroundColor: '#000',
+        WebkitMaskImage: sfuma, WebkitMaskComposite: 'source-in', maskImage: sfuma, maskComposite: 'intersect' }}>
+        {ins.tipo === 'immagine'
+          ? <Img src={staticFile(`media/${ins.file}`)} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          : <OffthreadVideo src={staticFile(`media/${ins.file}`)} startFrom={f(ins.start || 0)} endAt={f(ins.start || 0) + len} muted
             style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
       </div>
     </AbsoluteFill>
   );
 };
 
+// B-roll verticale: nel riquadro sul tappetino (un 9:16 a tutto schermo nel 16:9 si vedrebbe a metà)
+const Riquadro: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
+  const fr = useCurrentFrame();
+  const entra = slancio(fr, 0, 12);
+  const width = Math.round(R_H * 9 / 16);
+  return (
+    <AbsoluteFill>
+      <Tappetino larghezza={L} />
+      <div style={{ position: 'absolute', left: (L - width) / 2, top: R_TOP, width, height: R_H, borderRadius: 30, overflow: 'hidden',
+        backgroundColor: '#0d0d0d', boxShadow: '0 30px 70px rgba(0,0,0,0.55), 0 6px 18px rgba(0,0,0,0.4)',
+        transform: `translateY(${(1 - entra) * 80}px) scale(${0.96 + 0.04 * entra})`, opacity: Math.min(1, entra * 2.5) }}>
+        <OffthreadVideo src={staticFile(`media/${clip.file}`)} startFrom={f(clip.start)} endAt={f(clip.start) + len} muted
+          style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// lampo bianco di mezzo secondo all'apertura (come nel montaggio di Denis)
+const Lampo: React.FC = () => {
+  const fr = useCurrentFrame();
+  return <AbsoluteFill style={{ backgroundColor: '#FFFFFF', opacity: interpolate(fr, [0, 15], [0.9, 0], clamp) }} />;
+};
+
 export const KalOrizzontale: React.FC<Piano> = (piano) => {
   usaFps(piano);
   const sfx = volumeSfx(piano);
   const titoli = piano.keywords;
-  const gruppi = gruppiKal(piano.parole, titoli);
   let t = 0;
-  const riquadri = piano.clips.map((c) => { const da = t; const len = Math.max(1, f(durataClip(c))); t += f(durataClip(c)); return { c, da, len }; })
-    .filter(({ c }) => c.broll || c.inserto);
+  const pezzi = piano.clips.map((c) => { const da = t; const len = Math.max(1, f(durataClip(c))); t += f(durataClip(c)); return { c, da, len }; });
+  // «dietro» solo dove la persona è ritagliata per tutta la scritta
+  const posto = (k: Keyword) => postoCrisp(k.posto, pezzi.some(({ c, da }) => c.ritaglio
+    && f(k.at) >= da + f(c.ritaglio.da) - 1 && f(k.at + k.dur) <= da + f(c.ritaglio.da + c.ritaglio.dur) + 1));
+  const scritte = titoli.map((k) => ({ k, t: tempiScritta(k), posto: posto(k) }));
+  const disegna = (dietro: boolean) => scritte.filter((s) => (s.posto === 'dietro') === dietro).map(({ k, t: tm, posto: p }, i) => (
+    <Sequence key={`k${p}${i}`} from={tm.from} durationInFrames={tm.len}>
+      <Crisp k={k} len={tm.len} posto={p} parole={piano.parole} />
+    </Sequence>
+  ));
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#0A0A0A' }}>
-      {/* il girato (la voce passa sempre da qui); i B-roll e le immagini ci vanno sopra nel riquadro.
-          Niente icone sopra la testa: le loro coordinate sono del verticale */}
-      {/* niente stacco che anticipa: il B-roll sta nel riquadro sul tappetino, non a tutto schermo */}
+      {/* il girato (la voce passa sempre da qui); i B-roll orizzontali sono già qui, a tutto schermo */}
       <Clips piano={{ ...piano, zoomConcetti: false, microPush: false, clips: piano.clips.map((c) => ({ ...c, inserto: undefined, anticipo: undefined })) }} fondo="#0A0A0A" />
-      {riquadri.map(({ c, da, len }, i) => (
-        <Sequence key={`r${i}`} from={da} durationInFrames={len}>
-          <Riquadro clip={c} len={len} />
-        </Sequence>
+      {pezzi.filter(({ c }) => c.broll && c.orient !== 'h' && !c.inserto).map(({ c, da, len }, i) => (
+        <Sequence key={`r${i}`} from={da} durationInFrames={len}><Riquadro clip={c} len={len} /></Sequence>
       ))}
+      {disegna(true)}
+      <Ritagli piano={piano} orizzontali />
+      {pezzi.filter(({ c }) => c.inserto).map(({ c, da, len }, i) => (
+        <Sequence key={`w${i}`} from={da} durationInFrames={len}><Finestra clip={c} len={len} /></Sequence>
+      ))}
+      {disegna(false)}
+      <Sequence from={0} durationInFrames={15}><Lampo /></Sequence>
       <MusicaSotto piano={piano} />
-      {gruppi.map((g, i) => (
-        <Sequence key={`s${i}`} from={f(g.at)} durationInFrames={Math.max(2, f(g.fine) - f(g.at))}>
-          <Sottotitolo testo={g.testo} len={Math.max(2, f(g.fine) - f(g.at))} />
-        </Sequence>
-      ))}
-      {titoli.map((k, i) => {
-        const t = tempiScritta(k);
-        return (
-          <Sequence key={`k${i}`} from={t.from} durationInFrames={t.len}>
-            <Parola k={k} len={t.len} sopraRiquadro={riquadri.some(({ da, len }) => f(k.at) < da + len && f(k.at + k.dur) > da)} />
-          </Sequence>
-        );
-      })}
       <SuoniScritte scritte={titoli} sfx={sfx} />
     </AbsoluteFill>
   );

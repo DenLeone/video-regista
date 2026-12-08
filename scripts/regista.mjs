@@ -1188,8 +1188,11 @@ async function ritagliPersona(piano, solo = null) {
   const reazione = g?.cornice === 'reazione';
   // stile Focus (09/11): le parole grandi passano sempre dietro la persona
   const focus = stileCorrente === 'Focus';
-  if (!g?.dietro && !reazione && !focus) return;
-  const intervalli = [];
+  // Kal Orizzontale (8/12): le scritte crisp «dietro» passano dietro la testa, anche sulle clip orizzontali
+  const kalO = stileCorrente === 'KalOrizzontale';
+  const dietroKal = kalO ? piano.keywords.filter((k) => k.posto === 'dietro') : [];
+  if (!g?.dietro && !reazione && !focus && !dietroKal.length) return;
+  const intervalli = dietroKal.map((k) => [k.at, k.at + k.dur]);
   // Focus: le parole grandi arrivano ogni 2–3 s (src/Focus.tsx riempie i buchi dal parlato), quindi la persona
   // va ritagliata per tutto il video, non solo sulle parole chiave della regia
   if (focus) intervalli.push([0, piano.clips.reduce((t, c) => t + (c.end - c.start), 0)]);
@@ -1224,7 +1227,7 @@ async function ritagliPersona(piano, solo = null) {
     for (const [i, c] of piano.clips.entries()) {
       const dur = c.end - c.start;
       const sovrapposti = intervalli.map(([a, b]) => [Math.max(a, t), Math.min(b, t + dur)]).filter(([a, b]) => b - a > 0.1);
-      if (sovrapposti.length && c.orient !== 'h' && (!c.inserto || reazione || focus) && (!solo || solo.has(i))) {
+      if (sovrapposti.length && (c.orient !== 'h' || kalO) && !(kalO && c.broll) && (!c.inserto || reazione || focus || kalO) && (!solo || solo.has(i))) {
         const da = Math.min(...sovrapposti.map(([a]) => a)) - t, a = Math.max(...sovrapposti.map(([, b]) => b)) - t;
         const out = `rit_${String(i).padStart(3, '0')}.webm`;
         lavori.push(async () => {

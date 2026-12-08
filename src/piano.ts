@@ -48,6 +48,8 @@ export type Keyword = {
   filled?: boolean; // box pieno verde (sponsor, verdetto)
   top?: number;    // y del box, default 1330
   gancio?: boolean; // la prima scritta, a schermo dal fotogramma 0 (scripts/regia.mjs, gancioAlZero)
+  posto?: 'davanti' | 'dietro' | 'lato'; // Kal Orizzontale (8/12): dove sta la scritta crisp (src/crisp.ts)
+  sfoca?: boolean; // Kal Orizzontale: esce sfocandosi (solo il testo)
 };
 
 export type Flicker = {
