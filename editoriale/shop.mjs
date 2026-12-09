@@ -1,6 +1,9 @@
 // 🛍 Editoriale Shop (8/12): carosello di foto per TikTok (Photo Mode + Shop) su un prodotto che Denis ha provato.
 //   1. dal bot Squadra (/shop): schermate della scheda prodotto, link della cartella Drive col girato, note.
 //      Il workflow riceve solo una chiave; dati e schermate si chiedono al bot (/editoriale-shop-dati, -foto).
+//      Oppure la Fabbrica (input «auto», 8/12): il prodotto più vecchio in 12 · Risorse/Shop da fare/<Prodotto>/
+//      (schermate + un .txt facoltativo: link della cartella del video e note), max SHOP_AL_GIORNO al giorno.
+//      Le cartelle di Denis non si toccano: i fatti si segnano in 00 · Preparazione/_shop-fatti.json (per ID).
 //   2. Gemini Vision legge le schermate → scheda JSON (nome esatto, prezzo e sconto solo se si vedono, stelle,
 //      recensioni, specifiche, pro e almeno un contro). Tono oggettivo, niente hype.
 //   3. fotogrammi del girato (estrai-frame-shop.mjs); senza video o senza B-roll: la foto del prodotto ritagliata dalle schermate.
@@ -19,11 +22,43 @@ import { TEMA } from './tema.ts';
 import { esc, comeDataUri, fontFace, GRANA, apriBrowser } from './render.mjs';
 import { gemini as geminiVero, oggiRoma, slugga } from './genera.mjs';
 import { chiediSquadra, allaSquadra } from './squadra.mjs';
+import { smista } from './smista-shop.mjs';
 import { frameShop } from './estrai-frame-shop.mjs';
 import { inputEvento } from './accoda.mjs';
 import { ZONA } from '../scripts/zone.mjs';
 import { probe, filtroTecnico } from '../scripts/colore.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
+
+export const DIR_SHOP = process.env.DIR_SHOP || '12 · Risorse/Shop da fare';
+export const REGISTRO_SHOP = `${process.env.DIR_PREPARAZIONE || '00 · Preparazione'}/_shop-fatti.json`;
+export const SHOP_AL_GIORNO = Number(process.env.SHOP_AL_GIORNO) || 4;
+const IMMAGINE = /\.(jpe?g|png|webp)$/i;
+
+// Fabbrica (pura): il prodotto più vecchio non ancora fatto (max 2 tentativi), fermo da almeno 30 minuti
+// (Denis potrebbe star ancora caricando le schermate)
+export function scegliProdotto(voci, registro = {}, adesso = Date.now()) {
+  return voci
+    .filter((v) => v.IsDir && v.ID && !registro[v.ID]?.data && (registro[v.ID]?.tentativi || 0) < 2)
+    .filter((v) => adesso - Date.parse(v.ModTime) >= 30 * 60e3)
+    .sort((a, b) => Date.parse(a.ModTime) - Date.parse(b.ModTime))[0] || null;
+}
+// il .txt del prodotto (pura): il primo link di Drive è la cartella del video, il resto è la nota
+export function leggiNotaShop(testo = '') {
+  const link = String(testo).match(/https?:\/\/drive\.google\.com\/\S+/)?.[0] || '';
+  return { cartella: link, nota: String(testo).replace(link, ' ').replace(/\s+/g, ' ').trim() };
+}
+// senza link nel .txt (9/12, Denis da iPhone non crea .txt): la cartella di 05 · Archivio col nome più simile (pura).
+// Vale solo se contiene tutte le parole del prodotto (spazi ignorati: «Powerbank» = «Power Bank»); a pari merito la più corta.
+export const DIR_ARCHIVIO = process.env.DIR_ARCHIVIO || '05 · Archivio';
+const parole = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+export function cartellaArchivio(nome, cartelle = []) {
+  const cerca = parole(nome);
+  if (!cerca.length) return null;
+  return cartelle
+    .filter((c) => c?.ID && cerca.every((w) => parole(c.Name).join('').includes(w)))
+    .sort((a, b) => parole(a.Name).join('').length - parole(b.Name).join('').length)[0] || null;
+}
+export const fattiOggi = (registro, data) => Object.values(registro).filter((r) => r?.data === data).length;
 
 const log = (...a) => console.log('[shop]', ...a);
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
@@ -456,6 +491,9 @@ async function avvisaShop(testo) {
 
 async function main() {
   const chiave = (process.env.CHIAVE = inputEvento('chiave') || process.env.CHIAVE || '');
+  const auto = String(inputEvento('auto') || process.env.AUTO || '').trim();
+  if (!chiave && auto === 'ordina') return smistaSfusi(true);
+  if (!chiave && auto) return fabbrica(auto);
   if (!/^[\w-]{4,64}$/.test(chiave)) throw new Error('chiave della richiesta mancante');
   const r = await chiediSquadra('editoriale-shop-dati', { chiave });
   if (!r?.ok) throw new Error('la Squadra non dà i dati della richiesta (scaduta?)');
@@ -472,10 +510,80 @@ async function main() {
     fs.writeFileSync(f, buf);
     schermate.push(f);
   }
+  await generaShop({ schermate, cartellaVideo: dati.cartella, nota: dati.nota, tmp });
+}
+
+// screenshot sfusi in Shop da fare → una cartella per prodotto (smista-shop.mjs); miniature 540 px per Gemini
+async function smistaSfusi(subito = false) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smista-'));
+  const cache = new Map();
+  const miniatura = (f) => {
+    if (!cache.has(f.Name)) {
+      const src = path.join(tmp, `s${cache.size}${path.extname(f.Name).toLowerCase()}`), dest = `${src}.jpg`;
+      rclone('copyto', remote(DIR_SHOP, f.Name), src);
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', src, '-vf', 'scale=540:-2', '-q:v', '4', dest]);
+      cache.set(f.Name, { mime: 'image/jpeg', dati: fs.readFileSync(dest).toString('base64') });
+    }
+    return cache.get(f.Name);
+  };
+  try { return await smista({ dir: DIR_SHOP, rclone, remote, gemini: geminiVero, miniatura, log, subito }); }
+  catch { log('smistamento non riuscito: le schermate restano sfuse'); return 0; }
+}
+
+// Fabbrica: un prodotto da Shop da fare per giro; «auto» = numero del giro del giorno (solo al primo si avvisa se è vuota)
+async function fabbrica(auto) {
+  const oggi = oggiRoma();
+  let registro = {};
+  try { registro = JSON.parse(rclone('cat', remote(REGISTRO_SHOP))) || {}; } catch { /* primo giro */ }
+  if (fattiOggi(registro, oggi) >= SHOP_AL_GIORNO) { log(`oggi già ${SHOP_AL_GIORNO}`); return; }
+  await smistaSfusi();
+  let voci = [];
+  try { voci = JSON.parse(rclone('lsjson', remote(DIR_SHOP), '--dirs-only')); } catch { /* cartella assente */ }
+  const p = scegliProdotto(voci, registro);
+  log(`prodotti in attesa: ${voci.length}, scelto: ${p ? 'sì' : 'no'}`);
+  if (!p) {
+    if (auto === '1' && !voci.some((v) => !registro[v.ID]?.data)) await avvisaShop(`🛍 Fabbrica: niente prodotti nuovi in <b>${DIR_SHOP}</b> (una cartella per prodotto con le schermate).`);
+    return;
+  }
+  const salvaRegistro = () => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reg-')), 'r.json');
+    fs.writeFileSync(f, JSON.stringify(registro, null, 2));
+    rclone('copyto', f, remote(REGISTRO_SHOP));
+  };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-'));
+  try {
+    const file = JSON.parse(rclone('lsjson', remote(DIR_SHOP, p.Name), '--files-only'));
+    const schermate = [];
+    for (const f of file.filter((v) => IMMAGINE.test(v.Name)).sort((a, b) => a.Name.localeCompare(b.Name)).slice(0, 10)) {
+      const dest = path.join(tmp, `s${schermate.length}${path.extname(f.Name).toLowerCase()}`);
+      rclone('copyto', remote(DIR_SHOP, p.Name, f.Name), dest);
+      schermate.push(dest);
+    }
+    const txt = file.find((v) => /\.txt$/i.test(v.Name));
+    let { cartella, nota } = leggiNotaShop(txt ? rclone('cat', remote(DIR_SHOP, p.Name, txt.Name)) : '');
+    if (!cartella) {
+      let archivio = [];
+      try { archivio = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO), '--dirs-only')); } catch { /* archivio non leggibile */ }
+      const trovata = cartellaArchivio(p.Name, archivio);
+      log(`cartella video dal nome: ${trovata ? trovata.Name : 'nessuna'}`);
+      if (trovata) cartella = `https://drive.google.com/drive/folders/${trovata.ID}`;
+    }
+    const fatta = await generaShop({ schermate, cartellaVideo: cartella, nota, tmp });
+    registro[p.ID] = { nome: p.Name, data: oggi, cartella: fatta };
+    salvaRegistro();
+  } catch (e) {
+    registro[p.ID] = { nome: p.Name, tentativi: (registro[p.ID]?.tentativi || 0) + 1 };
+    try { salvaRegistro(); } catch { /* resta com'era */ }
+    throw e;
+  }
+}
+
+async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp }) {
+  const dati = { cartella: cartellaVideo };
   log(`schermate: ${schermate.length}, cartella video: ${dati.cartella ? 'sì' : 'no'}`);
   if (!schermate.length) throw new Error('nessuna schermata del prodotto');
 
-  const s = await leggiSchermate(schermate.map((f) => fs.readFileSync(f)), String(dati.nota || '').slice(0, 800));
+  const s = await leggiSchermate(schermate.map((f) => fs.readFileSync(f)), String(nota || '').slice(0, 800));
   log(`scheda: specifiche ${s.specifiche.length}, pro ${s.pro.length}, contro ${s.contro.length}, prezzo ${s.prezzo ? 'sì' : 'no'}`);
 
   let frame = null;
@@ -504,6 +612,7 @@ async function main() {
   rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
   log('salvato su Drive');
   if (!(await inviaShop({ dir, cartella }))) await avvisaShop(`🛍 Editoriale Shop pronto in <b>03 · Da pubblicare</b>, ma l'anteprima non è arrivata.`);
+  return cartella;
 }
 
 export { main };

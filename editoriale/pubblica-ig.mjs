@@ -81,8 +81,11 @@ export function decidi(stato, { manuale }) {
 
 // la cartella in 03 · Da pubblicare: per nome esatto (tasti del bot, anche le prove) o la prima della data
 export function scegliCartella(cartelle, { data, cartella = '' }) {
-  if (cartella) return cartelle.includes(cartella) ? cartella : null;
-  return cartelle.filter((c) => c.startsWith(prefissoCartella(data))).sort()[0] || null;
+  return cartelleDelGiorno(cartelle, { data, cartella })[0] || null;
+}
+export function cartelleDelGiorno(cartelle, { data, cartella = '' }) {
+  if (cartella) return cartelle.includes(cartella) ? [cartella] : [];
+  return cartelle.filter((c) => c.startsWith(prefissoCartella(data))).sort();
 }
 
 async function main() {
@@ -97,7 +100,18 @@ async function main() {
 
   let cartelle = [];
   try { cartelle = JSON.parse(rclone('lsjson', remote(DIR_PUBBLICARE), '--dirs-only')).map((d) => d.Name); } catch { /* vuota */ }
-  const cartella = scegliCartella(cartelle, { data, cartella: nome });
+  const candidate = cartelleDelGiorno(cartelle, { data, cartella: nome });
+  const leggiStato = (c) => { try { return JSON.parse(rclone('cat', `${remote(DIR_PUBBLICARE, c)}/stato.json`)); } catch { return null; } };
+  let cartella = candidate[0] || null;
+  let stato = cartella ? leggiStato(cartella) : null;
+  // più caroselli nello stesso giorno (Fabbrica, 8/12): si pubblica il primo che si può, gli altri hanno il loro orario
+  if (azione === 'pubblica' && !nome) {
+    for (const c of candidate.slice(1)) {
+      if (decidi(stato, { manuale }).fai) break;
+      const s = leggiStato(c);
+      if (decidi(s, { manuale }).fai) { cartella = c; stato = s; }
+    }
+  }
   if (!cartella) {
     log(nome ? 'cartella non trovata' : 'nessun carosello per la data');
     if (manuale) await avvisa(nome ? `📰 Non trovo «${nome}» in <b>${DIR_PUBBLICARE}</b> (pubblicato o spostato?).` : `📰 Nessun carosello del ${data} in <b>${DIR_PUBBLICARE}</b>.`);
@@ -106,8 +120,6 @@ async function main() {
 
   const dir = remote(DIR_PUBBLICARE, cartella);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'editoriale-'));
-  let stato = null;
-  try { stato = JSON.parse(rclone('cat', `${dir}/stato.json`)); } catch { /* manca */ }
   const salvaStato = () => { fs.writeFileSync(path.join(tmp, 'stato.json'), JSON.stringify(stato, null, 2)); rclone('copyto', path.join(tmp, 'stato.json'), `${dir}/stato.json`); };
 
   if (azione === 'programma') { // il bot lo pubblica a quell'ora; qui solo il segno, così le 13:30 non lo anticipano

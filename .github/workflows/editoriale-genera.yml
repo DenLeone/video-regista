@@ -4,6 +4,8 @@ name: editoriale-genera
 # con l'ora legale diventano le 10:00) o a mano con un tema. Tema, pagine e didascalia vanno in
 # 03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>; l'anteprima arriva nella Squadra (riserva: bot Regista)
 # con «Pubblica ora» / «Salta». Si lancia anche dal tasto 📰 Editoriale della Squadra, con un tema o un testo.
+# Fabbrica (8/12): il bot lo rilancia alle 11 e alle 15 (Roma) per il 2° e 3° carosello (max 3 al giorno), coi link di
+# 12 · Risorse/Link Editoriale.txt; quelli in più hanno un loro orario (17:30, 20:30) che pubblica il bot, se non lo salti.
 # Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN, GEMINI_API_KEY_GRATIS e/o GEMINI_API_KEY (già presenti).
 on:
   schedule:
