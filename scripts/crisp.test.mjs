@@ -37,3 +37,29 @@ test('regia: posto e sfoca delle scritte crisp arrivano al piano (valori sconosc
   assert.equal(b.posto, undefined);
   assert.equal(b.sfoca, undefined);
 });
+
+test('blocchi: ogni parola detta, max 4 righe da 1–2 parole, in ordine, un blocco alla volta', async () => {
+  const { blocchiLato } = await import('../src/crisp.ts');
+  const testo = 'Tra tutti gli eroi che ci sono mai stati, quello che invidio di più è sempre stato Tony Stark, Iron Man, ma non per la tuta.';
+  const parole = testo.split(' ').map((w, i) => ({ w, at: i * 0.25, dur: 0.2 }));
+  const b = blocchiLato(parole, []);
+  const tutte = b.flatMap((x) => x.righe.flat());
+  assert.equal(tutte.length, parole.length);
+  assert.ok(!tutte.some((p) => /[,.]$/.test(p.w)));
+  for (const x of b) {
+    assert.ok(x.righe.length >= 1 && x.righe.length <= 4);
+    for (const r of x.righe) assert.ok(r.length >= 1 && r.length <= 2);
+  }
+  for (let i = 1; i < b.length; i++) assert.ok(b[i].at >= b[i - 1].fine - 1e-9, 'un blocco alla volta');
+  const tempi = tutte.map((p) => p.at);
+  assert.deepEqual(tempi, [...tempi].sort((a, c) => a - c));
+});
+
+test('blocchi: muti sotto una parola grande, ripartono dopo; una pausa svuota il blocco', async () => {
+  const { blocchiLato } = await import('../src/crisp.ts');
+  const parole = [{ w: 'ho', at: 0 }, { w: 'fatto', at: 0.3 }, { w: 'Aiden', at: 1.0 }, { w: 'che', at: 1.4 }, { w: 'è', at: 3.2 }, { w: 'folle', at: 3.4 }];
+  const b = blocchiLato(parole, [{ at: 1.0, dur: 1.5 }]);
+  for (const x of b) assert.ok(x.fine <= 1.0 + 1e-9 || x.at >= 2.5 - 1e-9, 'mai sotto la parola grande');
+  assert.ok(b.some((x) => x.righe.flat().some((p) => p.w === 'folle')));
+  assert.equal(blocchiLato([{ w: 'a', at: 0 }, { w: 'b', at: 2 }]).length, 2);
+});

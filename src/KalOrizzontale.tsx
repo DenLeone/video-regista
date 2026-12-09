@@ -4,12 +4,12 @@ import { loadFont as loadSofia } from '@remotion/google-fonts/SofiaSans';
 import { Clips, f, MusicaSotto, Ritagli, SuoniScritte, slancio, tempiScritta, usaFps, volumeSfx } from './comune';
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { dentro } from './testo';
-import { gruppiKal, Tappetino } from './Kal';
-import { dueRighe, Posto, postoCrisp, tempiParole } from './crisp';
+import { Tappetino } from './Kal';
+import { Blocco, blocchiLato, dueRighe, Posto, postoCrisp, tempiParole } from './crisp';
 
 // Stile "Kal Orizzontale" (Denis, 23/11: il primo video orizzontale per TikTok), 1920x1080.
-// Dall'8/12 (il montaggio di Denis di AIDEN e l'esempio in 12): niente parola Tiffany. Sottotitoli parlati bianchi in basso
-// (Denis, 8/12: «mancano dei veri e propri sottotitoli»), muti mentre c'è una parola chiave, e le parole chiave
+// Dall'8/12 (il montaggio di Denis di AIDEN e l'esempio in 12): niente parola Tiffany. Sottotitoli parlati a blocchi a destra
+// della testa (Denis, 9/12, dal secondo esempio in 12; prima una riga in basso), muti mentre c'è una parola chiave, e le parole chiave
 // bianche «crisp» (Sofia Sans Black, lettere strette):
 // - davanti: 1–2 parole sul petto, entrano una alla volta sull'accento;
 // - dietro: frase grande su due righe dietro la testa (la persona ritagliata ci passa sopra; senza ritaglio va davanti);
@@ -17,7 +17,7 @@ import { dueRighe, Posto, postoCrisp, tempiParole } from './crisp';
 // Entrano da sfocate a nitide; con `sfoca` escono sfocandosi. La sfocatura è solo sul testo, mai sul video (Denis, 8/12).
 // Registrazioni dello schermo e immagini: finestra in alto a sinistra coi bordi sfumati, mentre Denis parla.
 // B-roll orizzontali a tutto schermo; i verticali (Insta360) nel riquadro sul tappetino. Lampo bianco all'apertura.
-// Eccezione alla Style Guide 3.4 voluta da Denis, solo per questo stile (vedi STYLE-GUIDE.md); i sottotitoli parlati seguono la 3.2.
+// Eccezione alla Style Guide 3.2 e 3.4 voluta da Denis, solo per questo stile (vedi STYLE-GUIDE.md).
 
 const { fontFamily: SOFIA } = loadSofia('normal', { weights: ['600', '800', '900'], subsets: ['latin'] });
 const L = 1920;
@@ -26,7 +26,6 @@ const MARGINE = 96; // 5% del lato lungo
 const STRETTO = '-0.04em';
 const OMBRA = '0 2px 22px rgba(0,0,0,0.35)';
 const OMBRA_SOTTO = '0 0 2px rgba(0,0,0,0.75), 0 2px 8px rgba(0,0,0,0.55)';
-const Y_SOTTOTITOLI = 950;
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 // riquadro dei B-roll verticali, sul tappetino
 const R_TOP = 120;
@@ -36,18 +35,43 @@ const F_LEFT = 150;
 const F_TOP = 265;
 const F_LARGA = 740;
 
-// sottotitolo parlato: una riga in basso, entra da sfocato a nitido come le parole chiave
-const Sottotitolo: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
+// sottotitoli a blocchi (Denis, 9/12, dall'esempio di TikTok in 12): ogni parola entra quando la dice, senza sfocatura,
+// e si impila a destra della testa, allineata a destra; ogni riga riempie la stessa larghezza, così le parole corte
+// vengono grandi («CERCHIO») e quelle lunghe piccole. Ogni tanto un blocco di una riga va in basso a sinistra e
+// l'ultima parola sola di un blocco si inclina. Il blocco esce sfocandosi (solo il testo).
+const B_LARGO = 540;
+const B_MAX = 165;
+const B_DESTRA = MARGINE;
+const B_TOP = 110;
+const ParolaBlocco: React.FC<{ testo: string; da: number }> = ({ testo, da }) => {
+  const fr = useCurrentFrame() - da;
+  const v = interpolate(fr, [0, 3], [0, 1], clamp);
+  return <span style={{ display: 'inline-block', opacity: v, transform: `scale(${1.12 - 0.12 * v})`, transformOrigin: '50% 70%' }}>{testo}</span>;
+};
+const BloccoLato: React.FC<{ b: Blocco; i: number; len: number }> = ({ b, i, len }) => {
   const fr = useCurrentFrame();
-  const v = Math.min(interpolate(fr, [0, 3], [0, 1], clamp), interpolate(fr, [len - 2, len], [1, 0], clamp));
-  // come i sottotitoli di Kal (Style Guide 3.2): niente sfocatura in entrata, solo le parole chiave sfocano
-  const fs = dentro(testo, { famiglia: SOFIA, peso: 600 }, 58, 1300);
+  const fuori = interpolate(fr, [len - 6, len], [0, 1], clamp);
+  const font = { famiglia: SOFIA, peso: 900 };
+  const righe = b.righe.map((r) => ({ r, testo: r.map((p) => p.w.toUpperCase()).join(' ') }));
+  const basso = righe.length === 1 && righe[0].testo.length <= 14 && i % 3 === 2;
+  const largo = basso ? 620 : B_LARGO;
+  const inclina = !basso && righe.length > 1 && i % 4 === 3 && righe[righe.length - 1].r.length === 1;
   return (
-    <div style={{ position: 'absolute', top: Y_SOTTOTITOLI - fs * 0.6, left: MARGINE, right: MARGINE, textAlign: 'center',
-      fontFamily: SOFIA, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO,
-      opacity: v }}>
-      {testo}
-    </div>
+    <AbsoluteFill style={{ opacity: 1 - fuori, filter: fuori ? `blur(${fuori * 16}px)` : undefined }}>
+      <div style={{ position: 'absolute', ...(basso ? { left: MARGINE + 40, top: 800 } : { right: B_DESTRA, top: B_TOP }), width: largo,
+        textAlign: basso ? 'left' : 'right', fontFamily: SOFIA, fontWeight: 900, color: '#FFFFFF', letterSpacing: '-0.02em',
+        textShadow: OMBRA_SOTTO, lineHeight: 0.9 }}>
+        {righe.map(({ r, testo }, k) => {
+          const fs = Math.round(Math.min(basso ? 84 : B_MAX, dentro(testo, font, 400, largo)));
+          const storta = inclina && k === righe.length - 1;
+          return (
+            <div key={k} style={{ fontSize: fs, whiteSpace: 'nowrap', transform: storta ? 'rotate(-4deg) translateX(-6px)' : undefined, transformOrigin: '100% 50%' }}>
+              {r.map((p, j) => <React.Fragment key={j}>{j ? ' ' : ''}<ParolaBlocco testo={p.w.toUpperCase()} da={Math.max(0, f(p.at) - f(b.at))} /></React.Fragment>)}
+            </div>
+          );
+        })}
+      </div>
+    </AbsoluteFill>
   );
 };
 
@@ -164,7 +188,7 @@ export const KalOrizzontale: React.FC<Piano> = (piano) => {
   usaFps(piano);
   const sfx = volumeSfx(piano);
   const titoli = piano.keywords;
-  const gruppi = gruppiKal(piano.parole, titoli);
+  const blocchi = blocchiLato(piano.parole, titoli);
   let t = 0;
   const pezzi = piano.clips.map((c) => { const da = t; const len = Math.max(1, f(durataClip(c))); t += f(durataClip(c)); return { c, da, len }; });
   // «dietro» solo dove la persona è ritagliata per tutta la scritta
@@ -190,9 +214,9 @@ export const KalOrizzontale: React.FC<Piano> = (piano) => {
         <Sequence key={`w${i}`} from={da} durationInFrames={len}><Finestra clip={c} len={len} /></Sequence>
       ))}
       {disegna(false)}
-      {gruppi.map((g, i) => {
-        const len = Math.max(2, f(g.fine) - f(g.at));
-        return <Sequence key={`s${i}`} from={f(g.at)} durationInFrames={len}><Sottotitolo testo={g.testo} len={len} /></Sequence>;
+      {blocchi.map((b, i) => {
+        const len = Math.max(2, f(b.fine) - f(b.at));
+        return <Sequence key={`s${i}`} from={f(b.at)} durationInFrames={len}><BloccoLato b={b} i={i} len={len} /></Sequence>;
       })}
       {piano.lampo !== false && <Sequence from={0} durationInFrames={15}><Lampo /></Sequence>}
       <MusicaSotto piano={piano} />

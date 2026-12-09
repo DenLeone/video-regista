@@ -35,3 +35,56 @@ export function dueRighe(word: string): string[] {
   }
   return [pezzi.slice(0, meglio).join(' '), pezzi.slice(meglio).join(' ')];
 }
+
+// Sottotitoli «a blocchi» (Denis, 9/12, dall'esempio di TikTok in 12): ogni parola detta entra quando la dice e si impila
+// in un blocco di 1–4 righe a lato della testa (1–2 parole per riga), poi il blocco si svuota e ne parte uno nuovo.
+// Muti mentre c'è una parola grande: il blocco riparte appena lei esce.
+export type ParolaBlocco = { w: string; at: number };
+export type Blocco = { at: number; fine: number; righe: ParolaBlocco[][] };
+const RIGA_LETTERE = 12;
+// virgole e punti via; restano apostrofi, ! e ?
+const pulisciBlocco = (w: string) => w.replace(/^[«"“(]+/, '').replace(/[»"”),.;:…]+$/, '');
+
+export function blocchiLato(parole: { at: number; dur?: number; w: string }[] = [], titoli: { at: number; dur: number }[] = []): Blocco[] {
+  type B = Blocco & { ultima: number };
+  const out: B[] = [];
+  let cur: B | null = null;
+  const sotto = (t: number) => titoli.some((k) => t >= k.at - 0.05 && t < k.at + k.dur);
+  const metti = (b: B, w: string, at: number) => {
+    const riga = b.righe[b.righe.length - 1];
+    if (riga.length && rigaPiena(riga, w)) b.righe.push([{ w, at }]); else riga.push({ w, at });
+  };
+  for (const p of parole) {
+    const w = pulisciBlocco(String(p.w).trim());
+    if (!w) continue;
+    // detta sotto una parola grande: la si legge lì, il blocco si chiude e riparte dopo
+    if (sotto(p.at)) { if (cur) out.push(cur); cur = null; continue; }
+    const fine = p.at + (p.dur ?? 0.2);
+    let resto: ParolaBlocco[] = [];
+    if (cur && p.at - cur.ultima > 0.45) { out.push(cur); cur = null; }
+    if (cur && cur.righe.length >= 4 && rigaPiena(cur.righe[3], w)) {
+      // blocco pieno: una parola debole in fondo passa al blocco dopo («Stark a» → «a disposizione»)
+      const ultima = cur.righe[3];
+      if (ultima.length > 1 && DEBOLI_BLOCCO.has(norm(ultima[ultima.length - 1].w))) resto = [ultima.pop() as ParolaBlocco];
+      out.push(cur); cur = null;
+    }
+    if (!cur) { cur = { at: resto[0]?.at ?? p.at, fine, ultima: fine, righe: [[]] }; for (const r of resto) metti(cur, r.w, r.at); }
+    metti(cur, w, p.at);
+    cur.fine = cur.ultima = fine;
+    // fine frase: il blocco si chiude; virgola con un blocco già alto: anche
+    const grezza = String(p.w).trim();
+    if (/[.!?]$/.test(grezza) || (/[,;:]$/.test(grezza) && cur.righe.length >= 3)) { out.push(cur); cur = null; }
+  }
+  if (cur) out.push(cur);
+  out.forEach((b, i) => { const dopo = out[i + 1]; b.fine = dopo && dopo.at - b.fine < 0.6 ? dopo.at : b.fine + 0.3; });
+  // mai sopra l'inizio di una parola grande
+  return out
+    .map((b) => { const k = titoli.find((x) => x.at > b.at && x.at < b.fine); return k ? { ...b, fine: k.at } : b; })
+    .filter((b) => b.fine - b.at >= 0.4)
+    .map(({ at, fine, righe }) => ({ at, fine, righe }));
+}
+
+const DEBOLI_BLOCCO = new Set(['a', 'e', 'i', 'o', 'il', 'lo', 'la', 'le', 'gli', 'un', 'una', 'di', 'da', 'in', 'su', 'per', 'con', 'che', 'ma',
+  'the', 'and', 'of', 'to', 'an']);
+const rigaPiena = (riga: ParolaBlocco[], w: string) =>
+  riga.length >= 2 || riga.map((x) => x.w).join(' ').length + 1 + w.length > RIGA_LETTERE;
