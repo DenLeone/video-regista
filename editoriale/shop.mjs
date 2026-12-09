@@ -631,6 +631,8 @@ async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp }) {
     frame = await frameShop({ cartella: dati.cartella, tmp, rclone, gemini: geminiVero, log,
       filtroColore: (f) => { try { return filtroTecnico(probe(f).colore); } catch { return 'format=yuv420p'; } } });
   } catch { log('fotogrammi: errore'); }
+  // nessun fotogramma da copertina ma dettagli puliti dal video: la copertina è il primo dettaglio (sempre dal video di 05)
+  if (frame && !frame.copertina && frame.dettagli?.length) { frame = { copertina: frame.dettagli[0], dettagli: frame.dettagli.slice(1) }; log('copertina: di riserva, dal primo dettaglio del video'); }
   if (!frame?.copertina) throw new SenzaVideo('niente copertina dai video di 05 · Archivio (serve la cartella video del prodotto)');
 
   const s = await leggiSchermate(schermate.map((f) => fs.readFileSync(f)), String(nota || '').slice(0, 800));
