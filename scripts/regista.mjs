@@ -1185,6 +1185,7 @@ async function misuraViso(piano, solo = null) {
       t0 += dur;
     }
     if (punti.length) { piano.viso = punti; log(`viso sotto schede e titoli: ${punti.length} misure`); }
+    else log('viso sotto schede e titoli: nessuna misura (schede al solito posto)');
   } catch (e) { log('viso sotto le schede non misurato: schede al solito posto', String(e.message).split('\n')[0]); }
 }
 
