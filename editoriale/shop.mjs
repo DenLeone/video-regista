@@ -46,7 +46,7 @@ export function leggiNotaShop(testo = '') {
   const link = String(testo).match(/https?:\/\/drive\.google\.com\/\S+/)?.[0] || '';
   return { cartella: link, nota: String(testo).replace(link, ' ').replace(/\s+/g, ' ').trim() };
 }
-// senza link nel .txt (11/12, Denis da iPhone non crea .txt): la cartella di 05 · Archivio col nome più simile (pura).
+// senza link nel .txt (9/12, Denis da iPhone non crea .txt): la cartella di 05 · Archivio col nome più simile (pura).
 // Vale solo se contiene tutte le parole del prodotto (spazi ignorati: «Powerbank» = «Power Bank»); a pari merito la più corta.
 export const DIR_ARCHIVIO = process.env.DIR_ARCHIVIO || '05 · Archivio';
 const parole = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
