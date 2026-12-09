@@ -126,6 +126,7 @@ test('Musica ElevenLabs: solo con «Musica: ElevenLabs» nel brief', () => {
   assert.equal(vuoleElevenLabs(richiestaMusica('Stile: Pulito.\nMusica: ElevenLabs')), true);
   assert.equal(vuoleElevenLabs(richiestaMusica('musica: eleven labs')), true);
   assert.equal(vuoleElevenLabs(richiestaMusica('Musica: cinematico')), false);
-  assert.equal(vuoleElevenLabs(richiestaMusica('Stile: Kal')), false);
+  assert.equal(vuoleElevenLabs(richiestaMusica('Stile: Kal')), true); // sempre (9/12)
+  assert.equal(vuoleElevenLabs(richiestaMusica('Musica: libreria')), false);
   assert.equal(vuoleElevenLabs(richiestaMusica('Musica: no')), false);
 });
