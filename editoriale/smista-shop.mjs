@@ -87,8 +87,10 @@ export async function guardaConGemini(qui, { gemini, miniatura, log = () => {} }
 // smista: elenca, raggruppa, sposta. rclone(...args) e remote(...parti) come in shop.mjs.
 export async function smista({ dir, rclone, remote, gemini, miniatura, log = () => {}, adesso = Date.now() }) {
   let voci = [];
-  try { voci = JSON.parse(rclone('lsjson', remote(dir))); } catch { return 0; }
+  try { voci = JSON.parse(rclone('lsjson', remote(dir))); } catch { log('cartella non letta: niente da smistare'); return 0; }
   const daFare = sfusi(voci, adesso);
+  const recenti = sfusi(voci, Infinity).length - daFare.length;
+  if (recenti) log(`sfusi caricati da meno di 30 minuti: ${recenti} (aspettano il prossimo giro)`);
   if (!daFare.length) return 0;
   log(`sfusi: ${daFare.length}`);
   const gruppi = await raggruppa(daFare, (qui) => guardaConGemini(qui, { gemini, miniatura, log }));
