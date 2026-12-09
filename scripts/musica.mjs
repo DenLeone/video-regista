@@ -17,6 +17,9 @@ export function richiestaMusica(brief = '') {
   return nome && !/^s[iì]$/i.test(nome) ? { nome } : {};
 }
 
+/** «Musica: ElevenLabs» nel brief → brano generato su misura (scripts/sfx-cloud.mjs, generaMusica) invece della libreria */
+export const vuoleElevenLabs = (richiesta) => /\beleven\s*labs?\b/i.test(richiesta?.nome || '');
+
 // audio mono a 11025 Hz, i primi `max` secondi
 function campioni(file, max = 240) {
   const buf = execFileSync('ffmpeg', ['-v', 'error', '-t', String(max), '-i', file, '-ac', '1', '-ar', '11025', '-f', 'f32le', '-'], { maxBuffer: 1 << 28 });

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { chiaveSfx, durataSfx, generaSfx, trascriviElevenLabs, URL_SFX, URL_STT } from './sfx-cloud.mjs';
+import { chiaveSfx, durataMusica, durataSfx, generaMusica, generaSfx, trascriviElevenLabs, URL_MUSICA, URL_SFX, URL_STT } from './sfx-cloud.mjs';
+import { richiestaMusica, vuoleElevenLabs } from './musica.mjs';
 
 const nuovaCartella = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sfx-'));
 const MP3 = Buffer.alloc(2048, 7);
@@ -92,4 +93,39 @@ test('ElevenLabs Scribe v2 (trascriviElevenLabs): endpoint, xi-api-key, lingua i
     { w: 'Ciao', s: 0.12, e: 0.46 },
     { w: 'Denis', s: 0.5, e: 0.91 },
   ]);
+});
+
+test('Musica ElevenLabs: endpoint v1/music, strumentale, durata in ms, poi la cache non richiama l\'API', async () => {
+  const cartella = nuovaCartella();
+  const BRANO = Buffer.alloc(8192, 3);
+  const { f, chiamate } = finto({ ok: true, status: 200, corpo: BRANO });
+  const a = await generaMusica({ prompt: 'warm lo-fi, 85 BPM, no vocals', durata: 47.4, cartella, chiave: 'k-finta', fetch: f });
+  assert.equal(a.da, 'api');
+  assert.equal(fs.statSync(a.file).size, BRANO.length);
+  assert.equal(chiamate[0].url, URL_MUSICA);
+  assert.match(URL_MUSICA, /\/v1\/music\?/);
+  assert.equal(chiamate[0].opz.headers['xi-api-key'], 'k-finta');
+  assert.deepEqual(chiamate[0].body, { prompt: 'warm lo-fi, 85 BPM, no vocals', music_length_ms: 47000, force_instrumental: true });
+  const b = await generaMusica({ prompt: 'warm lo-fi, 85 BPM, no vocals', durata: 47.4, cartella, chiave: 'k-finta', fetch: f });
+  assert.equal(b.da, 'cache');
+  assert.equal(chiamate.length, 1);
+});
+
+test('Musica ElevenLabs: durata tra 10 s e 5 min; senza chiave, con errore HTTP o audio vuoto niente file e il motivo', async () => {
+  assert.equal(durataMusica(3), 10);
+  assert.equal(durataMusica(900), 300);
+  const cartella = nuovaCartella();
+  assert.deepEqual(await generaMusica({ prompt: 'x', cartella, chiave: '', fetch: finto().f }), { file: null, errore: 'manca ELEVENLABS_API_KEY' });
+  assert.deepEqual(await generaMusica({ prompt: 'x', cartella, chiave: 'k', fetch: finto({ ok: false, status: 402, corpo: Buffer.alloc(0) }).f }), { file: null, errore: 'HTTP 402' });
+  assert.deepEqual(await generaMusica({ prompt: 'x', cartella, chiave: 'k', fetch: finto({ ok: true, status: 200, corpo: Buffer.alloc(100) }).f }), { file: null, errore: 'audio vuoto' });
+  assert.equal((await generaMusica({ prompt: 'x', cartella, chiave: 'k', fetch: finto(new Error('rete')).f })).file, null);
+  assert.equal(fs.readdirSync(cartella).length, 0);
+});
+
+test('Musica ElevenLabs: solo con «Musica: ElevenLabs» nel brief', () => {
+  assert.equal(vuoleElevenLabs(richiestaMusica('Stile: Pulito.\nMusica: ElevenLabs')), true);
+  assert.equal(vuoleElevenLabs(richiestaMusica('musica: eleven labs')), true);
+  assert.equal(vuoleElevenLabs(richiestaMusica('Musica: cinematico')), false);
+  assert.equal(vuoleElevenLabs(richiestaMusica('Stile: Kal')), false);
+  assert.equal(vuoleElevenLabs(richiestaMusica('Musica: no')), false);
 });

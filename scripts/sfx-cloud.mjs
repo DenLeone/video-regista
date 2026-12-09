@@ -70,3 +70,37 @@ export async function generaSfx({ prompt, durata = 2, cartella = CACHE_SFX, chia
     return null;
   }
 }
+
+// 🎵 Musica da ElevenLabs (Music, 9/12): un brano strumentale su misura del video, da una descrizione in inglese scritta da
+// Gemini (`musica_prompt` della regia). Si usa solo con «Musica: ElevenLabs» nel brief. Cache su disco come gli SFX.
+export const URL_MUSICA = 'https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128';
+export const CACHE_MUSICA = path.join(path.dirname(CACHE_SFX), 'musica');
+export const durataMusica = (d) => Math.round(Math.min(300, Math.max(10, Number(d) || 60)));
+export const chiaveMusica = (prompt, durata) => crypto.createHash('sha256').update(`musica|${String(prompt).trim().toLowerCase()}|${durataMusica(durata)}`).digest('hex').slice(0, 32);
+
+/** { file, da: 'cache' | 'api' } oppure { file: null, errore } (niente chiave, API giù, risposta vuota) */
+export async function generaMusica({ prompt, durata = 60, cartella = CACHE_MUSICA, chiave = process.env.ELEVENLABS_API_KEY, fetch: chiama = globalThis.fetch }) {
+  const testo = String(prompt || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+  if (!testo) return { file: null, errore: 'manca la descrizione' };
+  const d = durataMusica(durata);
+  const file = path.join(cartella, `${chiaveMusica(testo, d)}.mp3`);
+  try { if (fs.statSync(file).size > 0) return { file, da: 'cache' }; } catch { /* non in cache */ }
+  if (!chiave) return { file: null, errore: 'manca ELEVENLABS_API_KEY' };
+  try {
+    const r = await chiama(URL_MUSICA, {
+      method: 'POST',
+      headers: { 'xi-api-key': chiave, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+      body: JSON.stringify({ prompt: testo, music_length_ms: d * 1000, force_instrumental: true }),
+      signal: AbortSignal.timeout(300_000),
+    });
+    if (!r.ok) return { file: null, errore: `HTTP ${r.status}` };
+    const audio = Buffer.from(await r.arrayBuffer());
+    if (audio.length < 4096) return { file: null, errore: 'audio vuoto' };
+    fs.mkdirSync(cartella, { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, audio);
+    fs.renameSync(`${file}.tmp`, file);
+    return { file, da: 'api' };
+  } catch (e) {
+    return { file: null, errore: `non raggiunto (${e.name || 'errore'})` };
+  }
+}

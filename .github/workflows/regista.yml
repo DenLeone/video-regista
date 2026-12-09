@@ -427,6 +427,15 @@ jobs:
           key: sfx-v1-${{ github.run_id }}
           restore-keys: sfx-v1-
 
+      # 🎵 Musica di ElevenLabs (9/12, «Musica: ElevenLabs» nel brief): stessa idea, un brano già generato non si ripaga
+      - name: Cache musica ElevenLabs
+        if: steps.check.outputs.cartella != '' && inputs.azione != 'regia' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
+        uses: actions/cache@v5
+        with:
+          path: .cache/musica
+          key: musica-v1-${{ github.run_id }}
+          restore-keys: musica-v1-
+
       # 🎞️ LUT del film look (7/12, scripts/film-finish.mjs): scaricate da Drive una volta, poi dalla cache (nome = file + data su Drive)
       - name: Cache LUT
         if: steps.check.outputs.cartella != '' && inputs.azione != 'regia' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
