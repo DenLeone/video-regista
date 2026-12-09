@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama, orarioLibero } from './genera.mjs';
 import { decidi, scegliCartella, cartelleDelGiorno, pubblicaCarosello } from './pubblica-ig.mjs';
-import { scegliProdotto, leggiNotaShop, cartellaArchivio, fattiOggi } from './shop.mjs';
+import { scegliProdotto, prodottiInCoda, leggiNotaShop, cartellaArchivio, cartellaArchivioGemini, stessaMarca, fattiOggi } from './shop.mjs';
 import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
@@ -571,6 +571,8 @@ test('Shop Fabbrica: il prodotto più vecchio non fatto, fermo da 30 minuti', ()
   assert.equal(scegliProdotto(v, { d: { data: '2026-12-07' } }, ora).ID, 'a');
   assert.equal(scegliProdotto(v, { d: { tentativi: 2 }, a: { tentativi: 1 } }, ora).ID, 'a');
   assert.equal(scegliProdotto(v, { d: { data: 'x' }, a: { data: 'x' }, b: { data: 'x' } }, ora), null);
+  const dc = [{ ID: 'z', Name: 'Da controllare', IsDir: true, ModTime: '2026-10-01T09:00:00Z' }, ...v];
+  assert.equal(scegliProdotto(dc, {}, ora).ID, 'd'); // la cartella dello smistatore non è un prodotto
   assert.equal(fattiOggi({ a: { data: '2026-12-08' }, b: { data: '2026-12-07' }, c: { tentativi: 1 } }, '2026-12-08'), 1);
 });
 
@@ -586,4 +588,30 @@ test('Shop Fabbrica: senza .txt la cartella del video è quella di 05 · Archivi
   assert.equal(cartellaArchivio('fifine', archivio)?.ID, 'f');
   assert.equal(cartellaArchivio('Sony ZV-E10', archivio), null);
   assert.equal(cartellaArchivio('', archivio), null);
+});
+
+test('Shop Fabbrica: senza video in 05 il prodotto si salta per un giorno, poi si riprova', () => {
+  const ora = Date.parse('2026-12-09T16:00:00Z');
+  const v = [{ ID: 'p', Name: 'Paxa', IsDir: true, ModTime: '2026-12-09T10:00:00Z' }, { ID: 'q', Name: 'Aula', IsDir: true, ModTime: '2026-12-09T11:00:00Z' }];
+  assert.deepEqual(prodottiInCoda(v, {}, ora).map((x) => x.ID), ['p', 'q']);
+  assert.deepEqual(prodottiInCoda(v, { p: { senzaVideo: '2026-12-09T15:00:00Z' } }, ora).map((x) => x.ID), ['q']);
+  assert.deepEqual(prodottiInCoda(v, { p: { senzaVideo: '2026-12-08T15:00:00Z' } }, ora).map((x) => x.ID), ['p', 'q']);
+});
+
+test('Shop Fabbrica: Gemini sceglie la cartella video solo se esiste e ha la stessa marca', async () => {
+  const archivio = ['Panettone Sicily', 'Natale', 'Fantikk E1 Max', 'Fanttik', 'Smartwatch', 'Honor Watch X5i', 'Moero', 'Moero air', '_Vari']
+    .map((Name, i) => ({ Name, ID: `i${i}` }));
+  const risponde = (cartella) => async () => ({ cartella });
+  assert.equal((await cartellaArchivioGemini('Sicilyaddict panettone', archivio, { gemini: risponde('Panettone Sicily') }))?.Name, 'Panettone Sicily');
+  assert.equal((await cartellaArchivioGemini('Fanttik NEX E1 Max', archivio, { gemini: risponde('Fantikk E1 Max') }))?.Name, 'Fantikk E1 Max');
+  assert.equal(await cartellaArchivioGemini('Sicilyaddict panettone', archivio, { gemini: risponde('Natale') }), null); // marca diversa
+  assert.equal(await cartellaArchivioGemini('Honor Smartwatch', archivio, { gemini: risponde('Smartwatch') }), null); // cartella generica
+  assert.equal(await cartellaArchivioGemini('Paxa Rasoio Elettrico', archivio, { gemini: risponde(null) }), null);
+  assert.equal(await cartellaArchivioGemini('Moero PRO PLUS Zip', archivio, { gemini: risponde('Moero pro') }), null); // non è nella lista
+  assert.equal(await cartellaArchivioGemini('Paxa', archivio, { gemini: async () => { throw new Error('giù'); } }), null);
+  assert.ok(stessaMarca('AULA Tastiera Meccanica', 'Aula'));
+  assert.ok(!stessaMarca('TitanX Sacchetti Sottovuoto', 'Sacchetti'));
+  assert.ok(stessaMarca('Insta360 Luna Ultra', 'Luna Ultra'));
+  assert.ok(stessaMarca('Anker soundcore Space One', 'Soundcore space one'));
+  assert.ok(!stessaMarca('Insta360 Luna Ultra', 'Luna Ultra - accessori'));
 });

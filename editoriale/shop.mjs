@@ -35,13 +35,16 @@ export const SHOP_AL_GIORNO = Number(process.env.SHOP_AL_GIORNO) || 4;
 const IMMAGINE = /\.(jpe?g|png|webp)$/i;
 
 // Fabbrica (pura): il prodotto più vecchio non ancora fatto (max 2 tentativi), fermo da almeno 30 minuti
-// (Denis potrebbe star ancora caricando le schermate)
-export function scegliProdotto(voci, registro = {}, adesso = Date.now()) {
+// (Denis potrebbe star ancora caricando le schermate); «Da controllare» dello smistatore non è un prodotto
+// i prodotti in coda, dal più vecchio; «senzaVideo» (niente copertina da 05, 9/12) si riprova dopo un giorno
+export function prodottiInCoda(voci, registro = {}, adesso = Date.now()) {
   return voci
-    .filter((v) => v.IsDir && v.ID && !registro[v.ID]?.data && (registro[v.ID]?.tentativi || 0) < 2)
+    .filter((v) => v.IsDir && v.ID && !/^Da controllare( \(\d+\))?$/.test(v.Name) && !registro[v.ID]?.data && (registro[v.ID]?.tentativi || 0) < 2)
+    .filter((v) => !registro[v.ID]?.senzaVideo || adesso - Date.parse(registro[v.ID].senzaVideo) >= 24 * 3600e3)
     .filter((v) => adesso - Date.parse(v.ModTime) >= 30 * 60e3)
-    .sort((a, b) => Date.parse(a.ModTime) - Date.parse(b.ModTime))[0] || null;
+    .sort((a, b) => Date.parse(a.ModTime) - Date.parse(b.ModTime));
 }
+export const scegliProdotto = (voci, registro = {}, adesso = Date.now()) => prodottiInCoda(voci, registro, adesso)[0] || null;
 // il .txt del prodotto (pura): il primo link di Drive è la cartella del video, il resto è la nota
 export function leggiNotaShop(testo = '') {
   const link = String(testo).match(/https?:\/\/drive\.google\.com\/\S+/)?.[0] || '';
@@ -57,6 +60,30 @@ export function cartellaArchivio(nome, cartelle = []) {
   return cartelle
     .filter((c) => c?.ID && cerca.every((w) => parole(c.Name).join('').includes(w)))
     .sort((a, b) => parole(a.Name).join('').length - parole(b.Name).join('').length)[0] || null;
+}
+// se il nome non basta (Gemini dà nomi lunghi: «Fanttik NEX E1 Max» → «Fantikk E1 Max»), sceglie Gemini tra le cartelle.
+// Vale solo un nome esatto della lista che contiene la marca (prima parola, lettere doppie ignorate)
+// o le cui parole (almeno 2) sono tutte nel nome del prodotto: meglio nessun video che quello sbagliato.
+const scempia = (w) => w.replace(/(.)\1+/g, '$1');
+export function stessaMarca(prodotto, cartella) {
+  const marca = scempia(parole(prodotto)[0] || '');
+  const pc = parole(cartella), pp = parole(prodotto).map(scempia);
+  if (pc.length >= 2 && pc.every((w) => pp.includes(scempia(w)))) return true; // «Luna Ultra» in «Insta360 Luna Ultra»
+  return marca.length >= 3 && pc.some((w) => scempia(w).includes(marca) || (scempia(w).length >= 4 && marca.includes(scempia(w))));
+}
+export async function cartellaArchivioGemini(nome, cartelle = [], { gemini = geminiVero } = {}) {
+  const valide = cartelle.filter((c) => c?.ID && c.Name && !c.Name.startsWith('_'));
+  if (!valide.length || !parole(nome).length) return null;
+  let r = null;
+  try {
+    r = await gemini(`Prodotto: «${nome}». Queste sono le cartelle dei video di un creator, una per prodotto o argomento:
+${valide.map((c) => `- ${c.Name}`).join('\n')}
+Quale cartella ha i video di QUESTO prodotto (stessa marca e stesso modello, anche se scritto diverso)?
+Se nessuna, o se ne vanno bene due o più, rispondi null. Una cartella generica (es. «Smartwatch», «Tastiere») non vale.
+Solo JSON: {"cartella": "<nome esatto dalla lista>" | null}`);
+  } catch { return null; }
+  const scelta = valide.find((c) => c.Name === r?.cartella);
+  return scelta && stessaMarca(nome, scelta.Name) ? scelta : null;
 }
 export const fattiOggi = (registro, data) => Object.values(registro).filter((r) => r?.data === data).length;
 
@@ -535,13 +562,15 @@ async function fabbrica(auto) {
   const oggi = oggiRoma();
   let registro = {};
   try { registro = JSON.parse(rclone('cat', remote(REGISTRO_SHOP))) || {}; } catch { /* primo giro */ }
+  const rifai = /^rifai:([\w-]{10,})$/.exec(auto)?.[1]; // a mano: «rifai:<ID cartella>» toglie il prodotto dal registro e lo rifà
+  if (rifai) { delete registro[rifai]; log('rifaccio un prodotto: tolto dal registro'); }
   if (fattiOggi(registro, oggi) >= SHOP_AL_GIORNO) { log(`oggi già ${SHOP_AL_GIORNO}`); return; }
   await smistaSfusi();
   let voci = [];
   try { voci = JSON.parse(rclone('lsjson', remote(DIR_SHOP), '--dirs-only')); } catch { /* cartella assente */ }
-  const p = scegliProdotto(voci, registro);
-  log(`prodotti in attesa: ${voci.length}, scelto: ${p ? 'sì' : 'no'}`);
-  if (!p) {
+  const coda = prodottiInCoda(voci, registro).sort((a, b) => (b.ID === rifai) - (a.ID === rifai)); // quello da rifare per primo
+  log(`prodotti in attesa: ${voci.length}, in coda: ${coda.length}`);
+  if (!coda.length) {
     if (auto === '1' && !voci.some((v) => !registro[v.ID]?.data)) await avvisaShop(`🛍 Fabbrica: niente prodotti nuovi in <b>${DIR_SHOP}</b> (una cartella per prodotto con le schermate).`);
     return;
   }
@@ -550,54 +579,70 @@ async function fabbrica(auto) {
     fs.writeFileSync(f, JSON.stringify(registro, null, 2));
     rclone('copyto', f, remote(REGISTRO_SHOP));
   };
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-'));
-  try {
-    const file = JSON.parse(rclone('lsjson', remote(DIR_SHOP, p.Name), '--files-only'));
-    const schermate = [];
-    for (const f of file.filter((v) => IMMAGINE.test(v.Name)).sort((a, b) => a.Name.localeCompare(b.Name)).slice(0, 10)) {
-      const dest = path.join(tmp, `s${schermate.length}${path.extname(f.Name).toLowerCase()}`);
-      rclone('copyto', remote(DIR_SHOP, p.Name, f.Name), dest);
-      schermate.push(dest);
+  let archivio = null;
+  // Denis (9/12): senza copertina dai video di 05 il carosello non vale → quel prodotto si salta (senza contarlo) e si prova il prossimo
+  for (const p of coda.slice(0, 8)) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-'));
+    try {
+      const file = JSON.parse(rclone('lsjson', remote(DIR_SHOP, p.Name), '--files-only'));
+      const txt = file.find((v) => /\.txt$/i.test(v.Name));
+      let { cartella, nota } = leggiNotaShop(txt ? rclone('cat', remote(DIR_SHOP, p.Name, txt.Name)) : '');
+      if (!cartella) {
+        if (!archivio) { try { archivio = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO), '--dirs-only')); } catch { archivio = []; } }
+        const trovata = cartellaArchivio(p.Name, archivio) || await cartellaArchivioGemini(p.Name, archivio);
+        log(`cartella video dal nome: ${trovata ? 'sì' : 'nessuna'}`);
+        if (trovata) cartella = `https://drive.google.com/drive/folders/${trovata.ID}`;
+      }
+      const schermate = [];
+      for (const f of file.filter((v) => IMMAGINE.test(v.Name)).sort((a, b) => a.Name.localeCompare(b.Name)).slice(0, 10)) {
+        const dest = path.join(tmp, `s${schermate.length}${path.extname(f.Name).toLowerCase()}`);
+        rclone('copyto', remote(DIR_SHOP, p.Name, f.Name), dest);
+        schermate.push(dest);
+      }
+      const fatta = await generaShop({ schermate, cartellaVideo: cartella, nota, tmp });
+      registro[p.ID] = { nome: p.Name, data: oggi, cartella: fatta };
+      salvaRegistro();
+      return;
+    } catch (e) {
+      if (e instanceof SenzaVideo) {
+        registro[p.ID] = { ...registro[p.ID], nome: p.Name, senzaVideo: new Date().toISOString() };
+        try { salvaRegistro(); } catch { /* resta com'era */ }
+        log('saltato: niente copertina dai video di 05, provo il prossimo');
+        continue;
+      }
+      registro[p.ID] = { nome: p.Name, tentativi: (registro[p.ID]?.tentativi || 0) + 1 };
+      try { salvaRegistro(); } catch { /* resta com'era */ }
+      throw e;
     }
-    const txt = file.find((v) => /\.txt$/i.test(v.Name));
-    let { cartella, nota } = leggiNotaShop(txt ? rclone('cat', remote(DIR_SHOP, p.Name, txt.Name)) : '');
-    if (!cartella) {
-      let archivio = [];
-      try { archivio = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO), '--dirs-only')); } catch { /* archivio non leggibile */ }
-      const trovata = cartellaArchivio(p.Name, archivio);
-      log(`cartella video dal nome: ${trovata ? trovata.Name : 'nessuna'}`);
-      if (trovata) cartella = `https://drive.google.com/drive/folders/${trovata.ID}`;
-    }
-    const fatta = await generaShop({ schermate, cartellaVideo: cartella, nota, tmp });
-    registro[p.ID] = { nome: p.Name, data: oggi, cartella: fatta };
-    salvaRegistro();
-  } catch (e) {
-    registro[p.ID] = { nome: p.Name, tentativi: (registro[p.ID]?.tentativi || 0) + 1 };
-    try { salvaRegistro(); } catch { /* resta com'era */ }
-    throw e;
   }
+  log('nessun prodotto con i video in 05 tra quelli in coda');
 }
+
+// la copertina deve venire dai video di 05 · Archivio (Denis, 9/12: «sennò non viene considerato»)
+export class SenzaVideo extends Error {}
 
 async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp }) {
   const dati = { cartella: cartellaVideo };
   log(`schermate: ${schermate.length}, cartella video: ${dati.cartella ? 'sì' : 'no'}`);
   if (!schermate.length) throw new Error('nessuna schermata del prodotto');
 
-  const s = await leggiSchermate(schermate.map((f) => fs.readFileSync(f)), String(nota || '').slice(0, 800));
-  log(`scheda: specifiche ${s.specifiche.length}, pro ${s.pro.length}, contro ${s.contro.length}, prezzo ${s.prezzo ? 'sì' : 'no'}`);
-
   let frame = null;
   try {
     frame = await frameShop({ cartella: dati.cartella, tmp, rclone, gemini: geminiVero, log,
       filtroColore: (f) => { try { return filtroTecnico(probe(f).colore); } catch { return 'format=yuv420p'; } } });
-  } catch { log('fotogrammi: errore, uso le schermate'); }
+  } catch { log('fotogrammi: errore'); }
+  if (!frame?.copertina) throw new SenzaVideo('niente copertina dai video di 05 · Archivio (serve la cartella video del prodotto)');
+
+  const s = await leggiSchermate(schermate.map((f) => fs.readFileSync(f)), String(nota || '').slice(0, 800));
+  log(`scheda: specifiche ${s.specifiche.length}, pro ${s.pro.length}, contro ${s.contro.length}, prezzo ${s.prezzo ? 'sì' : 'no'}`);
+
   const foto = fotoShop(s, schermate, tmp);
   const immagini = {
-    copertina: frame?.copertina || foto,
-    dettagli: [...new Set([...(frame?.dettagli || []), foto].filter(Boolean))].slice(0, 2),
+    copertina: frame.copertina,
+    dettagli: [...new Set([...(frame.dettagli || []), foto].filter(Boolean))].slice(0, 2),
     foto,
   };
-  log(`immagini: copertina ${frame?.copertina ? 'dal parlato' : 'foto dello shop'}, dettagli dal B-roll ${frame?.dettagli?.length || 0}, foto ritagliata ${s.fotoProdotto ? 'sì' : 'no'}`);
+  log(`immagini: copertina dal video, dettagli dal B-roll ${frame.dettagli?.length || 0}, foto ritagliata ${s.fotoProdotto ? 'sì' : 'no'}`);
 
   fontDiDenis(path.join(tmp, 'font'));
   const dir = path.join(tmp, 'uscita');
