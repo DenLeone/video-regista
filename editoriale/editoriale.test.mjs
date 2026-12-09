@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama, orarioLibero } from './genera.mjs';
 import { decidi, scegliCartella, cartelleDelGiorno, pubblicaCarosello } from './pubblica-ig.mjs';
-import { scegliProdotto, leggiNotaShop, fattiOggi } from './shop.mjs';
+import { scegliProdotto, leggiNotaShop, cartellaArchivio, fattiOggi } from './shop.mjs';
 import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
@@ -578,4 +578,12 @@ test('Shop Fabbrica: nel .txt il link di Drive è la cartella del video, il rest
   assert.deepEqual(leggiNotaShop('https://drive.google.com/drive/folders/abc123\nBatteria ottima,\nscalda un po\''), { cartella: 'https://drive.google.com/drive/folders/abc123', nota: 'Batteria ottima, scalda un po\'' });
   assert.deepEqual(leggiNotaShop('solo nota'), { cartella: '', nota: 'solo nota' });
   assert.deepEqual(leggiNotaShop(''), { cartella: '', nota: '' });
+});
+
+test('Shop Fabbrica: senza .txt la cartella del video è quella di 05 · Archivio col nome più simile', () => {
+  const archivio = [{ Name: 'Anker', ID: 'a' }, { Name: 'Anker Laptop Power Bank', ID: 'b' }, { Name: 'Anker Power Bank Laptop 2', ID: 'c' }, { Name: 'FIFINE', ID: 'f' }];
+  assert.equal(cartellaArchivio('Anker Powerbank ', archivio)?.ID, 'b');
+  assert.equal(cartellaArchivio('fifine', archivio)?.ID, 'f');
+  assert.equal(cartellaArchivio('Sony ZV-E10', archivio), null);
+  assert.equal(cartellaArchivio('', archivio), null);
 });

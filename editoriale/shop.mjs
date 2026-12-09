@@ -46,6 +46,17 @@ export function leggiNotaShop(testo = '') {
   const link = String(testo).match(/https?:\/\/drive\.google\.com\/\S+/)?.[0] || '';
   return { cartella: link, nota: String(testo).replace(link, ' ').replace(/\s+/g, ' ').trim() };
 }
+// senza link nel .txt (9/12, Denis da iPhone non crea .txt): la cartella di 05 · Archivio col nome più simile (pura).
+// Vale solo se contiene tutte le parole del prodotto (spazi ignorati: «Powerbank» = «Power Bank»); a pari merito la più corta.
+export const DIR_ARCHIVIO = process.env.DIR_ARCHIVIO || '05 · Archivio';
+const parole = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+export function cartellaArchivio(nome, cartelle = []) {
+  const cerca = parole(nome);
+  if (!cerca.length) return null;
+  return cartelle
+    .filter((c) => c?.ID && cerca.every((w) => parole(c.Name).join('').includes(w)))
+    .sort((a, b) => parole(a.Name).join('').length - parole(b.Name).join('').length)[0] || null;
+}
 export const fattiOggi = (registro, data) => Object.values(registro).filter((r) => r?.data === data).length;
 
 const log = (...a) => console.log('[shop]', ...a);
@@ -529,7 +540,14 @@ async function fabbrica(auto) {
       schermate.push(dest);
     }
     const txt = file.find((v) => /\.txt$/i.test(v.Name));
-    const { cartella, nota } = leggiNotaShop(txt ? rclone('cat', remote(DIR_SHOP, p.Name, txt.Name)) : '');
+    let { cartella, nota } = leggiNotaShop(txt ? rclone('cat', remote(DIR_SHOP, p.Name, txt.Name)) : '');
+    if (!cartella) {
+      let archivio = [];
+      try { archivio = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO), '--dirs-only')); } catch { /* archivio non leggibile */ }
+      const trovata = cartellaArchivio(p.Name, archivio);
+      log(`cartella video dal nome: ${trovata ? trovata.Name : 'nessuna'}`);
+      if (trovata) cartella = `https://drive.google.com/drive/folders/${trovata.ID}`;
+    }
     const fatta = await generaShop({ schermate, cartellaVideo: cartella, nota, tmp });
     registro[p.ID] = { nome: p.Name, data: oggi, cartella: fatta };
     salvaRegistro();
