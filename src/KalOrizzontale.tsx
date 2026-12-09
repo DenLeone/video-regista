@@ -5,7 +5,7 @@ import { Clips, f, MusicaSotto, Ritagli, SuoniScritte, slancio, tempiScritta, us
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { dentro } from './testo';
 import { Tappetino } from './Kal';
-import { Blocco, blocchiLato, dueRighe, Posto, postoCrisp, tempiParole } from './crisp';
+import { Blocco, blocchiLato, dueRighe, Lato, latiBlocchi, Posto, postoCrisp, tempiParole } from './crisp';
 
 // Stile "Kal Orizzontale" (Denis, 23/11: il primo video orizzontale per TikTok), 1920x1080.
 // Dall'8/12 (il montaggio di Denis di AIDEN e l'esempio in 12): niente parola Tiffany. Sottotitoli parlati a blocchi a destra
@@ -36,36 +36,44 @@ const F_TOP = 265;
 const F_LARGA = 740;
 
 // sottotitoli a blocchi (Denis, 9/12, dall'esempio di TikTok in 12): ogni parola entra quando la dice, senza sfocatura,
-// e si impila a destra della testa, allineata a destra; ogni riga riempie la stessa larghezza, così le parole corte
-// vengono grandi («CERCHIO») e quelle lunghe piccole. Ogni tanto un blocco di una riga va in basso a sinistra e
+// e si impila accanto alla testa (destra o sinistra, allineata verso il bordo); ogni riga riempie la stessa larghezza, così le parole corte
+// vengono grandi («CERCHIO») e quelle lunghe piccole. Ogni tanto un blocco di una riga va più in basso e
 // l'ultima parola sola di un blocco si inclina. Il blocco esce sfocandosi (solo il testo).
+// 9/12 (Denis): a destra o a sinistra in base a dove sta la testa (piano.viso), a caso quando c'è spazio da tutte e due
+// le parti; girato in prospettiva e arretra, come se si allontanasse.
 const B_LARGO = 540;
 const B_MAX = 165;
-const B_DESTRA = MARGINE;
+const B_GIRO = 18; // gradi
+const B_INDIETRO = 90; // px di arretramento mentre il blocco resta
 const B_TOP = 110;
 const ParolaBlocco: React.FC<{ testo: string; da: number }> = ({ testo, da }) => {
   const fr = useCurrentFrame() - da;
   const v = interpolate(fr, [0, 3], [0, 1], clamp);
   return <span style={{ display: 'inline-block', opacity: v, transform: `scale(${1.12 - 0.12 * v})`, transformOrigin: '50% 70%' }}>{testo}</span>;
 };
-const BloccoLato: React.FC<{ b: Blocco; i: number; len: number }> = ({ b, i, len }) => {
+const BloccoLato: React.FC<{ b: Blocco; i: number; len: number; lato: Lato; largo: number }> = ({ b, i, len, lato, largo: spazio }) => {
   const fr = useCurrentFrame();
   const fuori = interpolate(fr, [len - 6, len], [0, 1], clamp);
   const font = { famiglia: SOFIA, peso: 900 };
   const righe = b.righe.map((r) => ({ r, testo: r.map((p) => p.w.toUpperCase()).join(' ') }));
   const basso = righe.length === 1 && righe[0].testo.length <= 14 && i % 3 === 2;
-  const largo = basso ? 620 : B_LARGO;
+  const largo = basso ? Math.min(620, spazio + 60) : spazio;
   const inclina = !basso && righe.length > 1 && i % 4 === 3 && righe[righe.length - 1].r.length === 1;
+  const destra = lato === 'destra';
+  // profondità (Denis, 9/12: «come se si allontanassero»): il bordo verso la testa resta, quello fuori va indietro;
+  // il blocco arretra piano mentre resta e di più mentre esce sfocato
+  const giro = (destra ? 1 : -1) * B_GIRO;
+  const z = -interpolate(fr, [0, len], [0, B_INDIETRO], clamp) - fuori * 220;
   return (
-    <AbsoluteFill style={{ opacity: 1 - fuori, filter: fuori ? `blur(${fuori * 16}px)` : undefined }}>
-      <div style={{ position: 'absolute', ...(basso ? { left: MARGINE + 40, top: 800 } : { right: B_DESTRA, top: B_TOP }), width: largo,
-        textAlign: basso ? 'left' : 'right', fontFamily: SOFIA, fontWeight: 900, color: '#FFFFFF', letterSpacing: '-0.02em',
-        textShadow: OMBRA_SOTTO, lineHeight: 0.9 }}>
+    <AbsoluteFill style={{ opacity: 1 - fuori, filter: fuori ? `blur(${fuori * 16}px)` : undefined, perspective: 1400 }}>
+      <div style={{ position: 'absolute', ...(destra ? { right: MARGINE } : { left: MARGINE }), top: basso ? 800 : B_TOP, width: largo,
+        textAlign: destra ? 'right' : 'left', fontFamily: SOFIA, fontWeight: 900, color: '#FFFFFF', letterSpacing: '-0.02em',
+        textShadow: OMBRA_SOTTO, lineHeight: 0.9, transform: `rotateY(${giro}deg) translateZ(${z}px)`, transformOrigin: destra ? '0% 50%' : '100% 50%' }}>
         {righe.map(({ r, testo }, k) => {
           const fs = Math.round(Math.min(basso ? 84 : B_MAX, dentro(testo, font, 400, largo)));
           const storta = inclina && k === righe.length - 1;
           return (
-            <div key={k} style={{ fontSize: fs, whiteSpace: 'nowrap', transform: storta ? 'rotate(-4deg) translateX(-6px)' : undefined, transformOrigin: '100% 50%' }}>
+            <div key={k} style={{ fontSize: fs, whiteSpace: 'nowrap', transform: storta ? (destra ? 'rotate(-4deg) translateX(-6px)' : 'rotate(4deg) translateX(6px)') : undefined, transformOrigin: destra ? '100% 50%' : '0% 50%' }}>
               {r.map((p, j) => <React.Fragment key={j}>{j ? ' ' : ''}<ParolaBlocco testo={p.w.toUpperCase()} da={Math.max(0, f(p.at) - f(b.at))} /></React.Fragment>)}
             </div>
           );
@@ -189,6 +197,7 @@ export const KalOrizzontale: React.FC<Piano> = (piano) => {
   const sfx = volumeSfx(piano);
   const titoli = piano.keywords;
   const blocchi = blocchiLato(piano.parole, titoli);
+  const lati = latiBlocchi(blocchi, piano.viso, B_LARGO);
   let t = 0;
   const pezzi = piano.clips.map((c) => { const da = t; const len = Math.max(1, f(durataClip(c))); t += f(durataClip(c)); return { c, da, len }; });
   // «dietro» solo dove la persona è ritagliata per tutta la scritta
@@ -216,7 +225,7 @@ export const KalOrizzontale: React.FC<Piano> = (piano) => {
       {disegna(false)}
       {blocchi.map((b, i) => {
         const len = Math.max(2, f(b.fine) - f(b.at));
-        return <Sequence key={`s${i}`} from={f(b.at)} durationInFrames={len}><BloccoLato b={b} i={i} len={len} /></Sequence>;
+        return <Sequence key={`s${i}`} from={f(b.at)} durationInFrames={len}><BloccoLato b={b} i={i} len={len} {...lati[i]} /></Sequence>;
       })}
       {piano.lampo !== false && <Sequence from={0} durationInFrames={15}><Lampo /></Sequence>}
       <MusicaSotto piano={piano} />

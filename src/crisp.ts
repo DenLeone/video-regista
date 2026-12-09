@@ -88,3 +88,30 @@ const DEBOLI_BLOCCO = new Set(['a', 'e', 'i', 'o', 'il', 'lo', 'la', 'le', 'gli'
   'the', 'and', 'of', 'to', 'an']);
 const rigaPiena = (riga: ParolaBlocco[], w: string) =>
   riga.length >= 2 || riga.map((x) => x.w).join(' ').length + 1 + w.length > RIGA_LETTERE;
+
+// Lato di ogni blocco (Denis, 9/12: «alternando randomicamente destra e sinistra, soprattutto in base a dove sono io»).
+// viso = piano.viso [t, x, y, s] (x centro del viso, s altezza del viso, in frazioni del fotogramma 1920×1080).
+// Se da un lato della testa il blocco non ci sta, va dall'altro; se ci sta da tutte e due le parti decide un caso fisso
+// (stesso piano, stessi lati), mai tre blocchi di fila dalla stessa parte. Senza viso misurato: testa al centro.
+export type Lato = 'destra' | 'sinistra';
+const L_O = 1920, H_O = 1080, BORDO = 96, ARIA = 40;
+const caso = (i: number) => ((Math.imul(i + 1, 2654435761) >>> 0) % 1000) / 1000;
+export function latiBlocchi(blocchi: { at: number; fine: number }[], viso: [number, number, number, number][] = [], largo = 540) {
+  const out: { lato: Lato; largo: number }[] = [];
+  blocchi.forEach((b, i) => {
+    const v = viso.filter(([t]) => t >= b.at - 0.3 && t <= b.fine + 0.3);
+    const sx = v.length ? Math.min(...v.map(([, x, , s]) => x * L_O - 0.5 * s * H_O)) : 820;
+    const dx = v.length ? Math.max(...v.map(([, x, , s]) => x * L_O + 0.5 * s * H_O)) : 1100;
+    const spazio = { sinistra: sx - ARIA - BORDO, destra: L_O - BORDO - dx - ARIA };
+    const ciStaS = spazio.sinistra >= largo, ciStaD = spazio.destra >= largo;
+    let lato: Lato;
+    if (ciStaS !== ciStaD) lato = ciStaD ? 'destra' : 'sinistra';
+    else if (!ciStaS) lato = spazio.destra >= spazio.sinistra ? 'destra' : 'sinistra';
+    else {
+      const [a, z] = [out[i - 1]?.lato, out[i - 2]?.lato];
+      lato = a && a === z ? (a === 'destra' ? 'sinistra' : 'destra') : caso(i) < 0.5 ? 'destra' : 'sinistra';
+    }
+    out.push({ lato, largo: Math.round(Math.max(380, Math.min(largo, spazio[lato]))) });
+  });
+  return out;
+}

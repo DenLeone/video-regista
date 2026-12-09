@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dueRighe, postoCrisp, tempiParole } from '../src/crisp.ts';
+import { blocchiLato, dueRighe, latiBlocchi, postoCrisp, tempiParole } from '../src/crisp.ts';
 
 test('crisp: «dietro» senza ritaglio della persona va davanti (mai sopra la faccia)', () => {
   assert.equal(postoCrisp('dietro', false), 'davanti');
@@ -62,4 +62,15 @@ test('blocchi: muti sotto una parola grande, ripartono dopo; una pausa svuota il
   for (const x of b) assert.ok(x.fine <= 1.0 + 1e-9 || x.at >= 2.5 - 1e-9, 'mai sotto la parola grande');
   assert.ok(b.some((x) => x.righe.flat().some((p) => p.w === 'folle')));
   assert.equal(blocchiLato([{ w: 'a', at: 0 }, { w: 'b', at: 2 }]).length, 2);
+});
+
+test('blocchi: lato libero dalla testa, a caso quando ci stanno tutti e due, mai tre di fila uguali', () => {
+  const bl = Array.from({ length: 12 }, (_, i) => ({ at: i * 2, fine: i * 2 + 1.5 }));
+  const viso = (x) => bl.map((b) => [b.at + 0.5, x, 0.4, 0.35]);
+  assert.ok(latiBlocchi(bl, viso(0.25)).every((l) => l.lato === 'destra'));
+  assert.ok(latiBlocchi(bl, viso(0.75)).every((l) => l.lato === 'sinistra'));
+  const c = latiBlocchi(bl).map((l) => l.lato);
+  assert.ok(c.includes('destra') && c.includes('sinistra'));
+  for (let i = 2; i < c.length; i++) assert.ok(!(c[i] === c[i - 1] && c[i] === c[i - 2]), c.join(' '));
+  assert.deepEqual(latiBlocchi(bl), latiBlocchi(bl));
 });

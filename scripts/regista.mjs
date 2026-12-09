@@ -1164,15 +1164,18 @@ async function misuraViso(piano, solo = null) {
   // schermate (src/SchermateSopra.tsx postoSchermata: sopra la testa o a tutto schermo)
   const titoli = [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || []).map((s) => ({ at: s.at, dur: s.dur || 3 }))].map((k) => [k.at, k.at + k.dur]);
   let t1 = 0;
-  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
-  if (/^Kal/.test(stileCorrente) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
+  // Kal Orizzontale (9/12, Denis: blocchi «destra e sinistra, soprattutto in base a dove sono io»): viso su tutto il video,
+  // anche sulle clip orizzontali; i sottotitoli a blocchi vanno dal lato libero (src/crisp.ts latiBlocchi)
+  const kalO = stileCorrente === 'KalOrizzontale';
+  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
+  if ((/^Kal/.test(stileCorrente) && !kalO) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
   try {
     const { tracciaViso } = await import('./viso-zone.mjs');
     const punti = [];
     let t0 = 0;
     for (const [i, c] of piano.clips.entries()) {
       const dur = c.end - c.start;
-      if (sotto[i] && !c.broll && c.orient !== 'h' && (!solo || solo.has(i))) {
+      if (sotto[i] && !c.broll && (c.orient !== 'h' || kalO) && (!solo || solo.has(i))) {
         const z = c.punch ? 1.18 : 1; // il punch-in del render ingrandisce dal centro
         for (const p of tracciaViso(path.join(MEDIA, c.file), fs.mkdtempSync(path.join(os.tmpdir(), 'viso-'))) || []) {
           if (p.y == null || p.t < c.start || p.t > c.end) continue;

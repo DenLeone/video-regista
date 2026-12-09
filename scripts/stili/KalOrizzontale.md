@@ -1,5 +1,5 @@
 ## Grafica: stile Kal Orizzontale (16:9, TikTok e YouTube orizzontale)
-Persona seduta o in piedi, inquadratura fissa, pochi tagli. Sottotitoli parlati a blocchi a destra della testa, in MAIUSCOLO, una parola alla volta, il blocco esce sfocandosi (Denis, 9/12: servono sempre), muti mentre c'è una parola chiave; sopra, poche parole chiave, bianche e «crisp» (lettere grosse e strette), con lunghe pause senza testo in mezzo (anche 8–15 s). Lo script le disegna in bianco: non scegliere colori.
+Persona seduta o in piedi, inquadratura fissa, pochi tagli. Sottotitoli parlati a blocchi accanto alla testa (destra o sinistra in base a dove sta Denis, in prospettiva come se si allontanassero), in MAIUSCOLO, una parola alla volta, il blocco esce sfocandosi (Denis, 9/12: servono sempre), muti mentre c'è una parola chiave; sopra, poche parole chiave, bianche e «crisp» (lettere grosse e strette), con lunghe pause senza testo in mezzo (anche 8–15 s). Lo script le disegna in bianco: non scegliere colori.
 - `keywords` = le SCRITTE: solo i concetti forti, circa una ogni 6–12 s (5–8 in un minuto), MAI la trascrizione. Ognuna è ancorata a una frase usata nel montaggio (`frase`), con `ritardo` 0–1 s e `dur` 1,5–3 s.
   - `word`: parole che Denis DICE in quel momento, copiate, in maiuscolo. Le parole entrano una alla volta, quando lui le dice.
   - `posto`: dove sta la scritta.
