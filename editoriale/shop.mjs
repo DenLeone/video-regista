@@ -22,6 +22,7 @@ import { TEMA } from './tema.ts';
 import { esc, comeDataUri, fontFace, GRANA, apriBrowser } from './render.mjs';
 import { gemini as geminiVero, oggiRoma, slugga } from './genera.mjs';
 import { chiediSquadra, allaSquadra } from './squadra.mjs';
+import { smista } from './smista-shop.mjs';
 import { frameShop } from './estrai-frame-shop.mjs';
 import { inputEvento } from './accoda.mjs';
 import { ZONA } from '../scripts/zone.mjs';
@@ -491,6 +492,7 @@ async function avvisaShop(testo) {
 async function main() {
   const chiave = (process.env.CHIAVE = inputEvento('chiave') || process.env.CHIAVE || '');
   const auto = String(inputEvento('auto') || process.env.AUTO || '').trim();
+  if (!chiave && auto === 'ordina') return smistaSfusi(true);
   if (!chiave && auto) return fabbrica(auto);
   if (!/^[\w-]{4,64}$/.test(chiave)) throw new Error('chiave della richiesta mancante');
   const r = await chiediSquadra('editoriale-shop-dati', { chiave });
@@ -511,12 +513,30 @@ async function main() {
   await generaShop({ schermate, cartellaVideo: dati.cartella, nota: dati.nota, tmp });
 }
 
+// screenshot sfusi in Shop da fare → una cartella per prodotto (smista-shop.mjs); miniature 540 px per Gemini
+async function smistaSfusi(subito = false) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smista-'));
+  const cache = new Map();
+  const miniatura = (f) => {
+    if (!cache.has(f.Name)) {
+      const src = path.join(tmp, `s${cache.size}${path.extname(f.Name).toLowerCase()}`), dest = `${src}.jpg`;
+      rclone('copyto', remote(DIR_SHOP, f.Name), src);
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', src, '-vf', 'scale=540:-2', '-q:v', '4', dest]);
+      cache.set(f.Name, { mime: 'image/jpeg', dati: fs.readFileSync(dest).toString('base64') });
+    }
+    return cache.get(f.Name);
+  };
+  try { return await smista({ dir: DIR_SHOP, rclone, remote, gemini: geminiVero, miniatura, log, subito }); }
+  catch { log('smistamento non riuscito: le schermate restano sfuse'); return 0; }
+}
+
 // Fabbrica: un prodotto da Shop da fare per giro; «auto» = numero del giro del giorno (solo al primo si avvisa se è vuota)
 async function fabbrica(auto) {
   const oggi = oggiRoma();
   let registro = {};
   try { registro = JSON.parse(rclone('cat', remote(REGISTRO_SHOP))) || {}; } catch { /* primo giro */ }
   if (fattiOggi(registro, oggi) >= SHOP_AL_GIORNO) { log(`oggi già ${SHOP_AL_GIORNO}`); return; }
+  await smistaSfusi();
   let voci = [];
   try { voci = JSON.parse(rclone('lsjson', remote(DIR_SHOP), '--dirs-only')); } catch { /* cartella assente */ }
   const p = scegliProdotto(voci, registro);
