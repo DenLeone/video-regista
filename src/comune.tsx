@@ -553,14 +553,15 @@ export const Inserti: React.FC<{ piano: Piano; sfx?: number; cornice?: Cornice; 
 // ---------- ritagli: la persona sopra le scritte grandi ----------
 // video con trasparenza (scripts/ritaglio.py) della sola persona, allineato alla clip: messo dopo
 // le scritte, le fa passare dietro a Denis. Solo clip verticali (riempiono il fotogramma).
-export const Ritagli: React.FC<{ piano: Piano; filtro?: string }> = ({ piano, filtro }) => {
+// orizzontali (Kal Orizzontale, 8/12): anche le clip 16:9, che nel 16:9 senza punch riempiono il fotogramma
+export const Ritagli: React.FC<{ piano: Piano; filtro?: string; orizzontali?: boolean }> = ({ piano, filtro, orizzontali }) => {
   let t = 0;
   return (
     <>
       {piano.clips.map((c, i) => {
         const da = t;
         t += f(durataClip(c));
-        if (!c.ritaglio || c.orient === 'h') return null;
+        if (!c.ritaglio || (c.orient === 'h' && !orizzontali)) return null;
         const fl = c.bn ? `${filtro ?? ''} grayscale(1) contrast(1.06)`.trim() : filtro;
         return (
           <Sequence key={`r${i}`} from={da + f(c.ritaglio.da)} durationInFrames={Math.max(1, f(c.ritaglio.dur))}>

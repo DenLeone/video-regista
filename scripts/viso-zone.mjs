@@ -2,6 +2,7 @@
 // Usa il rilevatore di volti che c'è già (pc/rotolo/viso.py, YuNet, modello nel repo) e dà, per ogni momento, il punto
 // più alto della testa. Ultron lo usa per far stare le animazioni tra la zona sicura in alto e la testa.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -10,12 +11,26 @@ import { ZONA } from './zone.mjs';
 const QUI = path.dirname(fileURLToPath(import.meta.url));
 const VISO = path.join(QUI, '..', 'pc', 'rotolo', 'viso.py');
 
+// Python con OpenCV (9/12, AIDEN v3 senza viso): sul runner di GitHub il Python di sistema non accetta pip install
+// (come per MediaPipe in regista.mjs), quindi se cv2 manca si prepara un ambiente a parte, una volta per giro
+let pyViso;
+const haCv2 = (py) => spawnSync(py, ['-c', 'import cv2, numpy'], { stdio: 'ignore' }).status === 0;
+function pythonViso() {
+  if (pyViso !== undefined) return pyViso;
+  const py = process.env.PYTHON || 'python3';
+  if (haCv2(py)) return (pyViso = py);
+  spawnSync(py, ['-m', 'pip', 'install', '--quiet', 'opencv-python-headless', 'numpy'], { stdio: 'ignore', timeout: 240_000 });
+  if (haCv2(py)) return (pyViso = py);
+  const venv = path.join(os.tmpdir(), 'venv-viso'), vpy = path.join(venv, 'bin', 'python');
+  if (!fs.existsSync(vpy)) spawnSync(py, ['-m', 'venv', venv], { stdio: 'ignore' });
+  if (fs.existsSync(vpy) && !haCv2(vpy)) spawnSync(vpy, ['-m', 'pip', 'install', '--quiet', 'opencv-python-headless', 'numpy'], { stdio: 'ignore', timeout: 240_000 });
+  return (pyViso = haCv2(vpy) ? vpy : null);
+}
+
 // traccia del viso: [{t, x, y, s}] in frazioni del fotogramma, o null se non si riesce / nessun viso
 export function tracciaViso(video, dir) {
-  const py = process.env.PYTHON || 'python3';
-  if (spawnSync(py, ['-c', 'import cv2, numpy'], { stdio: 'ignore' }).status !== 0) {
-    spawnSync(py, ['-m', 'pip', 'install', '--quiet', 'opencv-python-headless', 'numpy'], { stdio: 'ignore', timeout: 240_000 });
-  }
+  const py = pythonViso();
+  if (!py) { console.log('[viso] OpenCV non installabile: viso non misurato'); return null; }
   const out = path.join(dir, 'viso.json');
   const r = spawnSync(py, [VISO, video, out, '--passo', '0.5'], { encoding: 'utf8', timeout: 600_000 });
   if (r.status !== 0 || !fs.existsSync(out) || /nessun viso|modello YuNet assente/.test(r.stdout || '')) return null;

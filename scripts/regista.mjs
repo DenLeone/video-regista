@@ -300,9 +300,13 @@ export function unisciBrief(briefFile = '', extra = '', briefPrima = '') {
 export function discorsoConBroll(sorgenti, brief = '') {
   if (!modoDiscorso(1, brief)) return false;
   const voci = sorgenti.filter((s) => s.principale);
-  return voci.length === 1 && voci[0].tipo === 'video' && !sorgenti.some((s) => s.sync || (!s.principale && s.parlato && !s.soloImmagini))
+  return voci.length === 1 && voci[0].tipo === 'video' && !sorgenti.some((s) => s.sync || (!s.principale && s.parlato && !s.soloImmagini && !nomeDaBroll(s.file || s.originale)))
     && sorgenti.some((s) => s.tipo === 'video' && !s.principale);
 }
+// nome da B-roll (prefisso BR_ dell'archivio o «broll»/«b-roll» nel nome): mai voce principale, anche se dentro
+// c'è una voce (Aiden, 8/12: lo screen recording «accensione aiden broll» con la voce di AIDEN era diventato una
+// seconda voce, con le sue frasi; il montaggio lo metteva in fondo, piccolo su nero, e il B-roll vero restava fuori)
+export const nomeDaBroll = (nome = '') => /^BR_|(^|[^a-z])b[\s_-]?roll([^a-z]|$)/i.test(path.basename(String(nome)));
 export function modoDiscorso(nVideo, brief = '') {
   if (/\bregia\s+(completa|normale)\b|\bmontaggio\s+completo\b|\bdurata\s*:\s*\d/i.test(brief)) return false;
   if (/\bmodalit[àa]\s+discorso\b|\bsolo\s+pulizia\b|\bniente\s+regia\b/i.test(brief) || senzaTagli(brief)) return true;
@@ -310,6 +314,8 @@ export function modoDiscorso(nVideo, brief = '') {
 }
 // «senza tagli» nel brief (Denis, 15/11): il girato resta intero, pause comprese; l'AI sceglie solo la grafica
 export const senzaTagli = (brief = '') => /\bsenza\s+tagli\b|\bsolo\s+silenzi\b/i.test(brief);
+// «già montato da me» (Denis, 8/12, AIDEN): il montaggio è suo e finito (B-roll, musica, lampo e SFX già dentro): Kal Orizzontale non rimette il lampo
+export const giaMontato = (brief = '') => /già montato da me/i.test(brief);
 // «solo silenzi» (Denis, 30/11): tutto il discorso resta, escono solo le pause tra una frase e l'altra; mai un pezzo di discorso tolto a metà
 export const soloSilenzi = (brief = '') => /\bsolo\s+silenzi\b/i.test(brief);
 let SENZA_TAGLI = false;
@@ -1159,15 +1165,18 @@ async function misuraViso(piano, solo = null) {
   // schermate (src/SchermateSopra.tsx postoSchermata: sopra la testa o a tutto schermo)
   const titoli = [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || []).map((s) => ({ at: s.at, dur: s.dur || 3 }))].map((k) => [k.at, k.at + k.dur]);
   let t1 = 0;
-  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
-  if (/^Kal/.test(stileCorrente) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
+  // Kal Orizzontale (9/12, Denis: blocchi «destra e sinistra, soprattutto in base a dove sono io»): viso su tutto il video,
+  // anche sulle clip orizzontali; i sottotitoli a blocchi vanno dal lato libero (src/crisp.ts latiBlocchi)
+  const kalO = stileCorrente === 'KalOrizzontale';
+  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
+  if ((/^Kal/.test(stileCorrente) && !kalO) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
   try {
     const { tracciaViso } = await import('./viso-zone.mjs');
     const punti = [];
     let t0 = 0;
     for (const [i, c] of piano.clips.entries()) {
       const dur = c.end - c.start;
-      if (sotto[i] && !c.broll && c.orient !== 'h' && (!solo || solo.has(i))) {
+      if (sotto[i] && !c.broll && (c.orient !== 'h' || kalO) && (!solo || solo.has(i))) {
         const z = c.punch ? 1.18 : 1; // il punch-in del render ingrandisce dal centro
         for (const p of tracciaViso(path.join(MEDIA, c.file), fs.mkdtempSync(path.join(os.tmpdir(), 'viso-'))) || []) {
           if (p.y == null || p.t < c.start || p.t > c.end) continue;
@@ -1177,6 +1186,7 @@ async function misuraViso(piano, solo = null) {
       t0 += dur;
     }
     if (punti.length) { piano.viso = punti; log(`viso sotto schede e titoli: ${punti.length} misure`); }
+    else log('viso sotto schede e titoli: nessuna misura (schede al solito posto)');
   } catch (e) { log('viso sotto le schede non misurato: schede al solito posto', String(e.message).split('\n')[0]); }
 }
 
@@ -1185,8 +1195,11 @@ async function ritagliPersona(piano, solo = null) {
   const reazione = g?.cornice === 'reazione';
   // stile Focus (09/11): le parole grandi passano sempre dietro la persona
   const focus = stileCorrente === 'Focus';
-  if (!g?.dietro && !reazione && !focus) return;
-  const intervalli = [];
+  // Kal Orizzontale (8/12): le scritte crisp «dietro» passano dietro la testa, anche sulle clip orizzontali
+  const kalO = stileCorrente === 'KalOrizzontale';
+  const dietroKal = kalO ? piano.keywords.filter((k) => k.posto === 'dietro') : [];
+  if (!g?.dietro && !reazione && !focus && !dietroKal.length) return;
+  const intervalli = dietroKal.map((k) => [k.at, k.at + k.dur]);
   // Focus: le parole grandi arrivano ogni 2–3 s (src/Focus.tsx riempie i buchi dal parlato), quindi la persona
   // va ritagliata per tutto il video, non solo sulle parole chiave della regia
   if (focus) intervalli.push([0, piano.clips.reduce((t, c) => t + (c.end - c.start), 0)]);
@@ -1221,7 +1234,7 @@ async function ritagliPersona(piano, solo = null) {
     for (const [i, c] of piano.clips.entries()) {
       const dur = c.end - c.start;
       const sovrapposti = intervalli.map(([a, b]) => [Math.max(a, t), Math.min(b, t + dur)]).filter(([a, b]) => b - a > 0.1);
-      if (sovrapposti.length && c.orient !== 'h' && (!c.inserto || reazione || focus) && (!solo || solo.has(i))) {
+      if (sovrapposti.length && (c.orient !== 'h' || kalO) && !(kalO && c.broll) && (!c.inserto || reazione || focus || kalO) && (!solo || solo.has(i))) {
         const da = Math.min(...sovrapposti.map(([a]) => a)) - t, a = Math.max(...sovrapposti.map(([, b]) => b)) - t;
         const out = `rit_${String(i).padStart(3, '0')}.webm`;
         lavori.push(async () => {
@@ -1378,14 +1391,14 @@ async function fogliProvino(file, id, durata, offset = 0, colore = null) {
   return { fogli, passo: +passo.toFixed(1), etichette };
 }
 
-// Fogli di tutte le clip insieme (3 alla volta). Nel discorso non servono: niente scelte di inquadratura.
-// forza: la correzione li vuole comunque, l'AI deve vedere i B-roll.
+// Fogli di tutte le clip insieme (3 alla volta). Nel discorso quelli della voce non servono (niente scelte di
+// inquadratura), quelli dei B-roll sì: senza fogli il prompt dice all'AI di ignorare i B-roll (Aiden 2, 8/12: con
+// «senza tagli» il B-roll di 14 s restava fuori). forza: la correzione li vuole tutti.
+export const clipDaFogli = (sorgenti, discorso) => sorgenti.filter((x) => x.tipo === 'video' && (!discorso || (!x.principale && !x.sync)));
 async function faiFogli(sorgenti, frasi, { forza = false } = {}) {
-  const clip = sorgenti.filter((x) => x.tipo === 'video');
-  if (!forza && DISCORSO && frasi.length >= 3) {
-    for (const s of clip) s.fogli = [];
-    return;
-  }
+  const clip = clipDaFogli(sorgenti, !forza && DISCORSO && frasi.length >= 3);
+  for (const s of sorgenti) if (s.tipo === 'video' && !clip.includes(s)) s.fogli = [];
+  if (!clip.length) return;
   const insieme = Math.max(1, Math.min(3, os.availableParallelism() - 1));
   await pool(clip.map((s) => async () => {
     const fp = await fogliProvino(s.originale, s.id, s.durata, s.sync ? s.sync.offset : 0, s.colore);
@@ -2918,7 +2931,7 @@ export async function analizza(nome, brief, cache) {
 
   // audio principale: mic esterno > Insta360 > iPhone > altre camere > Sony.
   // Chi è sincronizzato con una voce migliore diventa solo un'inquadratura.
-  const candidati = sorgenti.filter((s) => s.parlato).sort((a, b) => prioritaAudio(a.dispositivo) - prioritaAudio(b.dispositivo) || b.durata - a.durata);
+  const candidati = sorgenti.filter((s) => s.parlato && !nomeDaBroll(s.file || s.originale)).sort((a, b) => prioritaAudio(a.dispositivo) - prioritaAudio(b.dispositivo) || b.durata - a.durata);
   const principali = [];
   const prova = (s) => {
     for (const p of principali) {
@@ -2936,6 +2949,7 @@ export async function analizza(nome, brief, cache) {
     principali.push(s);
   }
   for (const s of sorgenti) if (!s.principale && !s.sync && db.has(s.id) && s.tipo === 'video') prova(s);
+  for (const s of sorgenti) if (s.parlato && nomeDaBroll(s.file || s.originale)) log(`${s.id}: ha una voce ma il nome dice B-roll, non è una voce principale`);
 
   // trascrizione solo delle voci principali (le altre camere non servono)
   const tutteFrasi = [];
@@ -3830,6 +3844,7 @@ async function main() {
     const nomeStile = stileSuMisura?.nome || stile;
     // Kal: inquadratura fissa come nei riferimenti, niente zoom alternato sui tagli
     if (stile === 'Kal' || stile === 'KalOrizzontale') for (const c of piano.clips) c.punch = false;
+    if (stile === 'KalOrizzontale' && giaMontato(BRIEF_PIENO)) piano.lampo = false;
     // 🎬 «Hollywood: sì» (brief o stile): luce anamorfica e Camera Impact (scripts/hollywood.mjs)
     if (vuoleHollywood(BRIEF_PIENO, stileSuMisura?.grafica)) piano.hollywood = true;
     // 🛑 critico del gancio (scripts/controlli-video.mjs): primi 3 s da scroll-stopper, corretto dove si può; nel log solo numeri

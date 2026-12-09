@@ -480,7 +480,8 @@ export function risolviRegia(regia, analisi) {
     const nomi = [regia.soggetto, regia.titolo, regia.titolo_prodotto?.marca, regia.titolo_prodotto?.modello].filter(Boolean).join(' ');
     const [tag, note] = [k.tag, k.note].map((t) => (t && !/^#\d+$/.test(String(t).trim()) && !detto(String(t).replace(/^\/\/\s*/, ''), vicine, nomi) ? (avvisi.push(`scritta «${word}»: «${t}» non è detto da Denis, tolto`), undefined) : t));
     if (!k.gancio && !detto(word, vicine, nomi)) avvisi.push(`scritta «${word}»: non sono parole dette da Denis lì`);
-    keywords.push({ at, dur: q(dur), word, note, tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}) }); // senza top: quello dello stile
+    keywords.push({ at, dur: q(dur), word, note, tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}),
+      ...(['davanti', 'dietro', 'lato'].includes(k.posto) ? { posto: k.posto } : {}), ...(k.sfoca ? { sfoca: true } : {}) }); // senza top: quello dello stile
   }
   keywords.sort((a, b) => a.at - b.at);
   for (let i = 1; i < keywords.length; i++) {
