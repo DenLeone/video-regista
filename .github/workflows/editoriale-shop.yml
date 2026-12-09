@@ -6,6 +6,8 @@ name: editoriale-shop
 # 03 · Da pubblicare/Editoriale Shop - AAAA-MM-GG - <Slug>; poi a Denis su Telegram. Niente pubblicazione automatica.
 # Fabbrica (8/12): il bot lo lancia anche senza chiave con «auto» = 1…4 (Roma 8–11): prende il prodotto più vecchio
 # da 12 · Risorse/Shop da fare (una cartella per prodotto), max 4 al giorno; i fatti in 00 · Preparazione/_shop-fatti.json.
+# Smistatore (9/12): prima di ogni giro gli screenshot sfusi in Shop da fare vengono raggruppati per prodotto
+# (Gemini) e spostati in una cartella nuova per prodotto; «auto» = ordina fa solo lo smistamento.
 # Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN, GEMINI_API_KEY_GRATIS e/o GEMINI_API_KEY (già presenti).
 on:
   workflow_dispatch:
@@ -15,7 +17,7 @@ on:
         required: false
         default: ''
       auto:
-        description: 'Fabbrica: numero del giro del giorno (vuoto con la chiave)'
+        description: 'Fabbrica: numero del giro del giorno, oppure «ordina» per smistare solo gli screenshot sfusi (vuoto con la chiave)'
         required: false
         default: ''
       risposta:
