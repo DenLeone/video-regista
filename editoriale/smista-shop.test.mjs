@@ -57,3 +57,13 @@ test('smista: sposta in cartelle nuove, mai sopra una che c\'è già', async () 
   assert.equal(n, 2);
   assert.deepEqual(mosse, [['g:Shop/IMG_1.PNG', 'g:Shop/A (2)/IMG_1.PNG'], ['g:Shop/IMG_2.PNG', 'g:Shop/A (2)/IMG_2.PNG'], ['g:Shop/IMG_3.PNG', 'g:Shop/Zeta X/IMG_3.PNG']]);
 });
+
+test('smista: con «subito» (auto ordina a mano) prende anche gli sfusi appena caricati', async () => {
+  const voci = [v('IMG_1.PNG', 2), v('IMG_2.PNG', 1)];
+  const mosse = [];
+  const rclone = (cmd, ...a) => { if (cmd === 'lsjson') return JSON.stringify(voci); if (cmd === 'moveto') mosse.push(a); return ''; };
+  const opz = { dir: 'Shop', rclone, remote: (...p) => p.join('/'), gemini: async () => ({ gruppi: [{ nome: 'A', schermate: [1, 2] }] }), miniatura: () => ({}), adesso: ORA };
+  assert.equal(await smista(opz), 0);
+  assert.equal(await smista({ ...opz, subito: true }), 1);
+  assert.equal(mosse.length, 2);
+});

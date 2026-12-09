@@ -492,7 +492,7 @@ async function avvisaShop(testo) {
 async function main() {
   const chiave = (process.env.CHIAVE = inputEvento('chiave') || process.env.CHIAVE || '');
   const auto = String(inputEvento('auto') || process.env.AUTO || '').trim();
-  if (!chiave && auto === 'ordina') return smistaSfusi();
+  if (!chiave && auto === 'ordina') return smistaSfusi(true);
   if (!chiave && auto) return fabbrica(auto);
   if (!/^[\w-]{4,64}$/.test(chiave)) throw new Error('chiave della richiesta mancante');
   const r = await chiediSquadra('editoriale-shop-dati', { chiave });
@@ -514,7 +514,7 @@ async function main() {
 }
 
 // screenshot sfusi in Shop da fare → una cartella per prodotto (smista-shop.mjs); miniature 540 px per Gemini
-async function smistaSfusi() {
+async function smistaSfusi(subito = false) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smista-'));
   const cache = new Map();
   const miniatura = (f) => {
@@ -526,7 +526,7 @@ async function smistaSfusi() {
     }
     return cache.get(f.Name);
   };
-  try { return await smista({ dir: DIR_SHOP, rclone, remote, gemini: geminiVero, miniatura, log }); }
+  try { return await smista({ dir: DIR_SHOP, rclone, remote, gemini: geminiVero, miniatura, log, subito }); }
   catch { log('smistamento non riuscito: le schermate restano sfuse'); return 0; }
 }
 

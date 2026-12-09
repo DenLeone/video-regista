@@ -1,7 +1,8 @@
 // 🛍 Smistatore dello Shop (9/12): Denis carica dall'iPhone gli screenshot sfusi in 12 · Risorse/Shop da fare/
 // (circa 3 per prodotto, uno dopo l'altro). Gemini li guarda in ordine di nome (IMG_0543, IMG_0544…), li raggruppa
 // per prodotto e lo smistatore li sposta in Shop da fare/<Prodotto>/ (cartella nuova, mai sovrascrivere).
-// Parte prima di ogni giro della Fabbrica e da solo con auto «ordina». Sfusi caricati da meno di 30 minuti: si aspetta.
+// Parte prima di ogni giro della Fabbrica (sfusi caricati da meno di 30 minuti: si aspetta) e da solo con auto
+// «ordina», lanciato a mano quando Denis ha finito di caricare: lì smista subito.
 // Se Gemini sbaglia (una schermata in due gruppi o dimenticata) quel blocco resta com'è. Nei log solo conteggi.
 
 export const BLOCCO = 24;
@@ -85,10 +86,10 @@ export async function guardaConGemini(qui, { gemini, miniatura, log = () => {} }
 }
 
 // smista: elenca, raggruppa, sposta. rclone(...args) e remote(...parti) come in shop.mjs.
-export async function smista({ dir, rclone, remote, gemini, miniatura, log = () => {}, adesso = Date.now() }) {
+export async function smista({ dir, rclone, remote, gemini, miniatura, log = () => {}, adesso = Date.now(), subito = false }) {
   let voci = [];
   try { voci = JSON.parse(rclone('lsjson', remote(dir))); } catch { log('cartella non letta: niente da smistare'); return 0; }
-  const daFare = sfusi(voci, adesso);
+  const daFare = sfusi(voci, subito ? Infinity : adesso);
   const recenti = sfusi(voci, Infinity).length - daFare.length;
   if (recenti) log(`sfusi caricati da meno di 30 minuti: ${recenti} (aspettano il prossimo giro)`);
   if (!daFare.length) return 0;
