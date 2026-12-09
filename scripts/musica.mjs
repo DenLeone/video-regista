@@ -12,7 +12,7 @@ export const ESTENSIONI_MUSICA = /\.(mp3|wav|m4a|aac|flac|ogg|aif|aiff)$/i;
 /** musica SEMPRE (7/12): {} di base; "musica: Torque Mode" / "musica: cinematico" → { nome }; "Musica: no" / "senza musica" → null */
 export function richiestaMusica(brief = '') {
   const t = String(brief);
-  if (/\b(senza|niente|no)\s+musica\b|\bmusica\s*:\s*no\b/i.test(t)) return null;
+  if (/\b(senza|niente|no)[ \t]+musica\b|\bmusica\s*:\s*no\b/i.test(t)) return null;
   const nome = (/\b(?:musica|mood)\s*:\s*([^\n.,;]+)/i.exec(t) || [])[1]?.trim();
   return nome && !/^s[iì]$/i.test(nome) ? { nome } : {};
 }
