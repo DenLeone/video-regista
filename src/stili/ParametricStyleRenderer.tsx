@@ -1,20 +1,28 @@
-// Motore grafico parametrico Remotion (Fase 1 del sistema Stili).
-// Legge ESCLUSIVAMENTE `style: StylePack` e `timeline: DemoTimeline`: zero colori, font, dimensioni o animazioni hardcoded.
+// Motore grafico parametrico Remotion (sistema Stili).
+// Legge ESCLUSIVAMENTE `style: StylePack`, `timeline` (o override) e sfondo opzionale: zero colori, font, dimensioni o animazioni hardcoded.
 import React, { useMemo, useState } from 'react';
-import { AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Easing, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import {
   fontFamilyCss,
   loadRemotionFonts,
   type FontId,
-  type FontLoadRequest,
 } from '../../stili/fonts.ts';
 import type { EntryAnimation, StylePack } from '../../stili/schema.ts';
 import { DEMO_TIMELINE, type DemoTimeline, type DemoWord } from './demoTimeline.ts';
+import {
+  collectStyleFontRequests,
+  formatShadow,
+  resolveVisibleSubtitleWords,
+} from './parametricHelpers.ts';
 
 export type ParametricStyleRendererProps = {
   style: StylePack;
   timeline?: DemoTimeline;
   showSafeZone?: boolean;
+  /** Data URI o URL immagine reale da usare al posto dello sfondo studio sintetico (per confronti 1:1 di Fase 3). */
+  backgroundImageDataUrl?: string;
+  /** Eventuale sfocatura (px) applicata allo sfondo reale. */
+  backgroundBlurPx?: number;
 };
 
 type AnimationState = {
@@ -81,27 +89,6 @@ function computeEntryAnimation(
   };
 }
 
-function collectStyleFontRequests(style: StylePack): FontLoadRequest[] {
-  const reqs: FontLoadRequest[] = [
-    { fontId: style.hookTitle.fontId, weights: [style.hookTitle.fontWeight] },
-    { fontId: style.subtitles.fontId, weights: [style.subtitles.fontWeight] },
-  ];
-  if (style.cards.kickerFontId) {
-    reqs.push({
-      fontId: style.cards.kickerFontId,
-      weights: [400, 600],
-      italic: style.cards.kickerItalic,
-    });
-  }
-  if (style.cards.bodyFontId) {
-    reqs.push({ fontId: style.cards.bodyFontId, weights: [400, 600, 700] });
-  }
-  if (style.cards.monoFontId) {
-    reqs.push({ fontId: style.cards.monoFontId, weights: [400, 700] });
-  }
-  return reqs;
-}
-
 function groupSubtitleLines(words: readonly DemoWord[], maxWordsPerLine: number): DemoWord[][] {
   const lines: DemoWord[][] = [];
   const step = Math.max(1, maxWordsPerLine);
@@ -143,6 +130,8 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
   style,
   timeline = DEMO_TIMELINE,
   showSafeZone = false,
+  backgroundImageDataUrl,
+  backgroundBlurPx = 0,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -165,6 +154,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
   const sz = style.canvas.safeZone;
   const bg = style.canvas.backgroundColor;
   const cameraZoom = resolveCameraZoom(style, timeline, timeSec);
+  const displayMode = style.subtitles.displayMode ?? 'highlight-line';
 
   const subtitleLines = useMemo(
     () => groupSubtitleLines(timeline.words, style.subtitles.maxWordsPerLine),
@@ -179,6 +169,11 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
     }
     return null;
   }, [subtitleLines, timeSec]);
+
+  const visibleSubWords = useMemo(
+    () => resolveVisibleSubtitleWords(activeLine, displayMode, timeSec),
+    [activeLine, displayMode, timeSec],
+  );
 
   // Hook title state
   const showHook =
@@ -216,17 +211,35 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
   const cardLeft = sz.xMin + Math.round((sz.uiRightCutX - sz.xMin - cardWidth) / 2);
   const cardTop = Math.max(sz.yMin + 60, Math.min(style.subtitles.y - 520, sz.yMin + 220));
 
-  // Subtitle positioning inside safeZone (respecting UI right cut below uiRightCutY)
-  const subRightLimit = style.subtitles.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
-  const subRegionWidth = subRightLimit - sz.xMin;
-  const subLeft = sz.xMin + Math.round((subRegionWidth - style.subtitles.maxWidth) / 2);
-  const subLocalFrame = activeLine ? frame - Math.round(activeLine[0].startSec * fps) : 0;
+  // Subtitle positioning: in "produzione" rispetta safeZone + uiRightCutX; in "clone" centra sul canvas
+  const isClone = style.meta.mode === 'clone';
+  const subLeftBound = isClone ? 0 : sz.xMin;
+  const subRightLimit = isClone
+    ? style.canvas.width
+    : style.subtitles.y >= sz.uiRightCutY
+      ? sz.uiRightCutX
+      : sz.xMax;
+  const subRegionWidth = Math.max(style.subtitles.maxWidth, subRightLimit - subLeftBound);
+  const subLeft = subLeftBound + Math.round((subRegionWidth - style.subtitles.maxWidth) / 2);
+
+  const activeWord = visibleSubWords.find((w) => timeSec >= w.startSec && timeSec < w.endSec) ?? visibleSubWords[visibleSubWords.length - 1] ?? null;
+  const subAnimAnchorSec =
+    displayMode === 'single-word' && activeWord
+      ? activeWord.startSec
+      : activeLine
+        ? activeLine[0].startSec
+        : 0;
+  const subLocalFrame = activeLine ? frame - Math.round(subAnimAnchorSec * fps) : 0;
   const subAnim = computeEntryAnimation(style.subtitles.entryAnimation, subLocalFrame, fps);
 
   const kickerFont = fontFor(style.cards.kickerFontId ?? style.subtitles.fontId);
   const bodyFont = fontFor(style.cards.bodyFontId ?? style.subtitles.fontId);
   const monoFont = fontFor(style.cards.monoFontId ?? style.hookTitle.fontId);
   const cardKickerColor = style.cards.secondaryAccentColor ?? style.cards.accentColor;
+
+  const hookShadow = formatShadow(style.hookTitle.shadow);
+  const subShadow = formatShadow(style.subtitles.shadow);
+  const cardShadow = formatShadow(style.cards.shadow);
 
   const isPunchIn =
     timeSec >= timeline.punchInAtSec &&
@@ -240,45 +253,62 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
         position: 'relative',
       }}
     >
-      {/* Sfondo studio sintetico + sagoma soggetto soggetti a jump-cut e punch-in */}
-      <AbsoluteFill
-        style={{
-          transform: `scale(${cameraZoom})`,
-          transformOrigin: '50% 44%',
-          background: `radial-gradient(ellipse 85% 65% at 50% 38%, ${withAlpha(style.cards.accentColor, 0.16)} 0%, ${withAlpha(style.cards.textColor, 0.05)} 36%, ${bg} 78%)`,
-        }}
-      >
-        {/* Luce di taglio laterale da studio derivata dai colori dello stile */}
-        <div
+      {/* Sfondo reale (confronto 1:1 Fase 3) oppure sfondo studio sintetico + sagoma */}
+      {backgroundImageDataUrl ? (
+        <AbsoluteFill
           style={{
-            position: 'absolute',
-            inset: 0,
-            background: `linear-gradient(160deg, ${withAlpha(cardKickerColor, 0.14)} 0%, ${withAlpha(bg, 0)} 45%, ${withAlpha(bg, 0.72)} 100%)`,
+            transform: `scale(${cameraZoom})`,
+            transformOrigin: '50% 44%',
           }}
-        />
-        {/* Sagoma mezzobusto sintetica per verificare framing e punch-in senza girato vero */}
-        <svg
-          width={style.canvas.width}
-          height={style.canvas.height}
-          viewBox={`0 0 ${style.canvas.width} ${style.canvas.height}`}
-          style={{ position: 'absolute', inset: 0 }}
         >
-          <circle
-            cx={style.canvas.width * 0.5}
-            cy={style.canvas.height * 0.42}
-            r={138}
-            fill={withAlpha(style.cards.textColor, 0.11)}
-            stroke={withAlpha(style.cards.accentColor, isPunchIn ? 0.55 : 0.22)}
-            strokeWidth={isPunchIn ? 4 : 2}
+          <Img
+            src={backgroundImageDataUrl}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              filter: backgroundBlurPx > 0 ? `blur(${backgroundBlurPx}px)` : undefined,
+            }}
           />
-          <path
-            d={`M ${style.canvas.width * 0.22} ${style.canvas.height * 0.92} Q ${style.canvas.width * 0.5} ${style.canvas.height * 0.56} ${style.canvas.width * 0.78} ${style.canvas.height * 0.92} Z`}
-            fill={withAlpha(style.cards.textColor, 0.09)}
-            stroke={withAlpha(style.cards.textColor, 0.16)}
-            strokeWidth={2}
+        </AbsoluteFill>
+      ) : (
+        <AbsoluteFill
+          style={{
+            transform: `scale(${cameraZoom})`,
+            transformOrigin: '50% 44%',
+            background: `radial-gradient(ellipse 85% 65% at 50% 38%, ${withAlpha(style.cards.accentColor, 0.16)} 0%, ${withAlpha(style.cards.textColor, 0.05)} 36%, ${bg} 78%)`,
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: `linear-gradient(160deg, ${withAlpha(cardKickerColor, 0.14)} 0%, ${withAlpha(bg, 0)} 45%, ${withAlpha(bg, 0.72)} 100%)`,
+            }}
           />
-        </svg>
-      </AbsoluteFill>
+          <svg
+            width={style.canvas.width}
+            height={style.canvas.height}
+            viewBox={`0 0 ${style.canvas.width} ${style.canvas.height}`}
+            style={{ position: 'absolute', inset: 0 }}
+          >
+            <circle
+              cx={style.canvas.width * 0.5}
+              cy={style.canvas.height * 0.42}
+              r={138}
+              fill={withAlpha(style.cards.textColor, 0.11)}
+              stroke={withAlpha(style.cards.accentColor, isPunchIn ? 0.55 : 0.22)}
+              strokeWidth={isPunchIn ? 4 : 2}
+            />
+            <path
+              d={`M ${style.canvas.width * 0.22} ${style.canvas.height * 0.92} Q ${style.canvas.width * 0.5} ${style.canvas.height * 0.56} ${style.canvas.width * 0.78} ${style.canvas.height * 0.92} Z`}
+              fill={withAlpha(style.cards.textColor, 0.09)}
+              stroke={withAlpha(style.cards.textColor, 0.16)}
+              strokeWidth={2}
+            />
+          </svg>
+        </AbsoluteFill>
+      )}
 
       {/* Safe-zone guida opzionale */}
       {showSafeZone && (
@@ -310,7 +340,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
         </div>
       )}
 
-      {/* Hook Title (0 – 2.5s) */}
+      {/* Hook Title (supporta font misti sulle parole enfatizzate e ombre multilivello/glow) */}
       {showHook && (
         <div
           style={{
@@ -344,7 +374,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
               lineHeight: style.hookTitle.lineHeight,
               letterSpacing: `${style.hookTitle.letterSpacing}em`,
               textTransform: style.hookTitle.uppercase ? 'uppercase' : 'none',
-              textShadow: style.hookTitle.shadow !== 'none' ? style.hookTitle.shadow : undefined,
+              textShadow: hookShadow,
               ...textStrokeStyle(style.hookTitle.strokePx, style.hookTitle.strokeColor),
             }}
           >
@@ -353,6 +383,15 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
                 key={`${item.word}-${idx}`}
                 style={{
                   color: item.isAccent ? style.hookTitle.accentColor : style.hookTitle.color,
+                  fontFamily:
+                    item.isAccent && style.hookTitle.accentFontId
+                      ? fontFor(style.hookTitle.accentFontId)
+                      : undefined,
+                  fontWeight:
+                    item.isAccent && style.hookTitle.accentFontWeight
+                      ? style.hookTitle.accentFontWeight
+                      : undefined,
+                  fontStyle: item.isAccent && style.hookTitle.accentItalic ? 'italic' : 'normal',
                   marginRight: idx < hookWords.length - 1 ? '0.22em' : 0,
                   display: 'inline-block',
                 }}
@@ -364,7 +403,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
         </div>
       )}
 
-      {/* Card di prova (3.5s – 4.9s) */}
+      {/* Card di prova */}
       {showCard && (
         <div
           style={{
@@ -378,7 +417,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
             borderRadius: style.cards.borderRadius,
             padding: style.cards.paddingPx,
             boxSizing: 'border-box',
-            boxShadow: style.cards.shadow !== 'none' ? style.cards.shadow : undefined,
+            boxShadow: cardShadow,
             opacity: cardAnim.opacity,
             transform: `translateY(${cardAnim.translateY}px) scale(${cardAnim.scale}) rotate(${style.cards.rotationDeg}deg)`,
             transformOrigin: 'center center',
@@ -441,8 +480,8 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
         </div>
       )}
 
-      {/* Sottotitoli sincronizzati parola per parola */}
-      {activeLine && (
+      {/* Sottotitoli sincronizzati (4 displayMode: single-word, highlight-line, progressive-build, active-pill) */}
+      {visibleSubWords.length > 0 && (
         <div
           style={{
             position: 'absolute',
@@ -458,9 +497,22 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
             transform: `translateY(${subAnim.translateY}px) scale(${subAnim.scale})`,
           }}
         >
-          {activeLine.map((w, idx) => {
-            const isActive = timeSec >= w.startSec && timeSec < w.endSec;
-            const hasBg = Boolean(isActive && style.subtitles.activeWordBg);
+          {visibleSubWords.map((w, idx) => {
+            const isActive =
+              displayMode === 'single-word' ||
+              (timeSec >= w.startSec && timeSec < w.endSec);
+            const showPill =
+              isActive &&
+              (displayMode === 'active-pill' || Boolean(style.subtitles.activeWordBg));
+            const pillBg = showPill
+              ? style.subtitles.activeWordBg ?? style.subtitles.activeWordColor
+              : undefined;
+            const wordColor = showPill && !style.subtitles.activeWordBg
+              ? style.cards.bgColor
+              : isActive
+                ? style.subtitles.activeWordColor
+                : style.subtitles.color;
+
             const scaleExtra = isActive ? Math.max(0, style.subtitles.activeWordScale - 1) : 0;
             const scaleMarginX =
               scaleExtra > 0
@@ -471,22 +523,29 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
                 key={`${w.text}-${idx}`}
                 style={{
                   display: 'inline-block',
-                  fontFamily: fontFor(style.subtitles.fontId),
+                  fontFamily:
+                    isActive && style.subtitles.accentFontId
+                      ? fontFor(style.subtitles.accentFontId)
+                      : fontFor(style.subtitles.fontId),
                   fontSize: style.subtitles.fontSize,
-                  fontWeight: style.subtitles.fontWeight,
+                  fontWeight:
+                    isActive && style.subtitles.accentFontWeight
+                      ? style.subtitles.accentFontWeight
+                      : style.subtitles.fontWeight,
+                  fontStyle: isActive && style.subtitles.accentItalic ? 'italic' : 'normal',
                   letterSpacing: `${style.subtitles.letterSpacing}em`,
                   textTransform: style.subtitles.uppercase ? 'uppercase' : 'none',
                   lineHeight: 1.15,
-                  color: isActive ? style.subtitles.activeWordColor : style.subtitles.color,
-                  backgroundColor: hasBg ? style.subtitles.activeWordBg : undefined,
-                  padding: hasBg
+                  color: wordColor,
+                  backgroundColor: pillBg,
+                  padding: showPill
                     ? `${Math.round(style.subtitles.fontSize * 0.08)}px ${Math.round(style.subtitles.fontSize * 0.2)}px`
                     : undefined,
                   marginLeft: scaleMarginX || undefined,
                   marginRight: scaleMarginX || undefined,
-                  borderRadius: hasBg ? Math.round(style.subtitles.fontSize * 0.18) : undefined,
+                  borderRadius: showPill ? Math.round(style.subtitles.fontSize * 0.18) : undefined,
                   transform: isActive ? `scale(${style.subtitles.activeWordScale})` : 'scale(1)',
-                  textShadow: style.subtitles.shadow !== 'none' ? style.subtitles.shadow : undefined,
+                  textShadow: subShadow,
                   ...textStrokeStyle(style.subtitles.strokePx, style.subtitles.strokeColor),
                 }}
               >

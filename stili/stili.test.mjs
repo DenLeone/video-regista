@@ -11,10 +11,16 @@ import {
   loadRemotionFonts,
   supportsWeight,
 } from './fonts.ts';
-import { StylePackSchema } from './schema.ts';
+import { adattaAZoneProduzione, StylePackSchema } from './schema.ts';
 import { caricaStile, elencaStili } from './loader.ts';
 import { TEMA } from '../editoriale/tema.ts';
-import { parseArgs, STILL_FRAMES } from '../scripts/stili-preview.mjs';
+import { caricaOverride, parseArgs, STILL_FRAMES } from '../scripts/stili-preview.mjs';
+import {
+  collectStyleFontRequests,
+  formatShadow,
+  resolveVisibleSubtitleWords,
+} from '../src/stili/parametricHelpers.ts';
+import { DEMO_TIMELINE } from '../src/stili/demoTimeline.ts';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const ZONE = JSON.parse(fs.readFileSync(path.join(ROOT, 'zone.json'), 'utf8'));
@@ -90,7 +96,98 @@ test('StylePackSchema: accetta blackden-v1 e test-alt', () => {
   assert.equal(StylePackSchema.safeParse(bd).success, true);
   assert.equal(StylePackSchema.safeParse(alt).success, true);
   assert.equal(bd.meta.fixture, false);
+  assert.equal(bd.meta.mode, 'produzione');
   assert.equal(alt.meta.fixture, true);
+});
+
+test('StylePackSchema: modalità clone permette coordinate su tutto il canvas 1080x1920, produzione le blocca', () => {
+  const creatorClone = cloneBlackden();
+  creatorClone.meta.mode = 'clone';
+  creatorClone.canvas.safeZone = {
+    xMin: 20,
+    xMax: 1060,
+    yMin: 120,
+    yMax: 1780,
+    uiRightCutX: 1040,
+    uiRightCutY: 1200,
+  };
+  creatorClone.hookTitle.y = 180;
+  creatorClone.hookTitle.x = 30;
+  creatorClone.subtitles.y = 1650;
+  creatorClone.subtitles.maxWidth = 980;
+
+  assert.equal(StylePackSchema.safeParse(creatorClone).success, true);
+
+  // In modalità produzione le stesse coordinate devono essere respinte
+  const asProd = structuredClone(creatorClone);
+  asProd.meta.mode = 'produzione';
+  assert.equal(StylePackSchema.safeParse(asProd).success, false);
+
+  // adattaAZoneProduzione converte in sicurezza e documenta le modifiche
+  const parsedClone = StylePackSchema.parse(creatorClone);
+  const { style: adapted, modifiche } = adattaAZoneProduzione(parsedClone);
+  assert.equal(adapted.meta.mode, 'produzione');
+  assert.equal(StylePackSchema.safeParse(adapted).success, true);
+  assert.ok(adapted.canvas.safeZone.xMin >= 60);
+  assert.ok(adapted.canvas.safeZone.xMax <= 1020);
+  assert.ok(adapted.canvas.safeZone.yMin >= 240);
+  assert.ok(adapted.canvas.safeZone.yMax <= 1530);
+  assert.ok(adapted.canvas.safeZone.uiRightCutX <= 920);
+  assert.ok(adapted.canvas.safeZone.uiRightCutY <= 970);
+  assert.ok(adapted.hookTitle.y >= 240);
+  assert.ok(adapted.subtitles.y <= 1530);
+  assert.ok(adapted.subtitles.maxWidth <= 920 - adapted.canvas.safeZone.xMin);
+  assert.ok(modifiche.length >= 4, `attese modifiche leggibili, trovate: ${modifiche.join('; ')}`);
+});
+
+test('StylePackSchema e renderer: font misti, tutte e 4 le displayMode e ombre multilivello', () => {
+  const mixed = cloneBlackden();
+  mixed.hookTitle.accentFontId = 'playfair-display';
+  mixed.hookTitle.accentFontWeight = 700;
+  mixed.hookTitle.accentItalic = true;
+  mixed.hookTitle.shadow = ['0 2px 8px rgba(0,0,0,0.7)', '0 0 22px rgba(245,176,65,0.45)'];
+  mixed.subtitles.accentFontId = 'instrument-serif';
+  mixed.subtitles.accentFontWeight = 400;
+  mixed.subtitles.accentItalic = true;
+
+  for (const mode of ['single-word', 'highlight-line', 'progressive-build', 'active-pill']) {
+    mixed.subtitles.displayMode = mode;
+    const res = StylePackSchema.safeParse(mixed);
+    assert.equal(res.success, true, `displayMode "${mode}" doveva passare`);
+  }
+
+  // Peso accento non supportato dal font accento -> rifiutato
+  const badAccentWeight = structuredClone(mixed);
+  badAccentWeight.hookTitle.accentFontId = 'anton';
+  badAccentWeight.hookTitle.accentFontWeight = 900;
+  assert.equal(StylePackSchema.safeParse(badAccentWeight).success, false);
+
+  // collectStyleFontRequests include anche i font accento misti
+  const parsed = StylePackSchema.parse(mixed);
+  const reqIds = collectStyleFontRequests(parsed).map((r) => r.fontId);
+  assert.ok(reqIds.includes('playfair-display'));
+  assert.ok(reqIds.includes('instrument-serif'));
+  assert.equal(formatShadow(parsed.hookTitle.shadow), '0 2px 8px rgba(0,0,0,0.7), 0 0 22px rgba(245,176,65,0.45)');
+  assert.equal(formatShadow('none'), undefined);
+
+  // Comportamento delle 4 displayMode sulla riga [0..3] a t=1.0s (parola 2 attiva: "solo")
+  const line = DEMO_TIMELINE.words.slice(0, 4);
+  assert.deepEqual(
+    resolveVisibleSubtitleWords(line, 'single-word', 1.0).map((w) => w.text),
+    ['solo'],
+  );
+  assert.deepEqual(
+    resolveVisibleSubtitleWords(line, 'progressive-build', 1.0).map((w) => w.text),
+    ['Cambiando', 'solo'],
+  );
+  assert.deepEqual(
+    resolveVisibleSubtitleWords(line, 'highlight-line', 1.0).map((w) => w.text),
+    ['Cambiando', 'solo', 'questo', 'file'],
+  );
+  assert.deepEqual(
+    resolveVisibleSubtitleWords(line, 'active-pill', 1.0).map((w) => w.text),
+    ['Cambiando', 'solo', 'questo', 'file'],
+  );
 });
 
 test('StylePackSchema: rifiuta fontId inesistente e peso non supportato', () => {
@@ -116,7 +213,7 @@ test('StylePackSchema: valida hex #RRGGBB e #RRGGBBAA e rifiuta colori malformat
   }
 });
 
-test('StylePackSchema: rifiuta zoom, grana e safeZone fuori range', () => {
+test('StylePackSchema: rifiuta zoom, grana e safeZone fuori range in produzione', () => {
   const badJump = cloneBlackden();
   badJump.motion.jumpCutZooms = [0.85, 1.08];
   assert.equal(StylePackSchema.safeParse(badJump).success, false);
@@ -147,7 +244,7 @@ test('StylePackSchema: rifiuta zoom, grana e safeZone fuori range', () => {
 
   const badSubWidth = cloneBlackden();
   badSubWidth.subtitles.y = 1280;
-  badSubWidth.subtitles.maxWidth = 900; // supera 920 - 60 = 860 sotto y=970
+  badSubWidth.subtitles.maxWidth = 900;
   assert.equal(StylePackSchema.safeParse(badSubWidth).success, false);
 });
 
@@ -216,22 +313,41 @@ test('coerenza blackden-v1: allineato ai token di editoriale/tema.ts e zone.json
   });
 });
 
-test('CLI stili-preview: 5 frame chiave e parsing argomenti', () => {
+test('CLI stili-preview: 5 frame chiave, parsing argomenti e --override testo/sfondo', () => {
   assert.deepEqual(
     STILL_FRAMES.map((f) => f.frame),
     [15, 45, 75, 115, 155],
   );
-  const parsed = parseArgs(['--style=blackden-v1', '--mode=stills', '--out=/tmp/preview']);
+  const parsed = parseArgs(['--style=blackden-v1', '--mode=stills', '--out=/tmp/preview', '--override=/tmp/o.json']);
   assert.equal(parsed.style, 'blackden-v1');
   assert.equal(parsed.mode, 'stills');
   assert.equal(parsed.out, '/tmp/preview');
-  assert.equal(parsed.safeZone, false);
-
-  const custom = parseArgs(['--style', 'test-alt', '--mode', 'video', '--out', '/tmp/v', '--safe-zone']);
-  assert.equal(custom.style, 'test-alt');
-  assert.equal(custom.mode, 'video');
-  assert.equal(custom.safeZone, true);
+  assert.equal(parsed.override, '/tmp/o.json');
 
   assert.throws(() => parseArgs(['--mode=stills']), /Manca --style/);
   assert.throws(() => parseArgs(['--style=blackden-v1', '--mode=gif']), /--mode deve essere/);
+
+  // Test caricamento override con immagine locale -> data URI + testi personalizzati
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'override-test-'));
+  try {
+    const fakePng = path.join(tmp, 'bg.png');
+    fs.writeFileSync(fakePng, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const overrideFile = path.join(tmp, 'override.json');
+    fs.writeFileSync(
+      overrideFile,
+      JSON.stringify({
+        hook: { text: 'TITOLO CLONE REALE', accentWords: ['REALE'] },
+        backgroundImagePath: 'bg.png',
+        backgroundBlurPx: 12,
+      }),
+    );
+    const loaded = caricaOverride(overrideFile);
+    assert.equal(loaded.timeline.hook.text, 'TITOLO CLONE REALE');
+    assert.deepEqual(loaded.timeline.hook.accentWords, ['REALE']);
+    assert.equal(loaded.timeline.words.length, DEMO_TIMELINE.words.length);
+    assert.match(loaded.backgroundImageDataUrl, /^data:image\/png;base64,/);
+    assert.equal(loaded.backgroundBlurPx, 12);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

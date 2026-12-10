@@ -5,6 +5,7 @@
     "versione": "1.0.0",
     "descrizione": "Fixture di verifica parametrica ad alto contrasto (Montserrat 900, stroke 6px, giallo attivo, box hook, zero grana). Esclusa dall'elenco del bot.",
     "creatoDa": "manuale",
+    "mode": "produzione",
     "unsupportedFeatures": [],
     "fixture": true
   },
@@ -56,6 +57,7 @@
     "fontId": "montserrat",
     "fontSize": 64,
     "fontWeight": 900,
+    "displayMode": "active-pill",
     "uppercase": true,
     "letterSpacing": 0.02,
     "y": 1260,
