@@ -58,18 +58,19 @@ Il riferimento è il linguaggio di **Vox, Johnny Harris e del giornalismo visivo
 
 | Fase | Tempo | Obiettivo | Regole chiave |
 |---|---|---|---|
-| **Hook** | 0–3 s | Fermare lo scroll | Prova visiva + voce a gamba tesa, micro-zoom continuo, zero pause |
+| **Hook** | 0–2,5 s | Fermare lo scroll | Prova visiva + voce a gamba tesa, micro-zoom continuo, zero pause |
 | **Contesto** | 3–15 s | Agganciare il "perché" | Tagli serrati, J/L-cut, cambio visivo ogni 3–4 s |
 | **Corpo** | 15 s – fine −5 s | Argomentare | Alternanza mezzobusto / prova visiva, ritmo che segue la voce |
 | **Punchline** | Ultimi 3–5 s | Chiudere con autorità | Sguardo in camera, jump-cut secco, musica in hard-cut |
 
-### 2.2 Hook (0–3 secondi)
+### 2.2 Hook (0–2,5 secondi, blackden-v1 10/12)
 
 **Obiettivo:** chi scorre deve capire in meno di un secondo *di cosa si parla* e *perché gli interessa*.
 
 - **Il fotogramma 0 non è mai vuoto.** Dal primo frame ci sono:
   - la **prova visiva** (titolo di giornale, dato, grafico, clip d'archivio, prodotto con il prezzo);
-  - una **scritta gancio** con la cifra o il concetto più forte, già leggibile e senza animazione d'entrata.
+  - una **scritta gancio** con la cifra o il concetto più forte, già leggibile e senza animazione d'entrata: titolo gigante in alto a sinistra, bianco, con **una sola parola in `#F5B041`**.
+- **Prima frase** solo in una di tre forme: **PROMESSA** («Questa skill gratuita fa X»), **VERDETTO** («Non vale i soldi»), **DOMANDA-BIVIO** («Vi scandalizza davvero o no?»). Vietato aprire col nome del prodotto, unboxing, saluti, elenchi o guardando il telefono. Il verdetto non va mai alla fine.
 - **Split-screen immediato:**
 
   | Metà superiore (y 240–960) | Metà inferiore (y 960–1530) |
@@ -86,7 +87,7 @@ Il riferimento è il linguaggio di **Vox, Johnny Harris e del giornalismo visivo
 - **Cambio visivo ogni 3–4 secondi.** Vale come cambio:
   - un taglio di inquadratura;
   - un B-roll o un inserto;
-  - un punch-in del 108–110% sullo stesso girato;
+  - un punch-in sul viso (**1,18×**, blackden-v1) sullo stesso girato, ogni 4–7 s;
   - una grafica che entra.
 - **J-Cut** (l'audio della scena successiva entra prima del video): da usare per anticipare la prova visiva. Il B-roll compare **4–6 frame prima** della frase che lo nomina.
 - **L-Cut** (l'audio prosegue sul video successivo): da usare per uscire dal mezzobusto sul B-roll a metà frase.
