@@ -29,11 +29,13 @@ test('tema: diretto, poi la data di oggi, poi il primo libero; i temi usati si s
   const piano = { temi: [{ tema: 'Senza data A' }, { data: '2026-12-07', tema: 'Di oggi', note: 'n' }, { tema: 'Senza data B' }] };
   assert.deepEqual(scegliTema({ diretto: ' Walkman ', piano, oggi: '2026-12-07' }), { tema: 'Walkman', note: '', daPiano: false });
   assert.equal(scegliTema({ piano, oggi: '2026-12-07' }).tema, 'Di oggi');
-  assert.equal(scegliTema({ piano, oggi: '2026-12-08' }).tema, 'Senza data A');
-  assert.equal(scegliTema({ piano, oggi: '2026-12-08', usati: ['senza data a'] }).tema, 'Senza data B');
+  assert.equal(scegliTema({ piano, oggi: '2026-12-08' }).tema, 'Di oggi', 'una data passata non si perde');
+  assert.equal(scegliTema({ piano, oggi: '2026-12-08', usati: ['di oggi'] }).tema, 'Senza data A');
+  assert.equal(scegliTema({ piano, oggi: '2026-12-08', usati: ['di oggi', 'senza data a'] }).tema, 'Senza data B');
   assert.equal(scegliTema({ piano: ['Solo testo'], oggi: '2026-12-08' }).tema, 'Solo testo');
   assert.equal(scegliTema({ piano: null, oggi: '2026-12-08' }), null);
-  assert.equal(scegliTema({ piano: [{ data: '2026-12-01', tema: 'Passato' }], oggi: '2026-12-08' }), null);
+  assert.equal(scegliTema({ piano: [{ data: '2026-12-01', tema: 'Passato' }], oggi: '2026-12-08' }).tema, 'Passato', 'senza giro giornaliero il passato resta in coda');
+  assert.equal(scegliTema({ piano: [{ data: '2026-12-30', tema: 'Futuro' }], oggi: '2026-12-08' }), null);
 });
 
 test('data in Italia e slug per Drive', () => {

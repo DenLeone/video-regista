@@ -77,8 +77,10 @@ export function scegliTema({ diretto, piano, usati = [], oggi }) {
     .filter((v) => String(v?.tema || '').trim());
   const fatti = new Set(usati.map((u) => String(u).trim().toLowerCase()));
   const libera = (v) => !fatti.has(String(v.tema).trim().toLowerCase());
+  // niente più giro giornaliero (10/12): una voce con la data già passata resta buona per il prossimo carosello
   const delGiorno = voci.find((v) => v.data === oggi && libera(v));
-  const scelta = delGiorno || voci.find((v) => !v.data && libera(v));
+  const passate = voci.filter((v) => v.data && v.data < oggi && libera(v)).sort((x, y) => x.data.localeCompare(y.data));
+  const scelta = delGiorno || passate[0] || voci.find((v) => !v.data && libera(v));
   return scelta ? { tema: String(scelta.tema).trim(), note: String(scelta.nota || scelta.note || '').trim(), daPiano: true } : null;
 }
 
