@@ -1,0 +1,72 @@
+{
+  "timeline": {
+    "durationSec": 6,
+    "hook": {
+      "text": "This is the most powerful editing pack ever",
+      "accentWords": [
+        "powerful"
+      ],
+      "startSec": 0,
+      "endSec": 2.5
+    },
+    "punchInAtSec": 2.5,
+    "punchInDurationSec": 1,
+    "words": [
+      {
+        "text": "Whether",
+        "startSec": 0.2,
+        "endSec": 0.822
+      },
+      {
+        "text": "you",
+        "startSec": 0.822,
+        "endSec": 1.444
+      },
+      {
+        "text": "shoot",
+        "startSec": 1.444,
+        "endSec": 2.067
+      },
+      {
+        "text": "on",
+        "startSec": 2.067,
+        "endSec": 2.689
+      },
+      {
+        "text": "iPhone",
+        "startSec": 2.689,
+        "endSec": 3.311
+      },
+      {
+        "text": "Sony",
+        "startSec": 3.311,
+        "endSec": 3.933
+      },
+      {
+        "text": "or",
+        "startSec": 3.933,
+        "endSec": 4.556
+      },
+      {
+        "text": "any",
+        "startSec": 4.556,
+        "endSec": 5.178
+      },
+      {
+        "text": "camera",
+        "startSec": 5.178,
+        "endSec": 5.8
+      }
+    ],
+    "card": {
+      "kicker": "Prova visiva",
+      "metric": "1:1",
+      "title": "Platinum Bundle",
+      "body": "10,000+ professional assets for all major editors",
+      "startSec": 3.5,
+      "endSec": 4.9
+    }
+  },
+  "backgroundImagePath": "backdrop.png",
+  "backgroundBlurPx": 0
+}

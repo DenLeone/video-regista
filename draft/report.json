@@ -1,0 +1,51 @@
+{
+  "versione": "3.0.0",
+  "action": "clona",
+  "styleId": "stile-20261210-1550",
+  "bestIteration": 1,
+  "bestScore": 6.8,
+  "earlyStopped": false,
+  "iterations": [
+    {
+      "iter": 1,
+      "score": 6.8,
+      "diffsCount": 5,
+      "summary": "Clone adheres to StylePack font IDs and colors but fails layout fidelity: hook title is shifted to the top safe zone instead of the chest area, subtitles are downsized and repositioned to the bottom, and a rotated card UI is added where the original had plain text overlay.",
+      "isBest": true,
+      "criticModel": "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b"
+    },
+    {
+      "iter": 2,
+      "score": 3.2,
+      "diffsCount": 9,
+      "summary": "Il clone non rispetta la fedeltà 1:1: contenuti testo hook e subtitle completamente diversi, sovrapposizioni illeggibili, card opaca invece di trasparente, e colori accento non presenti nell'originale.",
+      "isBest": false,
+      "criticModel": "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b"
+    },
+    {
+      "iter": 3,
+      "score": 3.2,
+      "diffsCount": 4,
+      "summary": "Fiducia molto bassa. Il clone sostituisce il testo originale con un blocco lungo diverso, usa Bebas Neue invece del font condensato originale e renderizza una card opaca beige nonostante lo stile specifichi trasparenza (#00000000). Le posizioni sono approssimative ma il contenuto e la struttura non sono fedeli.",
+      "isBest": false,
+      "criticModel": "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b"
+    }
+  ],
+  "modelsUsed": [
+    "gemini:gemini-flash-lite-latest",
+    "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia:moonshotai/kimi-k3.1-pro"
+  ],
+  "unsupportedFeatures": [
+    "card-opaque-background",
+    "multi-layer-text-overlap"
+  ],
+  "warnings": [],
+  "files": {
+    "style": "style.json",
+    "sbsBest": "sbs_best.jpg",
+    "previewSideBySide": "preview_side_by_side.mp4",
+    "previewBytes": 472666
+  },
+  "elapsedSec": 574.65
+}
