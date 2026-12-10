@@ -14,7 +14,7 @@ const chiamate: Chiamata[] = [];
 const lanciati: { url: string; corpo: any }[] = [];
 let stiliSuGithub: Record<string, unknown> = {};
 
-const b64 = (obj: unknown) => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64');
+const b64 = (obj: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(obj))));
 const veroFetch = globalThis.fetch;
 
 globalThis.fetch = (async (u: string | URL | Request, o?: RequestInit) => {
@@ -151,7 +151,7 @@ test('con stili extra salvati da ultron in stili/: mostra 🎨 Stile (<attuale>)
   const bottoni = bottoniDi(riepilogo);
   const tastoStile = bottoni.find((b) => b.callback_data === 'w:mod:stile');
   assert.ok(tastoStile, 'deve mostrare il tasto dinamico stile');
-  assert.equal(tastoStile.text, '🎨 Stile (hormozi-clean)');
+  assert.equal(tastoStile?.text, '🎨 Stile (hormozi-clean)');
   assert.ok(bottoni.some((b) => b.callback_data === 'w:mod:serie'));
   assert.ok(bottoni.some((b) => b.callback_data === 'w:car'));
 
