@@ -3,6 +3,7 @@
 // Solo TypeScript cancellabile: importabile sia da Remotion (Webpack) sia da Node (--experimental-strip-types).
 import { z } from 'zod';
 import { FONT_IDS, supportsWeight } from './fonts.ts';
+import { EMPHASIS_MECHANICS, OPENING_MECHANICS, risolviRegole } from './regole.ts';
 
 // Limiti tassativi da `zone.json` (verticale 1080×1920): in modalità "produzione" si possono solo stringere.
 export const SAFE_ZONE_BOUNDS = {
@@ -277,6 +278,25 @@ export const SfxProfileSchema = z
   })
   .strict();
 
+/** Regole di regia dello stile: decidono quali moduli esistono (titolo, card) e come apre ed enfatizza. */
+export const RulesSchema = z
+  .object({
+    usesHookTitle: z.boolean(),
+    usesCards: z.boolean(),
+    openingMechanic: z.enum(OPENING_MECHANICS),
+    emphasisMechanic: z.enum(EMPHASIS_MECHANICS),
+    captionFlow: z
+      .object({
+        mode: SubtitleDisplayModeSchema,
+        maxWordsPerCue: z.number().int().min(1).max(8),
+        stackVertical: z.boolean(),
+        allowModeSwitch: z.boolean(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 export const StylePackSchema = z
   .object({
     meta: MetaSchema,
@@ -286,9 +306,12 @@ export const StylePackSchema = z
     cards: CardsSchema,
     motion: MotionSchema,
     sfxProfile: SfxProfileSchema,
+    /** Facoltativo (retrocompatibile): senza, le regole si ricavano da hookTitle.enabled e cards.enabled. */
+    rules: RulesSchema.optional(),
   })
   .strict()
   .superRefine((pack, ctx) => {
+    const hookAttivo = risolviRegole(pack).usesHookTitle;
     const isProduction = pack.meta.mode === 'produzione';
     const sz = pack.canvas.safeZone;
 
@@ -352,7 +375,7 @@ export const StylePackSchema = z
         });
       }
 
-      if (pack.hookTitle.enabled) {
+      if (hookAttivo) {
         const h = pack.hookTitle;
         const rightLimit = h.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
         if (h.y < sz.yMin || h.y > sz.yMax) {
@@ -391,7 +414,7 @@ export const StylePackSchema = z
       }
     } else {
       // Modalità "clone": controllo base che resti sul canvas 1080×1920
-      if (pack.hookTitle.enabled) {
+      if (hookAttivo) {
         const h = pack.hookTitle;
         const leftEdge = h.align === 'left' ? h.x : h.align === 'center' ? h.x - h.maxWidth / 2 : h.x - h.maxWidth;
         const rightEdge = h.align === 'left' ? h.x + h.maxWidth : h.align === 'center' ? h.x + h.maxWidth / 2 : h.x;
@@ -409,6 +432,7 @@ export const StylePackSchema = z
 export type EntryAnimation = z.infer<typeof EntryAnimationSchema>;
 export type SafeZone = z.infer<typeof SafeZoneSchema>;
 export type StylePack = z.infer<typeof StylePackSchema>;
+export type StyleRulesInput = z.infer<typeof RulesSchema>;
 export type StylePackInput = z.input<typeof StylePackSchema>;
 
 // Vero se il blocco sottotitoli può scendere sotto uiRightCutY (tasti di Instagram a destra):

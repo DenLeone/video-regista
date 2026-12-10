@@ -12,12 +12,18 @@ import { DEMO_TIMELINE, type DemoTimeline, type DemoWord } from './demoTimeline.
 import {
   cardsEnabled,
   collectStyleFontRequests,
+  cueDisplayMode,
+  cueIsStacked,
   formatShadow,
+  groupSubtitleCues,
+  hookEnabled,
   resolveSubtitleTextTransform,
   resolveSubtitleWordColor,
   resolveVisibleSubtitleWords,
+  styleRules,
   subtitleAnimatesPerWord,
 } from './parametricHelpers.ts';
+import { StackedCue } from './StackedCue.tsx';
 
 export type ParametricStyleRendererProps = {
   style: StylePack;
@@ -93,15 +99,6 @@ function computeEntryAnimation(
   };
 }
 
-function groupSubtitleLines(words: readonly DemoWord[], maxWordsPerLine: number): DemoWord[][] {
-  const lines: DemoWord[][] = [];
-  const step = Math.max(1, maxWordsPerLine);
-  for (let i = 0; i < words.length; i += step) {
-    lines.push(words.slice(i, i + step));
-  }
-  return lines;
-}
-
 function normalizeToken(token: string): string {
   return token.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
 }
@@ -158,12 +155,10 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
   const sz = style.canvas.safeZone;
   const bg = style.canvas.backgroundColor;
   const cameraZoom = resolveCameraZoom(style, timeline, timeSec);
-  const displayMode = style.subtitles.displayMode ?? 'highlight-line';
+  const styleMode = styleRules(style).captionFlow.mode;
 
-  const subtitleLines = useMemo(
-    () => groupSubtitleLines(timeline.words, style.subtitles.maxWordsPerLine),
-    [timeline.words, style.subtitles.maxWordsPerLine],
-  );
+  // Battute: blocchi da maxWordsPerLine; staccano anche quando cambia il modo per parola (kinetic-stack / word-pop).
+  const subtitleLines = useMemo(() => groupSubtitleCues(timeline.words, style), [timeline.words, style]);
 
   const activeLine = useMemo(() => {
     for (const line of subtitleLines) {
@@ -174,15 +169,18 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
     return null;
   }, [subtitleLines, timeSec]);
 
+  const displayMode = cueDisplayMode(activeLine, styleMode);
+  const stacked = cueIsStacked(activeLine, style);
+
   const visibleSubWords = useMemo(
     () => resolveVisibleSubtitleWords(activeLine, displayMode, timeSec),
     [activeLine, displayMode, timeSec],
   );
 
-  // Hook title state
+  // Hook title state (solo se le regole dello stile usano il titolo)
   const hook = timeline.hook;
   const showHook =
-    style.hookTitle.enabled &&
+    hookEnabled(style) &&
     hook !== null &&
     timeSec >= hook.startSec &&
     timeSec < hook.endSec;
@@ -495,7 +493,20 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
       )}
 
       {/* Sottotitoli sincronizzati (single-word, highlight-line, progressive-build, active-pill, kinetic-stack, word-pop) */}
-      {visibleSubWords.length > 0 && (
+      {stacked && activeLine && visibleSubWords.length > 0 && (
+        <StackedCue
+          style={style}
+          cue={activeLine}
+          visible={visibleSubWords}
+          fontFamily={fontFor(style.subtitles.fontId)}
+          textShadow={subShadow}
+          strokeStyle={textStrokeStyle(style.subtitles.strokePx, style.subtitles.strokeColor)}
+          animFor={(w) =>
+            computeEntryAnimation(style.subtitles.entryAnimation, frame - Math.round(w.startSec * fps), fps)
+          }
+        />
+      )}
+      {!stacked && visibleSubWords.length > 0 && (
         <div
           style={{
             position: 'absolute',

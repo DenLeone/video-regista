@@ -7,6 +7,8 @@ export type DemoWord = {
   readonly endSec: number;
   /** Parola da colorare con `subtitles.accentColor` (es. dai sampleSegments di Gemini). */
   readonly accent?: boolean;
+  /** Modo della battuta per questa parola (kinetic-stack / word-pop), se diverso da quello dello stile. */
+  readonly mode?: 'kinetic-stack' | 'word-pop';
 };
 
 export type DemoHook = {

@@ -25,12 +25,19 @@ import { volumeMusica } from '../volumi';
 import {
   cardsEnabled,
   collectStyleFontRequests,
+  cueDisplayMode,
+  cueIsStacked,
   formatShadow,
+  groupSubtitleCues,
+  hookEnabled,
   resolveSubtitleTextTransform,
   resolveSubtitleWordColor,
   resolveVisibleSubtitleWords,
+  styleRules,
   subtitleAnimatesPerWord,
+  type CueMode,
 } from './parametricHelpers.ts';
+import { StackedCue } from './StackedCue.tsx';
 
 export type ReelClip = {
   index: number;
@@ -70,6 +77,8 @@ export type ReelWord = {
   endSec: number;
   /** Parola da colorare con `subtitles.accentColor`. */
   accent?: boolean;
+  /** Modo della battuta per questa parola (apertura kinetic-stack, enfasi word-pop), se diverso da quello dello stile. */
+  mode?: CueMode;
 };
 
 export type ReelCard = {
@@ -169,24 +178,6 @@ function textStrokeStyle(strokePx: number, strokeColor: string): React.CSSProper
 
 function normalizeToken(token: string): string {
   return token.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
-}
-
-function groupSubtitleLines(words: readonly ReelWord[], maxWordsPerLine: number): ReelWord[][] {
-  const lines: ReelWord[][] = [];
-  const step = Math.max(1, maxWordsPerLine);
-  let current: ReelWord[] = [];
-  for (const w of words) {
-    const prev = current[current.length - 1];
-    // Nuova riga se pausa > 0.7s o raggiunto limite parole per riga
-    if (current.length >= step || (prev && w.startSec - prev.endSec > 0.7)) {
-      if (current.length > 0) lines.push(current);
-      current = [w];
-    } else {
-      current.push(w);
-    }
-  }
-  if (current.length > 0) lines.push(current);
-  return lines;
 }
 
 function dbToLinear(db: number): number {
@@ -377,13 +368,10 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
 
   const sz = style.canvas.safeZone;
   const bg = style.canvas.backgroundColor;
-  const displayMode = style.subtitles.displayMode ?? 'highlight-line';
+  const styleMode = styleRules(style).captionFlow.mode;
 
-  // Sottotitoli sincronizzati ai word timestamps reali
-  const subtitleLines = useMemo(
-    () => groupSubtitleLines(words, style.subtitles.maxWordsPerLine),
-    [words, style.subtitles.maxWordsPerLine],
-  );
+  // Sottotitoli sincronizzati ai word timestamps reali: nuova battuta se piena, pausa > 0.7 s o cambio di modo.
+  const subtitleLines = useMemo(() => groupSubtitleCues(words, style, 0.7), [words, style]);
 
   const activeLine = useMemo(() => {
     for (const line of subtitleLines) {
@@ -393,6 +381,9 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
     }
     return null;
   }, [subtitleLines, timeSec]);
+
+  const displayMode = cueDisplayMode(activeLine, styleMode);
+  const stacked = cueIsStacked(activeLine, style);
 
   const visibleSubWords = useMemo(
     () => resolveVisibleSubtitleWords(activeLine, displayMode, timeSec),
@@ -427,7 +418,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   // Hook title (0..2.5s)
   const showHook =
     Boolean(hook) &&
-    style.hookTitle.enabled &&
+    hookEnabled(style) &&
     timeSec >= (hook?.startSec ?? 0) &&
     timeSec < (hook?.endSec ?? 2.5);
   const hookLocalFrame = hook ? frame - Math.round(hook.startSec * fps) : 0;
@@ -541,7 +532,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
       ) : null}
 
       {/* 3. SFX dal profilo dello stile (public/sfx/) */}
-      {sfxGain > 0 && style.sfxProfile.popOnHook && hook ? (
+      {sfxGain > 0 && style.sfxProfile.popOnHook && hook && hookEnabled(style) ? (
         <Sequence from={Math.max(0, Math.round(hook.startSec * fps))} durationInFrames={Math.round(fps * 0.8)}>
           <Audio src={staticFile('sfx/ui_in.wav')} volume={sfxGain} />
         </Sequence>
@@ -735,7 +726,20 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
       ) : null}
 
       {/* 7. Sottotitoli parola per parola (4 displayMode + font misto + stroke pulito) */}
-      {visibleSubWords.length > 0 ? (
+      {stacked && activeLine && visibleSubWords.length > 0 ? (
+        <StackedCue
+          style={style}
+          cue={activeLine}
+          visible={visibleSubWords}
+          fontFamily={fontFor(style.subtitles.fontId)}
+          textShadow={subShadow}
+          strokeStyle={textStrokeStyle(style.subtitles.strokePx, style.subtitles.strokeColor)}
+          animFor={(w) =>
+            computeEntryAnimation(style.subtitles.entryAnimation, frame - Math.round(w.startSec * fps), fps)
+          }
+        />
+      ) : null}
+      {!stacked && visibleSubWords.length > 0 ? (
         <div
           style={{
             position: 'absolute',

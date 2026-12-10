@@ -189,3 +189,57 @@ test('parseRenderTestArgs valida --style, --mode e --allow-fixture', () => {
   assert.equal(a.mode, 'stills');
   assert.throws(() => parseRenderTestArgs([]), /--style/);
 });
+
+test('regole di regia: blackden-v1 tiene hook e card, uno stile kinetic senza hook né card li toglie', async () => {
+  const { caricaStile } = await import('../../stili/loader.ts');
+  const piano = costruisciPianoTest8s('clip_01.mp4');
+
+  const blackden = adattaRegiaAParametricReel({ piano, style: caricaStile('blackden-v1') });
+  assert.equal(blackden.regole.openingMechanic, 'hook-title');
+  assert.equal(blackden.props.hook.text, 'QUESTO STILE CAMBIA TUTTO');
+  assert.equal(blackden.props.cards.length, 1);
+  assert.ok(blackden.props.words.every((w) => !w.mode && !w.accent));
+
+  const kinetic = adattaRegiaAParametricReel({ piano, style: caricaStile('test-kinetic') });
+  assert.equal(kinetic.regole.usesHookTitle, false);
+  assert.equal(kinetic.regole.usesCards, false);
+  assert.equal(kinetic.props.hook, null);
+  assert.deepEqual(kinetic.props.cards, []);
+  const apertura = kinetic.props.words.filter((w) => w.startSec < 2.5);
+  assert.ok(apertura.length > 0 && apertura.every((w) => w.mode === 'kinetic-stack'));
+  // La card della regia (4,2–6,2 s) diventa un word-pop sulla parola chiave di quel tratto.
+  const pop = kinetic.props.words.filter((w) => w.mode === 'word-pop');
+  assert.equal(pop.length, 1);
+  assert.ok(pop[0].startSec >= 4.2 && pop[0].startSec < 6.2);
+});
+
+test('applicaRegoleRegia: senza card l\'enfasi diventa color-accent o word-pop', async () => {
+  const { applicaRegoleRegia } = await import('./adatta-regia.mjs');
+  const words = [
+    { text: 'costa', startSec: 3, endSec: 3.3 },
+    { text: '30', startSec: 3.3, endSec: 3.6 },
+    { text: 'euro', startSec: 3.6, endSec: 4 },
+  ];
+  const cards = [{ startSec: 3, endSec: 4.5, title: 'x' }];
+  const hook = { text: 'Titolo', startSec: 0, endSec: 2 };
+  const base = { usesHookTitle: false, usesCards: false, openingMechanic: 'subtitles-only' };
+
+  const accent = applicaRegoleRegia({ ...base, emphasisMechanic: 'color-accent' }, { hook, words, cards });
+  assert.equal(accent.hook, null);
+  assert.deepEqual(accent.cards, []);
+  assert.ok(accent.words.every((w) => w.accent === true));
+  assert.equal(words[0].accent, undefined, 'non tocca le parole in ingresso');
+
+  const pop = applicaRegoleRegia({ ...base, emphasisMechanic: 'word-pop' }, { hook, words, cards });
+  assert.deepEqual(pop.words.map((w) => w.mode ?? null), [null, 'word-pop', null]);
+
+  const nessuna = applicaRegoleRegia({ ...base, emphasisMechanic: 'none' }, { hook, words, cards });
+  assert.ok(nessuna.words.every((w) => !w.mode && !w.accent));
+
+  const conTutto = applicaRegoleRegia(
+    { usesHookTitle: true, usesCards: true, openingMechanic: 'hook-title', emphasisMechanic: 'card' },
+    { hook, words, cards },
+  );
+  assert.equal(conTutto.hook, hook);
+  assert.equal(conTutto.cards.length, 1);
+});

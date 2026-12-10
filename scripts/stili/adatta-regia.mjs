@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { caricaStile, elencaStili, STILI_DIR } from '../../stili/loader.ts';
 import { adattaAZoneProduzione, StylePackSchema } from '../../stili/schema.ts';
+import { risolviRegole } from '../../stili/regole.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STILI_BASE = JSON.parse(
@@ -275,6 +276,34 @@ function estraiPunchIns(clipsTimeline, style, durationSec) {
  * Converte un `Piano` reale della pipeline `video-regista` + uno `StylePack` in props tipizzate
  * pronte per la composizione Remotion `ParametricReel` (1080×1920, 30 fps o fps del piano).
  */
+// Le regole di regia dello stile (style.rules) comandano la struttura: niente hook o card se lo stile non li usa.
+const FINESTRA_APERTURA_SEC = 2.5;
+
+function parolaChiave(parole) {
+  return parole.find((w) => /\d/.test(w.text)) || parole.reduce((a, b) => (b.text.length > a.text.length ? b : a));
+}
+
+export function applicaRegoleRegia(regole, { hook, words, cards }) {
+  const parole = words.map((w) => ({ ...w }));
+  const apertura = regole.openingMechanic;
+  if (!regole.usesHookTitle && (apertura === 'kinetic-stack' || apertura === 'word-pop')) {
+    for (const w of parole) if (w.startSec < FINESTRA_APERTURA_SEC) w.mode = apertura;
+  }
+  if (!regole.usesCards) {
+    for (const c of cards) {
+      const dentro = parole.filter((w) => w.startSec >= c.startSec && w.startSec < c.endSec && !w.mode);
+      if (!dentro.length) continue;
+      if (regole.emphasisMechanic === 'color-accent') for (const w of dentro) w.accent = true;
+      else if (regole.emphasisMechanic === 'word-pop') parolaChiave(dentro).mode = 'word-pop';
+    }
+  }
+  return {
+    hook: regole.usesHookTitle ? hook : null,
+    words: parole,
+    cards: regole.usesCards ? cards : [],
+  };
+}
+
 export function adattaRegiaAParametricReel({ piano, style, regia = null }) {
   if (!piano || typeof piano !== 'object') {
     throw new Error('adattaRegiaAParametricReel: manca oggetto piano valido');
@@ -316,9 +345,13 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null }) {
   }
 
   const durationSec = Number(Math.max(1.0, cursor > 0 ? cursor : 8.0).toFixed(3));
-  const hook = estraiHook(piano, regia);
-  const words = estraiParole(piano, durationSec);
-  const cards = estraiCard(piano, durationSec, hook?.endSec ?? 2.5);
+  const regole = risolviRegole(validatedStyle);
+  const hookGrezzo = regole.usesHookTitle ? estraiHook(piano, regia) : null;
+  const { hook, words, cards } = applicaRegoleRegia(regole, {
+    hook: hookGrezzo,
+    words: estraiParole(piano, durationSec),
+    cards: estraiCard(piano, durationSec, hookGrezzo?.endSec ?? 2.5),
+  });
   const punchIns = estraiPunchIns(clips, validatedStyle, durationSec);
 
   const sfxEnabled = piano.sfx !== false;
@@ -351,5 +384,6 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null }) {
       sfxVolumeScale,
     },
     safeZoneModifiche,
+    regole,
   };
 }

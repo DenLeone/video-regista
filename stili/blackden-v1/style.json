@@ -101,5 +101,17 @@
     "popOnHook": true,
     "popOnActiveWord": false,
     "gainDb": -18
+  },
+  "rules": {
+    "usesHookTitle": true,
+    "usesCards": true,
+    "openingMechanic": "hook-title",
+    "emphasisMechanic": "card",
+    "captionFlow": {
+      "mode": "highlight-line",
+      "maxWordsPerCue": 4,
+      "stackVertical": false,
+      "allowModeSwitch": false
+    }
   }
 }
