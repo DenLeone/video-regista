@@ -1,6 +1,37 @@
-# Stile Black Den Motion
+# Stile blackden-v1 (unico stile ufficiale, 10/12)
 
-Regole di partenza. Se l'utente dà indicazioni diverse, vincono le sue.
+Fonte unica nel codice: `editoriale/tema.ts` (`TEMA`, `LIMITI`, `PAROLE_VIETATE`, `markdownHtml`). Vale per Reel,
+caroselli Editoriale ed Editoriale Shop. Se l'utente dà indicazioni diverse per un singolo video, vincono le sue.
+
+## Palette (bloccata: un solo accento primario per contenuto)
+| Ruolo | Colore | Uso |
+|---|---|---|
+| Sfondo carta scura | `#141416` | con grana pellicola `0.09` |
+| Testo | `#F4F1EA` | avorio, tutto il testo |
+| Accento primario | `#F5B041` | oro: UNA sola parola chiave per titolo, evidenziazioni |
+| Accento secondario | `#7FA6C9` | azzurro ardesia: solo date e numeri |
+
+Niente altri colori: niente box rossi, niente gradienti decorativi.
+
+## Tipografia e identità
+- **Titoli**: `Sofia Sans Extra Condensed`, tutto MAIUSCOLO, **una sola** parola in `#F5B041` (mai due).
+- **Kicker / occhielli**: `Playfair Display` corsivo.
+- **Corpo**: `Inter`. **Numeri, dati, metadati**: `JetBrains Mono`.
+- Marchio `itsblackden` in alto a sinistra, numero pagina `01/05` (o `01/06`) in alto a destra.
+- Margine pagina `84px`; card e ritagli ruotati di `±1.5°` (alternati).
+- Vietati: lettere fantasma tagliate sullo sfondo, poliedri wireframe, overlay decorativi casuali, pagina finale
+  «Grazie per aver letto / Seguimi…». La parola-chiave gigante sullo sfondo è ammessa solo nella copertina.
+
+## Testo pulito
+- Mai asterischi a schermo: `markdownHtml` converte `**x**` → `<strong>` e `*x*` → `<em>` (pagine HTML),
+  `senzaMarkdown` li toglie dove l'HTML non serve (didascalie, sottotitoli).
+- Parole vietate (Reel, caroselli, titoli, didascalie), controllate da `paroleVietate()`: rivoluzionario, fenomeno
+  culturale, iconico, leggendario, immortale, per sempre, ha segnato un'epoca, ridefinire, pietra miliare,
+  nell'immaginario collettivo, incredibile, svolta epocale, trionfo, game changer, AI slop, in conclusione, in sintesi,
+  fatemi sapere cosa ne pensate, lasciate un like, iscrivetevi, oggi vi parlo di, allora.
+  «pazzesco» solo come marchio della serie `GOD MODE`.
+
+# Motion (regole di movimento dentro blackden-v1)
 
 ## Ritmo
 - Un'idea per volta. Un nuovo elemento ogni 0,3–0,6 s, non tutto insieme.
@@ -18,14 +49,14 @@ Regole di partenza. Se l'utente dà indicazioni diverse, vincono le sue.
 - Evita rotazioni oltre ±8° sui testi.
 
 ## Tipografia
-- Titolo: peso 800–900, 120–180 px in verticale 1080×1920. Massimo 2 righe.
-- Sottotitolo: 30–44 px, spaziatura 8–14 px, colore accento.
-- Corpo minimo leggibile su telefono: 36 px.
-- Un font, al massimo due pesi più l'accento. Sempre file locali in `assets/`.
+- Titolo: Sofia Sans Extra Condensed 800–900, 120–180 px in verticale 1080×1920. Massimo 2 righe, una parola oro.
+- Sottotitolo / kicker: Playfair Display corsivo 30–44 px.
+- Corpo minimo leggibile su telefono: 36 px (Inter). Numeri in JetBrains Mono, colore ardesia.
+- Sempre file locali (`editoriale/fonts`, `motion/fonts`).
 
 ## Colore
-- Base scura (#050505–#111), testo quasi bianco (#f2f2f2–#fafafa), un solo colore accento.
-- Accento solo su 1–2 elementi per scena: sottotitolo, linea, bagliore.
+- Palette blackden-v1 (sopra): base `#141416`, testo `#F4F1EA`, accento unico `#F5B041`, numeri `#7FA6C9`.
+- Accento solo su 1–2 elementi per scena: la parola chiave del titolo, una linea.
 - Contrasto testo/sfondo almeno 4,5:1.
 
 ## Zone sicure del verticale (9:16, 1080×1920) — TASSATIVE (Denis 19/11, `zone.json` nella radice di video-regista)
@@ -51,7 +82,6 @@ Regole di partenza. Se l'utente dà indicazioni diverse, vincono le sue.
 | Uso | Formato | Note |
 |---|---|---|
 | TikTok / Reels / Shorts | 1080×1920, 30 fps | `--scale 2` per master 4K |
-| YouTube orizzontale | 1920×1080, 30 o 60 fps | |
 | Overlay per DaVinci/Fusion | come il progetto, `--alpha` | ProRes 4444 con trasparenza |
 
 ## Controllo prima del render finale

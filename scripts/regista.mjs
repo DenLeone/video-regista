@@ -49,6 +49,7 @@ import { AUDIO_EXT, IMAGE_EXT, NOMI_DISPOSITIVO, VIDEO_EXT, dispositivo, priorit
 import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
 import { costruisciMento } from './persona-misure.mjs';
 import { generaSchermateAI } from './schermate-ai.mjs';
+import { conCarosello, pulisciHashtag, senzaMarkdown, SERIE, serieDalBrief, validaCaptionReel } from '../editoriale/tema.ts';
 import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { guardiaZone } from './guardia-zone.mjs';
@@ -1551,6 +1552,11 @@ export function sceltaDurata(brief = '', { stile = '', formula = '' } = {}) {
   const { proprio, numeri } = separaNumeri(brief);
   const fonti = [['brief', proprio], ['stile', durataLibera(stile) ? '' : String(stile).split('\n').filter((r) => /^\s*durata\s*:/i.test(r)).join('\n')],
     ['formula dello stile', formula], ...(durataLibera(stile) ? [] : [['numeri dell\'Analista', numeri]])];
+  const brief0 = fonti.shift();
+  { const d = durataChiesta(brief0[1]); if (d) return { durata: d, da: 'brief' }; }
+  // blackden-v1 (10/12): la serie del brief ha la sua durata (GOD MODE 30–40, FERMATELO 80–135, VALE I SOLDI? 25–55)
+  const serie = serieDalBrief(brief);
+  if (serie) return { durata: [...SERIE[serie].durata], da: `serie ${serie}` };
   for (const [da, t] of fonti) { const d = durataChiesta(t); if (d) return { durata: d, da }; }
   return { durata: null, da: durataLibera(stile) ? 'stile (durata libera)' : '' };
 }
@@ -1585,6 +1591,13 @@ function formulaStile() {
 
 // per i test: il prompt di regia vero, con Drive finto (scripts/analista-regia.test.mjs)
 export const _promptPerTest = (o) => promptRegia(o);
+// blackden-v1 (10/12): la serie scelta nel brief («Serie: GOD MODE») nel prompt di regia, con struttura, durata e chiusura
+export function sezioneSerie(brief = '') {
+  const s = serieDalBrief(brief);
+  if (!s) return '\n\n## SERIE\nIl brief non dice la serie: scegli tu la più adatta tra GOD MODE, FERMATELO e VALE I SOLDI? (sezione «Le 3 serie») e scrivila in `"serie"`.';
+  const d = SERIE[s];
+  return `\n\n## SERIE: ${s} (scelta da Denis)\nScrivi \`"serie": "${s}"\`. Durata ${d.durata[0]}–${d.durata[1]} s, obiettivo ${d.obiettivo}. Segui la struttura della serie (sezione «Le 3 serie»). Chiusura: ${d.chiusura}.${s === 'FERMATELO' ? ' Scrivi anche `"risposte_commenti"`: 3 risposte pronte per i commenti.' : ''}`;
+}
 function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   let p = fs.readFileSync(path.join(ROOT, 'scripts', 'prompt-regista.md'), 'utf8')
     .replace('{{GRAFICA}}', stileSuMisura ? promptSuMisura(stileSuMisura.grafica, stileSuMisura.testoAI, { stock: fontiStock().length > 0 && !(analisiCorrente && materialeProprio(analisiCorrente)),
@@ -1593,6 +1606,7 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
   if (stileConProve(stileCorrente, stileSuMisura)) p += `\n\n${PROMPT_PROVE}`;
   if (vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) p += '\n\n## 3 GANCI (Hook Matrix)\nDenis vuole tre aperture visive dello stesso video: la cifra (il tuo gancio), una prova visiva e una domanda. Scrivi in cima alla regia `"gancio_domanda": "<domanda o contrasto, al massimo 6 parole, con le parole di Denis>"` (es. «Vale davvero 40 €?»). Se puoi, metti almeno una prova visiva (vedi PROVE VISIVE) nel video.';
+  p += sezioneSerie(BRIEF_PIENO);
   p += `\n\n## ${REGOLA_ZONE}\nNei video verticali scegli «top» e posizioni dentro queste zone, guardando nei fogli provino dove sta la faccia in quell'inquadratura.`;
   // 📘 Style Guide di itsblackden (Denis, 1/12: «le regole voglio che le segua il Regista»): intera, in ogni montaggio. L'AI la segue
   // per quello che sceglie lei (racconto, gancio, scritte, B-roll e prove visive, ritmo); colori, suono, export li fa lo script
@@ -2513,23 +2527,28 @@ Rispondi SOLO con JSON: {"descrizione": "...", "hashtag": ["#...", "#...", "#...
 Regole:
 - Italiano, in prima persona come se scrivesse Denis; mai "Denis" in terza persona.
 - Solo cose dette nel video o scritte nel brief: niente prezzi, dati tecnici o giudizi inventati. Se dà un giudizio, usa le sue parole.
-- descrizione (per Instagram e TikTok): prima riga = gancio breve (massimo 70 caratteri) che fa fermare chi scorre; poi 1–3 righe brevi su cosa si vede e cosa ne pensa. Senza hashtag. Al massimo 3 emoji. Niente link, niente "link in bio".
-- Ricerca: Instagram e TikTok si usano anche per cercare. Nelle righe dopo il gancio metti, in modo naturale, le parole con cui la gente cercherebbe questo video (marca e modello per intero se ci sono, e una parola come «recensione», «prova», «vale la pena», «come funziona»). Niente elenchi di parole chiave.
-- hashtag: ESATTAMENTE 5, pertinenti al video (argomento, prodotto, categoria), soprattutto italiani, ognuno con # e senza spazi; niente hashtag generici come #fyp o #viral.
-- Se il brief parla di sponsor o collaborazione pagata: "#adv" all'inizio della prima riga.
+- descrizione (per Instagram e TikTok, stile blackden-v1): 2–3 frasi, e con i 5 hashtag la didascalia intera sta tra 200 e 350 caratteri. Prima frase = la promessa, il verdetto o la domanda-bivio con cui si apre il Reel. Ultima riga = UNA sola domanda chiusa (sì/no oppure «X o Y?»), mai una domanda aperta. MAI riassumere il video. Senza hashtag, al massimo 2 emoji, niente link né "link in bio". Le parole con cui la gente cerca il video (marca e modello per intero) mettile dentro le frasi in modo naturale.
+- Serie GOD MODE: niente domande di opinione; l'ultima riga resta una domanda chiusa pratica («Lo provi stasera, sì o no?»).
+- hashtag: ESATTAMENTE 5, mirati al video (argomento, prodotto, categoria), soprattutto italiani, ognuno con # e senza spazi; vietati quelli generici (#viral, #fyp, #perte, #content, #explore, #reels).
+- Se il brief parla di sponsor o collaborazione pagata: "#adv" all'inizio della descrizione (non conta tra i 5).
 - youtube_titolo: massimo 70 caratteri, chiaro e cercabile (prodotto + cosa succede), senza hashtag.
 - youtube_descrizione: 2–3 righe, poi 3 hashtag tra cui #shorts.
 ${ANTI_SLOP}`;
 
+// cosa dice il brief per la didascalia del Reel: serie, carosello collegato, sponsor
+export const opzioniDidascalia = (brief = '') => ({ serie: serieDalBrief(brief) || undefined, carosello: conCarosello(brief),
+  sponsorizzato: /\b(sponsor|sponsorizzat|collaborazione\s+pagata|#adv|adv\b)/i.test(String(brief || '')) });
+
 // testo dell'AI → { descrizione, hashtag (5), instagram, youtube_titolo, youtube_descrizione }
-function pulisciDidascalie(d) {
+// blackden-v1 (10/12): 5 hashtag mirati (via i generici), #adv per primo se sponsorizzato, niente asterischi del Markdown
+export function pulisciDidascalie(d, { sponsorizzato = false } = {}) {
   const testoDi = (x, max) => String(x || '').trim().slice(0, max);
-  // 5 hashtag puliti (Denis, 29/10: con ogni video descrizione e 5 hashtag): # davanti, niente spazi né doppioni
-  const hashtag = [...new Map((Array.isArray(d.hashtag) ? d.hashtag : String(d.hashtag || '').split(/[\s,]+/))
-    .map((h) => `#${String(h).replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, '')}`).filter((h) => h.length > 2)
-    .map((h) => [h.toLowerCase(), h])).values()].slice(0, 5);
-  const descrizione = testoDi(d.descrizione || String(d.instagram || '').replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, ''), 2000);
+  const tutti = pulisciHashtag(Array.isArray(d.hashtag) ? d.hashtag : String(d.hashtag || ''));
+  const hashtag = tutti.filter((h) => h !== '#adv').slice(0, 5);
+  let descrizione = senzaMarkdown(testoDi(d.descrizione || String(d.instagram || '').replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, ''), 2000));
   if (!descrizione) return null;
+  descrizione = descrizione.replace(/^#adv\s*/i, '');
+  if (sponsorizzato || tutti.includes('#adv')) descrizione = `#adv ${descrizione}`;
   return { descrizione, hashtag, instagram: testoDi(`${descrizione}${hashtag.length ? `\n\n${hashtag.join(' ')}` : ''}`, 2200),
     youtube_titolo: testoDi(d.youtube_titolo, 100), youtube_descrizione: testoDi(d.youtube_descrizione, 4000) };
 }
@@ -2543,7 +2562,7 @@ function didascalieSemplici({ titolo, testo, keywords }) {
 }
 
 // Claude Code (abbonamento) come riserva quando Gemini è sovraccarico: senza strumenti, solo testo
-function didascalieConClaude(testoPrompt) {
+function didascalieConClaude(testoPrompt, opz = {}) {
   return new Promise((ok) => {
     if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) return ok(null);
     const c = spawnSync('claude', ['--version'], { encoding: 'utf8' });
@@ -2561,7 +2580,7 @@ function didascalieConClaude(testoPrompt) {
       try {
         const j = JSON.parse(out);
         const testo = String(j.result || '');
-        ok(pulisciDidascalie(JSON.parse(testo.slice(testo.indexOf('{'), testo.lastIndexOf('}') + 1))));
+        ok(pulisciDidascalie(JSON.parse(testo.slice(testo.indexOf('{'), testo.lastIndexOf('}') + 1)), opz));
       } catch { ok(null); }
     });
     p.stdin.end(testoPrompt);
@@ -2570,10 +2589,13 @@ function didascalieConClaude(testoPrompt) {
 
 async function scriviDidascalie({ titolo, testo, brief, keywords }) {
   if (!testo) return null;
-  const dati = [`Titolo del video: ${titolo}`, `Testo detto nel video (montato): ${testo}`, `Scritte a schermo: ${keywords.join(' · ') || '—'}`, `Brief: ${brief || '—'}`].join('\n');
+  const opz = opzioniDidascalia(brief);
+  const dati = [`Titolo del video: ${titolo}`, `Testo detto nel video (montato): ${testo}`, `Scritte a schermo: ${keywords.join(' · ') || '—'}`, `Brief: ${brief || '—'}`,
+    ...(opz.serie ? [`Serie: ${opz.serie}`] : []), ...(opz.carosello ? ['Il Reel ha un carosello collegato: penultima riga «Le prove nel carosello di domani.»'] : [])].join('\n');
   // lavoro facile (16/11): prima la chiave gratuita (GEMINI_API_KEY_GRATIS), poi Claude (abbonamento), e la chiave
   // a pagamento solo alla fine e solo con Flash-Lite
   const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${PROMPT_DIDASCALIE}\n\n${dati}` }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } });
+  let riserva = null; // la prima didascalia arrivata, se nessuna rispetta tutte le regole
   const conChiave = async (chiave, soloLite) => {
     const headers = { 'content-type': 'application/json', 'x-goog-api-key': chiave };
     const scadenza = Date.now() + TETTO_DIDASCALIE_MS;
@@ -2586,8 +2608,13 @@ async function scriviDidascalie({ titolo, testo, brief, keywords }) {
       if (!esito.risposta) { log(`didascalie: ${modello} ${esito.motivo}`); continue; }
       try {
         const j = await esito.risposta.json();
-        const out = pulisciDidascalie(JSON.parse((j.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('').replace(/^```(?:json)?\s*|\s*```$/g, '')));
-        if (out) return out;
+        const out = pulisciDidascalie(JSON.parse((j.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('').replace(/^```(?:json)?\s*|\s*```$/g, '')), opz);
+        if (!out) continue;
+        // blackden-v1: una didascalia fuori regola (lunghezza, domanda chiusa, hashtag, parole vietate) → provo il modello dopo
+        const errori = validaCaptionReel(out.instagram, opz);
+        if (!errori.length) return out;
+        log(`didascalie: ${modello} fuori regola (${errori.length})`);
+        riserva ||= out;
       } catch (e) { log(`didascalie: risposta di ${modello} non usabile`, e.message); }
     }
     return null;
@@ -2596,9 +2623,11 @@ async function scriviDidascalie({ titolo, testo, brief, keywords }) {
   if (gratis) { const out = await conChiave(gratis, false); if (out) return out; }
   else if (process.env.GEMINI_API_KEY) { const out = await conChiave(process.env.GEMINI_API_KEY, true); if (out) return out; }
   // MacBook, 29/10: Gemini sovraccarico (503) e niente descrizione. Prima Claude, poi le parole di Denis
-  const daClaude = await didascalieConClaude(`${PROMPT_DIDASCALIE}\n\n${dati}`);
-  if (daClaude) { log('didascalie: scritte da Claude'); return daClaude; }
+  const daClaude = await didascalieConClaude(`${PROMPT_DIDASCALIE}\n\n${dati}`, opz);
+  if (daClaude && !validaCaptionReel(daClaude.instagram, opz).length) { log('didascalie: scritte da Claude'); return daClaude; }
+  riserva ||= daClaude;
   if (gratis && process.env.GEMINI_API_KEY) { const out = await conChiave(process.env.GEMINI_API_KEY, true); if (out) return out; }
+  if (riserva) { log('didascalie: nessuna rispetta tutte le regole, uso la prima'); return riserva; }
   log('didascalie: nessuna AI ha risposto, descrizione semplice dalle parole del video');
   return didascalieSemplici({ titolo, testo, keywords });
 }

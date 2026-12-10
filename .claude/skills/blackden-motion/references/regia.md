@@ -1,6 +1,6 @@
 # Regia — come far sembrare una motion graphic fatta da un'agenzia
 
-Black Den Motion · v1.2 · skill creata da Den (Black Den)
+Black Den Motion · stile **blackden-v1** (unico stile ufficiale, 10/12) · skill creata da Den (Black Den)
 
 Queste regole contano più dei preset. Leggile prima dello storyboard e ricontrollale sui fotogrammi.
 
@@ -13,7 +13,8 @@ Queste regole contano più dei preset. Leggile prima dello storyboard e ricontro
 
 ## 2. Quello che conta sta al centro
 - L'occhio non deve cercare: il soggetto dell'inquadratura sta sulla croce invisibile al centro.
-- Nei formati verticali tieni testi e soggetti tra 250 e 1550 px di altezza (le interfacce dei social coprono il resto).
+- Zone del verticale (tassative, `zone.json`): tutto dentro x 60–1020, y 240–1530; sotto y 970 non oltre x 920
+  (tasti di Instagram); sotto y 1530 niente; mai grafiche sopra la faccia.
 
 ## 3. Qualcosa si muove sempre
 - Anche nelle pause: una spinta lenta della camera (`P.drift`, `M3.camera`), una scheda che ondeggia
@@ -47,8 +48,31 @@ Queste regole contano più dei preset. Leggile prima dello storyboard e ricontro
 - Screenshot veri o ricostruzioni fedeli; via dati personali, notifiche e badge rossi.
 - Il logo non si ritaglia da uno screenshot e non si ridisegna a memoria.
 
-## 10. Chiudi con un'azione
-- L'ultima inquadratura dice cosa fare: segui, link, cerca, scarica. Si progetta il finale e poi si torna indietro.
+## 10. Chiudi con la serie
+- Il finale lo decide la serie del Reel (sotto), non un «seguimi» generico. Si progetta il finale e poi si torna indietro.
+
+## 11. Reel blackden-v1 (dati @itsblackden: 96% delle views da non-follower)
+- **Formato**: verticale 9:16 (720×1280 o 1080×1920), H.264, 30 fps. Mai 16:9. Mai fotogramma 0 bianco o sovraesposto.
+- **Volto**: sempre leggibile. In esterni di notte non si apre sul volto al buio senza una card documentale forte.
+- **Hook entro 2,5 s, tutte e tre**: (a) titolo gigante in alto a sinistra, bianco, con UNA sola parola in `#F5B041`, dal
+  fotogramma 0; (b) prima frase PROMESSA («Questa skill gratuita fa X»), VERDETTO («Non vale i soldi») o DOMANDA-BIVIO
+  («Vi scandalizza davvero o no?»); (c) prova visiva (screenshot, numero, oggetto in mano, prima/dopo).
+- **Vietato nei primi 2,5 s**: nome del prodotto, unboxing, saluti, elenchi («12 step»), sguardo in basso sul telefono.
+  Il verdetto non va mai alla fine.
+- **Ritmo**: talking head sul volto in almeno metà delle frasi; punch-in 1,18× ogni 4–7 s; un cambio visivo (zoom, card,
+  box dati) ogni 5 s; card-screenshot di prova entro 5 s, poi una ogni ~20 s (dimostrare, mai decorare).
+- **Audio spento**: in ogni Reel 5–8 s che si capiscono senza audio e senza italiano (gesto + oggetto + card).
+- **Sottotitoli** parola per parola, sempre, in basso, MAIUSCOLO, grassetto bianco.
+
+| Serie | Obiettivo | Durata | Struttura |
+|---|---|---|---|
+| GOD MODE (AI pratica) | salvataggi + follow | 30–40 s | 0–2,5 promessa + titolo → 3–8 prova a schermo (comando copiabile) → 8–30 max 3 passaggi, 1 per card → 30–35 «Salvalo, ti serve quando…» + «domani la prossima». Mai domande di opinione |
+| FERMATELO (opinione) | commenti + repost | 80–135 s | 0–2,5 provocazione a schermo o domanda-scandalo → 3–15 tesi in UNA frase (mai «dipende») → 15–100 2–3 prove datate, 1 per card → ultimi 10 s «o X o Y — da che parte stai?» + 3 risposte pronte |
+| VALE I SOLDI? (recensioni) | commenti + verdetto | 25–55 s | 0–2,5 prezzo o verdetto («39 EURO. VALE LA PENA?») → 3–15 prova decisiva → 15–45 max 3 dettagli, 1 per box dati, almeno un numero verificabile → ultimi 5 s verdetto ripetuto + bivio |
+
+- **Didascalia**: 200–350 caratteri, 2–3 frasi; prima = promessa o bivio del Reel; ultima riga = UNA domanda chiusa
+  (sì/no o X/Y) + «le prove nel carosello di domani» se c'è il carosello. Mai riassumere. Esattamente 5 hashtag mirati
+  (mai #viral, #fyp, #perte, #content); `#adv` in apertura se sponsorizzato.
 
 ## Checklist sui fotogrammi di controllo
 | Domanda | Se no |
@@ -59,4 +83,6 @@ Queste regole contano più dei preset. Leggile prima dello storyboard e ricontro
 | Nessun movimento torna indietro? | Unisci i tratti in una curva sola |
 | Le tenute si leggono? | Allunga di 0,3–0,5 s |
 | Testi dentro le zone sicure, niente tagliato? | Riposiziona |
+| Hook a 2,5 s: titolo con UNA parola in oro + frase forte + prova? | Rifai l'apertura |
+| C'è una sequenza da 5–8 s chiara ad audio spento? | Aggiungi gesto + oggetto + card |
 | Nel 3D: luce da un lato, sfondo sfocato? | Controlla `luce` e `fuoco` |

@@ -180,3 +180,22 @@ export function validaCaptionReel(caption: string, opz: { serie?: string; sponso
   if (v.length) e.push(`parole vietate: ${v.join(', ')}`);
   return e;
 }
+
+// Le 3 serie fisse dei Reel (blackden-v1, 10/12): un solo obiettivo metrico per serie, mai mescolare salvataggi e commenti
+export const SERIE = {
+  'GOD MODE': { durata: [30, 40], obiettivo: 'salvataggi + follow', chiusura: '«Salvalo, ti serve quando…» + «domani la prossima»; vietata ogni domanda di opinione' },
+  'FERMATELO': { durata: [80, 135], obiettivo: 'commenti + repost', chiusura: 'bivio secco «o X o Y — da che parte stai?» + 3 risposte pronte per i commenti' },
+  'VALE I SOLDI?': { durata: [25, 55], obiettivo: 'commenti + verdetto', chiusura: 'verdetto ripetuto + bivio («lo compreresti o è una truffa legalizzata?»)' },
+} as const;
+export type Serie = keyof typeof SERIE;
+
+// «Serie: god mode», «serie: Vale i soldi», «Serie: fermatelo!» → nome ufficiale; null se il brief non la dice
+export function serieDalBrief(brief: string): Serie | null {
+  const m = /serie\s*:\s*([^\n.,;]+)/i.exec(String(brief || ''));
+  if (!m) return null;
+  const n = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
+  return (Object.keys(SERIE) as Serie[]).find((s) => n(s) === n(m[1])) || null;
+}
+
+// il Reel ha un carosello «Parte 2» collegato? («Carosello: sì» nel brief)
+export const conCarosello = (brief: string) => /carosello\s*:\s*(s[iì]|yes|domani)/i.test(String(brief || ''));
