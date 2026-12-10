@@ -1,7 +1,9 @@
 // Fase 3 Clonatore di Stili — Orchestratore AI a loop chiuso:
-// Autopsia 30fps -> 1 chiamata Gemini (video+audio) -> backdrop anti-fantasma -> v0 NVIDIA Vision ->
-// loop 1..maxIterations (render still -> side-by-side <800KB -> Critico Vision -> Patcher Code) con
-// best-of rollback e early stop (>= 9.0) -> output finale style.json + report.json + sbs_best.jpg + preview_side_by_side.mp4.
+// Autopsia 30fps -> 1 chiamata Gemini (video+audio, salvata in gemini.json) -> sfondo da un fotogramma vero sfocato ->
+// v0 NVIDIA Vision su base NEUTRA (niente blackden-v1) -> loop 1..maxIterations (3 momenti FRAME 1/2/3 ->
+// side-by-side <800KB -> Critico Vision -> Patcher Code sempre sulla migliore) con early stop (>= 8.5) ->
+// output finale style.json + report.json + sbs_best.jpg + preview_side_by_side.mp4.
+// Titolo e card entrano nel clone solo se Gemini li ha visti davvero (hasHookTitle / hasCard).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,7 +22,7 @@ import {
   StylePackSchema,
 } from '../../stili/schema.ts';
 import { chiamaNvidiaNim } from '../lib/nvidia-nim.mjs';
-import { analizzaVideoConGemini } from './analizza-gemini.mjs';
+import { analizzaVideoConGemini, normalizzaAnalisiGemini, riepilogoAnalisiGemini } from './analizza-gemini.mjs';
 import { esportaFrameEsatto } from './autopsia.mjs';
 import { runAutopsiaPipeline } from './cli.mjs';
 import {
@@ -36,8 +38,9 @@ import {
 } from './scarica.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const BLACKDEN_V1_PATH = path.join(ROOT, 'stili', 'blackden-v1', 'style.json');
-const EARLY_STOP_SCORE = 9.0;
+export const EARLY_STOP_SCORE = 8.5;
+const DISPLAY_MODES = ['single-word', 'highlight-line', 'progressive-build', 'active-pill', 'kinetic-stack', 'word-pop'];
+const LINE_HEIGHT_DA_FEEL = { overlapping: 0.78, tight: 0.92, normal: 1.15 };
 
 export const CritiqueSchema = z.object({
   score: z.number().min(0).max(10),
@@ -110,16 +113,82 @@ export function risolviFontId(rawId, fallback = 'montserrat') {
   return fallback;
 }
 
-function defaultCloneBase(styleId) {
-  const base = JSON.parse(fs.readFileSync(BLACKDEN_V1_PATH, 'utf8'));
-  base.meta.id = styleId;
-  base.meta.nome = styleId;
-  base.meta.descrizione = `Stile clonato automaticamente (${styleId}).`;
-  base.meta.creatoDa = 'clonato';
-  base.meta.mode = 'clone';
-  base.meta.fixture = false;
-  base.meta.unsupportedFeatures = [];
-  return base;
+// Base NEUTRA del clone: nessun titolo, nessuna card, sans geometrico bianco, niente grana né zoom.
+// Non parte più da blackden-v1: lo stile clonato prende solo quello che si vede nel video di riferimento.
+export function defaultCloneBase(styleId) {
+  return {
+    meta: {
+      id: styleId,
+      nome: styleId,
+      versione: '1.0.0',
+      descrizione: `Stile clonato automaticamente (${styleId}).`,
+      creatoDa: 'clonato',
+      mode: 'clone',
+      unsupportedFeatures: [],
+      fixture: false,
+    },
+    canvas: {
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      backgroundColor: '#000000',
+      safeZone: { xMin: 60, xMax: 1020, yMin: 240, yMax: 1530, uiRightCutX: 920, uiRightCutY: 970 },
+    },
+    hookTitle: {
+      enabled: false,
+      fontId: 'montserrat',
+      fontSize: 96,
+      fontWeight: 800,
+      uppercase: false,
+      letterSpacing: 0,
+      lineHeight: 1.05,
+      x: 540,
+      y: 290,
+      maxWidth: 880,
+      align: 'center',
+      color: '#FFFFFF',
+      accentColor: '#FFFFFF',
+      accentMaxWords: 0,
+      strokePx: 0,
+      strokeColor: '#000000',
+      shadow: '0 2px 8px rgba(0, 0, 0, 0.5)',
+      entryAnimation: { type: 'none', durationMs: 0, overshoot: 0 },
+    },
+    subtitles: {
+      fontId: 'montserrat',
+      fontSize: 64,
+      fontWeight: 800,
+      displayMode: 'highlight-line',
+      uppercase: false,
+      letterSpacing: 0,
+      y: 1280,
+      maxWidth: 820,
+      maxWordsPerLine: 3,
+      color: '#FFFFFF',
+      activeWordColor: '#FFFFFF',
+      activeWordScale: 1.0,
+      strokePx: 0,
+      strokeColor: '#000000',
+      shadow: '0 2px 8px rgba(0, 0, 0, 0.5)',
+      entryAnimation: { type: 'pop', durationMs: 160, overshoot: 0.1 },
+    },
+    cards: {
+      enabled: false,
+      bgColor: '#000000',
+      textColor: '#FFFFFF',
+      accentColor: '#FFFFFF',
+      kickerItalic: false,
+      borderPx: 0,
+      borderColor: '#FFFFFF',
+      borderRadius: 12,
+      rotationDeg: 0,
+      paddingPx: 32,
+      shadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
+      entryAnimation: { type: 'fade', durationMs: 200, overshoot: 0 },
+    },
+    motion: { jumpCutZooms: [1.0, 1.0], punchInZoom: 1.0, punchInEverySec: 5, filmGrainOpacity: 0 },
+    sfxProfile: { whooshOnCard: false, popOnHook: false, popOnActiveWord: false, gainDb: -16 },
+  };
 }
 
 function sanitizeAnim(rawAnim, fallback) {
@@ -152,8 +221,8 @@ export function sanitizzaStylePack(
   const base = defaultCloneBase(styleId || 'stile-clonato');
   const merged = applicaMergePatch(base, isPlainObject(raw) ? raw : {});
 
-  const bgFallback = normalizzaHex(fallbackColors[0], '#141416');
-  const accentFallback = normalizzaHex(fallbackColors[1], '#F5B041');
+  const bgFallback = normalizzaHex(fallbackColors[0], '#000000');
+  const accentFallback = normalizzaHex(fallbackColors[1], '#FFFFFF');
   const textFallback = '#FFFFFF';
 
   // meta
@@ -204,7 +273,7 @@ export function sanitizzaStylePack(
   const hXMax = hAlign === 'left' ? 1080 - hMaxW : hAlign === 'center' ? Math.floor(1080 - hMaxW / 2) : 1080;
 
   const hookObj = {
-    enabled: h.enabled !== undefined ? Boolean(h.enabled) : true,
+    enabled: Boolean(h.enabled),
     fontId: hFont,
     fontSize: Math.round(clamp(h.fontSize, 28, 240, 96)),
     fontWeight: hWeight,
@@ -247,13 +316,11 @@ export function sanitizzaStylePack(
   const s = isPlainObject(merged.subtitles) ? merged.subtitles : base.subtitles;
   const sFont = risolviFontId(s.fontId, 'montserrat');
   const sWeight = resolveFontWeight(sFont, Number(s.fontWeight) || 700, 'normal');
-  const sDisplayMode = ['single-word', 'highlight-line', 'progressive-build', 'active-pill'].includes(s.displayMode)
-    ? s.displayMode
-    : 'highlight-line';
+  const sDisplayMode = DISPLAY_MODES.includes(s.displayMode) ? s.displayMode : 'highlight-line';
 
   const subObj = {
     fontId: sFont,
-    fontSize: Math.round(clamp(s.fontSize, 24, 140, 60)),
+    fontSize: Math.round(clamp(s.fontSize, 24, 220, 64)),
     fontWeight: sWeight,
     displayMode: sDisplayMode,
     uppercase: Boolean(s.uppercase),
@@ -270,6 +337,12 @@ export function sanitizzaStylePack(
     entryAnimation: sanitizeAnim(s.entryAnimation, base.subtitles.entryAnimation),
   };
   if (s.activeWordBg) subObj.activeWordBg = normalizzaHex(s.activeWordBg, '#000000CC');
+  if (['none', 'uppercase', 'lowercase'].includes(s.textTransform)) subObj.textTransform = s.textTransform;
+  if (s.lineHeight != null && Number.isFinite(Number(s.lineHeight))) {
+    subObj.lineHeight = Number(clamp(s.lineHeight, 0.6, 2.0, 1.15).toFixed(3));
+  }
+  if (['left', 'center', 'right'].includes(s.align)) subObj.align = s.align;
+  if (s.accentColor) subObj.accentColor = normalizzaHex(s.accentColor, accentFallback);
   if (s.accentFontId) {
     const af = risolviFontId(s.accentFontId, sFont);
     subObj.accentFontId = af;
@@ -285,10 +358,11 @@ export function sanitizzaStylePack(
   // cards
   const c = isPlainObject(merged.cards) ? merged.cards : base.cards;
   const cardObj = {
+    enabled: Boolean(c.enabled),
     bgColor: normalizzaHex(c.bgColor, bgFallback),
     textColor: normalizzaHex(c.textColor, textFallback),
     accentColor: normalizzaHex(c.accentColor, accentFallback),
-    kickerItalic: c.kickerItalic !== undefined ? Boolean(c.kickerItalic) : true,
+    kickerItalic: Boolean(c.kickerItalic),
     borderPx: Number(clamp(c.borderPx, 0, 16, 1).toFixed(1)),
     borderColor: normalizzaHex(c.borderColor, textFallback),
     borderRadius: Math.round(clamp(c.borderRadius, 0, 64, 16)),
@@ -297,10 +371,10 @@ export function sanitizzaStylePack(
     shadow: sanitizeShadow(c.shadow, '0 16px 40px rgba(0, 0, 0, 0.55)'),
     entryAnimation: sanitizeAnim(c.entryAnimation, base.cards.entryAnimation),
   };
-  if (c.secondaryAccentColor) cardObj.secondaryAccentColor = normalizzaHex(c.secondaryAccentColor, '#7FA6C9');
-  if (c.kickerFontId) cardObj.kickerFontId = risolviFontId(c.kickerFontId, 'playfair-display');
+  if (c.secondaryAccentColor) cardObj.secondaryAccentColor = normalizzaHex(c.secondaryAccentColor, accentFallback);
+  if (c.kickerFontId) cardObj.kickerFontId = risolviFontId(c.kickerFontId, sFont);
   if (c.bodyFontId) cardObj.bodyFontId = risolviFontId(c.bodyFontId, sFont);
-  if (c.monoFontId) cardObj.monoFontId = risolviFontId(c.monoFontId, 'jetbrains-mono');
+  if (c.monoFontId) cardObj.monoFontId = risolviFontId(c.monoFontId, sFont);
   merged.cards = cardObj;
 
   // motion
@@ -320,7 +394,7 @@ export function sanitizzaStylePack(
   const x = isPlainObject(merged.sfxProfile) ? merged.sfxProfile : base.sfxProfile;
   merged.sfxProfile = {
     whooshOnCard: Boolean(x.whooshOnCard),
-    popOnHook: x.popOnHook !== undefined ? Boolean(x.popOnHook) : true,
+    popOnHook: Boolean(x.popOnHook),
     popOnActiveWord: Boolean(x.popOnActiveWord),
     gainDb: Number(clamp(x.gainDb, -40, 6, -16).toFixed(1)),
   };
@@ -400,50 +474,142 @@ export async function generaBackdropPulito(origHookPng, outBackdropPng) {
   return { outBackdropPng, palette: { top: cTop, mid: cMid, bottom: cBot } };
 }
 
-export function costruisciOverrideDaGemini(overrideTesti, backdropFile = 'backdrop.png') {
-  const wordsRaw = Array.isArray(overrideTesti?.subtitleWords) && overrideTesti.subtitleWords.length >= 3
-    ? overrideTesti.subtitleWords.slice(0, 12)
-    : ['Cambiando', 'solo', 'questo', 'file', 'cambia', 'lo', 'stile', 'intero'];
+// Sfondo da un fotogramma VERO del riferimento: ridotto a 27x48 e sfocato forte (nessun testo o dettaglio leggibile),
+// un po' scurito perché i sottotitoli del clone si leggano. Se qualcosa va storto si torna al gradiente pulito.
+export async function generaBackdropDaFrame(framePng, outBackdropPng) {
+  fs.mkdirSync(path.dirname(path.resolve(outBackdropPng)), { recursive: true });
+  try {
+    const tiny = await sharp(framePng).resize(27, 48, { fit: 'cover' }).removeAlpha().blur(1.2).png().toBuffer();
+    await sharp(tiny)
+      .resize(1080, 1920, { fit: 'fill', kernel: 'cubic' })
+      .blur(24)
+      .modulate({ brightness: 0.72 })
+      .png({ compressionLevel: 6 })
+      .toFile(outBackdropPng);
+    return { outBackdropPng, source: 'frame' };
+  } catch {
+    const res = await generaBackdropPulito(framePng, outBackdropPng);
+    return { ...res, source: 'gradiente' };
+  }
+}
 
-  // Distribuisce le parole tra 0.2s e 5.8s facendo cadere activeWordIndex intorno a t=1.5s (frame 45)
-  const n = wordsRaw.length;
-  const startTotal = 0.2;
-  const endTotal = 5.8;
-  const step = (endTotal - startTotal) / n;
-  const words = wordsRaw.map((text, idx) => ({
-    text,
-    startSec: Number((startTotal + idx * step).toFixed(3)),
-    endSec: Number((startTotal + (idx + 1) * step).toFixed(3)),
-  }));
+const CLONE_DURATA_SEC = 6.0;
+const PAROLE_INIZIO_SEC = 0.2;
+const PAROLE_FINE_SEC = 5.8;
+const normParola = (w) => String(w || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
-  const accentWords = overrideTesti?.hookAccentWord
-    ? [String(overrideTesti.hookAccentWord).trim()]
+// Parole del clone dai sampleSegments veri (con accento sulle parole evidenziate), altrimenti da subtitleWords.
+// Restituisce anche dove inizia e finisce ogni segmento, per scegliere i momenti FRAME 1/2/3.
+function distribuisciParole(overrideTesti) {
+  const segs = Array.isArray(overrideTesti?.sampleSegments)
+    ? overrideTesti.sampleSegments.filter((seg) => Array.isArray(seg?.words) && seg.words.length > 0)
     : [];
+  const items = [];
+  const ranges = [];
+  if (segs.length > 0) {
+    for (const seg of segs) {
+      if (items.length >= 16) break;
+      const accenti = new Set((seg.accentWords || []).map(normParola).filter(Boolean));
+      const startIdx = items.length;
+      for (const w of seg.words.slice(0, 16 - items.length)) {
+        items.push({ text: String(w), accent: accenti.has(normParola(w)) });
+      }
+      ranges.push({ startIdx, endIdx: items.length, origSec: typeof seg.startSec === 'number' ? seg.startSec : null });
+    }
+  } else {
+    const raw = Array.isArray(overrideTesti?.subtitleWords) && overrideTesti.subtitleWords.length >= 3
+      ? overrideTesti.subtitleWords.slice(0, 12)
+      : ['Cambiando', 'solo', 'questo', 'file', 'cambia', 'lo', 'stile', 'intero'];
+    for (const w of raw) items.push({ text: String(w), accent: false });
+  }
+  const step = (PAROLE_FINE_SEC - PAROLE_INIZIO_SEC) / items.length;
+  const words = items.map((it, idx) => ({
+    text: it.text,
+    startSec: Number((PAROLE_INIZIO_SEC + idx * step).toFixed(3)),
+    endSec: Number((PAROLE_INIZIO_SEC + (idx + 1) * step).toFixed(3)),
+    ...(it.accent ? { accent: true } : {}),
+  }));
+  return { words, ranges };
+}
+
+export function costruisciOverrideDaGemini(overrideTesti, backdropFile = 'backdrop.png') {
+  const { words } = distribuisciParole(overrideTesti);
+  const hookText = overrideTesti?.hasHookTitle ? String(overrideTesti.hookText || '').trim() : '';
+  const cardTitle = overrideTesti?.hasCard ? String(overrideTesti.cardTitle || '').trim() : '';
 
   return {
     timeline: {
-      durationSec: 6.0,
-      hook: {
-        text: overrideTesti?.hookText || 'QUESTO TEST DIMOSTRA TUTTO',
-        accentWords,
-        startSec: 0,
-        endSec: 2.5,
-      },
+      durationSec: CLONE_DURATA_SEC,
+      // Titolo e card solo se esistono nel riferimento: null = il clone non li disegna.
+      hook: hookText
+        ? {
+            text: hookText,
+            accentWords: overrideTesti?.hookAccentWord ? [String(overrideTesti.hookAccentWord).trim()] : [],
+            startSec: 0,
+            endSec: 2.5,
+          }
+        : null,
       punchInAtSec: 2.5,
       punchInDurationSec: 1.0,
       words,
-      card: {
-        kicker: 'Prova visiva',
-        metric: '1:1',
-        title: overrideTesti?.cardTitle || 'Dato chiave del video',
-        body: overrideTesti?.cardBody || 'Dettaglio visivo estratto dal riferimento.',
-        startSec: 3.5,
-        endSec: 4.9,
-      },
+      card: cardTitle
+        ? {
+            kicker: '',
+            metric: '',
+            title: cardTitle,
+            body: String(overrideTesti?.cardBody || '').trim(),
+            startSec: 3.5,
+            endSec: 4.9,
+          }
+        : null,
     },
     backgroundImagePath: backdropFile,
     backgroundBlurPx: 0,
   };
+}
+
+// 3 momenti rappresentativi FRAME 1/2/3: per ognuno il fotogramma del clone e il secondo del video originale
+// dove si vede la stessa cosa (titolo, un segmento di sottotitoli, la card). origSec null = ripiego sull'autopsia.
+export function momentiRappresentativi(analysis, { fps = 30 } = {}) {
+  const ov = analysis?.overrideTesti ?? {};
+  const anc = analysis?.anchorSec ?? {};
+  const { words, ranges } = distribuisciParole(ov);
+  const momenti = [];
+  const frameDi = (sec) => Math.max(0, Math.min(Math.round(CLONE_DURATA_SEC * fps) - 1, Math.round(sec * fps)));
+
+  if (ov.hasHookTitle && ov.hookText) {
+    momenti.push({ cloneFrame: frameDi(0.6), origSec: anc.hookSec ?? null, tipo: 'titolo' });
+  }
+  const slotSottotitoli = 3 - momenti.length - (ov.hasCard && ov.cardTitle ? 1 : 0);
+  // Segmenti veri: il clone a fine segmento (tutte le sue parole già entrate), l'originale poco dopo l'inizio.
+  const scelti = [];
+  if (ranges.length > 0) {
+    const idx = ranges.length <= slotSottotitoli
+      ? ranges.map((_, i) => i)
+      : Array.from({ length: slotSottotitoli }, (_, k) =>
+          Math.round((k * (ranges.length - 1)) / Math.max(1, slotSottotitoli - 1)));
+    for (const i of Array.from(new Set(idx))) {
+      const r = ranges[i];
+      const last = words[r.endIdx - 1];
+      scelti.push({
+        cloneFrame: frameDi(last.startSec + 0.12),
+        origSec: r.origSec !== null ? r.origSec + 0.6 : (i === 0 ? anc.subSec ?? null : null),
+        tipo: 'sottotitoli',
+      });
+    }
+  }
+  const frazioni = [0.3, 0.55, 0.8];
+  for (let k = 0; scelti.length < slotSottotitoli && k < frazioni.length; k += 1) {
+    const w = words[Math.min(words.length - 1, Math.floor(words.length * frazioni[k]))];
+    const f = frameDi(w.startSec + 0.12);
+    if (scelti.some((m) => m.cloneFrame === f)) continue;
+    scelti.push({ cloneFrame: f, origSec: k === 0 && scelti.length === 0 ? anc.subSec ?? null : null, tipo: 'sottotitoli' });
+  }
+  momenti.push(...scelti);
+  if (ov.hasCard && ov.cardTitle) {
+    momenti.push({ cloneFrame: frameDi(4.3), origSec: anc.cardSec ?? null, tipo: 'card' });
+  }
+  return momenti.slice(0, 3).map((m, i) => ({ ...m, label: `FRAME ${i + 1}` }));
 }
 
 async function fileToJpegDataUrl(filePath, maxWidth = 1088, quality = 78) {
@@ -454,7 +620,9 @@ async function fileToJpegDataUrl(filePath, maxWidth = 1088, quality = 78) {
   return `data:image/jpeg;base64,${buf.toString('base64')}`;
 }
 
-export function renderizzaStillClone({ styleFile, overridePath, outDir, frames = '15,45,115' }) {
+// Restituisce i PNG nello stesso ordine di `frames` (null se un fotogramma manca).
+export function renderizzaStillClone({ styleFile, overridePath, outDir, frames = [15, 45, 115] }) {
+  const lista = (Array.isArray(frames) ? frames : String(frames).split(',')).map((f) => Number(f));
   fs.mkdirSync(outDir, { recursive: true });
   execFileSync(
     process.execPath,
@@ -462,7 +630,7 @@ export function renderizzaStillClone({ styleFile, overridePath, outDir, frames =
       path.join(ROOT, 'scripts', 'stili-preview.mjs'),
       `--style-file=${styleFile}`,
       '--mode=stills',
-      `--frames=${frames}`,
+      `--frames=${lista.join(',')}`,
       ...(overridePath ? [`--override=${overridePath}`] : []),
       `--out=${outDir}`,
     ],
@@ -473,11 +641,7 @@ export function renderizzaStillClone({ styleFile, overridePath, outDir, frames =
     const match = files.find((f) => f.endsWith(`-f${num}.png`));
     return match ? path.join(outDir, match) : null;
   };
-  return {
-    hookPng: findFrame(15),
-    subPng: findFrame(45),
-    cardPng: findFrame(115),
-  };
+  return lista.map((num) => findFrame(num));
 }
 
 export function renderizzaVideoClone({ styleFile, overridePath, outDir }) {
@@ -557,11 +721,41 @@ export function componiVideoSideBySide(origVideoPath, cloneVideoPath, outMp4, op
   return { outMp4, stacked: true, bytes: fs.statSync(outMp4).size };
 }
 
+// Dati di Gemini utili a sintetizzatore e critico (solo struttura e tipografia, niente testo lungo).
+function datiGeminiPerPrompt(geminiAnalysis) {
+  const ov = geminiAnalysis?.overrideTesti ?? {};
+  return {
+    hasHookTitle: Boolean(ov.hasHookTitle),
+    hasCard: Boolean(ov.hasCard),
+    tipografia: geminiAnalysis?.tipografia ?? null,
+    displayMode: geminiAnalysis?.motionAndFeel?.displayMode ?? null,
+    entryAnimationType: geminiAnalysis?.motionAndFeel?.entryAnimationType ?? null,
+    esempiSegmenti: (ov.sampleSegments || []).slice(0, 3).map((seg) => ({ words: seg.words, accentWords: seg.accentWords })),
+  };
+}
+
+const CAMPI_SOTTOTITOLI_NUOVI = [
+  'subtitles.displayMode: highlight-line | progressive-build | single-word | phrase-block | kinetic-stack (parole impilate una per riga, interlinea stretta) | word-pop (1-2 parole grandi al centro con pop)',
+  'subtitles.textTransform: none | uppercase | lowercase',
+  'subtitles.lineHeight: 0.6..2.0 (0.72-0.85 = righe che quasi si toccano)',
+  'subtitles.align: left | center | right',
+  'subtitles.accentColor: #RRGGBB per le parole d\'accento (es. una parola su tre in azzurro)',
+  'subtitles.fontSize: 24..220; subtitles.letterSpacing negativo per testo compatto',
+  'hookTitle.enabled e cards.enabled: false se l\'originale NON ha titolo o card',
+];
+
+const PATH_CORREGGIBILI = [
+  'hookTitle.enabled', 'cards.enabled', 'subtitles.displayMode', 'subtitles.lineHeight', 'subtitles.textTransform',
+  'subtitles.y', 'subtitles.fontSize', 'subtitles.fontId', 'subtitles.fontWeight', 'subtitles.align',
+  'subtitles.color', 'subtitles.activeWordColor', 'subtitles.accentColor', 'subtitles.letterSpacing',
+];
+
 function promptGeneraV0({ styleId, autopsia, geminiAnalysis }) {
   const fontSummary = FONT_IDS.map((id) => `${id} (weights: ${FONT_CATALOG[id].weights.join(',')})`).join('; ');
   return [
-    'Sei un ingegnere di motion design. Devi generare il file StylePack JSON v0 che clona 1:1 lo stile grafico visibile nei contact sheet allegati.',
+    'Sei un ingegnere di motion design. Devi generare il file StylePack JSON v0 che riproduce lo stile grafico visibile nei contact sheet allegati.',
     `ID stile: "${styleId}". Imposta sempre meta.mode = "clone" e meta.creatoDa = "clonato".`,
+    'Parti da una base NEUTRA: aggiungi titolo, card, grana o vignetta SOLO se si vedono nel riferimento.',
     '',
     'Dati deterministici estratti dal video:',
     JSON.stringify({
@@ -573,7 +767,12 @@ function promptGeneraV0({ styleId, autopsia, geminiAnalysis }) {
       unsupportedFeatures: geminiAnalysis.unsupportedFeatures,
     }),
     '',
+    'Analisi di Gemini (struttura e tipografia del riferimento):',
+    JSON.stringify(datiGeminiPerPrompt(geminiAnalysis)),
+    '',
     `CATALOGO CHIUSO FontId (USA SOLO QUESTI ID E PESI): ${fontSummary}`,
+    'Campi utili dei sottotitoli:',
+    ...CAMPI_SOTTOTITOLI_NUOVI.map((c) => `- ${c}`),
     '',
     'Leggi le coordinate X (0..1080) e Y (0..1920) direttamente dal righello 100px sulle immagini allegate.',
     'Restituisci SOLO un oggetto JSON valido conforme a StylePackSchema con blocchi:',
@@ -581,14 +780,18 @@ function promptGeneraV0({ styleId, autopsia, geminiAnalysis }) {
   ].join('\n');
 }
 
-function promptCritico({ styleJson }) {
+function promptCritico({ styleJson, geminiAnalysis }) {
   return [
-    'Sei un critico visivo spietato di motion design. Confronta ORIGINALE (sinistra) vs CLONE (destra) nelle immagini side-by-side con griglia righello 100px.',
+    'Sei un critico visivo spietato di motion design. Confronta ORIGINALE (sinistra) vs CLONE (destra) nelle immagini side-by-side FRAME 1/2/3 con griglia righello 100px.',
     `Catalogo chiuso FontId ammessi: ${FONT_IDS.join(', ')}.`,
+    'Analisi di Gemini del riferimento (fonte affidabile su presenza di titolo/card e tipografia):',
+    JSON.stringify(datiGeminiPerPrompt(geminiAnalysis)),
+    'Se l\'originale non ha titolo o card, hookTitle.enabled / cards.enabled devono essere false.',
     'StylePack JSON attuale del CLONE:',
     JSON.stringify(styleJson),
     '',
-    'Valuta fedeltà 1:1 su: posizione X/Y sul righello, font/peso/corsivo, dimensione, colore testo e parola attiva, stroke, ombra/box, displayMode sottotitoli, card e grana.',
+    'Valuta fedeltà su: posizione X/Y sul righello, font/peso, maiuscole, interlinea, dimensione, colore testo, parola attiva e parole d\'accento, stroke, ombra/box, displayMode, presenza di titolo e card, grana.',
+    `Nei diffs usa preferibilmente questi path: ${PATH_CORREGGIBILI.join(', ')}.`,
     'Restituisci SOLO JSON con questa forma esatta:',
     '{',
     '  "score": 8.2,',
@@ -605,6 +808,8 @@ function promptPatcher({ styleJson, diffs }) {
   return [
     'Sei un patcher JSON chirurgico. Ricevi uno StylePack JSON valido e una lista di diffs dal Critico.',
     `Catalogo chiuso FontId ammessi: ${FONT_IDS.join(', ')}.`,
+    'Campi utili dei sottotitoli:',
+    ...CAMPI_SOTTOTITOLI_NUOVI.map((c) => `- ${c}`),
     'StylePack JSON corrente:',
     JSON.stringify(styleJson),
     '',
@@ -614,6 +819,29 @@ function promptPatcher({ styleJson, diffs }) {
     'Restituisci SOLO un JSON Merge Patch parziale (RFC 7396) contenente ESCLUSIVAMENTE i campi elencati in diffs.',
     'Non riscrivere i blocchi non menzionati. Usa solo FontId del catalogo chiuso e colori #RRGGBB o #RRGGBBAA.',
   ].join('\n');
+}
+
+// Vincoli deterministici dall'analisi di Gemini: titolo e card esistono solo se Gemini li ha visti,
+// i layout impilati forzano il modo; interlinea e colore d'accento solo se il modello non li ha già messi.
+export function applicaVincoliGemini(style, geminiAnalysis) {
+  const ov = geminiAnalysis?.overrideTesti ?? {};
+  const tp = geminiAnalysis?.tipografia ?? {};
+  const out = structuredClone(style);
+  out.hookTitle.enabled = Boolean(ov.hasHookTitle) && out.hookTitle.enabled !== false;
+  out.cards.enabled = Boolean(ov.hasCard) && out.cards.enabled !== false;
+  if (tp.layoutType === 'kinetic-stack' || tp.layoutType === 'word-pop') {
+    out.subtitles.displayMode = tp.layoutType;
+  }
+  if (out.subtitles.lineHeight === undefined && LINE_HEIGHT_DA_FEEL[tp.lineHeightFeel]) {
+    out.subtitles.lineHeight = LINE_HEIGHT_DA_FEEL[tp.lineHeightFeel];
+  }
+  if (out.subtitles.accentColor === undefined && tp.secondaryAccentColor) {
+    out.subtitles.accentColor = normalizzaHex(tp.secondaryAccentColor, out.subtitles.activeWordColor);
+  }
+  if (out.subtitles.textTransform === undefined && tp.uppercase) {
+    out.subtitles.textTransform = 'uppercase';
+  }
+  return out;
 }
 
 function promptRiparaZod({ rawStyle, zodErrors }) {
@@ -648,14 +876,12 @@ function normalizzaCritica(raw) {
   });
 }
 
-async function costruisciSbsIterazione({ origFrames, cloneStills, outSbsJpg }) {
+async function costruisciSbsIterazione({ momenti, origFrames, cloneStills, outSbsJpg }) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clona-sbs-'));
   try {
-    const pairs = [
-      { label: 'HOOK · Orig | Clone', orig: origFrames.hookPng, clone: cloneStills.hookPng },
-      { label: 'SUB · Orig | Clone', orig: origFrames.subPng, clone: cloneStills.subPng },
-      { label: 'CARD · Orig | Clone', orig: origFrames.cardPng, clone: cloneStills.cardPng },
-    ].filter((p) => p.orig && p.clone && fs.existsSync(p.orig) && fs.existsSync(p.clone));
+    const pairs = momenti
+      .map((m, i) => ({ label: `${m.label} · Orig | Clone`, orig: origFrames[i], clone: cloneStills[i] }))
+      .filter((p) => p.orig && p.clone && fs.existsSync(p.orig) && fs.existsSync(p.clone));
 
     if (pairs.length === 0) {
       throw new Error('Nessuna coppia Orig/Clone valida per comporre il side-by-side');
@@ -742,7 +968,10 @@ export async function clonaStile({
         });
     modelsUsed.push(`gemini:${gemRes.model}`);
     console.log(`[stili:clona] [2/5] Analisi Gemini ok (${gemRes.model})`);
-    const geminiAnalysis = gemRes.analysis;
+    const geminiAnalysis = normalizzaAnalisiGemini(gemRes.analysis, autopsia);
+    // Analisi completa solo nella cartella di lavoro (non va sul ramo bozza); nel log solo il riepilogo.
+    fs.writeFileSync(path.join(resolvedOut, 'gemini.json'), `${JSON.stringify(geminiAnalysis, null, 2)}\n`, 'utf8');
+    console.log(`[stili:clona] Gemini: ${riepilogoAnalisiGemini(geminiAnalysis)}`);
     for (const u of geminiAnalysis.unsupportedFeatures || []) allUnsupported.add(u);
 
     // 3. Ancore frame originali (usa anchorSec di Gemini se disponibili, altrimenti stati autopsia)
@@ -755,21 +984,35 @@ export async function clonaStile({
     const extractOrFallback = (sec, outName, fallbackFrac) => {
       if (typeof sec === 'number' && Number.isFinite(sec) && fs.existsSync(prep.normalizedPath)) {
         const dest = path.join(origAnchorDir, outName);
-        esportaFrameEsatto(prep.normalizedPath, Math.round(sec * TARGET_FPS), dest);
-        return dest;
+        try {
+          esportaFrameEsatto(prep.normalizedPath, Math.round(sec * TARGET_FPS), dest);
+          return dest;
+        } catch {
+          // fotogramma non estraibile: si usa lo stato dell'autopsia più vicino
+        }
       }
       return pickStatePath(fallbackFrac);
     };
 
-    const origFrames = {
-      hookPng: extractOrFallback(geminiAnalysis.anchorSec.hookSec, 'orig_hook.png', 0.05),
-      subPng: extractOrFallback(geminiAnalysis.anchorSec.subSec, 'orig_sub.png', 0.35),
-      cardPng: extractOrFallback(geminiAnalysis.anchorSec.cardSec, 'orig_card.png', 0.7),
-    };
+    // FRAME 1/2/3: titolo (se c'è), segmenti di sottotitoli veri, card (se c'è).
+    const momenti = momentiRappresentativi(geminiAnalysis, { fps: TARGET_FPS });
+    const durataOrig = Number(autopsia.video?.durationSec) || null;
+    const ripieghi = [0.2, 0.5, 0.8];
+    const origFrames = momenti.map((m, i) => {
+      const sec = typeof m.origSec === 'number' && durataOrig !== null
+        ? Math.min(Math.max(0, m.origSec), Math.max(0, durataOrig - 0.1))
+        : m.origSec;
+      return extractOrFallback(sec, `orig_frame_${i + 1}.png`, ripieghi[i] ?? 0.5);
+    });
 
-    // 4. Sfondo pulito anti-doppio-testo (backdrop.png) + override.json
+    // 4. Sfondo da un fotogramma vero (sfocato e scurito) + override.json
     const backdropPath = path.join(resolvedOut, 'backdrop.png');
-    await generaBackdropPulito(origFrames.hookPng, backdropPath);
+    const fotogrammaSfondo = origFrames.find((f) => f && fs.existsSync(f));
+    if (fotogrammaSfondo) {
+      await generaBackdropDaFrame(fotogrammaSfondo, backdropPath);
+    } else {
+      await sharp({ create: { width: 1080, height: 1920, channels: 3, background: '#1a1a1a' } }).png().toFile(backdropPath);
+    }
     const overrideObj = costruisciOverrideDaGemini(geminiAnalysis.overrideTesti, 'backdrop.png');
     const overridePath = path.join(resolvedOut, 'override.json');
     fs.writeFileSync(overridePath, `${JSON.stringify(overrideObj, null, 2)}\n`, 'utf8');
@@ -831,9 +1074,9 @@ export async function clonaStile({
       }
     }
 
-    let currentStyle = validated.data;
+    let currentStyle = StylePackSchema.parse(applicaVincoliGemini(validated.data, geminiAnalysis));
 
-    // 6. Loop Visivo Chiuso (1..maxIterations) con best-of rollback & early stop >= 9.0
+    // 6. Loop visivo (1..maxIterations): si patcha sempre la migliore, early stop a >= EARLY_STOP_SCORE
     const renderStillsFn = deps.renderStills ?? renderizzaStillClone;
     const renderVideoFn = deps.renderVideo ?? renderizzaVideoClone;
     const composeVideoFn = deps.composeSideBySideVideo ?? componiVideoSideBySide;
@@ -846,6 +1089,7 @@ export async function clonaStile({
     }
 
     let best = null;
+    let earlyStopped = false;
     const iterationsLog = [];
 
     for (let iter = 1; iter <= maxIterations; iter += 1) {
@@ -859,19 +1103,19 @@ export async function clonaStile({
         styleFile: iterStylePath,
         overridePath,
         outDir: path.join(iterDir, 'stills'),
-        frames: '15,45,115',
+        frames: momenti.map((m) => m.cloneFrame),
       });
 
       // Contact sheet Side-by-Side JPEG (< 800 KB) con righello 100px
       const sbsPath = path.join(iterDir, 'sbs.jpg');
-      await costruisciSbsIterazione({ origFrames, cloneStills, outSbsJpg: sbsPath });
+      await costruisciSbsIterazione({ momenti, origFrames, cloneStills, outSbsJpg: sbsPath });
 
       // Agente Critico (NVIDIA Vision)
       const sbsDataUrl = await fileToJpegDataUrl(sbsPath, 1080, 80);
       const critRes = await callNim({
         role: 'vision',
         systemPrompt: 'Rispondi esclusivamente con JSON strutturato {score, summary, diffs, unsupportedFeatures}.',
-        userPrompt: promptCritico({ styleJson: currentStyle }),
+        userPrompt: promptCritico({ styleJson: currentStyle, geminiAnalysis }),
         images: [sbsDataUrl, ...filmstripJpegs],
         responseFormatJson: true,
       });
@@ -904,21 +1148,28 @@ export async function clonaStile({
         `[stili:clona] [4/5] Iterazione ${iter}/${maxIterations}: score ${critique.score}/10 (${critique.diffs.length} diff, ${critRes.provider}:${critRes.model})`,
       );
 
-      if (critique.score >= EARLY_STOP_SCORE || critique.diffs.length === 0) {
+      if (critique.score >= EARLY_STOP_SCORE) {
+        earlyStopped = true;
         break;
       }
 
-      // Agente Patcher (NVIDIA Code): JSON Merge Patch parziale solo sui campi in diffs
+      // Agente Patcher (NVIDIA Code): si riparte SEMPRE dalla migliore iterazione con i suoi diffs,
+      // così un giro peggiore non diventa la nuova base.
+      const diffsDaApplicare = best.critique.diffs;
+      if (diffsDaApplicare.length === 0) {
+        earlyStopped = true;
+        break;
+      }
       if (iter < maxIterations) {
         const patchRes = await callNim({
           role: 'code',
           systemPrompt: 'Restituisci esclusivamente un JSON Merge Patch parziale (RFC 7396) per i diffs richiesti.',
-          userPrompt: promptPatcher({ styleJson: currentStyle, diffs: critique.diffs }),
+          userPrompt: promptPatcher({ styleJson: best.style, diffs: diffsDaApplicare }),
           responseFormatJson: true,
         });
         modelsUsed.push(`${patchRes.provider}:${patchRes.model}`);
 
-        const patchedRaw = applicaMergePatch(currentStyle, isPlainObject(patchRes.json) ? patchRes.json : {});
+        const patchedRaw = applicaMergePatch(best.style, isPlainObject(patchRes.json) ? patchRes.json : {});
         const sanitized = sanitizzaStylePack(patchedRaw, {
           styleId: slug,
           mode: 'clone',
@@ -926,9 +1177,7 @@ export async function clonaStile({
           unsupportedFeatures: Array.from(allUnsupported),
         });
         const reval = StylePackSchema.safeParse(sanitized);
-        if (reval.success) {
-          currentStyle = reval.data;
-        }
+        currentStyle = reval.success ? reval.data : structuredClone(best.style);
       }
     }
 
@@ -969,7 +1218,7 @@ export async function clonaStile({
       styleId: slug,
       bestIteration: best.iter,
       bestScore: best.score,
-      earlyStopped: best.score >= EARLY_STOP_SCORE || best.critique.diffs.length === 0,
+      earlyStopped,
       iterations: iterationsLog,
       modelsUsed: Array.from(new Set(modelsUsed)),
       unsupportedFeatures: finalStyle.meta.unsupportedFeatures,

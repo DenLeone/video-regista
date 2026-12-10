@@ -5,6 +5,8 @@ export type DemoWord = {
   readonly text: string;
   readonly startSec: number;
   readonly endSec: number;
+  /** Parola da colorare con `subtitles.accentColor` (es. dai sampleSegments di Gemini). */
+  readonly accent?: boolean;
 };
 
 export type DemoHook = {
@@ -25,11 +27,13 @@ export type DemoCard = {
 
 export type DemoTimeline = {
   readonly durationSec: number;
-  readonly hook: DemoHook;
+  /** null = il video clonato non ha titolo (override con `hook: null`). */
+  readonly hook: DemoHook | null;
   readonly punchInAtSec: number;
   readonly punchInDurationSec: number;
   readonly words: readonly DemoWord[];
-  readonly card: DemoCard;
+  /** null = il video clonato non ha card (override con `card: null`). */
+  readonly card: DemoCard | null;
 };
 
 export const DEMO_DURATION_FRAMES = 180;

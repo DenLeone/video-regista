@@ -27,7 +27,10 @@ import {
   applicaMergePatch,
   clonaStile,
   componiVideoSideBySide,
+  costruisciOverrideDaGemini,
+  defaultCloneBase,
   generaBackdropPulito,
+  momentiRappresentativi,
   sanitizzaStylePack,
 } from './clona.mjs';
 import { MAX_JPEG_BYTES } from './griglia.mjs';
@@ -544,15 +547,18 @@ async function creaFixtureAutopsia(tmpDir) {
   return { autopsia, fakeCloneStill, fakeMp4 };
 }
 
-test('clonaStile esegue 3 iterazioni con best-of rollback (7.0 -> 8.8 -> 6.5 => sceglie iter 2)', async () => {
+test('clonaStile: loop dalla migliore (7.0 -> 8.2 -> 6.5 -> 7.5), niente titolo/card se Gemini non li vede', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clona-rollback-'));
   try {
     const { autopsia, fakeCloneStill, fakeMp4 } = await creaFixtureAutopsia(tmpDir);
     const outDir = path.join(tmpDir, 'out');
     let visionCall = 0;
     let codeCall = 0;
+    const patcherInputs = [];
+    const criticPrompts = [];
+    const stillFrames = [];
 
-    const mockNim = async ({ role }) => {
+    const mockNim = async ({ role, userPrompt }) => {
       if (role === 'vision') {
         visionCall += 1;
         if (visionCall === 1) {
@@ -566,10 +572,11 @@ test('clonaStile esegue 3 iterazioni con best-of rollback (7.0 -> 8.8 -> 6.5 => 
             },
           };
         }
-        // Iter 1 = 7.0, Iter 2 = 8.8 (BEST), Iter 3 = 6.5 (regressione)
-        const scores = [7.0, 8.8, 6.5];
-        const targets = [1420, 1580, 1420];
+        // Iter 1 = 7.0, Iter 2 = 8.2 (BEST), Iter 3 = 6.5 (regressione), Iter 4 = 7.5
+        const scores = [7.0, 8.2, 6.5, 7.5];
+        const targets = [1420, 1580, 1500, 1420];
         const idx = visionCall - 2;
+        criticPrompts.push(userPrompt);
         return {
           provider: 'nvidia',
           model: 'mock-vision',
@@ -589,12 +596,14 @@ test('clonaStile esegue 3 iterazioni con best-of rollback (7.0 -> 8.8 -> 6.5 => 
         };
       }
 
-      // Agente Patcher (role === 'code')
+      // Agente Patcher (role === 'code'): si salva lo StylePack ricevuto
       codeCall += 1;
+      const righe = userPrompt.split('\n');
+      patcherInputs.push(JSON.parse(righe[righe.indexOf('StylePack JSON corrente:') + 1]));
       return {
         provider: 'nvidia',
         model: 'mock-code',
-        json: { subtitles: { y: codeCall === 1 ? 1420 : 1580 } },
+        json: { subtitles: { y: [1420, 1580, 1500][codeCall - 1] } },
       };
     };
 
@@ -602,7 +611,7 @@ test('clonaStile esegue 3 iterazioni con best-of rollback (7.0 -> 8.8 -> 6.5 => 
       input: fakeMp4,
       styleId: 'creator-rollback',
       outDir,
-      maxIterations: 3,
+      maxIterations: 4,
       deps: {
         preparaVideo: () => ({
           normalizedPath: fakeMp4,
@@ -617,12 +626,31 @@ test('clonaStile esegue 3 iterazioni con best-of rollback (7.0 -> 8.8 -> 6.5 => 
           model: 'gemini-2.5-flash',
           analysis: {
             overrideTesti: {
-              hookText: 'TEST ROLLBACK REALE',
-              hookAccentWord: 'REALE',
+              hasHookTitle: false,
+              hookText: null,
+              hookAccentWord: null,
               subtitleWords: ['Uno', 'due', 'tre', 'quattro', 'cinque', 'sei'],
               activeWordIndex: 2,
-              cardTitle: 'Scheda prova',
-              cardBody: 'Verifica loop chiuso.',
+              hasCard: false,
+              cardTitle: null,
+              cardBody: null,
+              sampleSegments: [
+                { words: ['QUESTO', 'CAMBIA', 'TUTTO'], accentWords: ['cambia'], startSec: 0.4 },
+                { words: ['DAVVERO', 'TUTTO'], accentWords: [], startSec: 2.1 },
+                { words: ['GUARDA', 'QUI'], accentWords: ['QUI'], startSec: 4.0 },
+              ],
+            },
+            tipografia: {
+              layoutType: 'kinetic-stack',
+              fontFamilyGuess: 'Montserrat Black',
+              fontId: 'montserrat',
+              fontWeight: 900,
+              uppercase: true,
+              lineHeightFeel: 'overlapping',
+              primaryTextColor: '#FFFFFF',
+              secondaryAccentColor: '#7FC8FF',
+              textPositionYPercent: 50,
+              alignment: 'center',
             },
             anchorSec: { hookSec: null, subSec: null, cardSec: null },
             motionAndFeel: {
@@ -639,11 +667,10 @@ test('clonaStile esegue 3 iterazioni con best-of rollback (7.0 -> 8.8 -> 6.5 => 
           },
         }),
         chiamaNvidiaNim: mockNim,
-        renderStills: async () => ({
-          hookPng: fakeCloneStill,
-          subPng: fakeCloneStill,
-          cardPng: fakeCloneStill,
-        }),
+        renderStills: async ({ frames }) => {
+          stillFrames.push(frames);
+          return frames.map(() => fakeCloneStill);
+        },
         renderVideo: async ({ outDir: vOut }) => {
           fs.mkdirSync(vOut, { recursive: true });
           const p = path.join(vOut, 'clone.mp4');
@@ -658,13 +685,44 @@ test('clonaStile esegue 3 iterazioni con best-of rollback (7.0 -> 8.8 -> 6.5 => 
     });
 
     assert.equal(res.report.bestIteration, 2);
-    assert.equal(res.report.bestScore, 8.8);
+    assert.equal(res.report.bestScore, 8.2);
     assert.equal(res.report.earlyStopped, false);
-    assert.equal(res.report.iterations.length, 3);
-    assert.equal(codeCall, 2);
+    assert.equal(res.report.iterations.length, 4);
+    assert.equal(codeCall, 3);
+
+    // Il patcher riparte sempre dalla migliore: dopo l'iter 3 (6.5, y=1580) riceve ancora lo stile dell'iter 2 (y=1420).
+    assert.equal(patcherInputs[0].subtitles.y, 1300);
+    assert.equal(patcherInputs[1].subtitles.y, 1420);
+    assert.equal(patcherInputs[2].subtitles.y, 1420);
+    assert.notEqual(patcherInputs[2].subtitles.y, 1580);
 
     // Best-of rollback verificato: il style.json finale ha subtitles.y dell'iter 2 (1420), NON dell'iter 3 (1580)!
     assert.equal(res.style.subtitles.y, 1420);
+
+    // Niente titolo né card se Gemini non li vede; layout impilato forzato da Gemini.
+    assert.equal(res.style.hookTitle.enabled, false);
+    assert.equal(res.style.cards.enabled, false);
+    assert.equal(res.style.subtitles.displayMode, 'kinetic-stack');
+    assert.equal(res.style.subtitles.lineHeight, 0.78);
+    assert.equal(res.style.subtitles.accentColor, '#7FC8FF');
+    const override = JSON.parse(fs.readFileSync(path.join(outDir, 'override.json'), 'utf8'));
+    assert.equal(override.timeline.hook, null);
+    assert.equal(override.timeline.card, null);
+    assert.deepEqual(
+      override.timeline.words.map((w) => w.text),
+      ['QUESTO', 'CAMBIA', 'TUTTO', 'DAVVERO', 'TUTTO', 'GUARDA', 'QUI'],
+    );
+    assert.deepEqual(override.timeline.words.filter((w) => w.accent).map((w) => w.text), ['CAMBIA', 'QUI']);
+    const overrideTesto = JSON.stringify(override);
+    assert.ok(!overrideTesto.includes('Prova visiva'));
+    assert.ok(!overrideTesto.includes('1:1'));
+
+    // 3 momenti FRAME 1/2/3, tutti sottotitoli (niente titolo né card), e dati Gemini al critico.
+    assert.equal(stillFrames[0].length, 3);
+    assert.equal(new Set(stillFrames[0]).size, 3);
+    assert.ok(criticPrompts[0].includes('"layoutType":"kinetic-stack"'));
+    assert.ok(criticPrompts[0].includes('"hasHookTitle":false'));
+    assert.ok(fs.existsSync(path.join(outDir, 'gemini.json')));
     assert.equal(res.style.meta.mode, 'clone');
     assert.deepEqual(res.style.meta.unsupportedFeatures, ['particelle 3D custom']);
 
@@ -680,13 +738,14 @@ test('clonaStile esegue 3 iterazioni con best-of rollback (7.0 -> 8.8 -> 6.5 => 
   }
 });
 
-test('clonaStile fa early stop immediato quando score >= 9.0 senza chiamare il Patcher', async () => {
+test('clonaStile fa early stop immediato quando score >= 8.5 senza chiamare il Patcher', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clona-early-'));
   try {
     const { autopsia, fakeCloneStill, fakeMp4 } = await creaFixtureAutopsia(tmpDir);
     const outDir = path.join(tmpDir, 'out');
     let visionCall = 0;
     let patcherCalls = 0;
+    const stillFrames = [];
 
     const res = await clonaStile({
       input: fakeMp4,
@@ -745,18 +804,17 @@ test('clonaStile fa early stop immediato quando score >= 9.0 senza chiamare il P
             provider: 'nvidia',
             model: 'mock-vision',
             json: {
-              score: 9.3,
+              score: 8.6,
               summary: 'Clone già praticamente indistinguibile.',
               diffs: [{ path: 'subtitles.y', current: 1200, target: 1205, reason: 'micro-margine' }],
               unsupportedFeatures: [],
             },
           };
         },
-        renderStills: async () => ({
-          hookPng: fakeCloneStill,
-          subPng: fakeCloneStill,
-          cardPng: fakeCloneStill,
-        }),
+        renderStills: async ({ frames }) => {
+          stillFrames.push(frames);
+          return frames.map(() => fakeCloneStill);
+        },
         renderVideo: async ({ outDir: vOut }) => {
           fs.mkdirSync(vOut, { recursive: true });
           const p = path.join(vOut, 'clone.mp4');
@@ -771,7 +829,7 @@ test('clonaStile fa early stop immediato quando score >= 9.0 senza chiamare il P
     });
 
     assert.equal(res.report.iterations.length, 1);
-    assert.equal(res.report.bestScore, 9.3);
+    assert.equal(res.report.bestScore, 8.6);
     assert.equal(res.report.earlyStopped, true);
     assert.equal(patcherCalls, 0);
   } finally {
@@ -788,7 +846,7 @@ test('rifinisciStile mantiene mode: clone e personalizzaStile passa a mode: prod
     const startStyle = StylePackSchema.parse(
       sanitizzaStylePack(
         {
-          hookTitle: { fontId: 'montserrat', fontWeight: 900, y: 140, x: 540, maxWidth: 960, align: 'center' },
+          hookTitle: { enabled: true, fontId: 'montserrat', fontWeight: 900, y: 140, x: 540, maxWidth: 960, align: 'center' },
           subtitles: { fontId: 'montserrat', fontWeight: 800, y: 1680, maxWidth: 1000, activeWordColor: '#FFE600' },
         },
         { styleId: 'creator-mod', mode: 'clone' },
@@ -918,4 +976,61 @@ test('componiVideoSideBySide produce un MP4 valido (hstack o fallback build mini
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('defaultCloneBase: base neutra senza residui di blackden-v1', () => {
+  const base = StylePackSchema.parse(defaultCloneBase('clone-neutro'));
+  const json = JSON.stringify(base).toLowerCase();
+  for (const residuo of ['#f5b041', '#141416', 'playfair', 'jetbrains']) {
+    assert.equal(json.includes(residuo), false, `residuo blackden: ${residuo}`);
+  }
+  assert.equal(base.hookTitle.enabled, false);
+  assert.equal(base.cards.enabled, false);
+  assert.equal(base.subtitles.color, '#FFFFFF');
+  assert.equal(base.motion.filmGrainOpacity, 0);
+});
+
+test('costruisciOverrideDaGemini: titolo e card solo se Gemini li ha visti', () => {
+  const senza = costruisciOverrideDaGemini({
+    hasHookTitle: false,
+    hookText: 'Prova visiva',
+    hasCard: false,
+    cardTitle: '1:1',
+    subtitleWords: ['uno', 'due', 'tre'],
+  });
+  assert.equal(senza.timeline.hook, null);
+  assert.equal(senza.timeline.card, null);
+  assert.deepEqual(senza.timeline.words.map((w) => w.text), ['uno', 'due', 'tre']);
+
+  const con = costruisciOverrideDaGemini({
+    hasHookTitle: true,
+    hookText: 'Titolo vero',
+    hasCard: true,
+    cardTitle: 'Card vera',
+    subtitleWords: ['uno'],
+  });
+  assert.equal(con.timeline.hook.text, 'Titolo vero');
+  assert.equal(con.timeline.card.title, 'Card vera');
+});
+
+test('momentiRappresentativi: 3 frame distinti ordinati titolo, sottotitoli, card', () => {
+  const momenti = momentiRappresentativi({
+    overrideTesti: {
+      hasHookTitle: true,
+      hookText: 'Titolo',
+      hasCard: true,
+      cardTitle: 'Card',
+      sampleSegments: [{ words: ['una', 'frase', 'vera'], accentWords: ['frase'], startSec: 3 }],
+    },
+    anchorSec: { hookSec: 1, cardSec: 9 },
+  });
+  assert.deepEqual(momenti.map((m) => m.tipo), ['titolo', 'sottotitoli', 'card']);
+  assert.deepEqual(momenti.map((m) => m.label), ['FRAME 1', 'FRAME 2', 'FRAME 3']);
+  assert.equal(new Set(momenti.map((m) => m.cloneFrame)).size, 3);
+  assert.equal(momenti[1].origSec, 3.6, 'FRAME 2 a metà del segmento vero (3 s + 3 parole)');
+
+  const soloParole = momentiRappresentativi({ overrideTesti: { subtitleWords: 'a b c d e f g h'.split(' ') } });
+  assert.equal(soloParole.length, 3);
+  assert.ok(soloParole.every((m) => m.tipo === 'sottotitoli'));
+  assert.equal(new Set(soloParole.map((m) => m.cloneFrame)).size, 3);
 });

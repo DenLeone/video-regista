@@ -127,8 +127,19 @@ export function caricaOverride(overridePath) {
       typeof srcTimeline.punchInDurationSec === 'number'
         ? srcTimeline.punchInDurationSec
         : DEMO_TIMELINE.punchInDurationSec,
-    hook: srcTimeline.hook ? { ...DEMO_TIMELINE.hook, ...srcTimeline.hook } : DEMO_TIMELINE.hook,
-    card: srcTimeline.card ? { ...DEMO_TIMELINE.card, ...srcTimeline.card } : DEMO_TIMELINE.card,
+    // `hook: null` / `card: null` = il video clonato non ha titolo / card: niente demo al loro posto.
+    hook:
+      srcTimeline.hook === null
+        ? null
+        : srcTimeline.hook
+          ? { ...DEMO_TIMELINE.hook, ...srcTimeline.hook }
+          : DEMO_TIMELINE.hook,
+    card:
+      srcTimeline.card === null
+        ? null
+        : srcTimeline.card
+          ? { ...DEMO_TIMELINE.card, ...srcTimeline.card }
+          : DEMO_TIMELINE.card,
     words: Array.isArray(srcTimeline.words) && srcTimeline.words.length > 0 ? srcTimeline.words : DEMO_TIMELINE.words,
   };
 

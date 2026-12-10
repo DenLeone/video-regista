@@ -52,6 +52,8 @@ export const SubtitleDisplayModeSchema = z.enum([
   'highlight-line',
   'progressive-build',
   'active-pill',
+  'kinetic-stack',
+  'word-pop',
 ]);
 export type SubtitleDisplayMode = z.infer<typeof SubtitleDisplayModeSchema>;
 
@@ -182,21 +184,32 @@ export const HookTitleSchema = z
     }
   });
 
+export const SubtitleTextTransformSchema = z.enum(['none', 'uppercase', 'lowercase']);
+export const TextAlignSchema = z.enum(['left', 'center', 'right']);
+
 export const SubtitlesSchema = z
   .object({
     fontId: FontIdSchema,
-    fontSize: z.number().min(24).max(140),
+    fontSize: z.number().min(24).max(220),
     fontWeight: FontWeightSchema,
     accentFontId: FontIdSchema.optional(),
     accentFontWeight: FontWeightSchema.optional(),
     accentItalic: z.boolean().optional(),
     displayMode: SubtitleDisplayModeSchema.default('highlight-line'),
     uppercase: z.boolean(),
+    /** Se presente vince su `uppercase` (none | uppercase | lowercase). */
+    textTransform: SubtitleTextTransformSchema.optional(),
     letterSpacing: z.number().min(-0.15).max(0.4),
+    /** Interlinea delle righe impilate (kinetic-stack: fino a 0.72, anche sovrapposte). Assente = 1.15. */
+    lineHeight: z.number().min(0.6).max(2.0).optional(),
+    /** Allineamento del blocco sottotitoli. Assente = center. */
+    align: TextAlignSchema.optional(),
     y: z.number().min(0).max(1920),
     maxWidth: z.number().min(200).max(1080),
     maxWordsPerLine: z.number().int().min(1).max(8),
     color: HexColorSchema,
+    /** Colore delle parole marcate `accent` nella timeline (es. la parola chiave in azzurro). */
+    accentColor: HexColorSchema.optional(),
     activeWordColor: HexColorSchema,
     activeWordBg: HexColorSchema.optional(),
     activeWordScale: z.number().min(1.0).max(1.25),
@@ -226,6 +239,8 @@ export const SubtitlesSchema = z
 
 export const CardsSchema = z
   .object({
+    /** false = il video non ha card: nessun renderer la disegna. Assente = true (retrocompatibile). */
+    enabled: z.boolean().default(true),
     bgColor: HexColorSchema,
     textColor: HexColorSchema,
     accentColor: HexColorSchema,
@@ -359,7 +374,7 @@ export const StylePackSchema = z
       }
 
       const sub = pack.subtitles;
-      const subRightLimit = sub.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+      const subRightLimit = sottotitoliSottoTaglio(sub, sz) ? sz.uiRightCutX : sz.xMax;
       if (sub.y < sz.yMin || sub.y > sz.yMax) {
         ctx.addIssue({
           code: 'custom',
@@ -395,6 +410,16 @@ export type EntryAnimation = z.infer<typeof EntryAnimationSchema>;
 export type SafeZone = z.infer<typeof SafeZoneSchema>;
 export type StylePack = z.infer<typeof StylePackSchema>;
 export type StylePackInput = z.input<typeof StylePackSchema>;
+
+// Vero se il blocco sottotitoli può scendere sotto uiRightCutY (tasti di Instagram a destra):
+// decide il bordo basso, non solo `y` (il bordo alto). kinetic-stack cresce verso il basso.
+export function sottotitoliSottoTaglio(
+  sub: Pick<StylePack['subtitles'], 'y' | 'fontSize' | 'lineHeight' | 'displayMode'>,
+  sz: Pick<SafeZone, 'uiRightCutY'>,
+): boolean {
+  if (sub.y >= sz.uiRightCutY || sub.displayMode === 'kinetic-stack') return true;
+  return sub.y + sub.fontSize * (sub.lineHeight ?? 1.12) * 2 >= sz.uiRightCutY;
+}
 
 // Converte uno stile "clone" (coordinate libere) in "produzione" clampando tutto dentro zone.json.
 export function adattaAZoneProduzione(style: StylePack): { style: StylePack; modifiche: string[] } {
@@ -460,7 +485,7 @@ export function adattaAZoneProduzione(style: StylePack): { style: StylePack; mod
   // Adatta subtitles dentro safeZone (rispettando uiRightCutX sotto uiRightCutY)
   const sub = next.subtitles;
   clampField('subtitles.y', sub.y, sz.yMin, sz.yMax, (v) => { sub.y = v; });
-  const subRightLimit = sub.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+  const subRightLimit = sottotitoliSottoTaglio(sub, sz) ? sz.uiRightCutX : sz.xMax;
   clampField('subtitles.maxWidth', sub.maxWidth, 200, subRightLimit - sz.xMin, (v) => { sub.maxWidth = v; });
 
   return {

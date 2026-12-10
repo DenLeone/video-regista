@@ -11,13 +11,16 @@ import {
   loadRemotionFonts,
   supportsWeight,
 } from './fonts.ts';
-import { adattaAZoneProduzione, StylePackSchema } from './schema.ts';
+import { adattaAZoneProduzione, sottotitoliSottoTaglio, StylePackSchema } from './schema.ts';
 import { caricaStile, elencaStili } from './loader.ts';
 import { TEMA } from '../editoriale/tema.ts';
 import { caricaOverride, parseArgs, STILL_FRAMES } from '../scripts/stili-preview.mjs';
 import {
+  cardsEnabled,
   collectStyleFontRequests,
   formatShadow,
+  resolveSubtitleTextTransform,
+  resolveSubtitleWordColor,
   resolveVisibleSubtitleWords,
 } from '../src/stili/parametricHelpers.ts';
 import { DEMO_TIMELINE } from '../src/stili/demoTimeline.ts';
@@ -350,4 +353,52 @@ test('CLI stili-preview: 5 frame chiave, parsing argomenti e --override testo/sf
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('kinetic-stack e word-pop: schema, parole visibili, accento e card spenta', () => {
+  const style = cloneBlackden();
+  assert.equal(cardsEnabled(StylePackSchema.parse(style)), true, 'blackden-v1 resta con la card');
+  style.subtitles.displayMode = 'kinetic-stack';
+  style.subtitles.lineHeight = 0.72;
+  style.subtitles.textTransform = 'uppercase';
+  style.subtitles.accentColor = '#7FC8FF';
+  style.cards.enabled = false;
+  const parsed = StylePackSchema.parse(style);
+  assert.equal(cardsEnabled(parsed), false);
+  assert.equal(resolveSubtitleTextTransform(parsed.subtitles), 'uppercase');
+  assert.equal(resolveSubtitleWordColor(parsed.subtitles, { accent: true }, false), '#7FC8FF');
+  assert.equal(resolveSubtitleWordColor(parsed.subtitles, {}, false), parsed.subtitles.color);
+
+  style.subtitles.lineHeight = 0.5;
+  assert.equal(StylePackSchema.safeParse(style).success, false, 'lineHeight sotto 0.6 rifiutato');
+
+  const line = DEMO_TIMELINE.words.slice(0, 4);
+  assert.deepEqual(
+    resolveVisibleSubtitleWords(line, 'kinetic-stack', 1.0).map((w) => w.text),
+    ['Cambiando', 'solo'],
+  );
+  assert.deepEqual(
+    resolveVisibleSubtitleWords(line, 'word-pop', 1.0).map((w) => w.text),
+    ['Cambiando', 'solo'],
+  );
+  assert.equal(resolveVisibleSubtitleWords(line, 'word-pop', 10).length, 2);
+});
+
+test('sottotitoli che scendono sotto y 970: taglio a destra a 920 anche se y è sopra', () => {
+  const sz = { uiRightCutY: 970 };
+  assert.equal(sottotitoliSottoTaglio({ y: 1280, fontSize: 58, displayMode: 'highlight-line' }, sz), true);
+  assert.equal(sottotitoliSottoTaglio({ y: 600, fontSize: 58, displayMode: 'highlight-line' }, sz), false);
+  assert.equal(sottotitoliSottoTaglio({ y: 900, fontSize: 200, lineHeight: 0.78, displayMode: 'word-pop' }, sz), true);
+  assert.equal(sottotitoliSottoTaglio({ y: 600, fontSize: 58, displayMode: 'kinetic-stack' }, sz), true, 'la pila cresce verso il basso');
+
+  const style = cloneBlackden();
+  style.meta.mode = 'clone';
+  Object.assign(style.subtitles, { displayMode: 'word-pop', fontSize: 200, lineHeight: 0.78, y: 900, maxWidth: 900 });
+  const { style: adattato, modifiche } = adattaAZoneProduzione(StylePackSchema.parse(style));
+  const sz2 = adattato.canvas.safeZone;
+  assert.ok(adattato.subtitles.maxWidth <= sz2.uiRightCutX - sz2.xMin, `maxWidth ${adattato.subtitles.maxWidth}`);
+  assert.ok(modifiche.some((m) => m.startsWith('subtitles.maxWidth')));
+
+  // blackden-v1 non cambia
+  assert.deepEqual(adattaAZoneProduzione(StylePackSchema.parse(cloneBlackden())).modifiche, []);
 });

@@ -1,6 +1,7 @@
 // Fase 3 Clonatore di Stili — Analisi iniziale video+audio con 1 sola chiamata Gemini.
 // Riceve il video normalizzato 1080x1920 (max 30s) + i numeri reali di autopsia.json + il catalogo FontId.
-// Restituisce testi reali (overrideTesti), ancore temporali (anchorSec), motionAndFeel e unsupportedFeatures.
+// Restituisce testi reali (overrideTesti, titolo e card solo se esistono), tipografia, ancore temporali (anchorSec),
+// motionAndFeel e unsupportedFeatures.
 // Repo pubblico: mai loggare chiavi API o contenuti sensibili.
 import fs from 'node:fs';
 import { z } from 'zod';
@@ -19,14 +20,43 @@ const DEFAULT_GEMINI_MODELS = [
 ];
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const HexSchema = z.string().regex(/^#[0-9A-F]{6}$/);
+
+export const LAYOUT_TYPES = ['kinetic-stack', 'word-pop', 'sottotitoli-classici', 'editoriale-card'];
+
+const SampleSegmentSchema = z.object({
+  words: z.array(z.string().trim().min(1).max(32)).min(1).max(16),
+  accentWords: z.array(z.string().trim().min(1).max(32)).max(6).default([]),
+  startSec: z.number().min(0).max(30).nullable().default(null),
+});
+
 export const GeminiAnalysisSchema = z.object({
   overrideTesti: z.object({
-    hookText: z.string().trim().min(1).max(120),
+    /** false = il video non ha un titolo hook: hookText è null e il clone non ne inventa uno. */
+    hasHookTitle: z.boolean(),
+    hookText: z.string().trim().min(1).max(120).nullable(),
     hookAccentWord: z.string().trim().max(40).default(''),
     subtitleWords: z.array(z.string().trim().min(1).max(32)).min(3).max(20),
     activeWordIndex: z.number().int().min(0).max(19),
-    cardTitle: z.string().trim().min(1).max(90),
-    cardBody: z.string().trim().min(1).max(220),
+    /** false = il video non ha card/inserti grafici: cardTitle e cardBody sono null. */
+    hasCard: z.boolean(),
+    cardTitle: z.string().trim().min(1).max(90).nullable(),
+    cardBody: z.string().trim().min(1).max(220).nullable(),
+    /** 3–5 segmenti veri dei sottotitoli, con le parole evidenziate (colore d'accento). */
+    sampleSegments: z.array(SampleSegmentSchema).max(5).default([]),
+  }),
+  tipografia: z.object({
+    layoutType: z.enum(LAYOUT_TYPES),
+    fontFamilyGuess: z.string().trim().max(60).default(''),
+    /** FontId del catalogo più vicino a fontFamilyGuess (null se nessuno somiglia). */
+    fontId: z.enum(FONT_IDS).nullable().default(null),
+    fontWeight: z.number().int().min(100).max(900),
+    uppercase: z.boolean(),
+    lineHeightFeel: z.enum(['overlapping', 'tight', 'normal']),
+    primaryTextColor: HexSchema.nullable().default(null),
+    secondaryAccentColor: HexSchema.nullable().default(null),
+    textPositionYPercent: z.number().min(0).max(100).nullable().default(null),
+    alignment: z.enum(['left', 'center', 'right']),
   }),
   anchorSec: z.object({
     hookSec: z.number().min(0).max(30).nullable().default(null),
@@ -62,25 +92,54 @@ function pickEnum(val, allowed, fallback) {
   return allowed.includes(s) ? s : fallback;
 }
 
+/** Testo facoltativo: stringa pulita o null (mai un testo inventato al posto di uno assente). */
+function testoONull(val, max) {
+  if (val === null || val === undefined) return null;
+  const t = String(val).trim().slice(0, max);
+  return t ? t : null;
+}
+
+function hexONull(val) {
+  const t = String(val || '').trim().toUpperCase();
+  if (/^#[0-9A-F]{6}$/.test(t)) return t;
+  if (/^#[0-9A-F]{3}$/.test(t)) return `#${t[1]}${t[1]}${t[2]}${t[2]}${t[3]}${t[3]}`;
+  return null;
+}
+
+function booleanoONull(val) {
+  if (typeof val === 'boolean') return val;
+  if (val === 'true') return true;
+  if (val === 'false') return false;
+  return null;
+}
+
+/** «Montserrat ExtraBold» → 'montserrat'; «Bebas Neue» → 'bebas-neue'. null se nessun FontId somiglia. */
+export function fontIdDaNome(nome) {
+  const slug = String(nome || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (!slug) return null;
+  if (FONT_IDS.includes(slug)) return slug;
+  // Il nome più lungo del catalogo contenuto nel testo vince («proxima/montserrat bold» → montserrat).
+  const trovati = FONT_IDS.filter((id) => slug.includes(id)).sort((a, b) => b.length - a.length);
+  return trovati[0] ?? null;
+}
+
+const LAYOUT_TO_DISPLAY_MODE = {
+  'kinetic-stack': 'kinetic-stack',
+  'word-pop': 'word-pop',
+};
+
 export function normalizzaAnalisiGemini(raw, autopsia = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const ov = src.overrideTesti && typeof src.overrideTesti === 'object' ? src.overrideTesti : {};
+  const tp = src.tipografia && typeof src.tipografia === 'object' ? src.tipografia : src;
   const anc = src.anchorSec && typeof src.anchorSec === 'object' ? src.anchorSec : {};
   const mf = src.motionAndFeel && typeof src.motionAndFeel === 'object' ? src.motionAndFeel : {};
   const sfx = mf.sfxProfile && typeof mf.sfxProfile === 'object' ? mf.sfxProfile : {};
-
-  const rawWords = Array.isArray(ov.subtitleWords)
-    ? ov.subtitleWords.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 16)
-    : [];
-  const subtitleWords =
-    rawWords.length >= 3
-      ? rawWords
-      : ['Cambiando', 'solo', 'questo', 'stile', 'cambia', 'tutto', 'il', 'video'];
-
-  const activeWordIndex = Math.max(
-    0,
-    Math.min(subtitleWords.length - 1, Math.round(Number(ov.activeWordIndex) || 1)),
-  );
 
   const dur = Number(autopsia?.video?.durationSec) || 30;
   const optSec = (v) => {
@@ -89,30 +148,92 @@ export function normalizzaAnalisiGemini(raw, autopsia = {}) {
     return Number.isFinite(n) ? Number(clamp(n, 0, Math.min(30, dur), 0).toFixed(3)) : null;
   };
 
+  const pulisciParole = (arr, maxLen) =>
+    Array.isArray(arr)
+      ? arr.map((w) => String(w || '').trim().slice(0, 32)).filter(Boolean).slice(0, maxLen)
+      : [];
+
+  const rawSegments = Array.isArray(ov.sampleSegments ?? src.sampleSegments)
+    ? (ov.sampleSegments ?? src.sampleSegments)
+    : [];
+  const sampleSegments = rawSegments
+    .map((seg) => {
+      const s = seg && typeof seg === 'object' ? seg : {};
+      const words = pulisciParole(
+        Array.isArray(s.words) ? s.words : String(s.text || '').split(/\s+/),
+        16,
+      );
+      return { words, accentWords: pulisciParole(s.accentWords, 6), startSec: optSec(s.startSec) };
+    })
+    .filter((seg) => seg.words.length > 0)
+    .slice(0, 5);
+
+  const rawWords = pulisciParole(ov.subtitleWords, 16);
+  const dalleFrasi = sampleSegments.flatMap((seg) => seg.words).slice(0, 16);
+  const subtitleWords =
+    rawWords.length >= 3
+      ? rawWords
+      : dalleFrasi.length >= 3
+        ? dalleFrasi
+        : ['Cambiando', 'solo', 'questo', 'stile', 'cambia', 'tutto', 'il', 'video'];
+
+  const activeWordIndex = Math.max(
+    0,
+    Math.min(subtitleWords.length - 1, Math.round(Number(ov.activeWordIndex) || 1)),
+  );
+
+  // Titolo e card: senza testo vero non esistono (mai più «Prova visiva» o titoli inventati).
+  const hookText = testoONull(ov.hookText, 120);
+  const hasHookTitle = (booleanoONull(ov.hasHookTitle ?? src.hasHookTitle) ?? Boolean(hookText)) && Boolean(hookText);
+  const cardTitle = testoONull(ov.cardTitle, 90);
+  const cardBody = testoONull(ov.cardBody, 220);
+  const hasCard = (booleanoONull(ov.hasCard ?? src.hasCard) ?? Boolean(cardTitle)) && Boolean(cardTitle);
+
   const rawJumps = Array.isArray(mf.jumpCutZooms) ? mf.jumpCutZooms : [1.0, 1.08];
   const z0 = Number(clamp(rawJumps[0], 1.0, 1.35, 1.0).toFixed(3));
   const z1 = Number(clamp(rawJumps[1], 1.0, 1.35, 1.08).toFixed(3));
 
+  const layoutType = pickEnum(tp.layoutType, LAYOUT_TYPES, 'sottotitoli-classici');
+  const fontFamilyGuess = String(tp.fontFamilyGuess || '').trim().slice(0, 60);
+  const yPct = tp.textPositionYPercent;
+
   const normalized = {
     overrideTesti: {
-      hookText: String(ov.hookText || 'QUESTO TEST DIMOSTRA TUTTO').trim().slice(0, 120) || 'QUESTO TEST DIMOSTRA TUTTO',
-      hookAccentWord: String(ov.hookAccentWord || '').trim().slice(0, 40),
+      hasHookTitle,
+      hookText: hasHookTitle ? hookText : null,
+      hookAccentWord: hasHookTitle ? String(ov.hookAccentWord || '').trim().slice(0, 40) : '',
       subtitleWords,
       activeWordIndex,
-      cardTitle: String(ov.cardTitle || 'Dato chiave del video').trim().slice(0, 90) || 'Dato chiave del video',
-      cardBody: String(ov.cardBody || 'Dettaglio visivo estratto dal riferimento.').trim().slice(0, 220) || 'Dettaglio visivo estratto dal riferimento.',
+      hasCard,
+      cardTitle: hasCard ? cardTitle : null,
+      cardBody: hasCard ? cardBody : null,
+      sampleSegments,
+    },
+    tipografia: {
+      layoutType,
+      fontFamilyGuess,
+      fontId: fontIdDaNome(fontFamilyGuess),
+      fontWeight: Math.round(clamp(tp.fontWeight, 100, 900, 700) / 100) * 100,
+      uppercase: Boolean(tp.uppercase),
+      lineHeightFeel: pickEnum(tp.lineHeightFeel, ['overlapping', 'tight', 'normal'], 'normal'),
+      primaryTextColor: hexONull(tp.primaryTextColor),
+      secondaryAccentColor: hexONull(tp.secondaryAccentColor),
+      textPositionYPercent:
+        yPct === null || yPct === undefined || yPct === ''
+          ? null
+          : Number(clamp(yPct, 0, 100, 50).toFixed(1)),
+      alignment: pickEnum(tp.alignment, ['left', 'center', 'right'], 'center'),
     },
     anchorSec: {
-      hookSec: optSec(anc.hookSec),
+      hookSec: hasHookTitle ? optSec(anc.hookSec) : null,
       subSec: optSec(anc.subSec),
-      cardSec: optSec(anc.cardSec),
+      cardSec: hasCard ? optSec(anc.cardSec) : null,
     },
     motionAndFeel: {
-      displayMode: pickEnum(
-        mf.displayMode,
-        ['single-word', 'highlight-line', 'progressive-build', 'active-pill'],
-        'highlight-line',
-      ),
+      // Il layout visto vince sul displayMode generico (kinetic-stack / word-pop).
+      displayMode:
+        LAYOUT_TO_DISPLAY_MODE[layoutType] ??
+        pickEnum(mf.displayMode, SubtitleDisplayModeSchema.options, 'highlight-line'),
       entryAnimationType: pickEnum(
         mf.entryAnimationType ?? mf.animationType,
         ['none', 'pop', 'slide-up', 'fade', 'expo-out'],
@@ -124,8 +245,8 @@ export function normalizzaAnalisiGemini(raw, autopsia = {}) {
       punchInEverySec: Number(clamp(mf.punchInEverySec, 1, 30, 5).toFixed(2)),
       filmGrainOpacity: Number(clamp(mf.filmGrainOpacity, 0, 0.25, 0).toFixed(3)),
       sfxProfile: {
-        whooshOnCard: Boolean(sfx.whooshOnCard),
-        popOnHook: sfx.popOnHook !== undefined ? Boolean(sfx.popOnHook) : true,
+        whooshOnCard: hasCard && Boolean(sfx.whooshOnCard),
+        popOnHook: hasHookTitle && (sfx.popOnHook !== undefined ? Boolean(sfx.popOnHook) : true),
         popOnActiveWord: Boolean(sfx.popOnActiveWord),
         gainDb: Number(clamp(sfx.gainDb, -40, 6, -16).toFixed(1)),
       },
@@ -136,6 +257,29 @@ export function normalizzaAnalisiGemini(raw, autopsia = {}) {
   };
 
   return GeminiAnalysisSchema.parse(normalized);
+}
+
+/**
+ * Riepilogo per i log della CI (repo pubblico): solo flag, enum, numeri e colori, mai i testi trascritti.
+ */
+export function riepilogoAnalisiGemini(analysis) {
+  const ov = analysis.overrideTesti;
+  const tp = analysis.tipografia;
+  const mf = analysis.motionAndFeel;
+  return [
+    `titolo=${ov.hasHookTitle ? 'sì' : 'no'}`,
+    `card=${ov.hasCard ? 'sì' : 'no'}`,
+    `layout=${tp.layoutType}`,
+    `modo=${mf.displayMode}`,
+    `font=${tp.fontId ?? 'n.d.'}/${tp.fontWeight}`,
+    `maiuscole=${tp.uppercase ? 'sì' : 'no'}`,
+    `interlinea=${tp.lineHeightFeel}`,
+    `colori=${tp.primaryTextColor ?? 'n.d.'}+${tp.secondaryAccentColor ?? 'n.d.'}`,
+    `y=${tp.textPositionYPercent ?? 'n.d.'}%`,
+    `allineamento=${tp.alignment}`,
+    `segmenti=${ov.sampleSegments.length}`,
+    `animazione=${mf.entryAnimationType}`,
+  ].join(' · ');
 }
 
 export function costruisciPromptGemini(autopsia) {
@@ -158,32 +302,57 @@ export function costruisciPromptGemini(autopsia) {
     '',
     `Catalogo chiuso dei FontId disponibili nel nostro motore: ${FONT_IDS.join(', ')}.`,
     '',
+    'REGOLE IMPORTANTI:',
+    '- Descrivi SOLO quello che vedi. Se il video NON ha un titolo grande iniziale, hasHookTitle=false e hookText=null.',
+    '- Se il video NON ha card, riquadri o inserti grafici con dati, hasCard=false e cardTitle=null e cardBody=null.',
+    '- Non inventare mai titoli o card per riempire i campi.',
+    '- layoutType: "kinetic-stack" se le parole si accumulano impilate su più righe strette; "word-pop" se compaiono 1–2 parole grandi alla volta; "editoriale-card" se il video è fatto di card/riquadri; altrimenti "sottotitoli-classici".',
+    '- sampleSegments: 3–5 gruppi di parole VERI come appaiono a schermo insieme, con le parole colorate diversamente in accentWords.',
+    '- textPositionYPercent: dove sta il centro del testo dei sottotitoli, 0 = in alto, 100 = in basso.',
+    '- Colori in esadecimale #RRGGBB.',
+    '',
     'Restituisci SOLO un oggetto JSON valido con questa struttura esatta (nessun testo fuori dal JSON):',
     '{',
     '  "overrideTesti": {',
-    '    "hookText": "testo reale del titolo hook iniziale (primi 3s), max 60 caratteri",',
-    '    "hookAccentWord": "singola parola evidenziata nel titolo (o stringa vuota)",',
+    '    "hasHookTitle": false,',
+    '    "hookText": null,',
+    '    "hookAccentWord": "",',
     '    "subtitleWords": ["8-12", "parole", "reali", "dei", "sottotitoli", "nei", "primi", "6-10s"],',
     '    "activeWordIndex": 2,',
-    '    "cardTitle": "titolo breve di una card/inserto visto nel video (o breve dato reale)",',
-    '    "cardBody": "breve frase descrittiva coerente con il video"',
+    '    "hasCard": false,',
+    '    "cardTitle": null,',
+    '    "cardBody": null,',
+    '    "sampleSegments": [',
+    '      { "words": ["parole", "vere", "del", "segmento"], "accentWords": ["vere"], "startSec": 1.2 }',
+    '    ]',
+    '  },',
+    '  "tipografia": {',
+    '    "layoutType": "kinetic-stack | word-pop | sottotitoli-classici | editoriale-card",',
+    '    "fontFamilyGuess": "nome del font più simile (es. Montserrat, Poppins, Inter, Anton, Bebas Neue, Oswald)",',
+    '    "fontWeight": 800,',
+    '    "uppercase": false,',
+    '    "lineHeightFeel": "overlapping | tight | normal",',
+    '    "primaryTextColor": "#FFFFFF",',
+    '    "secondaryAccentColor": "#7FD4FF",',
+    '    "textPositionYPercent": 50,',
+    '    "alignment": "left | center | right"',
     '  },',
     '  "anchorSec": {',
-    '    "hookSec": 0.8,',
+    '    "hookSec": null,',
     '    "subSec": 1.6,',
-    '    "cardSec": 4.2',
+    '    "cardSec": null',
     '  },',
     '  "motionAndFeel": {',
-    '    "displayMode": "single-word | highlight-line | progressive-build | active-pill",',
+    '    "displayMode": "single-word | highlight-line | progressive-build | active-pill | kinetic-stack | word-pop",',
     '    "entryAnimationType": "none | pop | slide-up | fade | expo-out",',
     '    "entryDurationMs": 200,',
     '    "jumpCutZooms": [1.0, 1.08],',
     '    "punchInZoom": 1.15,',
     '    "punchInEverySec": 5,',
-    '    "filmGrainOpacity": 0.04,',
+    '    "filmGrainOpacity": 0.0,',
     '    "sfxProfile": {',
     '      "whooshOnCard": false,',
-    '      "popOnHook": true,',
+    '      "popOnHook": false,',
     '      "popOnActiveWord": false,',
     '      "gainDb": -16',
     '    }',
@@ -294,7 +463,7 @@ async function eseguiAnalisiConChiave({
               ],
               generationConfig: {
                 temperature: 0.15,
-                maxOutputTokens: 2048,
+                maxOutputTokens: 4096,
                 responseMimeType: 'application/json',
               },
             }),
