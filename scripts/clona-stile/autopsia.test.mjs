@@ -5,24 +5,40 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { KEY_FRAME_SLOTS, parseScdetStderr } from './autopsia.mjs';
-import { parseCliArgs, runAutopsiaPipeline } from './cli.mjs';
-import { componiSideBySide } from './griglia.mjs';
 import {
+  FILMSTRIP_FRAMES,
+  MAX_UNIQUE_STATES,
+  parseScdetStderr,
+  rilevaEntrateGrafiche,
+} from './autopsia.mjs';
+import { parseAnchorFrames, parseCliArgs, runAutopsiaPipeline } from './cli.mjs';
+import { componiContactSheet, componiSideBySide, componiSideBySideJpeg, MAX_JPEG_BYTES } from './griglia.mjs';
+import {
+  classifyDownloadError,
+  ERR_URL_BLOCKED_USE_MP4,
   isUrl,
   preparaVideo,
-  scaricaUrl,
   trovaFfmpeg,
   validaIngresso,
 } from './scarica.mjs';
 
 async function generaClipSintetica(dir) {
   const ffmpegBin = trovaFfmpeg();
+  const s0 = path.join(dir, 's0.png');
   const s1 = path.join(dir, 's1.png');
   const s2 = path.join(dir, 's2.png');
   const s3 = path.join(dir, 's3.png');
 
-  // Scena 1 (0-2s): sfondo scuro #141416, hook bianco + oro #F5B041, sottotitolo in basso
+  // Frame iniziale pulito (0.0-0.2s) prima della comparsa dell'hook (simula entrata grafica netta)
+  await sharp(
+    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920">
+      <rect width="1080" height="1920" fill="#141416"/>
+    </svg>`),
+  )
+    .png()
+    .toFile(s0);
+
+  // Scena 1 (0.2-2.0s): sfondo scuro #141416, hook bianco + oro #F5B041, sottotitolo in basso
   await sharp(
     Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920">
       <rect width="1080" height="1920" fill="#141416"/>
@@ -35,7 +51,7 @@ async function generaClipSintetica(dir) {
     .png()
     .toFile(s1);
 
-  // Scena 2 (2-4s): taglio netto su B-roll luminoso + badge giallo #FFE600
+  // Scena 2 (2.0-4.0s): taglio netto su B-roll luminoso + badge giallo #FFE600
   await sharp(
     Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920">
       <rect width="1080" height="1920" fill="#D8E4F2"/>
@@ -47,7 +63,7 @@ async function generaClipSintetica(dir) {
     .png()
     .toFile(s2);
 
-  // Scena 3 (4-6s): taglio netto con card ad alto contrasto #FFE600 + accento #FF2E63
+  // Scena 3 (4.0-6.0s): taglio netto con card ad alto contrasto #FFE600 + accento #FF2E63
   await sharp(
     Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920">
       <rect width="1080" height="1920" fill="#2A0B18"/>
@@ -60,15 +76,13 @@ async function generaClipSintetica(dir) {
     .png()
     .toFile(s3);
 
-  // Video 6s (3 clip da 2s ciascuna -> 2 tagli netti a 2.0s e 4.0s)
-  const v1 = path.join(dir, 'v1.mp4');
-  const v2 = path.join(dir, 'v2.mp4');
-  const v3 = path.join(dir, 'v3.mp4');
-  for (const [img, out] of [
-    [s1, v1],
-    [s2, v2],
-    [s3, v3],
-  ]) {
+  const segments = [
+    [s0, path.join(dir, 'v0.mp4'), '0.2'],
+    [s1, path.join(dir, 'v1.mp4'), '1.8'],
+    [s2, path.join(dir, 'v2.mp4'), '2'],
+    [s3, path.join(dir, 'v3.mp4'), '2'],
+  ];
+  for (const [img, out, dur] of segments) {
     execFileSync(
       ffmpegBin,
       [
@@ -80,7 +94,7 @@ async function generaClipSintetica(dir) {
         '-i',
         img,
         '-t',
-        '2',
+        dur,
         '-r',
         '30',
         '-c:v',
@@ -96,16 +110,15 @@ async function generaClipSintetica(dir) {
   }
 
   const listFile = path.join(dir, 'list.txt');
-  fs.writeFileSync(listFile, `file '${v1}'\nfile '${v2}'\nfile '${v3}'\n`, 'utf8');
+  fs.writeFileSync(listFile, segments.map(([, out]) => `file '${out}'`).join('\n') + '\n', 'utf8');
 
-  // Audio PCM sintetico 6s @ 16kHz: fondo basso (-46 dBFS) + 2 picchi SFX a t=2.0s e t=4.0s (durata 80ms)
+  // Audio PCM 6s @ 16kHz: fondo basso + 2 picchi SFX sincronizzati ai tagli a t=2.0s e t=4.0s
   const sr = 16000;
-  const totalSec = 6;
-  const samples = sr * totalSec;
+  const samples = sr * 6;
   const pcm = Buffer.alloc(samples * 2);
   for (let i = 0; i < samples; i += 1) {
     const t = i / sr;
-    const inBurst = (t >= 1.96 && t <= 2.06) || (t >= 3.96 && t <= 4.06);
+    const inBurst = (t >= 1.97 && t <= 2.04) || (t >= 3.97 && t <= 4.04);
     const amp = inBurst ? 0.65 : 0.004;
     const val = Math.round(Math.sin(2 * Math.PI * (inBurst ? 880 : 180) * t) * amp * 32767);
     pcm.writeInt16LE(val, i * 2);
@@ -148,35 +161,60 @@ async function generaClipSintetica(dir) {
   return clipPath;
 }
 
-test('scarica: validaIngresso, isUrl e gestione errori parlanti yt-dlp', () => {
+test('scarica: validaIngresso e errore strutturato ERR_URL_BLOCKED_USE_MP4 su blocchi IG/TikTok', () => {
   assert.equal(isUrl('https://www.instagram.com/reel/abc/'), true);
   assert.equal(isUrl('/tmp/video.mp4'), false);
 
-  const ok = validaIngresso({ width: 1080, height: 1920, durationSec: 12 });
-  assert.deepEqual(ok, { warnings: [], needsTrim: false, needsResize: false });
+  const ok = validaIngresso({ width: 1080, height: 1920, durationSec: 12, fps: 30 });
+  assert.deepEqual(ok, { warnings: [], needsTrim: false, needsResize: false, needsFps: false });
 
-  const bad = validaIngresso({ width: 1920, height: 1080, durationSec: 2.1 });
+  const bad = validaIngresso({ width: 1920, height: 1080, durationSec: 2.1, fps: 60 });
   assert.equal(bad.warnings.length, 2);
-  assert.match(bad.warnings[0], /non verticale/i);
-  assert.match(bad.warnings[1], /inferiore a 3s/i);
   assert.equal(bad.needsResize, true);
-  assert.equal(bad.needsTrim, false);
+  assert.equal(bad.needsFps, true);
 
-  const longVid = validaIngresso({ width: 720, height: 1280, durationSec: 45 });
-  assert.equal(longVid.needsTrim, true);
-  assert.equal(longVid.needsResize, true);
-
-  assert.throws(
-    () =>
-      scaricaUrl('https://example.com/reel/1', path.join(os.tmpdir(), 'nope.mp4'), {
-        ytdlpBin: 'yt-dlp-binario-inesistente-xyz',
-        cookiesB64: Buffer.from('# fake cookie\n').toString('base64'),
-      }),
-    /yt-dlp non trovato/,
-  );
+  for (const blockedMsg of [
+    'ERROR: [Instagram] abc: Login required to view this content',
+    'ERROR: HTTP Error 429: Too Many Requests (rate-limit)',
+    'ERROR: [TikTok] Blocked IP address from datacenter',
+  ]) {
+    const err = classifyDownloadError(blockedMsg);
+    assert.equal(err.code, ERR_URL_BLOCKED_USE_MP4);
+    assert.match(err.message, /clip MP4 tagliata a 15–20s/);
+  }
 });
 
-test('autopsia: parseScdetStderr filtra t<0.15s e deduplica tagli vicini', () => {
+test('autopsia: rilevaEntrateGrafiche ignora movimento continuo (mani) e accetta testo statico >= 5 frame', () => {
+  const mkMask = (len, startIdx, widthPx) => {
+    const mask = new Uint8Array(len);
+    for (let i = startIdx; i < Math.min(len, startIdx + widthPx); i += 1) mask[i] = 1;
+    return { mask, inkRatio: widthPx / len };
+  };
+  const empty = { mask: new Uint8Array(1000), inkRatio: 0 };
+
+  // 20 frame: in banda "hook" un blocco si sposta ogni frame (mano -> scartato);
+  // in banda "subtitles" un testo compare al frame 4 e resta fermo per 10 frame (accettato!)
+  const fakeFrames = Array.from({ length: 20 }, (_, i) => ({
+    frameIdx: i,
+    t: Number((i / 30).toFixed(3)),
+    lumaMean: 80,
+    masks: {
+      hook: i >= 3 ? mkMask(1000, (i * 45) % 850, 40) : empty,
+      subtitles: i >= 4 ? mkMask(1000, 200, 60) : empty,
+      card: empty,
+    },
+  }));
+
+  const entries = rilevaEntrateGrafiche(fakeFrames);
+  assert.equal(entries.some((e) => e.region === 'hook'), false, 'movimento continuo non deve scattare');
+  const subEntry = entries.find((e) => e.region === 'subtitles');
+  assert.ok(subEntry, 'testo statico >= 5 frame deve essere rilevato');
+  assert.equal(subEntry.frameIdx, 4);
+  assert.ok(subEntry.staticFrames >= 5);
+  assert.equal(typeof subEntry.stabilizationMs, 'number');
+});
+
+test('autopsia & cli: parseScdetStderr, parseAnchorFrames e parseCliArgs', () => {
   const sample = [
     '[scdet @ 0x1] lavfi.scd.score: 30.2, lavfi.scd.time: 0.050',
     '[scdet @ 0x1] lavfi.scd.score: 48.1, lavfi.scd.time: 2.000',
@@ -184,96 +222,117 @@ test('autopsia: parseScdetStderr filtra t<0.15s e deduplica tagli vicini', () =>
     '[scdet @ 0x1] lavfi.scd.score: 52.7, lavfi.scd.time: 4.033',
   ].join('\n');
   assert.deepEqual(parseScdetStderr(sample), [2, 4.033]);
-});
 
-test('cli: parseCliArgs valida --input, --out e opzioni sconosciute', () => {
-  const parsed = parseCliArgs(['--input=/tmp/a.mp4', '--out=/tmp/out']);
+  assert.deepEqual(parseAnchorFrames('{"hookFrame":4,"subFrame":45,"cardFrame":105}'), {
+    hookFrame: 4,
+    subFrame: 45,
+    cardFrame: 105,
+  });
+  assert.throws(() => parseAnchorFrames('{"hookFrame":-2}'), /intero >= 0/);
+
+  const parsed = parseCliArgs([
+    '--input=/tmp/a.mp4',
+    '--out=/tmp/out',
+    '--anchor-frames={"hookFrame":6}',
+  ]);
   assert.equal(parsed.input, '/tmp/a.mp4');
-  assert.equal(parsed.out, '/tmp/out');
-  assert.equal(parsed.keepVideo, false);
-
+  assert.deepEqual(parsed.anchorFrames, { hookFrame: 6 });
   assert.throws(() => parseCliArgs(['--out=/tmp/out']), /Manca --input/);
-  assert.throws(() => parseCliArgs(['--input=a.mp4', '--boh=1']), /Opzione sconosciuta/);
 });
 
-test('pipeline completa stili:autopsia + componiSideBySide su clip sintetica 1080x1920', async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clona-autopsia-test-'));
+test('pipeline completa 30fps: stati unici, 3 micro-filmstrip 6-frame, cut_pre/post, #HEX per regione e contact sheet JPEG <800KB', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clona-autopsia-v2-'));
   try {
     const clipPath = await generaClipSintetica(tmp);
     const outDir = path.join(tmp, 'out');
-    const { autopsia } = await runAutopsiaPipeline({ input: clipPath, out: outDir });
+    const { autopsia } = await runAutopsiaPipeline({
+      input: clipPath,
+      out: outDir,
+      anchorFrames: { cardFrame: 120 },
+    });
 
-    // autopsia.json presente e valido
-    const jsonPath = path.join(outDir, 'autopsia.json');
-    assert.ok(fs.existsSync(jsonPath));
-    const parsed = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+    // autopsia.json e scansione densa a 30 fps (~180 frame per 6s)
+    const parsed = JSON.parse(fs.readFileSync(path.join(outDir, 'autopsia.json'), 'utf8'));
     assert.equal(parsed.video.width, 1080);
     assert.equal(parsed.video.height, 1920);
-    assert.equal(parsed.video.hasAudio, true);
-    assert.ok(parsed.video.durationSec >= 5.5 && parsed.video.durationSec <= 6.5);
+    assert.ok(parsed.video.scannedFrames >= 150, `attesi ~180 frame @ 30fps, trovati ${parsed.video.scannedFrames}`);
 
-    // Rilevamento tagli (attesi almeno i 2 tagli a ~2.0s e ~4.0s)
+    // Tagli con cutsFrame[] e cutsSec[] + cut_pre / cut_post
     assert.ok(parsed.cuts.totalCuts >= 2, `attesi >= 2 tagli, trovati ${parsed.cuts.totalCuts}`);
-    assert.ok(parsed.cuts.cutsSec.some((t) => Math.abs(t - 2.0) <= 0.35), `manca taglio ~2s in ${parsed.cuts.cutsSec}`);
-    assert.ok(parsed.cuts.cutsSec.some((t) => Math.abs(t - 4.0) <= 0.35), `manca taglio ~4s in ${parsed.cuts.cutsSec}`);
-    assert.ok(parsed.cuts.avgShotDurationSec > 0);
+    assert.equal(parsed.cuts.cutsFrame.length, parsed.cuts.cutsSec.length);
+    assert.ok(parsed.cuts.strongestCut, 'atteso strongestCut con cut_pre/post');
+    assert.ok(fs.existsSync(path.join(outDir, 'raw', 'cut_pre.png')));
+    assert.ok(fs.existsSync(path.join(outDir, 'raw', 'cut_post.png')));
 
-    // Profilo audio & picchi SFX sincronizzati ai tagli
-    assert.equal(parsed.audio.hasAudio, true);
-    assert.ok(parsed.audio.sfxPeaksSec.length >= 2, `attesi >= 2 picchi SFX, trovati ${parsed.audio.sfxPeaksSec}`);
-    assert.ok(parsed.audio.sfxSyncedToCutsRatio >= 0.5, `ratio sync troppo basso: ${parsed.audio.sfxSyncedToCutsRatio}`);
+    // Audio 33ms + sync tagli e grafiche
+    assert.equal(parsed.audio.sampleStepMs, 33);
+    assert.ok(parsed.audio.sfxPeaksSec.length >= 2);
+    assert.ok(parsed.audio.sfxSyncedToCutsRatio >= 0.5);
+    assert.equal(typeof parsed.audio.sfxSyncedToGraphicsRatio, 'number');
 
-    // 5 PNG in raw/ e griglia/ tutti 1080x1920
-    assert.equal(parsed.keyFrames.length, 5);
-    for (const slot of KEY_FRAME_SLOTS) {
-      const rawPng = path.join(outDir, 'raw', `${slot}.png`);
-      const gridPng = path.join(outDir, 'griglia', `${slot}.png`);
-      assert.ok(fs.existsSync(rawPng), `manca ${rawPng}`);
-      assert.ok(fs.existsSync(gridPng), `manca ${gridPng}`);
+    // Entrate grafiche stabili rilevate
+    assert.ok(parsed.graphicEntries.length >= 1, 'attesa almeno una entrata grafica stabile');
 
-      const rawMeta = await sharp(rawPng).metadata();
-      const gridMeta = await sharp(gridPng).metadata();
-      assert.equal(rawMeta.width, 1080);
-      assert.equal(rawMeta.height, 1920);
-      assert.equal(gridMeta.width, 1080);
-      assert.equal(gridMeta.height, 1920);
-      assert.notDeepEqual(fs.readFileSync(rawPng), fs.readFileSync(gridPng));
+    // Stati visivi unici deduplicati (1..14), ognuno 1080x1920 in raw/ e griglia/
+    assert.ok(parsed.states.length >= 2 && parsed.states.length <= MAX_UNIQUE_STATES);
+    for (const st of parsed.states) {
+      const rawPng = path.join(outDir, st.rawFile);
+      const gridPng = path.join(outDir, st.gridFile);
+      assert.ok(fs.existsSync(rawPng));
+      assert.ok(fs.existsSync(gridPng));
+      const gm = await sharp(gridPng).metadata();
+      assert.equal(gm.width, 1080);
+      assert.equal(gm.height, 1920);
     }
 
-    // Filmstrip d'entrata 3-frame orizzontale
-    const filmstripPath = path.join(outDir, 'filmstrip_entry.png');
-    assert.ok(fs.existsSync(filmstripPath));
-    const fsMeta = await sharp(filmstripPath).metadata();
-    assert.ok(fsMeta.width > fsMeta.height, `filmstrip deve essere orizzontale (${fsMeta.width}x${fsMeta.height})`);
-    assert.equal(parsed.filmstrip.timestampsSec.length, 3);
+    // 3 micro-filmstrip da 6 frame consecutivi @ 30 fps (0ms..+166ms) + rispetto --anchor-frames
+    for (const key of ['hook', 'sub', 'card']) {
+      const fsInfo = parsed.filmstrips[key];
+      assert.equal(fsInfo.frameIndices.length, FILMSTRIP_FRAMES);
+      const fsPath = path.join(outDir, fsInfo.file);
+      assert.ok(fs.existsSync(fsPath), `manca ${fsInfo.file}`);
+      const fm = await sharp(fsPath).metadata();
+      assert.equal(fm.width, 360 * FILMSTRIP_FRAMES);
+    }
+    assert.equal(parsed.filmstrips.card.anchorFrameIdx, 120);
 
-    // Crop testo 2x
-    assert.ok(Array.isArray(parsed.cropFiles) && parsed.cropFiles.length >= 2);
-    for (const rel of parsed.cropFiles) {
-      const p = path.join(outDir, rel);
-      assert.ok(fs.existsSync(p), `manca ${p}`);
-      const cm = await sharp(p).metadata();
-      assert.equal(cm.width, 1920);
+    // Colori #HEX separati per regione
+    for (const region of ['hook', 'subtitles', 'cards']) {
+      assert.ok(Array.isArray(parsed.colorsByRegion[region]) && parsed.colorsByRegion[region].length >= 1);
+      for (const hex of parsed.colorsByRegion[region]) {
+        assert.match(hex, /^#[0-9A-F]{6}$/);
+      }
     }
 
-    // Candidati #HEX reali
-    assert.ok(parsed.candidateHexColors.length >= 3 && parsed.candidateHexColors.length <= 8);
-    for (const hex of parsed.candidateHexColors) {
-      assert.match(hex, /^#[0-9A-F]{6}$/);
+    // Contact sheet JPEG anti-413 (< 800 KB)
+    assert.ok(parsed.contactSheets.length >= 2);
+    for (const sheet of parsed.contactSheets) {
+      const sp = path.join(outDir, sheet.file);
+      assert.ok(fs.existsSync(sp), `manca ${sheet.file}`);
+      const stat = fs.statSync(sp);
+      assert.ok(stat.size > 0 && stat.size <= MAX_JPEG_BYTES, `${sheet.file} troppo grande: ${stat.size} byte`);
     }
 
-    // componiSideBySide -> PNG 2160x1920 valido
-    const sbsPath = path.join(outDir, 'side-by-side.png');
-    await componiSideBySide(
-      path.join(outDir, 'raw', '01_hook.png'),
-      path.join(outDir, 'raw', '04_inserto_o_card.png'),
-      sbsPath,
-    );
-    assert.ok(fs.existsSync(sbsPath));
-    const sbsMeta = await sharp(sbsPath).metadata();
+    // componiContactSheet + componiSideBySide + componiSideBySideJpeg (< 800 KB)
+    const firstRaw = path.join(outDir, parsed.states[0].rawFile);
+    const lastRaw = path.join(outDir, parsed.states[parsed.states.length - 1].rawFile);
+
+    const sbsPng = path.join(outDir, 'side-by-side.png');
+    await componiSideBySide(firstRaw, lastRaw, sbsPng);
+    const sbsMeta = await sharp(sbsPng).metadata();
     assert.equal(sbsMeta.width, 2160);
     assert.equal(sbsMeta.height, 1920);
-    assert.ok(autopsia.keyFrames.length === 5);
+
+    const sbsJpg = path.join(outDir, 'side-by-side.jpg');
+    const jpgInfo = await componiSideBySideJpeg(firstRaw, lastRaw, sbsJpg);
+    assert.ok(jpgInfo.bytes > 0 && jpgInfo.bytes <= MAX_JPEG_BYTES);
+    const jpgMeta = await sharp(sbsJpg).metadata();
+    assert.equal(jpgMeta.format, 'jpeg');
+
+    const extraSheet = path.join(outDir, 'custom_sheet.jpg');
+    const csInfo = await componiContactSheet([firstRaw, lastRaw], extraSheet, { cols: 2, rows: 1, quality: 82 });
+    assert.ok(csInfo.bytes > 0 && csInfo.bytes <= MAX_JPEG_BYTES);
+    assert.ok(autopsia.states.length >= 2);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

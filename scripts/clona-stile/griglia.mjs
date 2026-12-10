@@ -1,4 +1,4 @@
-// Fase 2 Clonatore di Stili — Griglia righello 100px, crop testo 2x e composizione side-by-side.
+// Fase 2 Clonatore di Stili — Griglia righello 100px, crop testo 2x, contact sheet JPEG anti-413 e side-by-side.
 // Legge le zone tassative da `zone.json` (fonte unica). Solo sharp + SVG vettoriale (zero dipendenze Python).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +11,7 @@ const ZONE = JSON.parse(fs.readFileSync(path.join(ROOT, 'zone.json'), 'utf8'));
 export const GRID_WIDTH = 1080;
 export const GRID_HEIGHT = 1920;
 export const GRID_STEP = 100;
+export const MAX_JPEG_BYTES = 800 * 1024;
 
 function escSvg(text) {
   return String(text ?? '')
@@ -31,7 +32,6 @@ export function generaSvgGriglia({ width = GRID_WIDTH, height = GRID_HEIGHT, ban
   const lines = [];
   const labels = [];
 
-  // Linee verticali ogni 100px (0..1000)
   for (let x = 0; x <= width; x += GRID_STEP) {
     const major = x % 500 === 0;
     if (x > 0 && x < width) {
@@ -50,7 +50,6 @@ export function generaSvgGriglia({ width = GRID_WIDTH, height = GRID_HEIGHT, ban
     }
   }
 
-  // Linee orizzontali ogni 100px (0..1900)
   for (let y = 0; y <= height; y += GRID_STEP) {
     const major = y % 500 === 0;
     if (y > 0 && y < height) {
@@ -68,14 +67,10 @@ export function generaSvgGriglia({ width = GRID_WIDTH, height = GRID_HEIGHT, ban
     }
   }
 
-  // Limiti zone.json (tratteggio leggero: x=60, 920, 1020; y=240, 970, 1530)
   const zoneOverlay = [
-    // Area sicura esterna (x: 60..1020, y: 240..1530)
     `<rect x="${sx0}" y="${sy0}" width="${sx1 - sx0}" height="${sy1 - sy0}" fill="none" stroke="#00E5FF" stroke-opacity="0.72" stroke-width="2" stroke-dasharray="10 8" />`,
-    // Taglio tasti Instagram a destra sotto y=970 (x=920)
     `<line x1="${tx0}" y1="${ty0}" x2="${tx0}" y2="${sy1}" stroke="#F5B041" stroke-opacity="0.82" stroke-width="2" stroke-dasharray="8 6" />`,
     `<line x1="${sx0}" y1="${ty0}" x2="${sx1}" y2="${ty0}" stroke="#F5B041" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="8 6" />`,
-    // Etichette compatte dei limiti zone.json
     `<rect x="${sx0 + 6}" y="${sy0 + 6}" width="176" height="22" rx="4" fill="#000000" fill-opacity="0.72" />`,
     `<text x="${sx0 + 14}" y="${sy0 + 21}" font-family="monospace, sans-serif" font-size="13" font-weight="700" fill="#00E5FF">SAFE x${sx0}-${sx1} y${sy0}-${sy1}</text>`,
     `<rect x="${tx0 - 116}" y="${ty0 + 6}" width="110" height="22" rx="4" fill="#000000" fill-opacity="0.72" />`,
@@ -194,9 +189,7 @@ export async function estraiCropTesto(inputPng, outputPng) {
   return { width: canvasW, height: canvasH, outputPng };
 }
 
-export async function componiSideBySide(origPng, clonePng, outputPng) {
-  fs.mkdirSync(path.dirname(path.resolve(outputPng)), { recursive: true });
-
+async function renderSideBySideBuffer(origPng, clonePng) {
   const renderPanel = async (pngPath, banner) => {
     const resized = await sharp(pngPath)
       .resize(GRID_WIDTH, GRID_HEIGHT, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 1 } })
@@ -220,7 +213,7 @@ export async function componiSideBySide(origPng, clonePng, outputPng) {
     </svg>`,
   );
 
-  await sharp({
+  return sharp({
     create: {
       width: GRID_WIDTH * 2,
       height: GRID_HEIGHT,
@@ -232,9 +225,133 @@ export async function componiSideBySide(origPng, clonePng, outputPng) {
       { input: leftBuf, left: 0, top: 0 },
       { input: rightBuf, left: GRID_WIDTH, top: 0 },
       { input: dividerSvg, left: 0, top: 0 },
-    ])
-    .png({ compressionLevel: 6 })
-    .toFile(outputPng);
+    ]);
+}
 
+export async function componiSideBySide(origPng, clonePng, outputPng) {
+  fs.mkdirSync(path.dirname(path.resolve(outputPng)), { recursive: true });
+  const pipeline = await renderSideBySideBuffer(origPng, clonePng);
+  await pipeline.png({ compressionLevel: 6 }).toFile(outputPng);
   return { width: GRID_WIDTH * 2, height: GRID_HEIGHT, outputPng };
+}
+
+async function encodeJpegUnderBudget(pngBuffer, outputJpg, { quality = 82, maxBytes = MAX_JPEG_BYTES, targetWidth = null } = {}) {
+  const qualities = [quality, Math.min(quality - 8, 72), 62, 52, 44].filter((q, idx, arr) => q >= 40 && arr.indexOf(q) === idx);
+  let baseBuf = pngBuffer;
+  if (targetWidth) {
+    baseBuf = await sharp(pngBuffer).resize({ width: targetWidth, withoutEnlargement: true }).png().toBuffer();
+  }
+
+  let bestBuf = null;
+  let usedQuality = quality;
+  for (const q of qualities) {
+    const buf = await sharp(baseBuf).jpeg({ quality: q, mozjpeg: true, chromaSubsampling: '4:2:0' }).toBuffer();
+    bestBuf = buf;
+    usedQuality = q;
+    if (buf.length <= maxBytes) break;
+  }
+
+  // Se ancora sopra budget (es. immagini con moltissima grana), scala leggermente la larghezza
+  if (bestBuf && bestBuf.length > maxBytes) {
+    const meta = await sharp(baseBuf).metadata();
+    const shrinkW = Math.max(640, Math.round((meta.width || 1080) * 0.78));
+    bestBuf = await sharp(baseBuf)
+      .resize({ width: shrinkW })
+      .jpeg({ quality: 68, mozjpeg: true, chromaSubsampling: '4:2:0' })
+      .toBuffer();
+    usedQuality = 68;
+  }
+
+  fs.mkdirSync(path.dirname(path.resolve(outputJpg)), { recursive: true });
+  fs.writeFileSync(outputJpg, bestBuf);
+  const outMeta = await sharp(bestBuf).metadata();
+  return {
+    outputJpg,
+    width: outMeta.width || 0,
+    height: outMeta.height || 0,
+    bytes: bestBuf.length,
+    quality: usedQuality,
+  };
+}
+
+// Variante compressa JPEG anti-413 del confronto ORIGINALE | CLONE per il loop Critico di Fase 3.
+export async function componiSideBySideJpeg(
+  origPng,
+  clonePng,
+  outputJpg,
+  { quality = 82, maxBytes = MAX_JPEG_BYTES, width = 1620 } = {},
+) {
+  const pipeline = await renderSideBySideBuffer(origPng, clonePng);
+  const pngBuf = await pipeline.png({ compressionLevel: 2 }).toBuffer();
+  return encodeJpegUnderBudget(pngBuf, outputJpg, { quality, maxBytes, targetWidth: width });
+}
+
+// Contact sheet JPEG anti-413 per NVIDIA NIM Vision: raggruppa fino a cols*rows immagini in < 800 KB.
+export async function componiContactSheet(
+  inputPngs,
+  outputJpg,
+  {
+    cols = 2,
+    rows = 2,
+    quality = 82,
+    maxBytes = MAX_JPEG_BYTES,
+    cellWidth = 540,
+    cellHeight = 960,
+    labels = [],
+  } = {},
+) {
+  const items = (inputPngs || []).filter((p) => p && fs.existsSync(p)).slice(0, cols * rows);
+  if (items.length === 0) {
+    throw new Error('Nessuna immagine valida fornita a componiContactSheet');
+  }
+
+  const actualRows = Math.max(1, Math.min(rows, Math.ceil(items.length / cols)));
+  const headerH = 34;
+  const gap = 8;
+  const totalW = cols * cellWidth + (cols - 1) * gap;
+  const totalH = actualRows * (cellHeight + headerH) + (actualRows - 1) * gap;
+
+  const composites = [];
+  const svgHeaders = [];
+
+  for (let i = 0; i < items.length; i += 1) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const left = col * (cellWidth + gap);
+    const top = row * (cellHeight + headerH + gap);
+
+    const cellBuf = await sharp(items[i])
+      .resize(cellWidth, cellHeight, { fit: 'contain', background: { r: 16, g: 16, b: 20, alpha: 1 } })
+      .png()
+      .toBuffer();
+
+    composites.push({ input: cellBuf, left, top: top + headerH });
+
+    const label = labels[i] || path.basename(items[i], path.extname(items[i]));
+    svgHeaders.push(
+      `<rect x="${left}" y="${top}" width="${cellWidth}" height="${headerH}" fill="#141416" />` +
+        `<text x="${left + 12}" y="${top + 23}" font-family="monospace, sans-serif" font-size="18" font-weight="700" fill="#F5B041">${escSvg(label)}</text>`,
+    );
+  }
+
+  const headerSvg = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}">
+      ${svgHeaders.join('\n')}
+    </svg>`,
+  );
+  composites.push({ input: headerSvg, left: 0, top: 0 });
+
+  const sheetPng = await sharp({
+    create: {
+      width: totalW,
+      height: totalH,
+      channels: 4,
+      background: { r: 10, g: 10, b: 12, alpha: 1 },
+    },
+  })
+    .composite(composites)
+    .png({ compressionLevel: 2 })
+    .toBuffer();
+
+  return encodeJpegUnderBudget(sheetPng, outputJpg, { quality, maxBytes });
 }

@@ -1,18 +1,30 @@
 name: clona-autopsia
 
-# Fase 2 Clonatore di Stili: autopsia deterministica su link o Reel (zero chiamate AI).
+# Fase 2 Clonatore di Stili: autopsia deterministica frame-by-frame @ 30 fps (zero chiamate AI).
+# Supporta sia video_url sia usa_fixture_test=true (clip generata da stili:preview per test in cloud senza blocchi IG).
 # Gli input si leggono da GITHUB_EVENT_PATH (mai in env: per non esporre URL nei log pubblici).
 on:
   workflow_dispatch:
     inputs:
       video_url:
-        description: 'URL del Reel / TikTok / Shorts da analizzare'
-        required: true
+        description: 'URL del Reel / TikTok / Shorts da analizzare (opzionale se usa_fixture_test=true)'
+        required: false
+        default: ''
         type: string
+      usa_fixture_test:
+        description: 'Genera una clip sintetica da stili:preview (test-alt) e analizzala'
+        required: false
+        default: false
+        type: boolean
       nome_test:
         description: 'Etichetta opzionale per il nome dell artifact (es. creator-test)'
         required: false
         default: 'autopsia'
+        type: string
+      anchor_frames:
+        description: 'JSON opzionale per ri-ancorare le filmstrip (es. {"hookFrame":4,"subFrame":45,"cardFrame":105})'
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -21,7 +33,7 @@ permissions:
 jobs:
   autopsia:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
 
@@ -51,17 +63,31 @@ jobs:
             const { execFileSync } = require("node:child_process");
             const ev = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
             const inputs = ev.inputs || {};
+            const useFixture = String(inputs.usa_fixture_test || "false").toLowerCase() === "true";
             const url = String(inputs.video_url || "").trim();
-            if (!url) { console.error("Manca video_url"); process.exit(2); }
-            const slug = String(inputs.nome_test || "autopsia")
+            const anchor = String(inputs.anchor_frames || "").trim();
+            const slug = String(inputs.nome_test || (useFixture ? "fixture-test-alt" : "autopsia"))
               .toLowerCase()
               .replace(/[^a-z0-9-]+/g, "-")
               .replace(/^-+|-+$/g, "")
               .slice(0, 40) || "autopsia";
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `artifact_name=clona-autopsia-${slug}\n`);
-            execFileSync("npm", ["--silent", "run", "stili:autopsia", "--", `--input=${url}`, "--out=/tmp/autopsia-out"], {
-              stdio: "inherit",
-            });
+
+            let targetInput = url;
+            if (useFixture) {
+              console.log("[clona-autopsia] Generazione clip fixture test-alt via stili:preview...");
+              execFileSync("npm", ["--silent", "run", "stili:preview", "--", "--style=test-alt", "--mode=video", "--out=/tmp/fixture-vid"], {
+                stdio: "inherit",
+              });
+              targetInput = "/tmp/fixture-vid/test-alt-preview.mp4";
+            } else if (!targetInput) {
+              console.error("Specifica video_url oppure imposta usa_fixture_test=true");
+              process.exit(2);
+            }
+
+            const cliArgs = ["--silent", "run", "stili:autopsia", "--", `--input=${targetInput}`, "--out=/tmp/autopsia-out"];
+            if (anchor) cliArgs.push(`--anchor-frames=${anchor}`);
+            execFileSync("npm", cliArgs, { stdio: "inherit" });
           '
         id: run_autopsia
 

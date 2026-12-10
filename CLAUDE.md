@@ -209,31 +209,38 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   `caption.txt`, rotta `/editoriale-shop-anteprima`; errori su `/editoriale-shop-avviso`.
 - NIENTE pubblicazione automatica: l'eccezione dell'Editoriale non vale qui, pubblica Denis a mano.
 
-## Sistema modulare Stili (`stili/`, Fase 1)
+## Sistema modulare Stili (`stili/`, Fase 1 + Fase 2)
 - Modulo isolato dal Regista legacy: definisce stili 100% parametrici in JSON validati da Zod, senza toccare `blackden-v1`
   né le composizioni esistenti.
 - **`stili/fonts.ts`**: catalogo chiuso di 30 Google Fonts reali (5 categorie: `condensed`, `sans`, `serif`, `mono`, `display`),
   tipo `FontId`, pesi supportati e helper `loadRemotionFonts()` con `delayRender()` / `continueRender()` e verifica
   `document.fonts` (niente fallback silenzioso su Arial).
-- **`stili/schema.ts`**: `StylePackSchema` (`StylePack`) con blocchi `meta`, `canvas` (safe zone vincolata a `zone.json`),
-  `hookTitle`, `subtitles`, `cards`, `motion`, `sfxProfile`; hex `#RRGGBB`/`#RRGGBBAA`, font e pesi verificati sul catalogo chiuso.
+- **`stili/schema.ts`**: `StylePackSchema` (`StylePack`) con blocchi `meta` (`mode: "clone" | "produzione"`), `canvas`,
+  `hookTitle`, `subtitles` (`displayMode: "single-word" | "highlight-line" | "progressive-build" | "active-pill"`), `cards`,
+  `motion`, `sfxProfile`; font misti sulle parole enfatizzate (`accentFontId`, `accentFontWeight`, `accentItalic`), ombre
+  multilivello/glow e helper `adattaAZoneProduzione(style)` per convertire uno stile `"clone"` dentro i vincoli `zone.json`.
 - **`stili/loader.ts`**: `caricaStile(id)` e `elencaStili()` (esclude automaticamente le fixture con `meta.fixture: true`).
   Stili inclusi: `stili/blackden-v1/style.json` (allineato a `editoriale/tema.ts` e `zone.json`) e fixture di verifica
   `stili/test-alt/style.json`.
-- **Motore parametrico Remotion**: `<ParametricStyleRenderer />` (`src/stili/ParametricStyleRenderer.tsx`) registrato come
-  `ParametricStylePreview` (1080×1920, 30 fps, 180 frame = 6 s) con fixture sintetica `src/stili/demoTimeline.ts` (zero
-  dipendenze Drive, zero token hardcoded).
-- **CLI di anteprima rapida**: `npm run stili:preview -- --style=<id> --mode=stills|video --out=<dir>` (`scripts/stili-preview.mjs`):
-  esporta 5 PNG chiave (frame `15`, `45`, `75`, `115`, `155`) via `npx remotion still` o MP4 H.264 da 6 s. Test in `stili/stili.test.mjs`.
-- **Autopsia deterministica (Fase 2, zero AI)**: `npm run stili:autopsia -- --input=<file_o_url> --out=<dir>` (`scripts/clona-stile/`):
-  - `scarica.mjs`: ingresso `.mp4` locale o URL (Instagram/TikTok/Shorts) via `yt-dlp` (cookie opzionali da `YTDLP_COOKIES_B64`, mai loggati),
-    ispezione `ffprobe`, warning su video non verticali o `< 3 s`, taglio a max `30 s` e normalizzazione `1080×1920`.
-  - `autopsia.mjs`: tagli via `FFmpeg scdet` (`cutsSec`, `avgShotDurationSec`), profilo RMS audio ogni `50 ms` + picchi SFX
-    (`sfxSyncedToCutsRatio`), 5 frame chiave nitidi (`raw/01_hook.png`..`05_chiusura.png`), filmstrip d'entrata 3-frame
-    (`filmstrip_entry.png`: `0ms`, `+60ms`, `+120ms`) e top 8 candidati `#HEX` reali (`candidateHexColors`) salvati in `autopsia.json`.
-  - `griglia.mjs`: griglia righello `100 px` + limiti `zone.json` (`griglia/`), crop 2× delle fasce testo (`crop/`) e
-    `componiSideBySide` `2160×1920` (`ORIGINALE` | `CLONE`, propedeutico alla Fase 3).
-  - Workflow manuale `.github/workflows/clona-autopsia.yml` (`workflow_dispatch`, input letti da `GITHUB_EVENT_PATH`): carica
-    l'output come GitHub Actions Artifact (7 giorni). Test in `scripts/clona-stile/autopsia.test.mjs`.
+- **Motore parametrico Remotion**: `<ParametricStyleRenderer />` (`src/stili/ParametricStyleRenderer.tsx`, `paintOrder: "stroke fill"`
+  sempre attivo su `strokePx > 0`) registrato come `ParametricStylePreview` (1080×1920, 30 fps, 180 frame = 6 s) con fixture
+  sintetica `src/stili/demoTimeline.ts` e supporto a testi/sfondo immagine reali (`--override=<file.json>`).
+- **CLI di anteprima rapida**: `npm run stili:preview -- --style=<id> --mode=stills|video --out=<dir> [--override=<file.json>]`
+  (`scripts/stili-preview.mjs`): esporta 5 PNG chiave (frame `15`, `45`, `75`, `115`, `155`) via `npx remotion still` o MP4 H.264 da 6 s.
+  Test in `stili/stili.test.mjs`.
+- **Autopsia deterministica frame-by-frame @ 30 fps (Fase 2, zero AI)**:
+  `npm run stili:autopsia -- --input=<clip.mp4_o_url> --out=<dir> [--anchor-frames=<json>]` (`scripts/clona-stile/`):
+  - `scarica.mjs`: ingresso `.mp4` locale primario + URL via `yt-dlp` (cookie opzionali da `YTDLP_COOKIES_B64`, mai loggati;
+    blocchi piattaforma restituiti come errore strutturato `ERR_URL_BLOCKED_USE_MP4`), normalizzazione `1080×1920 @ 30 fps` (max `30 s`).
+  - `autopsia.mjs`: scansione densa a `30 fps` (max 900 frame), tagli `FFmpeg scdet` calibrati + audio ogni `33 ms` (`cutsFrame`,
+    `cutsSec`, `sfxSyncedToCutsRatio`, `sfxSyncedToGraphicsRatio`, `raw/cut_pre.png` + `raw/cut_post.png`), entrate grafiche
+    immuni a mani/volto/B-roll (stabilità spaziale ≥ 5 frame / ≥ 150 ms), fino a 14 stati visivi unici (`raw/state_01.png`..),
+    3 micro-filmstrip da 6 frame (`filmstrip_hook.png`, `filmstrip_sub.png`, `filmstrip_card.png`: `0ms..+166ms`) e `#HEX`
+    separati per regione (`colorsByRegion: { hook, subtitles, cards }`).
+  - `griglia.mjs`: griglia righello `100 px` + limiti `zone.json` (`griglia/`), crop 2× (`crop/`), contact sheet JPEG anti-413
+    `< 800 KB` (`componiContactSheet`) e confronto `ORIGINALE` | `CLONE` (`componiSideBySide` + `componiSideBySideJpeg`).
+  - Workflow manuale `.github/workflows/clona-autopsia.yml` (`workflow_dispatch`, supporta `video_url` oppure `usa_fixture_test: true`
+    + `anchor_frames` letti da `GITHUB_EVENT_PATH`, artifact 7 giorni). Test in `scripts/clona-stile/autopsia.test.mjs`.
+
 
 

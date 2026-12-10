@@ -5,6 +5,7 @@
     "versione": "1.0.0",
     "descrizione": "Stile ufficiale editoriale di itsblackden: carta scura opaca con grana 0.09, avorio, una sola parola in oro ambra, azzurro ardesia per date e numeri.",
     "creatoDa": "manuale",
+    "mode": "produzione",
     "unsupportedFeatures": [],
     "fixture": false
   },
@@ -50,6 +51,7 @@
     "fontId": "inter",
     "fontSize": 58,
     "fontWeight": 600,
+    "displayMode": "highlight-line",
     "uppercase": false,
     "letterSpacing": -0.01,
     "y": 1280,

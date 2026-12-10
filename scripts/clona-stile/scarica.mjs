@@ -1,5 +1,5 @@
-// Fase 2 Clonatore di Stili — Ingresso video (file locale o URL via yt-dlp),
-// ispezione ffprobe, validazione e normalizzazione a 1080x1920 (max 30s).
+// Fase 2 Clonatore di Stili — Ingresso video (MP4 locale primario, URL via yt-dlp con gestione blocchi),
+// ispezione ffprobe, validazione e normalizzazione a 1080x1920 @ 30 fps (max 30s).
 // Repo pubblico: mai stampare cookie o URL sensibili nei log.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,8 +10,20 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const TARGET_WIDTH = 1080;
 export const TARGET_HEIGHT = 1920;
+export const TARGET_FPS = 30;
 export const MAX_DURATION_SEC = 30;
 export const MIN_DURATION_WARNING_SEC = 3;
+
+export const ERR_URL_BLOCKED_USE_MP4 = 'ERR_URL_BLOCKED_USE_MP4';
+export const MSG_URL_BLOCKED_USE_MP4 =
+  'Download URL bloccato dalla piattaforma: invia direttamente una clip MP4 tagliata a 15–20s';
+
+export function creaErroreUrlBloccato(detail = '') {
+  const err = new Error(MSG_URL_BLOCKED_USE_MP4);
+  err.code = ERR_URL_BLOCKED_USE_MP4;
+  if (detail) err.detail = detail;
+  return err;
+}
 
 const filterCache = new Map();
 
@@ -86,16 +98,16 @@ export function isUrl(input) {
 
 function parseFps(rateStr) {
   const raw = String(rateStr || '').trim();
-  if (!raw || raw === '0/0') return 30;
+  if (!raw || raw === '0/0') return TARGET_FPS;
   if (raw.includes('/')) {
     const [num, den] = raw.split('/').map(Number);
     if (Number.isFinite(num) && Number.isFinite(den) && den > 0) {
       return Number((num / den).toFixed(3));
     }
-    return 30;
+    return TARGET_FPS;
   }
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Number(n.toFixed(3)) : 30;
+  return Number.isFinite(n) && n > 0 ? Number(n.toFixed(3)) : TARGET_FPS;
 }
 
 export function ispezionaVideo(videoPath, opz = {}) {
@@ -158,28 +170,43 @@ export function validaIngresso(meta, opz = {}) {
   }
   const needsTrim = meta.durationSec > maxDurationSec + 0.05;
   const needsResize = meta.width !== TARGET_WIDTH || meta.height !== TARGET_HEIGHT;
-  return { warnings, needsTrim, needsResize };
+  const needsFps = typeof meta.fps === 'number' && Math.abs(meta.fps - TARGET_FPS) > 1.5;
+  return { warnings, needsTrim, needsResize, needsFps };
 }
 
-function classifyDownloadError(stderrText) {
+export function classifyDownloadError(stderrText) {
   const msg = String(stderrText || '');
   if (/ENOENT|not found/i.test(msg)) {
-    return 'yt-dlp non trovato nel PATH: installa yt-dlp per scaricare video da URL.';
+    const err = new Error('yt-dlp non trovato nel PATH: installa yt-dlp oppure passa direttamente una clip .mp4 locale.');
+    err.code = 'ERR_YTDLP_MISSING';
+    return err;
   }
-  if (/login required|sign in|cookies|rate-limit|checkpoint|authentication|private/i.test(msg)) {
-    return 'Download bloccato o contenuto privato/protetto da login: imposta YTDLP_COOKIES_B64 oppure fornisci un file .mp4 locale.';
+  if (
+    /login required|sign in|cookies|rate.?limit|checkpoint|authentication|private|429|403|blocked|empty media response|unable to extract|bot|captcha|datacenter|ip address/i.test(
+      msg,
+    )
+  ) {
+    const firstLine = msg.split('\n').map((l) => l.trim()).find((l) => l.startsWith('ERROR:')) || '';
+    return creaErroreUrlBloccato(firstLine.slice(0, 140));
   }
   if (/404|not available|unavailable|removed|deleted|doesn't exist/i.test(msg)) {
-    return 'Video non disponibile o rimosso sulla piattaforma di origine.';
+    const err = new Error('Video non disponibile o rimosso sulla piattaforma di origine.');
+    err.code = 'ERR_VIDEO_UNAVAILABLE';
+    return err;
   }
   if (/geo|country|region/i.test(msg)) {
-    return 'Video non scaricabile per restrizioni geografiche.';
+    return creaErroreUrlBloccato('restrizione geografica');
   }
-  const firstLine = msg
-    .split('\n')
-    .map((l) => l.trim())
-    .find((l) => l.startsWith('ERROR:')) || msg.trim().split('\n')[0] || 'errore sconosciuto';
-  return `Download video fallito via yt-dlp (${firstLine.slice(0, 180)}).`;
+  const firstLine =
+    msg
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l.startsWith('ERROR:')) ||
+    msg.trim().split('\n')[0] ||
+    'errore sconosciuto';
+  const err = new Error(`Download video fallito via yt-dlp (${firstLine.slice(0, 180)}).`);
+  err.code = 'ERR_DOWNLOAD_FAILED';
+  return err;
 }
 
 export function scaricaUrl(url, destMp4, opz = {}) {
@@ -216,12 +243,13 @@ export function scaricaUrl(url, destMp4, opz = {}) {
     });
 
     if (!fs.existsSync(destMp4)) {
-      throw new Error('yt-dlp terminato senza produrre il file MP4 atteso.');
+      throw creaErroreUrlBloccato('output MP4 mancante');
     }
     return destMp4;
   } catch (err) {
+    if (err && err.code === ERR_URL_BLOCKED_USE_MP4) throw err;
     const stderr = err?.stderr ? String(err.stderr) : err instanceof Error ? err.message : String(err);
-    throw new Error(classifyDownloadError(stderr));
+    throw classifyDownloadError(stderr);
   } finally {
     if (cookieFile && fs.existsSync(cookieFile)) {
       fs.rmSync(cookieFile, { force: true });
@@ -232,14 +260,14 @@ export function scaricaUrl(url, destMp4, opz = {}) {
 export function normalizzaVideo(inputPath, outMp4, meta, opz = {}) {
   const maxDurationSec = opz.maxDurationSec ?? MAX_DURATION_SEC;
   const ffmpegBin = opz.ffmpegBin ?? trovaFfmpeg();
-  const { needsTrim, needsResize } = validaIngresso(meta, { maxDurationSec });
+  const { needsTrim, needsResize, needsFps } = validaIngresso(meta, { maxDurationSec });
 
   fs.mkdirSync(path.dirname(path.resolve(outMp4)), { recursive: true });
-  if (!needsTrim && !needsResize) {
+  if (!needsTrim && !needsResize && !needsFps) {
     if (path.resolve(inputPath) !== path.resolve(outMp4)) {
       fs.copyFileSync(inputPath, outMp4);
     }
-    return { normalizedPath: outMp4, trimmed: false, resized: false };
+    return { normalizedPath: outMp4, trimmed: false, resized: false, resampledFps: false };
   }
 
   const args = ['-y', '-v', 'error', '-i', inputPath];
@@ -256,6 +284,7 @@ export function normalizzaVideo(inputPath, outMp4, meta, opz = {}) {
     args.push('-vf', vf);
   }
 
+  args.push('-r', String(TARGET_FPS));
   args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p');
   if (meta.hasAudio) {
     args.push('-c:a', 'aac', '-b:a', '128k');
@@ -265,17 +294,23 @@ export function normalizzaVideo(inputPath, outMp4, meta, opz = {}) {
   args.push('-movflags', '+faststart', outMp4);
 
   execFileSync(ffmpegBin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  return { normalizedPath: outMp4, trimmed: needsTrim, resized: needsResize };
+  return {
+    normalizedPath: outMp4,
+    trimmed: needsTrim,
+    resized: needsResize,
+    resampledFps: needsFps,
+  };
 }
 
 export function preparaVideo({ input, workDir, maxDurationSec = MAX_DURATION_SEC, ffmpegBin, ffprobeBin, ytdlpBin }) {
   if (!input || !String(input).trim()) {
-    throw new Error('Manca --input (file .mp4 locale oppure URL video)');
+    throw new Error('Manca --input (file .mp4 locale consigliato oppure URL video)');
   }
   fs.mkdirSync(workDir, { recursive: true });
   const inputStr = String(input).trim();
   const fromUrl = isUrl(inputStr);
 
+  // Percorso primario garantito: file .mp4 locale; URL solo come comodità con gestione pulita blocchi
   const sourcePath = fromUrl
     ? scaricaUrl(inputStr, path.join(workDir, 'sorgente.mp4'), { ytdlpBin })
     : path.resolve(inputStr);
@@ -285,13 +320,13 @@ export function preparaVideo({ input, workDir, maxDurationSec = MAX_DURATION_SEC
   }
 
   const originalMeta = ispezionaVideo(sourcePath, { ffprobeBin });
-  const { warnings, needsTrim, needsResize } = validaIngresso(originalMeta, { maxDurationSec });
+  const { warnings, needsTrim, needsResize, needsFps } = validaIngresso(originalMeta, { maxDurationSec });
   const normalizedTarget = path.join(workDir, 'normalizzato.mp4');
   const norm = normalizzaVideo(sourcePath, normalizedTarget, originalMeta, {
     maxDurationSec,
     ffmpegBin,
   });
-  const normalizedMeta = needsTrim || needsResize
+  const normalizedMeta = needsTrim || needsResize || needsFps
     ? ispezionaVideo(norm.normalizedPath, { ffprobeBin })
     : originalMeta;
 
@@ -304,5 +339,6 @@ export function preparaVideo({ input, workDir, maxDurationSec = MAX_DURATION_SEC
     warnings,
     trimmed: norm.trimmed,
     resized: norm.resized,
+    resampledFps: norm.resampledFps,
   };
 }

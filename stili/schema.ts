@@ -1,9 +1,10 @@
 // Schema Zod blindato per il sistema modulare Stili (`stili/`).
+// Supporta modalità "produzione" (vincoli tassativi zone.json) e "clone" (canvas 1080x1920 libero per replica 1:1).
 // Solo TypeScript cancellabile: importabile sia da Remotion (Webpack) sia da Node (--experimental-strip-types).
 import { z } from 'zod';
 import { FONT_IDS, supportsWeight } from './fonts.ts';
 
-// Limiti tassativi da `zone.json` (verticale 1080×1920): gli stili possono solo stringere, mai allargare.
+// Limiti tassativi da `zone.json` (verticale 1080×1920): in modalità "produzione" si possono solo stringere.
 export const SAFE_ZONE_BOUNDS = {
   xMin: 60,
   xMax: 1020,
@@ -22,12 +23,17 @@ export const HexColorSchema = z
   .string()
   .regex(HEX_COLOR_RE, 'Colore hex non valido (atteso #RRGGBB o #RRGGBBAA)');
 
-export const ShadowSchema = z
+const SingleShadowSchema = z
   .string()
   .trim()
   .min(1)
-  .max(240)
+  .max(320)
   .regex(SAFE_SHADOW_RE, 'Valore shadow CSS non valido');
+
+export const ShadowSchema = z.union([
+  SingleShadowSchema,
+  z.array(SingleShadowSchema).min(1).max(6),
+]);
 
 export const FontIdSchema = z.enum(FONT_IDS);
 
@@ -37,6 +43,17 @@ export const FontWeightSchema = z
   .min(100)
   .max(900)
   .refine((w) => w % 100 === 0, 'fontWeight deve essere un multiplo di 100 (100–900)');
+
+export const StyleModeSchema = z.enum(['clone', 'produzione']);
+export type StyleMode = z.infer<typeof StyleModeSchema>;
+
+export const SubtitleDisplayModeSchema = z.enum([
+  'single-word',
+  'highlight-line',
+  'progressive-build',
+  'active-pill',
+]);
+export type SubtitleDisplayMode = z.infer<typeof SubtitleDisplayModeSchema>;
 
 export const EntryAnimationTypeSchema = z.enum(['none', 'pop', 'slide-up', 'fade', 'expo-out']);
 
@@ -59,27 +76,27 @@ export const BackgroundBoxSchema = z
 
 export const SafeZoneSchema = z
   .object({
-    xMin: z.number().int().min(SAFE_ZONE_BOUNDS.xMin).max(400),
-    xMax: z.number().int().min(600).max(SAFE_ZONE_BOUNDS.xMax),
-    yMin: z.number().int().min(SAFE_ZONE_BOUNDS.yMin).max(700),
-    yMax: z.number().int().min(900).max(SAFE_ZONE_BOUNDS.yMax),
-    uiRightCutX: z.number().int().min(500).max(SAFE_ZONE_BOUNDS.uiRightCutX),
-    uiRightCutY: z.number().int().min(600).max(SAFE_ZONE_BOUNDS.uiRightCutY),
+    xMin: z.number().int().min(0).max(540),
+    xMax: z.number().int().min(200).max(1080),
+    yMin: z.number().int().min(0).max(1200),
+    yMax: z.number().int().min(300).max(1920),
+    uiRightCutX: z.number().int().min(200).max(1080),
+    uiRightCutY: z.number().int().min(200).max(1920),
   })
   .strict()
   .superRefine((sz, ctx) => {
-    if (sz.xMax - sz.xMin < 300) {
+    if (sz.xMax - sz.xMin < 200) {
       ctx.addIssue({
         code: 'custom',
         path: ['xMax'],
-        message: 'safeZone troppo stretta in larghezza (min 300 px)',
+        message: 'safeZone troppo stretta in larghezza (min 200 px)',
       });
     }
-    if (sz.yMax - sz.yMin < 400) {
+    if (sz.yMax - sz.yMin < 300) {
       ctx.addIssue({
         code: 'custom',
         path: ['yMax'],
-        message: 'safeZone troppo bassa in altezza (min 400 px)',
+        message: 'safeZone troppo bassa in altezza (min 300 px)',
       });
     }
     if (sz.uiRightCutX <= sz.xMin || sz.uiRightCutX > sz.xMax) {
@@ -89,7 +106,7 @@ export const SafeZoneSchema = z
         message: 'uiRightCutX deve stare tra xMin e xMax',
       });
     }
-    if (sz.uiRightCutY <= sz.yMin || sz.uiRightCutY >= sz.yMax) {
+    if (sz.uiRightCutY <= sz.yMin || sz.uiRightCutY > sz.yMax) {
       ctx.addIssue({
         code: 'custom',
         path: ['uiRightCutY'],
@@ -105,6 +122,7 @@ export const MetaSchema = z
     versione: z.string().regex(SEMVER_RE, 'versione non valida (es. 1.0.0)'),
     descrizione: z.string().trim().min(1).max(400),
     creatoDa: z.enum(['manuale', 'clonato']),
+    mode: StyleModeSchema.default('produzione'),
     unsupportedFeatures: z.array(z.string().trim().min(1)).default([]),
     fixture: z.boolean().default(false),
   })
@@ -126,12 +144,15 @@ export const HookTitleSchema = z
     fontId: FontIdSchema,
     fontSize: z.number().min(28).max(240),
     fontWeight: FontWeightSchema,
+    accentFontId: FontIdSchema.optional(),
+    accentFontWeight: FontWeightSchema.optional(),
+    accentItalic: z.boolean().optional(),
     uppercase: z.boolean(),
     letterSpacing: z.number().min(-0.15).max(0.4),
     lineHeight: z.number().min(0.8).max(2.0),
     x: z.number().min(0).max(1080),
     y: z.number().min(0).max(1920),
-    maxWidth: z.number().min(160).max(960),
+    maxWidth: z.number().min(160).max(1080),
     align: z.enum(['left', 'center', 'right']),
     color: HexColorSchema,
     accentColor: HexColorSchema,
@@ -151,6 +172,14 @@ export const HookTitleSchema = z
         message: `Peso ${h.fontWeight} non supportato dal font "${h.fontId}"`,
       });
     }
+    const accentFont = h.accentFontId ?? h.fontId;
+    if (h.accentFontWeight != null && !supportsWeight(accentFont, h.accentFontWeight, 'normal')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['accentFontWeight'],
+        message: `Peso accento ${h.accentFontWeight} non supportato dal font "${accentFont}"`,
+      });
+    }
   });
 
 export const SubtitlesSchema = z
@@ -158,10 +187,14 @@ export const SubtitlesSchema = z
     fontId: FontIdSchema,
     fontSize: z.number().min(24).max(140),
     fontWeight: FontWeightSchema,
+    accentFontId: FontIdSchema.optional(),
+    accentFontWeight: FontWeightSchema.optional(),
+    accentItalic: z.boolean().optional(),
+    displayMode: SubtitleDisplayModeSchema.default('highlight-line'),
     uppercase: z.boolean(),
     letterSpacing: z.number().min(-0.15).max(0.4),
     y: z.number().min(0).max(1920),
-    maxWidth: z.number().min(200).max(960),
+    maxWidth: z.number().min(200).max(1080),
     maxWordsPerLine: z.number().int().min(1).max(8),
     color: HexColorSchema,
     activeWordColor: HexColorSchema,
@@ -179,6 +212,14 @@ export const SubtitlesSchema = z
         code: 'custom',
         path: ['fontWeight'],
         message: `Peso ${s.fontWeight} non supportato dal font "${s.fontId}"`,
+      });
+    }
+    const accentFont = s.accentFontId ?? s.fontId;
+    if (s.accentFontWeight != null && !supportsWeight(accentFont, s.accentFontWeight, 'normal')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['accentFontWeight'],
+        message: `Peso accento ${s.accentFontWeight} non supportato dal font "${accentFont}"`,
       });
     }
   });
@@ -233,46 +274,120 @@ export const StylePackSchema = z
   })
   .strict()
   .superRefine((pack, ctx) => {
+    const isProduction = pack.meta.mode === 'produzione';
     const sz = pack.canvas.safeZone;
 
-    // Controllo coordinate hookTitle rispetto alla safeZone
-    if (pack.hookTitle.enabled) {
-      const h = pack.hookTitle;
-      const rightLimit = h.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
-      if (h.y < sz.yMin || h.y > sz.yMax) {
+    // In modalità "produzione" i vincoli di zone.json sono tassativi.
+    // In modalità "clone" le coordinate possono coprire l'intero canvas 1080×1920 per replica 1:1.
+    if (isProduction) {
+      if (sz.xMin < SAFE_ZONE_BOUNDS.xMin) {
         ctx.addIssue({
           code: 'custom',
-          path: ['hookTitle', 'y'],
-          message: `hookTitle.y (${h.y}) fuori dalla safeZone [${sz.yMin}, ${sz.yMax}]`,
+          path: ['canvas', 'safeZone', 'xMin'],
+          message: `safeZone.xMin (${sz.xMin}) viola zone.json (min ${SAFE_ZONE_BOUNDS.xMin})`,
         });
       }
-      const leftEdge = h.align === 'left' ? h.x : h.align === 'center' ? h.x - h.maxWidth / 2 : h.x - h.maxWidth;
-      const rightEdge = h.align === 'left' ? h.x + h.maxWidth : h.align === 'center' ? h.x + h.maxWidth / 2 : h.x;
-      if (leftEdge < sz.xMin || rightEdge > rightLimit) {
+      if (sz.xMax > SAFE_ZONE_BOUNDS.xMax) {
         ctx.addIssue({
           code: 'custom',
-          path: ['hookTitle', 'x'],
-          message: `hookTitle [${leftEdge}..${rightEdge}] esce dalla safeZone orizzontale [${sz.xMin}..${rightLimit}]`,
+          path: ['canvas', 'safeZone', 'xMax'],
+          message: `safeZone.xMax (${sz.xMax}) viola zone.json (max ${SAFE_ZONE_BOUNDS.xMax})`,
         });
       }
-    }
+      if (sz.yMin < SAFE_ZONE_BOUNDS.yMin) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'yMin'],
+          message: `safeZone.yMin (${sz.yMin}) viola zone.json (min ${SAFE_ZONE_BOUNDS.yMin})`,
+        });
+      }
+      if (sz.yMax > SAFE_ZONE_BOUNDS.yMax) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'yMax'],
+          message: `safeZone.yMax (${sz.yMax}) viola zone.json (max ${SAFE_ZONE_BOUNDS.yMax})`,
+        });
+      }
+      if (sz.uiRightCutX > SAFE_ZONE_BOUNDS.uiRightCutX) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'uiRightCutX'],
+          message: `safeZone.uiRightCutX (${sz.uiRightCutX}) viola zone.json (max ${SAFE_ZONE_BOUNDS.uiRightCutX})`,
+        });
+      }
+      if (sz.uiRightCutY > SAFE_ZONE_BOUNDS.uiRightCutY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'uiRightCutY'],
+          message: `safeZone.uiRightCutY (${sz.uiRightCutY}) viola zone.json (max ${SAFE_ZONE_BOUNDS.uiRightCutY})`,
+        });
+      }
+      if (sz.xMax - sz.xMin < 300) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'xMax'],
+          message: 'safeZone troppo stretta in produzione (min 300 px)',
+        });
+      }
+      if (sz.yMax - sz.yMin < 400) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'yMax'],
+          message: 'safeZone troppo bassa in produzione (min 400 px)',
+        });
+      }
 
-    // Controllo coordinate subtitles rispetto alla safeZone (incluso taglio UI destra sotto uiRightCutY)
-    const sub = pack.subtitles;
-    const subRightLimit = sub.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
-    if (sub.y < sz.yMin || sub.y > sz.yMax) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['subtitles', 'y'],
-        message: `subtitles.y (${sub.y}) fuori dalla safeZone [${sz.yMin}, ${sz.yMax}]`,
-      });
-    }
-    if (sub.maxWidth > subRightLimit - sz.xMin) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['subtitles', 'maxWidth'],
-        message: `subtitles.maxWidth (${sub.maxWidth}) supera la larghezza utile (${subRightLimit - sz.xMin} px)`,
-      });
+      if (pack.hookTitle.enabled) {
+        const h = pack.hookTitle;
+        const rightLimit = h.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+        if (h.y < sz.yMin || h.y > sz.yMax) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['hookTitle', 'y'],
+            message: `hookTitle.y (${h.y}) fuori dalla safeZone [${sz.yMin}, ${sz.yMax}]`,
+          });
+        }
+        const leftEdge = h.align === 'left' ? h.x : h.align === 'center' ? h.x - h.maxWidth / 2 : h.x - h.maxWidth;
+        const rightEdge = h.align === 'left' ? h.x + h.maxWidth : h.align === 'center' ? h.x + h.maxWidth / 2 : h.x;
+        if (leftEdge < sz.xMin || rightEdge > rightLimit) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['hookTitle', 'x'],
+            message: `hookTitle [${leftEdge}..${rightEdge}] esce dalla safeZone orizzontale [${sz.xMin}..${rightLimit}]`,
+          });
+        }
+      }
+
+      const sub = pack.subtitles;
+      const subRightLimit = sub.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+      if (sub.y < sz.yMin || sub.y > sz.yMax) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['subtitles', 'y'],
+          message: `subtitles.y (${sub.y}) fuori dalla safeZone [${sz.yMin}, ${sz.yMax}]`,
+        });
+      }
+      if (sub.maxWidth > subRightLimit - sz.xMin) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['subtitles', 'maxWidth'],
+          message: `subtitles.maxWidth (${sub.maxWidth}) supera la larghezza utile (${subRightLimit - sz.xMin} px)`,
+        });
+      }
+    } else {
+      // Modalità "clone": controllo base che resti sul canvas 1080×1920
+      if (pack.hookTitle.enabled) {
+        const h = pack.hookTitle;
+        const leftEdge = h.align === 'left' ? h.x : h.align === 'center' ? h.x - h.maxWidth / 2 : h.x - h.maxWidth;
+        const rightEdge = h.align === 'left' ? h.x + h.maxWidth : h.align === 'center' ? h.x + h.maxWidth / 2 : h.x;
+        if (leftEdge < 0 || rightEdge > pack.canvas.width) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['hookTitle', 'x'],
+            message: `hookTitle [${leftEdge}..${rightEdge}] esce dal canvas [0..${pack.canvas.width}]`,
+          });
+        }
+      }
     }
   });
 
@@ -280,3 +395,76 @@ export type EntryAnimation = z.infer<typeof EntryAnimationSchema>;
 export type SafeZone = z.infer<typeof SafeZoneSchema>;
 export type StylePack = z.infer<typeof StylePackSchema>;
 export type StylePackInput = z.input<typeof StylePackSchema>;
+
+// Converte uno stile "clone" (coordinate libere) in "produzione" clampando tutto dentro zone.json.
+export function adattaAZoneProduzione(style: StylePack): { style: StylePack; modifiche: string[] } {
+  const next: StylePack = structuredClone(style);
+  const modifiche: string[] = [];
+
+  if (next.meta.mode !== 'produzione') {
+    modifiche.push(`meta.mode: "${next.meta.mode}" -> "produzione"`);
+    next.meta.mode = 'produzione';
+  }
+
+  const sz = next.canvas.safeZone;
+  const clampField = (label: string, cur: number, min: number, max: number, apply: (v: number) => void) => {
+    const clamped = Math.round(Math.max(min, Math.min(max, cur)));
+    if (clamped !== cur) {
+      apply(clamped);
+      modifiche.push(`${label}: ${cur} -> ${clamped}`);
+    }
+  };
+
+  clampField('canvas.safeZone.xMin', sz.xMin, SAFE_ZONE_BOUNDS.xMin, 400, (v) => { sz.xMin = v; });
+  clampField('canvas.safeZone.xMax', sz.xMax, Math.max(sz.xMin + 300, 600), SAFE_ZONE_BOUNDS.xMax, (v) => { sz.xMax = v; });
+  clampField('canvas.safeZone.yMin', sz.yMin, SAFE_ZONE_BOUNDS.yMin, 700, (v) => { sz.yMin = v; });
+  clampField('canvas.safeZone.yMax', sz.yMax, Math.max(sz.yMin + 400, 900), SAFE_ZONE_BOUNDS.yMax, (v) => { sz.yMax = v; });
+  clampField(
+    'canvas.safeZone.uiRightCutX',
+    sz.uiRightCutX,
+    Math.min(sz.xMax, Math.max(sz.xMin + 200, 500)),
+    Math.min(sz.xMax, SAFE_ZONE_BOUNDS.uiRightCutX),
+    (v) => { sz.uiRightCutX = v; },
+  );
+  clampField(
+    'canvas.safeZone.uiRightCutY',
+    sz.uiRightCutY,
+    Math.min(sz.yMax - 1, Math.max(sz.yMin + 100, 600)),
+    Math.min(sz.yMax - 1, SAFE_ZONE_BOUNDS.uiRightCutY),
+    (v) => { sz.uiRightCutY = v; },
+  );
+
+  // Adatta hookTitle dentro safeZone
+  if (next.hookTitle.enabled) {
+    const h = next.hookTitle;
+    clampField('hookTitle.y', h.y, sz.yMin, sz.yMax, (v) => { h.y = v; });
+    const rightLimit = h.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+    const availW = rightLimit - sz.xMin;
+    clampField('hookTitle.maxWidth', h.maxWidth, 160, availW, (v) => { h.maxWidth = v; });
+
+    if (h.align === 'left') {
+      clampField('hookTitle.x', h.x, sz.xMin, rightLimit - h.maxWidth, (v) => { h.x = v; });
+    } else if (h.align === 'center') {
+      clampField(
+        'hookTitle.x',
+        h.x,
+        Math.ceil(sz.xMin + h.maxWidth / 2),
+        Math.floor(rightLimit - h.maxWidth / 2),
+        (v) => { h.x = v; },
+      );
+    } else {
+      clampField('hookTitle.x', h.x, sz.xMin + h.maxWidth, rightLimit, (v) => { h.x = v; });
+    }
+  }
+
+  // Adatta subtitles dentro safeZone (rispettando uiRightCutX sotto uiRightCutY)
+  const sub = next.subtitles;
+  clampField('subtitles.y', sub.y, sz.yMin, sz.yMax, (v) => { sub.y = v; });
+  const subRightLimit = sub.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+  clampField('subtitles.maxWidth', sub.maxWidth, 200, subRightLimit - sz.xMin, (v) => { sub.maxWidth = v; });
+
+  return {
+    style: StylePackSchema.parse(next),
+    modifiche,
+  };
+}
