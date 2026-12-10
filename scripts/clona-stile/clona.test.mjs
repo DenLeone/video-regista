@@ -208,7 +208,46 @@ test('chiamaNvidiaNim passa subito a Gemini se manca NVIDIA_API_KEY', async () =
 
   assert.equal(res.provider, 'gemini-fallback');
   assert.deepEqual(res.json, { via: 'gemini' });
+  assert.equal(res.model, 'gemini-flash-latest');
   assert.match(res.fallbackChain[0], /NVIDIA_API_KEY assente/);
+});
+
+test('chiamaNvidiaNim fallback Gemini ruota modello su 404 e chiave GRATIS -> GEMINI_API_KEY su 503', async () => {
+  const attempts = [];
+  const mockFetch = async (url, opts) => {
+    const key = opts?.headers?.['x-goog-api-key'] || '';
+    const model = /\/models\/([^:]+):/.exec(String(url))?.[1] || '';
+    attempts.push(`${key}:${model}`);
+    if (key === 'key-gratis' && model === 'gemini-flash-latest') {
+      return makeResponse(404, '{"error":{"code":404,"message":"model retired"}}');
+    }
+    if (key === 'key-gratis' && model === 'gemini-flash-lite-latest') {
+      return makeResponse(503, '{"error":{"code":503,"message":"high demand"}}');
+    }
+    if (key === 'key-paid' && model === 'gemini-flash-latest') {
+      return makeResponse(200, {
+        candidates: [{ content: { parts: [{ text: '{"ok":true,"source":"paid"}' }] } }],
+      });
+    }
+    return makeResponse(500, 'unexpected');
+  };
+
+  const res = await chiamaNvidiaNim({
+    role: 'vision',
+    userPrompt: 'critica',
+    env: { GEMINI_API_KEY_GRATIS: 'key-gratis', GEMINI_API_KEY: 'key-paid' },
+    fetchImpl: mockFetch,
+    sleep: async () => {},
+    baseDelayMs: 5,
+    maxRetries: 1,
+  });
+
+  assert.equal(res.provider, 'gemini-fallback');
+  assert.equal(res.model, 'gemini-flash-latest');
+  assert.deepEqual(res.json, { ok: true, source: 'paid' });
+  assert.ok(attempts.includes('key-gratis:gemini-flash-latest'));
+  assert.ok(attempts.includes('key-gratis:gemini-flash-lite-latest'));
+  assert.ok(attempts.includes('key-paid:gemini-flash-latest'));
 });
 
 // ── 2. Analisi Video+Audio Gemini (mock File API) ──

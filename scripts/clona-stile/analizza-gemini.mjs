@@ -13,8 +13,6 @@ import { estraiJsonDaTesto } from '../lib/nvidia-nim.mjs';
 
 const DEFAULT_GEMINI_BASE = 'https://generativelanguage.googleapis.com';
 const DEFAULT_GEMINI_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
   'gemini-flash-latest',
   'gemini-flash-lite-latest',
 ];

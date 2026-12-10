@@ -5,7 +5,7 @@
 //   --mode=run             esegue clona | rifinisci | personalizza | salva | scarta | elimina
 //   --mode=notify-failure  step if: failure() — invia link diretto alla run fallita se non già notificato
 // Repo pubblico: mai stampare token, cookie, URL o istruzioni nei log.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -184,7 +184,7 @@ function runNotifyFailureMode() {
   markNotified();
 }
 
-function runMainAction() {
+async function runMainAction() {
   fs.rmSync(NOTIFIED_SENTINEL, { force: true });
   const inputs = leggiInputDaEvento();
   validaConfigWorkflow(inputs, process.env);
@@ -327,23 +327,39 @@ function runMainAction() {
     }
 
     // ── Azioni AI / Render (clona / rifinisci / personalizza) ──
-    const runNpmCaptured = (args, label) => {
-      const res = spawnSync('npm', args, {
-        cwd: ROOT,
-        encoding: 'utf8',
-        maxBuffer: 25 * 1024 * 1024,
+    const runNpmCaptured = (args, label) =>
+      new Promise((resolve, reject) => {
+        const child = spawn('npm', args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+        let outBuf = '';
+        let errBuf = '';
+        const appendTail = (cur, chunk) => {
+          const next = cur + chunk;
+          return next.length > 32_768 ? next.slice(-32_768) : next;
+        };
+        child.stdout.on('data', (chunk) => {
+          const s = chunk.toString('utf8');
+          process.stdout.write(s);
+          outBuf = appendTail(outBuf, s);
+        });
+        child.stderr.on('data', (chunk) => {
+          const s = chunk.toString('utf8');
+          process.stderr.write(s);
+          errBuf = appendTail(errBuf, s);
+        });
+        child.on('error', (err) => reject(err));
+        child.on('close', (code) => {
+          if (code === 2) {
+            notifyError(chatId, styleId, 'ERR_URL_BLOCKED_USE_MP4', 'Download URL bloccato dalla piattaforma');
+            process.exit(2);
+          }
+          if (code !== 0) {
+            const detail = estraiMotivoErrore(errBuf, outBuf);
+            reject(new Error(detail ? `${label}: ${detail}` : `${label} (exit ${code})`));
+            return;
+          }
+          resolve();
+        });
       });
-      if (res.stdout) process.stdout.write(res.stdout);
-      if (res.stderr) process.stderr.write(res.stderr);
-      if (res.status === 2) {
-        notifyError(chatId, styleId, 'ERR_URL_BLOCKED_USE_MP4', 'Download URL bloccato dalla piattaforma');
-        process.exit(2);
-      }
-      if (res.status !== 0) {
-        const detail = estraiMotivoErrore(res.stderr, res.stdout);
-        throw new Error(detail ? `${label}: ${detail}` : `${label} (exit ${res.status})`);
-      }
-    };
 
     let sourceMeta = { sourceType: 'url', telegramFileId: '', videoUrl: '' };
 
@@ -354,7 +370,7 @@ function runMainAction() {
         sourceMeta = { sourceType: 'telegram', telegramFileId, videoUrl: '' };
       } else if (useFixture) {
         console.log('[clona-stile] Generazione clip fixture test-alt via stili:preview...');
-        runNpmCaptured(
+        await runNpmCaptured(
           ['--silent', 'run', 'stili:preview', '--', '--style=test-alt', '--mode=video', '--out=/tmp/fixture-vid'],
           'Generazione fixture fallita',
         );
@@ -366,7 +382,7 @@ function runMainAction() {
         sourceMeta = { sourceType: 'url', telegramFileId: '', videoUrl };
       }
 
-      runNpmCaptured(
+      await runNpmCaptured(
         ['--silent', 'run', 'stili:clona', '--', '--action=clona', `--input=${targetInput}`, `--id=${styleId}`, `--out=${outDir}`],
         'Clonazione fallita',
       );
@@ -394,14 +410,14 @@ function runMainAction() {
         ...(origVideo ? [`--orig-video=${origVideo}`] : []),
         `--out=${outDir}`,
       ];
-      runNpmCaptured(cliArgs, 'Rifinitura fallita');
+      await runNpmCaptured(cliArgs, 'Rifinitura fallita');
     } else if (action === 'personalizza') {
       loadDraftFromBranch();
       const draftStyle = path.join(draftInDir, 'style.json');
       const metaFile = path.join(draftInDir, 'meta.json');
       if (fs.existsSync(metaFile)) sourceMeta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
 
-      runNpmCaptured(
+      await runNpmCaptured(
         ['--silent', 'run', 'stili:clona', '--', '--action=personalizza', `--style=${draftStyle}`, `--istruzione=${istruzione}`, `--out=${outDir}`],
         'Personalizzazione fallita',
       );
@@ -437,7 +453,7 @@ function runMainAction() {
   }
 }
 
-function main() {
+async function main() {
   const modeArg = process.argv.slice(2).find((a) => a.startsWith('--mode='));
   const mode = modeArg ? modeArg.slice('--mode='.length).trim() : 'run';
 
@@ -446,7 +462,7 @@ function main() {
   } else if (mode === 'notify-failure') {
     runNotifyFailureMode();
   } else if (mode === 'run') {
-    runMainAction();
+    await runMainAction();
   } else {
     throw new Error(`Modalità sconosciuta: ${mode}`);
   }
@@ -456,10 +472,8 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === path.resolve(ROOT, 'scripts', 'clona-stile', 'workflow-runner.mjs')
 ) {
-  try {
-    main();
-  } catch (err) {
+  main().catch((err) => {
     console.error(`[workflow-runner] ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
-  }
+  });
 }

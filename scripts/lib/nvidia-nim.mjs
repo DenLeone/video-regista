@@ -10,7 +10,8 @@ export const DEFAULT_NVIDIA_MODEL_VISION = 'nvidia/nemotron-3.5-super-vl-120b-a1
 export const DEFAULT_NVIDIA_MODEL_CODE = 'moonshotai/kimi-k3.1-pro';
 export const DEFAULT_NVIDIA_MODEL_CODE_FALLBACK = 'minimaxai/minimax-m3.1-flash';
 export const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
-export const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-flash-latest';
+export const DEFAULT_GEMINI_FALLBACK_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -242,13 +243,18 @@ export async function chiamaGeminiFallback({
   maxRetries = 2,
   baseDelayMs = 1500,
 }) {
-  const apiKey = String(env.GEMINI_API_KEY_GRATIS || env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) {
+  const keys = [env.GEMINI_API_KEY_GRATIS, env.GEMINI_API_KEY]
+    .map((k) => String(k || '').trim())
+    .filter((k, idx, arr) => Boolean(k) && arr.indexOf(k) === idx);
+  if (keys.length === 0) {
     throw new Error('Fallback Gemini non disponibile: manca GEMINI_API_KEY');
   }
 
   const baseUrl = String(env.GEMINI_URL || DEFAULT_GEMINI_BASE_URL).replace(/\/+$/, '');
-  const model = String(env.GEMINI_FALLBACK_MODEL || DEFAULT_GEMINI_FALLBACK_MODEL).trim();
+  const envModel = String(env.GEMINI_FALLBACK_MODEL || '').trim();
+  const models = [envModel, ...DEFAULT_GEMINI_FALLBACK_MODELS].filter(
+    (m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx,
+  );
   const openAiMsgs = buildOpenAiMessages({ systemPrompt, userPrompt, images, messages });
 
   const parts = [];
@@ -286,62 +292,77 @@ export async function chiamaGeminiFallback({
     payload.systemInstruction = { parts: [{ text: sysText.trim() }] };
   }
 
-  const url = `${baseUrl.includes('/v1beta') ? baseUrl : `${baseUrl}/v1beta`}/models/${model}:generateContent`;
+  const apiBase = baseUrl.includes('/v1beta') ? baseUrl : `${baseUrl}/v1beta`;
   let lastErr = null;
 
-  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-    try {
-      const res = await fetchWithTimeout(
-        fetchImpl,
-        url,
-        {
-          method: 'POST',
-          headers: {
-            'x-goog-api-key': apiKey,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(payload),
-        },
-        timeoutMs,
-      );
+  for (const apiKey of keys) {
+    for (const model of models) {
+      const url = `${apiBase}/models/${model}:generateContent`;
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        try {
+          const res = await fetchWithTimeout(
+            fetchImpl,
+            url,
+            {
+              method: 'POST',
+              headers: {
+                'x-goog-api-key': apiKey,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify(payload),
+            },
+            timeoutMs,
+          );
 
-      if (res.status === 429 || res.status === 503) {
-        lastErr = new Error(`Gemini fallback HTTP ${res.status}`);
-        lastErr.status = res.status;
-        if (attempt < maxRetries) {
-          await sleep(baseDelayMs * Math.pow(2, attempt));
-          continue;
+          if (res.status === 429 || res.status === 503) {
+            const raw = await res.text();
+            lastErr = new Error(`Gemini fallback ${model} HTTP ${res.status}: ${raw.slice(0, 180)}`);
+            lastErr.status = res.status;
+            if (attempt < maxRetries) {
+              await sleep(baseDelayMs * Math.pow(2, attempt));
+              continue;
+            }
+            break;
+          }
+
+          const raw = await res.text();
+          if (!res.ok) {
+            const err = new Error(`Gemini fallback ${model} HTTP ${res.status}: ${raw.slice(0, 200)}`);
+            err.status = res.status;
+            lastErr = err;
+            // Su 404/400 il modello non è disponibile: passa subito al prossimo modello senza bruciare retry
+            if (res.status === 404 || res.status === 400) break;
+            throw err;
+          }
+
+          const data = JSON.parse(raw);
+          const text = (data?.candidates?.[0]?.content?.parts || [])
+            .map((p) => p.text || '')
+            .join('\n')
+            .trim();
+          if (!text) {
+            lastErr = new Error(`Gemini fallback ${model} risposta vuota`);
+            break;
+          }
+
+          return {
+            provider: 'gemini-fallback',
+            model,
+            text,
+            usage: data.usageMetadata || null,
+          };
+        } catch (err) {
+          lastErr = err instanceof Error ? err : new Error(String(err));
+          if (attempt < maxRetries && (!lastErr.status || lastErr.status === 429 || lastErr.status === 503)) {
+            await sleep(baseDelayMs * Math.pow(2, attempt));
+            continue;
+          }
+          if (lastErr.status === 404 || lastErr.status === 400 || lastErr.status === 429 || lastErr.status === 503) {
+            break;
+          }
+          throw lastErr;
         }
-        throw lastErr;
       }
-
-      const raw = await res.text();
-      if (!res.ok) {
-        const err = new Error(`Gemini fallback HTTP ${res.status}: ${raw.slice(0, 200)}`);
-        err.status = res.status;
-        throw err;
-      }
-
-      const data = JSON.parse(raw);
-      const text = (data?.candidates?.[0]?.content?.parts || [])
-        .map((p) => p.text || '')
-        .join('\n')
-        .trim();
-      if (!text) throw new Error('Gemini fallback risposta vuota');
-
-      return {
-        provider: 'gemini-fallback',
-        model,
-        text,
-        usage: data.usageMetadata || null,
-      };
-    } catch (err) {
-      lastErr = err instanceof Error ? err : new Error(String(err));
-      if (attempt < maxRetries && (!lastErr.status || lastErr.status === 429 || lastErr.status === 503)) {
-        await sleep(baseDelayMs * Math.pow(2, attempt));
-        continue;
-      }
-      throw lastErr;
     }
   }
   throw lastErr || new Error('Gemini fallback fallito');

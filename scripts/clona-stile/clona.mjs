@@ -728,6 +728,7 @@ export async function clonaStile({
     const { autopsia } = deps.runAutopsia
       ? await deps.runAutopsia({ input: prep.normalizedPath, out: autopsiaDir })
       : await runAutopsiaPipeline({ input: prep.normalizedPath, out: autopsiaDir });
+    console.log(`[stili:clona] [1/5] Autopsia 30fps ok (${autopsia.states?.length ?? 0} stati, ${autopsia.cuts?.count ?? 0} tagli)`);
 
     // 2. 1 sola chiamata Gemini su video+audio normalizzato
     const gemRes = deps.analizzaGemini
@@ -740,6 +741,7 @@ export async function clonaStile({
           ...(sleep ? { sleep } : {}),
         });
     modelsUsed.push(`gemini:${gemRes.model}`);
+    console.log(`[stili:clona] [2/5] Analisi Gemini ok (${gemRes.model})`);
     const geminiAnalysis = gemRes.analysis;
     for (const u of geminiAnalysis.unsupportedFeatures || []) allUnsupported.add(u);
 
@@ -796,6 +798,7 @@ export async function clonaStile({
       responseFormatJson: true,
     });
     modelsUsed.push(`${v0Res.provider}:${v0Res.model}`);
+    console.log(`[stili:clona] [3/5] StylePack v0 generato (${v0Res.provider}:${v0Res.model})`);
 
     let candidateRaw = sanitizzaStylePack(v0Res.json, {
       styleId: slug,
@@ -897,6 +900,9 @@ export async function clonaStile({
         isBest: improved,
         criticModel: `${critRes.provider}:${critRes.model}`,
       });
+      console.log(
+        `[stili:clona] [4/5] Iterazione ${iter}/${maxIterations}: score ${critique.score}/10 (${critique.diffs.length} diff, ${critRes.provider}:${critRes.model})`,
+      );
 
       if (critique.score >= EARLY_STOP_SCORE || critique.diffs.length === 0) {
         break;
@@ -943,6 +949,7 @@ export async function clonaStile({
     fs.copyFileSync(best.sbsPath, finalSbsPath);
 
     // Render 1 sola volta del video 6s del clone + hstack con i primi 6s originali
+    console.log(`[stili:clona] [5/5] Render video side-by-side (best iter #${best.iter}, score ${best.score}/10)...`);
     const cloneVideoDir = path.join(resolvedOut, 'video_clone_tmp');
     const cloneVideoPath = await renderVideoFn({
       styleFile: finalStylePath,
