@@ -1,0 +1,49 @@
+{
+  "versione": "3.0.0",
+  "action": "clona",
+  "styleId": "stile-20261210-1835",
+  "bestIteration": 2,
+  "bestScore": 7.5,
+  "earlyStopped": false,
+  "iterations": [
+    {
+      "iter": 1,
+      "score": 7,
+      "diffsCount": 3,
+      "summary": "Il clone posiziona i sottotitoli in alto anziché nella posizione centrale (y=1280 vs circa y=1000/1100), e il testo è maiuscolo nell'originale mentre è minuscolo nel clone. Il colore e la gestione dell'accento differiscono parzialmente.",
+      "isBest": true,
+      "criticModel": "gemini-fallback:gemini-3.5-flash-lite"
+    },
+    {
+      "iter": 2,
+      "score": 7.5,
+      "diffsCount": 3,
+      "summary": "Il clone posiziona erroneamente i sottotitoli in alto anziché nella parte inferiore (y=1050 invece di y=1200+), errando anche il casing (maiuscolo forzato nel clone) e la gestione delle parole impilate del kinetic-stack.",
+      "isBest": true,
+      "criticModel": "gemini-fallback:gemini-3.5-flash-lite"
+    },
+    {
+      "iter": 3,
+      "score": 7.5,
+      "diffsCount": 2,
+      "summary": "Il clone segue correttamente lo stile kinetic-stack, ma la posizione verticale dei sottotitoli differisce sensibilmente dall'originale (più in basso nel clone), e la gestione delle maiuscole non è allineata con l'originale.",
+      "isBest": false,
+      "criticModel": "gemini-fallback:gemini-3.5-flash-lite"
+    }
+  ],
+  "modelsUsed": [
+    "gemini:gemini-3.5-flash-lite",
+    "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "gemini-fallback:gemini-3.5-flash-lite",
+    "nvidia:moonshotai/kimi-k3.1-pro"
+  ],
+  "unsupportedFeatures": [],
+  "warnings": [],
+  "files": {
+    "style": "style.json",
+    "sbsBest": "sbs_best.jpg",
+    "previewSideBySide": "preview_side_by_side.mp4",
+    "previewBytes": 452675
+  },
+  "elapsedSec": 1136.47
+}

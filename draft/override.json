@@ -1,0 +1,45 @@
+{
+  "timeline": {
+    "durationSec": 6,
+    "hook": null,
+    "punchInAtSec": 2.5,
+    "punchInDurationSec": 1,
+    "words": [
+      {
+        "text": "This",
+        "startSec": 0,
+        "endSec": 0.133,
+        "mode": "kinetic-stack"
+      },
+      {
+        "text": "is",
+        "startSec": 0.133,
+        "endSec": 0.267,
+        "mode": "kinetic-stack"
+      },
+      {
+        "text": "the",
+        "startSec": 0.267,
+        "endSec": 0.4,
+        "mode": "kinetic-stack"
+      },
+      {
+        "text": "most",
+        "startSec": 0.4,
+        "endSec": 1,
+        "accent": true,
+        "mode": "kinetic-stack"
+      },
+      {
+        "text": "powerful",
+        "startSec": 1,
+        "endSec": 1.6,
+        "accent": true,
+        "mode": "kinetic-stack"
+      }
+    ],
+    "card": null
+  },
+  "backgroundImagePath": "backdrop.png",
+  "backgroundBlurPx": 0
+}
