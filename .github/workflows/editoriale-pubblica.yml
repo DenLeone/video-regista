@@ -1,14 +1,15 @@
 name: editoriale-pubblica
 
-# 📰 Editoriale: pubblica su Instagram il carosello di oggi (editoriale/pubblica-ig.mjs), alle 13:30 italiane
-# (12:30 UTC: con l'ora legale diventano le 14:30), se è «pronto», l'anteprima è arrivata e Denis non ha premuto «Salta».
+# 📰 Editoriale: pubblica su Instagram il carosello di oggi (editoriale/pubblica-ig.mjs), alle 13:30 di Roma
+# (due cron UTC, uno per l'ora solare e uno per quella legale: passa solo quello che a Roma fa le 13), se è «pronto», l'anteprima è arrivata e Denis non ha premuto «Salta».
 # Dal bot: «Pubblica ora» (azione pubblica) e «Salta» (azione salta) avviano questo workflow con la data o la cartella
 # (anche una «Prova editoriale»); «Programma» segna l'ora in stato.json (azione programma) e a quell'ora il bot lo pubblica.
 # Poi la cartella va in 05 · Archivio/_Editoriale. Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN (la chiave
 # di Instagram la custodisce il bot, IG_TOKEN su Cloudflare).
 on:
   schedule:
-    - cron: '30 12 * * *'
+    - cron: '30 11 * * *' # 13:30 a Roma con l'ora legale
+    - cron: '30 12 * * *' # 13:30 a Roma con l'ora solare
   workflow_dispatch:
     inputs:
       azione:
@@ -48,9 +49,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      # due cron per le 13:30 di Roma: va avanti solo quello giusto (Europe/Rome, mai l'ora UTC del runner)
+      - name: Ora di Roma
+        id: ora
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(TZ=Europe/Rome date +%H)" != 13 ]; then
+            echo "vai=no" >> "$GITHUB_OUTPUT"; echo "a Roma non sono le 13: salto"
+          else echo "vai=si" >> "$GITHUB_OUTPUT"; fi
+
       - uses: actions/checkout@v5
+        if: steps.ora.outputs.vai == 'si'
 
       - name: Drive (rclone)
+        if: steps.ora.outputs.vai == 'si'
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
         run: |
@@ -59,10 +70,12 @@ jobs:
           printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
 
       - uses: actions/setup-node@v5
+        if: steps.ora.outputs.vai == 'si'
         with:
           node-version: 22
 
       - name: Pubblica
+        if: steps.ora.outputs.vai == 'si'
         env:
           AZIONE: ${{ inputs.azione || 'pubblica' }}
           DATA: ${{ inputs.data }}

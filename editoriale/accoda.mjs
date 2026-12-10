@@ -1,5 +1,6 @@
 // 📰 Editoriale (7/12): un link mandato da Denis sul bot finisce nel piano su Drive
-// (00 · Preparazione/piano-editoriale.json) col primo giorno libero: il giro delle 09:00 di quel giorno lo usa.
+// (00 · Preparazione/piano-editoriale.json) col primo giorno libero. Dal 10/12 non c'è più il giro delle 09:00: il prossimo
+// /carosello senza tema prende la voce più vecchia (scegliTema in genera.mjs).
 //   - oggi solo se il giro di oggi non è ancora partito (prima delle 08:00 UTC) e oggi non ha già un tema
 //   - sennò il primo giorno da domani senza un tema con la data
 //   - lo stesso link già in coda: niente doppione, si risponde col giorno che ha già
@@ -95,7 +96,7 @@ async function main() {
     const f = path.join(tmp, PIANO);
     fs.writeFileSync(f, JSON.stringify(esito.piano, null, 2) + '\n');
     rclone('copyto', f, percorso(PIANO));
-    await avviso(`📝 Nota aggiornata nel piano${esito.data ? ` (carosello del ${giorno(esito.data)})` : ''}.${nota ? rigaTaglio(nota) : '\nNota tolta: il carosello segue solo l\'articolo.'}`);
+    await avviso(`📝 Nota aggiornata nel piano${esito.data ? ` (in coda dal ${giorno(esito.data)})` : ''}.${nota ? rigaTaglio(nota) : '\nNota tolta: il carosello segue solo l\'articolo.'}`);
     return;
   }
   let esito;
@@ -117,9 +118,9 @@ async function main() {
   }
   const voci = Array.isArray(esito.piano) ? esito.piano.length : esito.piano.temi.length;
   log(`${esito.nuovo ? 'in coda' : 'già in coda'}; voci nel piano: ${voci}`);
-  const quale = esito.data ? `${esito.data === quando.oggi ? 'oggi' : giorno(esito.data)} alle 09:00` : 'al primo giro libero';
+
   const taglio = rigaTaglio(esito.nuovo ? nota : (esito.voce?.nota || esito.voce?.note || ''));
-  await avviso(`${esito.nuovo ? `📰 Link in coda: il carosello esce ${quale}.` : `📰 Questo link era già in coda: carosello ${quale}.`}${taglio}\n<i>Rispondi a questo messaggio per cambiare la nota.</i>`);
+  await avviso(`${esito.nuovo ? '📰 Link in coda: lo uso nel prossimo carosello (/carosello senza tema).' : '📰 Questo link era già in coda per un prossimo carosello.'}${taglio}\n<i>Rispondi a questo messaggio per cambiare la nota.</i>`);
 }
 
 export { main };

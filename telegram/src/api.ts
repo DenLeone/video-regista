@@ -551,7 +551,7 @@ export async function gestisciApp(
     if (body.gemini === 'flash' || body.gemini === 'pro') prossimo.gemini = body.gemini;
     if (body.modello === 'haiku' || body.modello === 'sonnet' || body.modello === 'opus') prossimo.modello = body.modello;
     if (body.versione === 'stabile' || body.versione === 'beta') prossimo.versione = body.versione;
-    if (body.prova === 'manuale' || body.prova === 'auto' || body.prova === 'no') prossimo.prova = body.prova;
+    if (body.prova === 'manuale' || body.prova === 'auto' || body.prova === 'no') { prossimo.prova = body.prova; prossimo.provaScelta = true; }
     await ops.salvaImpostazioni(env, prossimo);
     return json({ impostazioni: prossimo });
   }

@@ -18,7 +18,7 @@ import { InsertiReazione, SchedeInfo } from './Reazione';
 import { Beat } from './Beat';
 import { Mattoni } from './Mattoni';
 import { topInZona, ZONA } from './zone';
-import { parolaAccesa } from './gancio';
+import { paroleAccese, posaGancio } from './gancio';
 import { Box, fondoSottotitoli, topLontanoDalViso, visoTra } from './viso';
 
 // Stile "su misura": tutta la grafica arriva da Drive (Stili/<nome>/stile.txt, letto da
@@ -248,15 +248,15 @@ const GancioSinistra: React.FC<{ k: Keyword; len: number; g: GraficaStile; viso?
   const fr = useCurrentFrame();
   const esce = via(fr, len, 6);
   const parole = k.word.toUpperCase().split(/\s+/).filter(Boolean);
-  const accesa = parolaAccesa(parole);
-  const righe = righeEtichetta(parole.join(' '), 11).map((r) => r.split(' '));
+  const accese = paroleAccese(parole);
+  // 10/12 (Rick): sempre in alto; se la faccia lascia poco spazio, meno righe e più piccolo; sotto il mento solo se sopra non ci sta
+  const posa = posaGancio(parole.join(' '), viso ?? null, (r, max) => dentro(r, g.fontTitoli, Math.min(max, SICURA.larghezza / Math.max(1, r.length * 0.5))),
+    { y0: Math.max(250, ZONA.sicura.y0 + 10) });
+  if (!posa) return null;
+  const { fs, top } = posa;
+  const righe = posa.righe.map((r) => r.split(' '));
   let n = 0;
   const indici = righe.map((r) => r.map(() => n++));
-  const testoRiga = (r: string[]) => r.join(' ').replace(/\*/g, '');
-  const fs = Math.min(...righe.map((r) => dentro(testoRiga(r), g.fontTitoli, Math.min(170, SICURA.larghezza / Math.max(1, testoRiga(r).length * 0.5)))));
-  const alto = righe.length * fs * 0.95 + 20;
-  const top = topLontanoDalViso(viso ?? null, topInZona(k.top ?? 270, alto), alto, ZONA);
-  if (top == null) return null;
   return (
     <AbsoluteFill>
       <div style={{ position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, textAlign: 'left', color: g.coloreTitoli, textShadow: OMBRA,
@@ -265,7 +265,7 @@ const GancioSinistra: React.FC<{ k: Keyword; len: number; g: GraficaStile; viso?
           const v = slancio(fr, i * 3, 10);
           return (
             <div key={i} style={{ opacity: Math.min(1, v * 3) * (1 - esce), transform: `translateY(${(1 - v) * 40 - esce * 16}px)` }}>
-              {r.map((w, j) => <span key={j} style={{ color: indici[i][j] === accesa ? g.accento : undefined }}>{(j ? ' ' : '') + w.replace(/\*/g, '')}</span>)}
+              {r.map((w, j) => <span key={j} style={{ color: accese.has(indici[i][j]) ? g.accento : undefined }}>{(j ? ' ' : '') + w.replace(/\*/g, '')}</span>)}
             </div>
           );
         })}

@@ -3,6 +3,27 @@
 Leggi prima `PASSAGGIO.md` (com'è fatto il progetto). **Prima di ogni montaggio, stile o modifica grafica leggi `STYLE-GUIDE.md`** (Style Guide di editing di itsblackden, Denis 1/12): vale per ogni video; se una regola del codice o di uno stile la contraddice, dillo a Denis prima di cambiare. Repo PUBBLICO: mai girato, voce, segreti o nomi dei video di
 Denis nel codice o nei log (nei log solo conteggi). Parla con Denis in italiano, frasi brevi (ha l'ADHD).
 
+## blackden-v1: l'unico stile ufficiale (10/12)
+- **Fonte unica**: costanti in `editoriale/tema.ts` (`TEMA`, `LIMITI`, `SERIE`, `PAROLE_VIETATE`, `markdownHtml`,
+  `paroleVietate`, `validaCaptionReel`), regole in `.claude/skills/blackden-motion/references/stile.md` (design) e
+  `regia.md` (Reel). Il bot Regista offre solo blackden-v1 (lo stile predefinito); il codice dei vecchi look del Regista
+  resta solo come motore sotto blackden-v1, non si propone più. Panorama, pagina «Grazie per aver letto», lettere fantasma,
+  poliedri e box rossi non esistono più: non rimetterli.
+- **Palette**: sfondo `#141416` con grana 0,09, testo `#F4F1EA`, UN accento `#F5B041` (una sola parola in oro nel titolo,
+  mai due), `#7FA6C9` solo per date e numeri. Font: Sofia Sans Extra Condensed (titoli MAIUSCOLI), Playfair Display corsivo
+  (occhielli), Inter (corpo), JetBrains Mono (numeri). `itsblackden` in alto a sinistra, `01/05` a destra, margine 84 px, ±1,5°.
+- **Testi**: niente asterischi (`markdownHtml` li converte), parole vietate centralizzate (valgono per Reel, caroselli,
+  titoli, didascalie e Shop; «pazzesco» solo nella serie GOD MODE).
+- **Reel**: 9:16 (1080×1920), 30 fps, mai 16:9, mai fotogramma 0 bianco; zone come sotto. Hook entro 2,5 s: titolo con
+  una parola in oro dal fotogramma 0 + prima frase PROMESSA/VERDETTO/DOMANDA-BIVIO + prova visiva. Punch-in 1,18× ogni 4–7 s,
+  un cambio visivo ogni 5 s, una sequenza di 5–8 s che si capisce ad audio spento. Serie nel brief (`Serie: GOD MODE` 30–40 s,
+  `FERMATELO` 80–135 s, `VALE I SOLDI?` 25–55 s): un solo obiettivo per serie. Didascalia 200–350 caratteri, chiusa da UNA
+  domanda sì/no o X/Y, esattamente 5 hashtag (#adv in testa se sponsorizzato); con `Carosello: sì` rimanda «le prove nel
+  carosello di domani».
+- **Pubblicazione**: Reel normale di base; il reel di prova (trial) solo se Denis lo sceglie in ⚙️ Impostazioni
+  (`provaIg` in `scripts/pubblica.mjs`). Orari sempre `Europe/Rome`: Reel 18:00–19:00 (4–5 a settimana, avviso nel bot,
+  `telegram/src/orari.ts`); carosello «Parte 2» 13:30, 17:30 o 20:30 il giorno dopo il Reel, max 1 a settimana.
+
 ## Come scrivere codice qui (4 regole, dalle «Karpathy guidelines», multica-ai/andrej-karpathy-skills, MIT)
 1. **Pensa prima di scrivere.** Di' cosa stai dando per scontato; se una richiesta si può capire in due modi, chiedi o
    scegli e dillo. Se c'è una strada più semplice, proponila.
@@ -116,7 +137,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   Micro-crossfade di 4 fotogrammi (`audioJL` in src/comune.tsx). Mai su B-roll, clip mute, al rallentatore o con audio a parte.
 - Skill: `.claude/skills/blackden-motion` (regia ed esempi), `remotion-regole`, `anti-slop-writing` (testi).
 
-## Editoriale: carosello Instagram del giorno (7/12)
+## Editoriale: carosello «Parte 2 / dossier prove» di un Reel (7/12, rifatto 10/12 su blackden-v1)
 - Modulo a parte in `editoriale/`: `tema.ts` (colori, font, layout `copertina`/`dato`/`ritaglio`/`verdetto`, limiti),
   `stile.css`, `render.mjs` (Playwright → PNG 1080x1350 + `jpg/`), `genera.mjs`, `pubblica-ig.mjs`, test in `editoriale.test.mjs`.
 - Tema: input `tema` (dispatch o tasto 📰 Editoriale nella Squadra, repo Den) o input `testo` (testo/script di Denis,
@@ -134,12 +155,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   (6 s, 1080x1350, H.264); `jpg/NN.jpg` resta per ogni pagina (preso dall'ultimo fotogramma). Se un video fallisce o
   Instagram lo rifiuta, quella pagina va come foto. `PROVA=true`: cartella `Prova editoriale - …`, niente anteprima.
   Dopo la pubblicazione la cartella va in `05 · Archivio/_Editoriale/`.
-- Pagine (7/12): da 6 a 9, decise dai fatti verificati (6-7 notizia secca, 8-9 approfondimento o cronologia), niente
-  riempitivi. Nel `dato` il titolo non ripete la cifra gigante (`senzaNumero`); sfondo animato = archi concentrici sottili
-  + griglia lontana (niente anelli «atomo»). `ritaglio` senza foto = pagina piena (timeline, titolo, due capoversi con
-  **grassetti**, riga→ di chiusura), impaginazione alternata `pieno-a`/`pieno-b`.
-- Workflow: `editoriale-genera.yml` (cron `0 8 * * *` UTC = 09:00 d'inverno, 10:00 d'estate) e `editoriale-pubblica.yml`
-  (`30 12 * * *` UTC = 13:30 d'inverno, 14:30 d'estate). Stesso gruppo di concorrenza `editoriale`.
+- Pagine (10/12): 5–6 da 1080×1350. 1 `copertina` (occhiello ≤48, tesi ≤70 con una parola in oro, UN numero gigante),
+  2–4 `dato`/`ritaglio` (una prova nuova per pagina, ≤40 parole, 1–3 grassetti; nel `dato` il titolo non ripete la cifra,
+  `senzaNumero`), 5 il dato da salvare, ultima `verdetto` (tesi + UNA domanda X o Y). Caption ≤600 caratteri: «Ieri il reel,
+  oggi le prove.» + tesi, numero chiave, la stessa domanda, `Fonte: …`, 5 hashtag. Campo `reel_collegato` obbligatorio.
+- Workflow: `editoriale-genera.yml` solo a mano o dal bot Squadra (niente giro automatico delle 09:00) e
+  `editoriale-pubblica.yml` (due cron UTC + controllo `TZ=Europe/Rome`: passa solo quello delle 13:30 di Roma; anche 17:30
+  o 20:30 se scelto). Stesso gruppo di concorrenza `editoriale`.
 - Pubblicazione automatica APPROVATA DA DENIS solo per l'Editoriale: il giro delle 13:30 pubblica solo se `stato` è
   `pronto` E l'anteprima è arrivata su Telegram. «⏭ Salta» nel bot la ferma; «📤 Pubblica ora» pubblica subito.
 - Anteprima, avvisi e tasti «Pubblica ora»/«Salta» (7/12 sera): nel bot della Squadra (Den, `bot/src/editoriale.js`),
