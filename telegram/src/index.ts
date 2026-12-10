@@ -247,11 +247,11 @@ const righeStili = (fai: (x: Stile) => Button): Kb => {
 };
 
 // ai = AI principale; l'altra fa sempre da riserva automatica; stile = quello proposto di default
-// prova = come esce il Reel: Reel normale (no, di base dal 10/12: 8 dei 9 reel flop erano rimasti in prova) oppure, solo se
-// Denis lo sceglie, reel di prova che passa ai follower quando lo decide lui (manuale) o da solo se va bene (auto).
-// provaScelta: la prova l'ha scelta Denis dopo il 10/12 (le vecchie impostazioni salvate con «manuale» tornano a «no»)
+// prova = come esce il Reel: reel di prova che passa ai follower quando lo decide Denis (manuale, di base: Denis 10/12
+// «prova attiva sempre»), da solo se va bene (auto) oppure Reel normale (no) se lo sceglie in ⚙️ Impostazioni.
+// provaScelta: Denis ha premuto un tasto della prova in ⚙️ Impostazioni
 type Imp = { versione: 'stabile' | 'beta'; ai: 'gemini' | 'claude'; modello: 'haiku' | 'sonnet' | 'opus'; gemini: 'flash' | 'pro'; stile: string; prova: 'manuale' | 'auto' | 'no'; provaScelta?: boolean };
-const IMP_BASE: Imp = { versione: 'stabile', ai: 'gemini', modello: 'sonnet', gemini: 'flash', stile: 'blackden-v1', prova: 'no' };
+const IMP_BASE: Imp = { versione: 'stabile', ai: 'gemini', modello: 'sonnet', gemini: 'flash', stile: 'blackden-v1', prova: 'manuale' };
 const PROVA: Record<Imp['prova'], { nome: string; api: string }> = {
   manuale: { nome: 'reel di prova · ai follower quando decidi tu', api: 'MANUAL' },
   auto: { nome: 'reel di prova · ai follower da solo se va bene', api: 'SS_PERFORMANCE' },
@@ -263,7 +263,6 @@ const NOME_GEMINI: Record<Imp['gemini'], string> = { flash: 'Flash', pro: 'Pro' 
 async function impostazioni(env: Env): Promise<Imp> {
   const i = { ...IMP_BASE, ...((await leggi<Partial<Imp>>(env, 'impostazioni')) || {}) };
   if (i.ai !== 'claude') i.ai = 'gemini'; // il vecchio "auto" diventa Gemini
-  if (!i.provaScelta) i.prova = 'no'; // reel di prova solo se scelto apposta (10/12)
   i.stile = nomeStile(i.stile) || STILI[0].nome;
   return i;
 }
@@ -723,7 +722,7 @@ const GUIDA: Schermo = {
     '<b>3. Il video finito</b>',
     '👍 Approva · 📤 Pubblica · ✏️ Correggi (scrivi cosa cambiare) · 🔄 Solo render (stessa regia, grafica e colori aggiornati, pochi minuti) · 🔁 Rifai da zero.',
     `🎨 <b>Cambia stile</b>: stessa regia con un altro stile. Prima 🧪 una prova dei primi ${PROVA_S} s (arriva prima), poi 🎬 il video intero se ti piace.`,
-    '📤 <b>Pubblica</b>: Instagram (Reel normale; reel di prova solo se lo scegli in ⚙️ Impostazioni) e YouTube Shorts. Ti mostro didascalia e titolo scritti dall\'AI (li puoi cambiare, link compresi), poi ti mando i link. Il video passa in 03 · Da pubblicare. Da collegare una volta: ⚙️ Impostazioni → 🔗 Instagram e YouTube.',
+    '📤 <b>Pubblica</b>: Instagram (reel di prova; Reel normale se lo scegli in ⚙️ Impostazioni) e YouTube Shorts. Ti mostro didascalia e titolo scritti dall\'AI (li puoi cambiare, link compresi), poi ti mando i link. Il video passa in 03 · Da pubblicare. Da collegare una volta: ⚙️ Impostazioni → 🔗 Instagram e YouTube.',
     '📼 <b>Ultimi video</b>: tutti i video finiti (anche le prove); toccane uno e te lo rimando giù con i suoi tasti.',
     '',
     '<b>Da sapere</b>',
