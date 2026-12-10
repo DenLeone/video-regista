@@ -10,6 +10,7 @@ import {
   EntryAnimationTypeSchema,
   SubtitleDisplayModeSchema,
 } from '../../stili/schema.ts';
+import { EMPHASIS_MECHANICS, OPENING_MECHANICS } from '../../stili/regole.ts';
 import { estraiJsonDaTesto } from '../lib/nvidia-nim.mjs';
 
 const DEFAULT_GEMINI_BASE = 'https://generativelanguage.googleapis.com';
@@ -24,10 +25,18 @@ const HexSchema = z.string().regex(/^#[0-9A-F]{6}$/);
 
 export const LAYOUT_TYPES = ['kinetic-stack', 'word-pop', 'sottotitoli-classici', 'editoriale-card'];
 
+// I segmenti d'esempio servono solo alla finestra del clone (0–6 s).
+export const FINESTRA_SEGMENTI_SEC = 6.0;
+// Il testo che compare nei primi 2 s: se è il parlato animato, non è un titolo.
+const APERTURA_SEC = 2.0;
+export const SEGMENT_MODES = ['kinetic-stack', 'word-pop'];
+
 const SampleSegmentSchema = z.object({
   words: z.array(z.string().trim().min(1).max(32)).min(1).max(16),
   accentWords: z.array(z.string().trim().min(1).max(32)).max(6).default([]),
-  startSec: z.number().min(0).max(30).nullable().default(null),
+  startSec: z.number().min(0).max(FINESTRA_SEGMENTI_SEC).nullable().default(null),
+  endSec: z.number().min(0).max(FINESTRA_SEGMENTI_SEC).nullable().default(null),
+  segmentMode: z.enum(SEGMENT_MODES).nullable().default(null),
 });
 
 export const GeminiAnalysisSchema = z.object({
@@ -44,6 +53,11 @@ export const GeminiAnalysisSchema = z.object({
     cardBody: z.string().trim().min(1).max(220).nullable(),
     /** 3–5 segmenti veri dei sottotitoli, con le parole evidenziate (colore d'accento). */
     sampleSegments: z.array(SampleSegmentSchema).max(5).default([]),
+  }),
+  /** Le meccaniche di regia viste nel video (diventano style.rules del clone). */
+  meccaniche: z.object({
+    openingMechanic: z.enum(OPENING_MECHANICS),
+    emphasisMechanic: z.enum(EMPHASIS_MECHANICS),
   }),
   tipografia: z.object({
     layoutType: z.enum(LAYOUT_TYPES),
@@ -133,6 +147,21 @@ const LAYOUT_TO_DISPLAY_MODE = {
   'word-pop': 'word-pop',
 };
 
+const tokenTesto = (t) =>
+  String(t || '')
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter(Boolean);
+
+/** true se almeno metà delle parole del «titolo» sono parole dette e animate nei primi 2 s. */
+export function titoloEParlato(hookText, segmentiApertura) {
+  const titolo = tokenTesto(hookText);
+  if (!titolo.length || !segmentiApertura.length) return false;
+  const parlato = new Set(segmentiApertura.flatMap((seg) => seg.words.flatMap(tokenTesto)));
+  return titolo.filter((w) => parlato.has(w)).length / titolo.length >= 0.5;
+}
+
 export function normalizzaAnalisiGemini(raw, autopsia = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const ov = src.overrideTesti && typeof src.overrideTesti === 'object' ? src.overrideTesti : {};
@@ -163,9 +192,19 @@ export function normalizzaAnalisiGemini(raw, autopsia = {}) {
         Array.isArray(s.words) ? s.words : String(s.text || '').split(/\s+/),
         16,
       );
-      return { words, accentWords: pulisciParole(s.accentWords, 6), startSec: optSec(s.startSec) };
+      const startSec = optSec(s.startSec);
+      let endSec = optSec(s.endSec);
+      if (startSec !== null && endSec !== null && endSec <= startSec) endSec = null;
+      return {
+        words,
+        accentWords: pulisciParole(s.accentWords, 6),
+        startSec,
+        endSec: endSec === null ? null : Math.min(FINESTRA_SEGMENTI_SEC, endSec),
+        segmentMode: pickEnum(s.segmentMode ?? s.mode, SEGMENT_MODES, null),
+      };
     })
-    .filter((seg) => seg.words.length > 0)
+    // Solo la finestra 0–6 s del clone.
+    .filter((seg) => seg.words.length > 0 && (seg.startSec === null || seg.startSec < FINESTRA_SEGMENTI_SEC))
     .slice(0, 5);
 
   const rawWords = pulisciParole(ov.subtitleWords, 16);
@@ -184,16 +223,39 @@ export function normalizzaAnalisiGemini(raw, autopsia = {}) {
 
   // Titolo e card: senza testo vero non esistono (mai più «Prova visiva» o titoli inventati).
   const hookText = testoONull(ov.hookText, 120);
-  const hasHookTitle = (booleanoONull(ov.hasHookTitle ?? src.hasHookTitle) ?? Boolean(hookText)) && Boolean(hookText);
+  let hasHookTitle = (booleanoONull(ov.hasHookTitle ?? src.hasHookTitle) ?? Boolean(hookText)) && Boolean(hookText);
   const cardTitle = testoONull(ov.cardTitle, 90);
   const cardBody = testoONull(ov.cardBody, 220);
   const hasCard = (booleanoONull(ov.hasCard ?? src.hasCard) ?? Boolean(cardTitle)) && Boolean(cardTitle);
+  const layoutType = pickEnum(tp.layoutType, LAYOUT_TYPES, 'sottotitoli-classici');
+
+  // Meccaniche di regia: apertura ed enfasi.
+  const mec = src.meccaniche && typeof src.meccaniche === 'object' ? src.meccaniche : {};
+  const layoutMode = SEGMENT_MODES.includes(layoutType) ? layoutType : null;
+  let openingMechanic = pickEnum(mec.openingMechanic, OPENING_MECHANICS, null);
+  // Regola dura anti-falso-titolo: se il «titolo» sono le stesse parole del parlato animato dei primi 2 s,
+  // non è un titolo ma l'apertura kinetic-stack (mai duplicare quelle parole come hook).
+  const segApertura = sampleSegments.filter((seg) => seg.startSec !== null && seg.startSec < APERTURA_SEC);
+  if (hasHookTitle && titoloEParlato(hookText, segApertura)) {
+    hasHookTitle = false;
+    openingMechanic = 'kinetic-stack';
+  }
+  if (openingMechanic === 'hook-title' && !hasHookTitle) openingMechanic = null;
+  if (openingMechanic && openingMechanic !== 'hook-title') hasHookTitle = false;
+  if (!openingMechanic) {
+    openingMechanic = hasHookTitle ? 'hook-title' : segApertura[0]?.segmentMode ?? layoutMode ?? 'subtitles-only';
+  }
+  let emphasisMechanic = pickEnum(mec.emphasisMechanic, EMPHASIS_MECHANICS, null);
+  if (!emphasisMechanic) {
+    const ciSonoAccenti = sampleSegments.some((seg) => seg.accentWords.length > 0);
+    emphasisMechanic = hasCard ? 'card' : layoutType === 'word-pop' ? 'word-pop' : ciSonoAccenti ? 'color-accent' : 'none';
+  }
+  if (emphasisMechanic === 'card' && !hasCard) emphasisMechanic = 'color-accent';
 
   const rawJumps = Array.isArray(mf.jumpCutZooms) ? mf.jumpCutZooms : [1.0, 1.08];
   const z0 = Number(clamp(rawJumps[0], 1.0, 1.35, 1.0).toFixed(3));
   const z1 = Number(clamp(rawJumps[1], 1.0, 1.35, 1.08).toFixed(3));
 
-  const layoutType = pickEnum(tp.layoutType, LAYOUT_TYPES, 'sottotitoli-classici');
   const fontFamilyGuess = String(tp.fontFamilyGuess || '').trim().slice(0, 60);
   const yPct = tp.textPositionYPercent;
 
@@ -209,6 +271,7 @@ export function normalizzaAnalisiGemini(raw, autopsia = {}) {
       cardBody: hasCard ? cardBody : null,
       sampleSegments,
     },
+    meccaniche: { openingMechanic, emphasisMechanic },
     tipografia: {
       layoutType,
       fontFamilyGuess,
@@ -270,6 +333,8 @@ export function riepilogoAnalisiGemini(analysis) {
     `titolo=${ov.hasHookTitle ? 'sì' : 'no'}`,
     `card=${ov.hasCard ? 'sì' : 'no'}`,
     `layout=${tp.layoutType}`,
+    `apertura=${analysis.meccaniche?.openingMechanic}`,
+    `enfasi=${analysis.meccaniche?.emphasisMechanic}`,
     `modo=${mf.displayMode}`,
     `font=${tp.fontId ?? 'n.d.'}/${tp.fontWeight}`,
     `maiuscole=${tp.uppercase ? 'sì' : 'no'}`,
@@ -303,11 +368,15 @@ export function costruisciPromptGemini(autopsia) {
     `Catalogo chiuso dei FontId disponibili nel nostro motore: ${FONT_IDS.join(', ')}.`,
     '',
     'REGOLE IMPORTANTI:',
+    '- PRIMA classifica le meccaniche di regia (meccaniche), POI compila solo i blocchi che esistono davvero.',
+    '- meccaniche.openingMechanic: "hook-title" (un titolo fisso diverso dal parlato), "kinetic-stack" (le parole dette compaiono impilate una per riga), "word-pop" (una parola grande alla volta), "subtitles-only" (solo sottotitoli normali), "clean-video" (nessun testo).',
+    '- meccaniche.emphasisMechanic: "card" (riquadri con dati), "word-pop" (la parola chiave esplode da sola al centro), "color-accent" (la parola chiave cambia colore), "none".',
+    '- REGOLA DURA: se il testo dei primi 2 secondi è il parlato animato (es. «Most / powerful / editing / pack / ever.» detto e mostrato parola per parola), NON è un titolo: hasHookTitle=false, hookText=null, openingMechanic="kinetic-stack". Mai ripetere quelle parole come titolo.',
     '- Descrivi SOLO quello che vedi. Se il video NON ha un titolo grande iniziale, hasHookTitle=false e hookText=null.',
     '- Se il video NON ha card, riquadri o inserti grafici con dati, hasCard=false e cardTitle=null e cardBody=null.',
     '- Non inventare mai titoli o card per riempire i campi.',
     '- layoutType: "kinetic-stack" se le parole si accumulano impilate su più righe strette; "word-pop" se compaiono 1–2 parole grandi alla volta; "editoriale-card" se il video è fatto di card/riquadri; altrimenti "sottotitoli-classici".',
-    '- sampleSegments: 3–5 gruppi di parole VERI come appaiono a schermo insieme, con le parole colorate diversamente in accentWords.',
+    '- sampleSegments: 3–5 gruppi di parole VERI come appaiono a schermo insieme, SOLO tra 0.0 e 6.0 secondi, con il testo esatto, startSec ed endSec veri, segmentMode ("kinetic-stack" se impilate, "word-pop" se una parola grande sola) e le parole colorate diversamente in accentWords.',
     '- textPositionYPercent: dove sta il centro del testo dei sottotitoli, 0 = in alto, 100 = in basso.',
     '- Colori in esadecimale #RRGGBB.',
     '',
@@ -323,8 +392,12 @@ export function costruisciPromptGemini(autopsia) {
     '    "cardTitle": null,',
     '    "cardBody": null,',
     '    "sampleSegments": [',
-    '      { "words": ["parole", "vere", "del", "segmento"], "accentWords": ["vere"], "startSec": 1.2 }',
+    '      { "words": ["parole", "vere", "del", "segmento"], "accentWords": ["vere"], "startSec": 1.2, "endSec": 2.1, "segmentMode": "kinetic-stack | word-pop" }',
     '    ]',
+    '  },',
+    '  "meccaniche": {',
+    '    "openingMechanic": "hook-title | kinetic-stack | word-pop | subtitles-only | clean-video",',
+    '    "emphasisMechanic": "card | word-pop | color-accent | none"',
     '  },',
     '  "tipografia": {',
     '    "layoutType": "kinetic-stack | word-pop | sottotitoli-classici | editoriale-card",',

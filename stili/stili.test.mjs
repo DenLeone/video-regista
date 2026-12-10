@@ -256,7 +256,7 @@ test('loader: caricaStile ed elencaStili (esclude fixture, blocca path traversal
   assert.deepEqual(list.map((s) => s.meta.id), ['blackden-v1']);
 
   const listAll = elencaStili({ includiFixture: true });
-  assert.deepEqual(listAll.map((s) => s.meta.id), ['blackden-v1', 'test-alt']);
+  assert.deepEqual(listAll.map((s) => s.meta.id), ['blackden-v1', 'test-alt', 'test-kinetic']);
 
   assert.throws(() => caricaStile('../secret'), /ID stile non valido/);
   assert.throws(() => caricaStile('InvalidoMaiusc'), /ID stile non valido/);

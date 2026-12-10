@@ -25,6 +25,7 @@ import { analizzaVideoConGemini } from './analizza-gemini.mjs';
 import { parseCliArgs, salvaStileInLibreria } from './cli.mjs';
 import {
   applicaMergePatch,
+  applicaVincoliGemini,
   clonaStile,
   componiVideoSideBySide,
   costruisciOverrideDaGemini,
@@ -1033,4 +1034,75 @@ test('momentiRappresentativi: 3 frame distinti ordinati titolo, sottotitoli, car
   assert.equal(soloParole.length, 3);
   assert.ok(soloParole.every((m) => m.tipo === 'sottotitoli'));
   assert.equal(new Set(soloParole.map((m) => m.cloneFrame)).size, 3);
+});
+
+test('normalizzaAnalisiGemini: il parlato animato dei primi 2 s non diventa un titolo (kinetic-stack)', async () => {
+  const { normalizzaAnalisiGemini } = await import('./analizza-gemini.mjs');
+  const a = normalizzaAnalisiGemini({
+    meccaniche: { openingMechanic: 'hook-title', emphasisMechanic: 'card' },
+    overrideTesti: {
+      hasHookTitle: true,
+      hookText: 'Most powerful editing pack ever.',
+      hasCard: false,
+      sampleSegments: [
+        { words: ['Most', 'powerful', 'editing', 'pack', 'ever.'], startSec: 0.2, endSec: 1.8, segmentMode: 'kinetic-stack' },
+        { words: ['and', 'it', 'is', 'free'], startSec: 2.4, endSec: 3.4, segmentMode: 'word-pop' },
+        { words: ['troppo', 'tardi'], startSec: 7, endSec: 8 },
+      ],
+    },
+  });
+  assert.equal(a.overrideTesti.hasHookTitle, false);
+  assert.equal(a.meccaniche.openingMechanic, 'kinetic-stack');
+  assert.equal(a.meccaniche.emphasisMechanic, 'color-accent', 'card senza card');
+  assert.equal(a.overrideTesti.sampleSegments.length, 2, 'solo la finestra 0–6 s');
+  assert.equal(a.overrideTesti.sampleSegments[0].endSec, 1.8);
+
+  const conTitolo = normalizzaAnalisiGemini({
+    overrideTesti: {
+      hasHookTitle: true,
+      hookText: 'Il trucco che nessuno usa',
+      sampleSegments: [{ words: ['oggi', 'provo', 'questa', 'cosa'], startSec: 0.3, endSec: 1.5 }],
+    },
+  });
+  assert.equal(conTitolo.overrideTesti.hasHookTitle, true);
+  assert.equal(conTitolo.meccaniche.openingMechanic, 'hook-title');
+});
+
+test('applicaVincoliGemini scrive le regole e la pila kinetic; sanitizzaStylePack le tiene', () => {
+  const gemini = {
+    overrideTesti: {
+      hasHookTitle: false,
+      hasCard: false,
+      sampleSegments: [
+        { words: ['Most', 'powerful', 'editing', 'pack', 'ever.'], startSec: 0.2, endSec: 1.8, segmentMode: 'kinetic-stack' },
+        { words: ['free'], startSec: 2.4, endSec: 3, segmentMode: 'word-pop' },
+      ],
+    },
+    tipografia: { layoutType: 'kinetic-stack' },
+    meccaniche: { openingMechanic: 'kinetic-stack', emphasisMechanic: 'word-pop' },
+  };
+  const base = StylePackSchema.parse(sanitizzaStylePack(defaultCloneBase(), { styleId: 'clone-k', mode: 'clone' }));
+  const out = StylePackSchema.parse(applicaVincoliGemini(base, gemini));
+  assert.equal(out.hookTitle.enabled, false);
+  assert.equal(out.cards.enabled, false);
+  assert.equal(out.subtitles.displayMode, 'kinetic-stack');
+  assert.ok(out.subtitles.lineHeight >= 0.74 && out.subtitles.lineHeight <= 0.82);
+  assert.ok(out.subtitles.fontSize >= 95 && out.subtitles.fontSize <= 130);
+  assert.deepEqual(out.rules, {
+    usesHookTitle: false,
+    usesCards: false,
+    openingMechanic: 'kinetic-stack',
+    emphasisMechanic: 'word-pop',
+    captionFlow: { mode: 'kinetic-stack', maxWordsPerCue: 5, stackVertical: true, allowModeSwitch: true },
+  });
+
+  const tenuto = sanitizzaStylePack(out, { styleId: 'clone-k', mode: 'clone' });
+  assert.deepEqual(tenuto.rules, out.rules);
+  const rotto = sanitizzaStylePack({ ...out, rules: { openingMechanic: 'boh' } }, { styleId: 'clone-k', mode: 'clone' });
+  assert.equal(rotto.rules, undefined);
+
+  // Tempi veri: le parole del clone seguono startSec/endSec del riferimento e portano il segmentMode.
+  const momenti = momentiRappresentativi({ overrideTesti: gemini.overrideTesti });
+  assert.equal(momenti[0].tipo, 'sottotitoli');
+  assert.ok(Math.abs(momenti[0].origSec - (0.2 + 4 * 0.32 + 0.12)) < 1e-6);
 });

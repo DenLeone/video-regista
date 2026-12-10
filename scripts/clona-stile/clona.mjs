@@ -21,6 +21,7 @@ import {
   HEX_COLOR_RE,
   StylePackSchema,
 } from '../../stili/schema.ts';
+import { RulesSchema } from '../../stili/schema.ts';
 import { chiamaNvidiaNim } from '../lib/nvidia-nim.mjs';
 import { analizzaVideoConGemini, normalizzaAnalisiGemini, riepilogoAnalisiGemini } from './analizza-gemini.mjs';
 import { esportaFrameEsatto } from './autopsia.mjs';
@@ -399,6 +400,11 @@ export function sanitizzaStylePack(
     gainDb: Number(clamp(x.gainDb, -40, 6, -16).toFixed(1)),
   };
 
+  // rules: le regole di regia del clone restano solo se valide (se no lo stile ricava le regole dai blocchi).
+  const rules = RulesSchema.safeParse(merged.rules);
+  if (rules.success) merged.rules = rules.data;
+  else delete merged.rules;
+
   return merged;
 }
 
@@ -512,9 +518,14 @@ function distribuisciParole(overrideTesti) {
       const accenti = new Set((seg.accentWords || []).map(normParola).filter(Boolean));
       const startIdx = items.length;
       for (const w of seg.words.slice(0, 16 - items.length)) {
-        items.push({ text: String(w), accent: accenti.has(normParola(w)) });
+        items.push({ text: String(w), accent: accenti.has(normParola(w)), mode: seg.segmentMode || null });
       }
-      ranges.push({ startIdx, endIdx: items.length, origSec: typeof seg.startSec === 'number' ? seg.startSec : null });
+      ranges.push({
+        startIdx,
+        endIdx: items.length,
+        origSec: typeof seg.startSec === 'number' ? seg.startSec : null,
+        endSec: typeof seg.endSec === 'number' ? seg.endSec : null,
+      });
     }
   } else {
     const raw = Array.isArray(overrideTesti?.subtitleWords) && overrideTesti.subtitleWords.length >= 3
@@ -523,13 +534,27 @@ function distribuisciParole(overrideTesti) {
     for (const w of raw) items.push({ text: String(w), accent: false });
   }
   const step = (PAROLE_FINE_SEC - PAROLE_INIZIO_SEC) / items.length;
+  const tempi = items.map((_, idx) => [PAROLE_INIZIO_SEC + idx * step, PAROLE_INIZIO_SEC + (idx + 1) * step]);
+  // Tempi veri del riferimento: le parole di ogni segmento divise in parti uguali tra il suo startSec e endSec
+  // (solo se i segmenti sono in ordine e non si sovrappongono, se no restano distribuite su tutta la finestra).
+  const conTempi = ranges.length > 0 && ranges.every((r, i) =>
+    r.origSec !== null && r.endSec !== null && r.endSec > r.origSec && (i === 0 || r.origSec >= ranges[i - 1].endSec));
+  if (conTempi) {
+    for (const r of ranges) {
+      const passo = (r.endSec - r.origSec) / (r.endIdx - r.startIdx);
+      for (let i = r.startIdx; i < r.endIdx; i += 1) {
+        tempi[i] = [r.origSec + (i - r.startIdx) * passo, r.origSec + (i - r.startIdx + 1) * passo];
+      }
+    }
+  }
   const words = items.map((it, idx) => ({
     text: it.text,
-    startSec: Number((PAROLE_INIZIO_SEC + idx * step).toFixed(3)),
-    endSec: Number((PAROLE_INIZIO_SEC + (idx + 1) * step).toFixed(3)),
+    startSec: Number(Math.min(CLONE_DURATA_SEC, tempi[idx][0]).toFixed(3)),
+    endSec: Number(Math.min(CLONE_DURATA_SEC, tempi[idx][1]).toFixed(3)),
     ...(it.accent ? { accent: true } : {}),
+    ...(it.mode ? { mode: it.mode } : {}),
   }));
-  return { words, ranges };
+  return { words, ranges, conTempi };
 }
 
 export function costruisciOverrideDaGemini(overrideTesti, backdropFile = 'backdrop.png') {
@@ -573,7 +598,7 @@ export function costruisciOverrideDaGemini(overrideTesti, backdropFile = 'backdr
 export function momentiRappresentativi(analysis, { fps = 30 } = {}) {
   const ov = analysis?.overrideTesti ?? {};
   const anc = analysis?.anchorSec ?? {};
-  const { words, ranges } = distribuisciParole(ov);
+  const { words, ranges, conTempi } = distribuisciParole(ov);
   const momenti = [];
   const frameDi = (sec) => Math.max(0, Math.min(Math.round(CLONE_DURATA_SEC * fps) - 1, Math.round(sec * fps)));
 
@@ -593,7 +618,9 @@ export function momentiRappresentativi(analysis, { fps = 30 } = {}) {
       const last = words[r.endIdx - 1];
       scelti.push({
         cloneFrame: frameDi(last.startSec + 0.12),
-        origSec: r.origSec !== null ? r.origSec + 0.6 : (i === 0 ? anc.subSec ?? null : null),
+        origSec: r.origSec !== null
+          ? (conTempi ? last.startSec + 0.12 : r.origSec + 0.6)
+          : (i === 0 ? anc.subSec ?? null : null),
         tipo: 'sottotitoli',
       });
     }
@@ -727,6 +754,7 @@ function datiGeminiPerPrompt(geminiAnalysis) {
   return {
     hasHookTitle: Boolean(ov.hasHookTitle),
     hasCard: Boolean(ov.hasCard),
+    meccaniche: geminiAnalysis?.meccaniche ?? null,
     tipografia: geminiAnalysis?.tipografia ?? null,
     displayMode: geminiAnalysis?.motionAndFeel?.displayMode ?? null,
     entryAnimationType: geminiAnalysis?.motionAndFeel?.entryAnimationType ?? null,
@@ -840,6 +868,39 @@ export function applicaVincoliGemini(style, geminiAnalysis) {
   }
   if (out.subtitles.textTransform === undefined && tp.uppercase) {
     out.subtitles.textTransform = 'uppercase';
+  }
+  // Ultimo: le regole di regia viste da Gemini comandano lo stile (foglio bianco, niente struttura blackden-v1).
+  const mec = geminiAnalysis?.meccaniche;
+  if (mec) {
+    const segs = ov.sampleSegments ?? [];
+    const kinetic = mec.openingMechanic === 'kinetic-stack' || out.subtitles.displayMode === 'kinetic-stack';
+    if (kinetic) {
+      // Pila vera: una parola per riga, righe che quasi si toccano, corpo grande e peso pieno.
+      out.subtitles.displayMode = 'kinetic-stack';
+      out.subtitles.lineHeight = Number(clamp(out.subtitles.lineHeight, 0.74, 0.82, 0.78).toFixed(3));
+      out.subtitles.fontSize = Math.round(clamp(out.subtitles.fontSize, 95, 130, 110));
+      out.subtitles.fontWeight = resolveFontWeight(out.subtitles.fontId, 900, 'normal');
+      out.subtitles.letterSpacing = -0.04;
+    }
+    const modi = new Set(segs.map((seg) => seg.segmentMode).filter(Boolean));
+    if (mec.emphasisMechanic === 'word-pop') modi.add('word-pop');
+    const mode = kinetic ? 'kinetic-stack' : out.subtitles.displayMode;
+    out.rules = {
+      usesHookTitle: mec.openingMechanic === 'hook-title' && out.hookTitle.enabled,
+      usesCards: out.cards.enabled,
+      openingMechanic: mec.openingMechanic,
+      emphasisMechanic: mec.emphasisMechanic,
+      captionFlow: {
+        mode,
+        maxWordsPerCue: Math.max(1, Math.min(8, Math.max(...segs.map((seg) => seg.words.length), out.subtitles.maxWordsPerLine))),
+        stackVertical: kinetic,
+        allowModeSwitch: modi.size > 1 || (kinetic && modi.has('word-pop')),
+      },
+    };
+    if (!out.rules.usesHookTitle) out.hookTitle.enabled = false;
+    if (!out.rules.usesCards) out.cards.enabled = false;
+    if (out.rules.openingMechanic === 'hook-title' && !out.rules.usesHookTitle) out.rules.openingMechanic = 'subtitles-only';
+    if (out.rules.emphasisMechanic === 'card' && !out.rules.usesCards) out.rules.emphasisMechanic = 'color-accent';
   }
   return out;
 }
@@ -1177,7 +1238,9 @@ export async function clonaStile({
           unsupportedFeatures: Array.from(allUnsupported),
         });
         const reval = StylePackSchema.safeParse(sanitized);
-        currentStyle = reval.success ? reval.data : structuredClone(best.style);
+        currentStyle = reval.success
+          ? StylePackSchema.parse(applicaVincoliGemini(reval.data, geminiAnalysis))
+          : structuredClone(best.style);
       }
     }
 

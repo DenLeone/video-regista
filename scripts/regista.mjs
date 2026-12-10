@@ -4036,7 +4036,7 @@ async function main() {
       const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia });
       propsRender = path.join(WORK, 'parametric-props.json');
       fs.writeFileSync(propsRender, JSON.stringify(adapted.props, null, 1));
-      log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''})`);
+      log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
     }
     if (process.env.AZIONE === 'kit') { await preparaKit(piano, nome, DEST); return; }
     if (mio) {
