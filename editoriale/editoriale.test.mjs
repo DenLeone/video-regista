@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, orarioLibero, ORARI, GIORNI_TRA_CAROSELLI, ultimiGiorni, caroselliRecenti } from './genera.mjs';
 import { decidi, scegliCartella, cartelleDelGiorno, pubblicaCarosello } from './pubblica-ig.mjs';
 import { scegliProdotto, prodottiInCoda, leggiNotaShop, cartellaArchivio, cartellaArchivioGemini, stessaMarca, fattiOggi } from './shop.mjs';
-import { capoversi, esc, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
+import { capoversi, esc, grafica, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
 const buona = () => ({
@@ -321,7 +321,7 @@ test('fonti Wikipedia: tema a frase, se nessun titolo ci sta dentro cerca il sog
   assert.doesNotMatch(testo, /Kamikatsu/);
 });
 
-test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto nascosta', () => {
+test('anima: quali pagine si muovono, numeri da contare, movimento senza three.js', () => {
   const s = buona().slide;
   assert.deepEqual(s.map(animabile), [true, true, false, true, false, false]);
   // almeno il 70% con foto o grafica: senza foto si aggiungono il verdetto e poi i testi dall'ultimo (6 pagine → 5)
@@ -334,19 +334,33 @@ test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto
   assert.equal(numeroDaContare('1,2 miliardi').dopo, ' miliardi');
   assert.equal(numeroDaContare('mai'), null);
   const h = htmlAnimata({ ...s[0], immagine: 'data:image/jpeg;base64,AAAA' }, 0, 6);
-  assert.match(h, /<canvas id="anima"/);
-  assert.match(h, /"three":"\/vendor\/three\.module\.min\.js"/);
+  assert.doesNotMatch(h, /<canvas id="anima"|three\.module\.min\.js/);
   assert.match(h, /window\.SCENA=\{/);
+  assert.match(h, /window\.__seek/);
 });
 
-test('anima: almeno il 30% delle pagine si muove anche quando tutte hanno la foto vera (7/12: 9 jpg, 0 video)', () => {
+test('anima: almeno il 30% delle pagine si muove anche quando tutte hanno la foto vera; grafica anti-slop su render', () => {
   const foto = 'data:image/jpeg;base64,AAAA';
   const s = [{ layout: 'copertina', immagine: foto }, { layout: 'ritaglio', immagine: foto }, { layout: 'dato', immagine: foto },
     { layout: 'ritaglio', immagine: foto }, { layout: 'ritaglio', immagine: foto }, { layout: 'verdetto', immagine: foto }];
   // 6 pagine → almeno 2 in movimento: la copertina e il dato
   assert.deepEqual(daAnimare(s), [0, 2]);
-  const h = htmlAnimata({ layout: 'dato', numero: '275.000', titolo: 'x', immagine: foto }, 2, 9);
-  assert.match(h, /"foto":"data:image\/jpeg/);
+  const h = htmlAnimata({ layout: 'dato', numero: '275.000', titolo: 'x', immagine: foto }, 2, 6);
+  assert.match(h, /class="banda"/);
+  assert.doesNotMatch(h, /parola-sfondo/);
+
+  // anti-slop: etichetta da rivista sul ritaglio con foto (e nessun doppio credito in fondo)
+  const rit = htmlSlide({ layout: 'ritaglio', kicker: 'TPS-L2', titolo: 'Il prototipo', testo: 'Due **prese**.', immagine: foto, credito: 'Sony · CC BY' }, 2, 6);
+  assert.match(rit, /class="scatto"/);
+  assert.match(rit, /class="etichetta"/);
+  assert.match(rit, /class="fonte">Sony · CC BY</);
+  assert.doesNotMatch(rit, /class="crediti"/);
+
+  // grafica data-driven per «dato»
+  assert.deepEqual(grafica({ layout: 'dato', numero: '38%' }), { tipo: 'percento', p: 0.38 });
+  assert.equal(grafica({ layout: 'dato', numero: '150 $', confronto: { numero: '300 $', etichetta: 'media' } }).tipo, 'confronto');
+  assert.deepEqual(grafica({ layout: 'dato', data: '1979', numero: 'N64' }), { tipo: 'tempo' });
+  assert.deepEqual(grafica({ layout: 'dato', numero: 'N64' }), { tipo: 'filo' });
 });
 
 test('decidi: alle 13:30 solo «pronto» con anteprima arrivata; il tasto non chiede l\'anteprima', () => {

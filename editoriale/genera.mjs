@@ -145,6 +145,7 @@ export function normalizzaScaletta(j, tema) {
     if (s?.testo) out.testo = String(s.testo).replace(/\s+/g, ' ').trim();
     if (s?.data) out.data = taglia(s.data, LIMITI.caratteriData);
     if (s?.numero) out.numero = taglia(s.numero, LIMITI.caratteriNumero);
+    if (out.layout === 'dato' && s?.confronto?.numero) out.confronto = { numero: taglia(s.confronto.numero, LIMITI.caratteriNumero), etichetta: taglia(s.confronto.etichetta, LIMITI.caratteriKicker) };
     if (out.layout === 'dato' && out.numero) out.titolo = senzaNumero(titolo, out.numero); // la cifra gigante c'è già
     if (s?.cerca) out.cerca = taglia(s.cerca, 80);
     if (s?.parola) out.parola = taglia(s.parola, LIMITI.caratteriParola);

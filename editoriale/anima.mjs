@@ -1,27 +1,22 @@
-// 📰 Editoriale, pagine in movimento (7/12, Denis: «three.js spacca, nel carosello possiamo mettere anche le immagini
-// in movimento»). Copertina e pagine «dato» diventano video brevi (video/NN.mp4, 1080×1350, 6 s, in loop pulito);
-// le altre restano immagini. Stessa pagina HTML della versione ferma, più una scena three.js dietro al testo:
-//   · copertina: la foto su un piano 3D con la camera che gira piano (parallasse), polvere dorata, un riflesso di luce;
-//   · dato: archi concentrici sottili e una griglia di linee lontana (parallasse leggera), il numero che conta fino al valore,
-//     il punto della linea del tempo che avanza. Sobrio, va bene per qualsiasi tema (prima: anelli «atomo», 7/12).
-// Il fotogramma 0 è già la pagina completa e leggibile (è la miniatura del post): il JPG di quella pagina è proprio lui.
-// Se qualcosa va storto (WebGL, ffmpeg) quella pagina resta solo immagine: il carosello del giorno non salta mai per questo.
+// 📰 Editoriale, pagine in movimento (anti-slop: niente WebGL/three.js o poliedri finti).
+// Copertina, «dato» e pagine scelte diventano brevi video (video/NN.mp4, 1080×1350, 6 s): Ken Burns sulla foto,
+// testo che entra in sequenza, numero che sale con la sua grafica (quota/confronto/linea del tempo), evidenziatore
+// d'oro sulle parole chiave. Il titolo della copertina è già visibile al fotogramma 0 (miniatura del post).
+// Se qualcosa va storto (browser, ffmpeg) quella pagina resta solo immagine: il carosello del giorno non salta mai.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { TEMA } from './tema.ts';
-import { htmlSlide, apriBrowser, comeDataUri, variantePieno } from './render.mjs';
+import { htmlSlide, apriBrowser, comeDataUri, variantePieno, numeroDaContare } from './render.mjs';
 
-const QUI = path.dirname(new URL(import.meta.url).pathname);
-const VENDOR = path.join(QUI, '..', 'motion', 'bdm', 'vendor');
 const due = (n) => String(n).padStart(2, '0');
 export const DURATA = 6; // secondi
 export const FPS = 30;
-// un «dato» con la foto vera dietro (7/12) resta fermo: la scena three.js coprirebbe la foto
-export const animabile = (s) => s.layout === 'copertina' || (s.layout === 'dato' && !conFoto(s));
-// Denis 7/12: «il 70% delle slide deve avere tassativamente o un'immagine o una grafica three.js». Oltre a copertina e dato,
+// copertina (Ken Burns e titolo che entra) e dato (il numero che sale con la sua grafica) si animano sempre
+export const animabile = (s) => s.layout === 'copertina' || s.layout === 'dato';
+// Denis 7/12: «il 70% delle slide deve avere tassativamente o un'immagine o una grafica animata». Oltre a copertina e dato,
 // si animano le pagine senza foto (prima il verdetto, poi le pagine di solo testo dall'ultima) finché non si arriva al 70%
 export const QUOTA_VISIVA = 0.7;
 export const QUOTA_MOTION = 0.3;
@@ -34,8 +29,8 @@ export function daAnimare(slide) {
   const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]))
     .sort((a, b) => (slide[b].layout === 'verdetto') - (slide[a].layout === 'verdetto') || b - a);
   for (const i of altre) { if (visive() >= serve) break; scelte.add(i); }
-  // Denis 7/12: «un 30% minimo di slide con motion graphics» (quel giorno tutte foto vere → 0 video). Si animano anche
-  // le pagine con foto: prima dato e verdetto (foto a tutta pagina su un piano 3D), poi i ritagli (scena dietro la carta)
+  // Denis 7/12: «un 30% minimo di slide con motion graphics». Si animano anche le pagine con foto:
+  // prima dato e verdetto (fascia in bicromia), poi i ritagli (foto che si avvicina, etichetta che si disegna)
   const minimo = Math.ceil(QUOTA_MOTION * slide.length - 1e-9);
   const ordine = ['dato', 'verdetto', 'ritaglio'];
   const conFotoDaAnimare = slide.map((s, i) => i).filter((i) => !scelte.has(i) && conFoto(slide[i]) && ordine.includes(slide[i].layout))
@@ -44,136 +39,78 @@ export function daAnimare(slide) {
   return [...scelte].sort((a, b) => a - b);
 }
 
-// «275.000», «5 milioni», «1,2 miliardi»: il numero iniziale (per contare) e il resto; null se non si conta (es. «N64»)
-export function numeroDaContare(testo) {
-  const m = String(testo || '').match(/^(\D{0,2}?)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(.*)$/s);
-  if (!m) return null;
-  const intero = Number(m[2].replace(/\./g, ''));
-  const decimali = m[3] ? m[3].length : 0;
-  return { prima: m[1], valore: intero + (decimali ? Number(`0.${m[3]}`) : 0), decimali, punti: m[2].includes('.'), dopo: m[4] };
-}
+export { numeroDaContare } from './render.mjs';
 
-// la scena: legge window.SCENA, disegna su #anima, espone window.__seek(t) (tutto dipende solo da t)
-const SCENA = String.raw`
-import * as THREE from 'three';
-const S = window.SCENA, W = 1080, H = 1350, T = S.durata, TAU = Math.PI * 2;
-const cv = document.getElementById('anima');
-const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true });
-r.setPixelRatio(1); r.setSize(W, H, false); r.outputColorSpace = THREE.SRGBColorSpace;
-const scena = new THREE.Scene();
-const cam = new THREE.PerspectiveCamera(35, W / H, 10, 10000);
-const D = (H / 2) / Math.tan(THREE.MathUtils.degToRad(35 / 2)); // a z = 0 un pixel è un pixel
-cam.position.set(0, 0, D);
-const oro = new THREE.Color(S.oro), ardesia = new THREE.Color(S.ardesia);
-
-// polvere: ogni granello sale di un numero intero di schermi in un giro, così il loop non salta
-function polvere(n, colore, zMin, zMax, dim) {
-  const g = new THREE.BufferGeometry(), base = new Float32Array(n * 3), giri = [];
-  let seme = 7; const rnd = () => ((seme = (seme * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < n; i++) { base[i * 3] = (rnd() - .5) * W * 1.6; base[i * 3 + 1] = (rnd() - .5) * H * 1.6; base[i * 3 + 2] = zMin + rnd() * (zMax - zMin); giri.push(rnd() < .7 ? 1 : 2); }
-  g.setAttribute('position', new THREE.BufferAttribute(base.slice(), 3));
-  const m = new THREE.PointsMaterial({ color: colore, size: dim, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending, map: puntino(), sizeAttenuation: true });
-  const p = new THREE.Points(g, m); scena.add(p);
-  return (t) => {
-    const a = g.attributes.position.array, k = t / T;
-    for (let i = 0; i < n; i++) {
-      const alto = H * 1.6, y = base[i * 3 + 1] + k * giri[i] * alto;
-      a[i * 3 + 1] = ((y + alto / 2) % alto + alto) % alto - alto / 2;
-      a[i * 3] = base[i * 3] + Math.sin(TAU * (k + i * .013)) * 14;
-    }
-    g.attributes.position.needsUpdate = true;
-  };
-}
-function puntino() {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-
-const passi = [];
-if (S.foto) { // copertina, dato o verdetto con la foto a tutta pagina
-  const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = S.foto; });
-  const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
-  const cover = Math.max(W / img.width, H / img.height) * 1.12; // un po' più grande: la camera gira senza scoprire i bordi
-  const piano = new THREE.Mesh(new THREE.PlaneGeometry(img.width * cover, img.height * cover), new THREE.MeshBasicMaterial({ map: tex }));
-  scena.add(piano);
-  passi.push((t) => { // un giro chiuso: stessa posizione a 0 e a T
-    const a = TAU * t / T;
-    cam.position.set(Math.sin(a) * 26, (1 - Math.cos(a)) * 10, D * (0.985 - 0.03 * (1 - Math.cos(a)) / 2));
-    cam.lookAt(Math.sin(a) * 8, 0, -600);
+// il movimento: legge window.SCENA ed espone window.__seek(t); tutto dipende solo da t (fotogrammi ripetibili) e a
+// t = DURATA la pagina è identica a quella ferma. Prima di __seek non tocca niente (render.mjs misura il testo così com'è).
+const ANIMA = String.raw`(() => {
+const S = window.SCENA, T = S.durata;
+const lim = (v) => Math.min(1, Math.max(0, v));
+const esce = (k) => 1 - Math.pow(1 - lim(k), 3); // parte svelta, arriva morbido
+const tratto = (t, da, per) => esce((t - da) / per);
+const tutti = (q) => [...document.querySelectorAll(q)];
+const LINEE = ['filetto', 'riga', 'filo'];
+// 1. il testo entra a scalare, un elemento dopo l'altro; filetti e righe si disegnano da sinistra
+const entrate = tutti('.contenuto > *').filter((el) => !el.classList.contains('carta')).map((el, k) => ({ el, k, linea: LINEE.some((c) => el.classList.contains(c)) }));
+// 2. Ken Burns: la foto si avvicina piano per tutti i 6 secondi e si ferma esattamente com'è nella pagina ferma
+const foto = tutti('.slide > .foto, .banda .foto, .carta img');
+// 3. il numero che sale, con la sua barra (quota su 100) o le barre del confronto in sequenza
+const num = document.querySelector('.numero'), testoNum = num ? num.textContent : '';
+const fmt = (v) => S.numero.prima + v.toLocaleString('it-IT', { minimumFractionDigits: S.numero.decimali, maximumFractionDigits: S.numero.decimali, useGrouping: S.numero.punti }) + S.numero.dopo;
+const quota = tutti('.viz.percento .riempi'), confronti = tutti('.viz.confronto .riempi');
+// 4. la linea del tempo che si disegna e il punto che avanza dalla pagina prima
+const barra = document.querySelector('.barra'), linea = document.querySelector('.barra .linea');
+// 5. l'evidenziatore d'oro che si stende sulle parole chiave, una dopo l'altra
+const evidenzia = tutti('.verdetto .titolo .oro, .testo strong, .testo b');
+const fili = tutti('.etichetta .filo');
+window.__seek = (t) => {
+  for (const { el, k, linea: l } of entrate) {
+    const e = tratto(t, 0.12 + 0.16 * k, 0.7);
+    // il titolo della copertina è leggibile già al fotogramma 0 (è la miniatura del post): sale soltanto
+    const fisso = S.tipo === 'copertina' && el.classList.contains('titolo');
+    el.style.opacity = String(fisso ? 1 : l ? Math.min(1, e * 3) : e);
+    el.style.transform = e >= 1 ? '' : l ? 'scaleX(' + e + ')' : 'translateY(' + (28 * (1 - e)).toFixed(2) + 'px)';
+    if (l) el.style.transformOrigin = 'left center';
+  }
+  const kb = (1 - Math.cos(Math.PI * lim(t / T))) / 2;
+  for (const f of foto) {
+    f.style.transformOrigin = '50% 30%';
+    f.style.transform = kb >= 1 ? '' : 'scale(' + (1 + 0.08 * (1 - kb)).toFixed(5) + ') translateX(' + (1.6 * (1 - kb)).toFixed(4) + '%)';
+  }
+  const c = tratto(t, 0.3, 1.6);
+  if (num && S.numero) num.textContent = c >= 1 ? testoNum : fmt(S.numero.valore * c);
+  for (const r of quota) r.style.transform = 'scaleX(' + (Number(r.dataset.p) * c).toFixed(5) + ')';
+  confronti.forEach((r, k) => { r.style.transform = 'scaleX(' + (Number(r.dataset.p) * tratto(t, 0.9 + 0.35 * k, 1.1)).toFixed(5) + ')'; });
+  if (linea) { const e = tratto(t, 0.2, 1); linea.style.transform = 'scaleX(' + e + ')'; linea.style.transformOrigin = 'left center'; }
+  if (barra && S.xPrima != null) barra.style.setProperty('--x', (S.xPrima + (S.x - S.xPrima) * tratto(t, 0.5, 1.4)).toFixed(3) + '%');
+  // il testo passa da chiaro a scuro insieme all'oro: mai scuro sul fondo scuro mentre l'evidenziatore arriva
+  evidenzia.forEach((b, k) => {
+    const e = tratto(t, 1.2 + 0.35 * k, 0.55);
+    b.style.backgroundSize = (100 * e).toFixed(2) + '% 100%';
+    b.style.color = e >= 1 ? '' : 'rgb(' + [244, 241, 234].map((v, j) => Math.round(v + ([20, 20, 22][j] - v) * e)).join(',') + ')';
   });
-} else if (S.tipo === 'copertina') {
-  passi.push((t) => { const a = TAU * t / T; cam.position.set(Math.sin(a) * 40, Math.cos(a) * 20 - 20, D); cam.lookAt(0, 0, -600); });
-}
-if (S.tipo === 'dato' && !S.foto) {
-  const linee = (punti, colore, opacita) => {
-    const m = new THREE.LineBasicMaterial({ color: colore, transparent: true, opacity: opacita, depthWrite: false });
-    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(punti), m); return l;
-  };
-  const arco = (raggio, da, lungo) => Array.from({ length: 121 }, (_, j) => { const a = da + lungo * j / 120; return new THREE.Vector3(Math.cos(a) * raggio, Math.sin(a) * raggio, 0); });
-  // griglia lontana: si muove meno degli archi quando la camera si sposta (parallasse)
-  const griglia = new THREE.Group(); griglia.position.z = -900;
-  for (let x = -1200; x <= 1200; x += 120) griglia.add(linee([new THREE.Vector3(x, -1500, 0), new THREE.Vector3(x, 1500, 0)], ardesia, .07));
-  for (let y = -1500; y <= 1500; y += 120) griglia.add(linee([new THREE.Vector3(-1200, y, 0), new THREE.Vector3(1200, y, 0)], ardesia, .07));
-  scena.add(griglia);
-  // cerchi concentrici sottili, e sopra un arco oro per cerchio che oscilla piano
-  const centro = new THREE.Group(); centro.position.set(260, 160, -320); scena.add(centro);
-  const archi = [0, 1, 2, 3, 4].map((k) => {
-    const raggio = 240 + k * 95;
-    centro.add(linee(arco(raggio, 0, TAU), ardesia, .16 - k * .02));
-    const a = linee(arco(raggio, 0, .5 + k * .18), oro, .5 - k * .07); centro.add(a); return a;
-  });
-  passi.push((t) => {
-    const a = TAU * t / T; // tutto torna al punto di partenza a t = T (loop pulito)
-    archi.forEach((m, k) => { m.rotation.z = 1.2 * k + Math.sin(a + k * .9) * .35 * (k % 2 ? -1 : 1); });
-    cam.position.set(Math.sin(a) * 34, Math.cos(a) * 16 - 16, D); cam.lookAt(0, 0, -600);
-  });
-}
-passi.push(polvere(S.tipo === 'copertina' ? 220 : S.foto ? 140 : 60, oro, -500, 500, 7));
-passi.push(polvere(70, ardesia, -300, 300, 5));
-
-// la parte HTML: numero che conta, punto che avanza, riflesso di luce (tutto da t)
-const num = document.querySelector('.numero'), punto = document.querySelector('.barra'), lampo = document.querySelector('.lampo');
-const curva = (k) => (k >= 1 ? 1 : 1 - Math.pow(2, -10 * k)); // parte veloce, arriva morbido
-const fmt = (v) => { const n = S.numero; const s = v.toLocaleString('it-IT', { minimumFractionDigits: n.decimali, maximumFractionDigits: n.decimali, useGrouping: n.punti }); return n.prima + s + n.dopo; };
-function html(t) {
-  if (num && S.numero) { const k = curva(Math.min(1, Math.max(0, (t - .15) / 1.6))); num.textContent = fmt(k >= 1 ? S.numero.valore : (S.numero.decimali ? S.numero.valore * k : Math.round(S.numero.valore * k))); }
-  if (punto && S.xPrima != null) { const k = curva(Math.min(1, Math.max(0, (t - .2) / 1.2))); punto.style.setProperty('--x', (S.xPrima + (S.x - S.xPrima) * k).toFixed(2) + '%'); }
-  if (lampo) { const k = Math.min(1, Math.max(0, (t - 1.1) / 1.4)); lampo.style.transform = 'translateX(' + (-120 + 240 * k) + '%) skewX(-18deg)'; lampo.style.opacity = k > 0 && k < 1 ? 1 : 0; }
-}
-window.__seek = (t) => { for (const p of passi) p(t); html(t); r.render(scena, cam); };
-window.__seek(S.numero ? T : 0); // misura il testo col valore finale
+  for (const f of fili) f.style.transform = 'scaleX(' + tratto(t, 0.5, 0.6) + ')';
+};
 window.__anima = true;
-`;
+})();`;
 
-const LAMPO_CSS = `.lampo{position:absolute;top:-10%;bottom:-10%;left:0;width:38%;z-index:3;pointer-events:none;opacity:0;mix-blend-mode:screen;
-background:linear-gradient(90deg,rgba(255,236,200,0) 0%,rgba(255,236,200,.13) 50%,rgba(255,236,200,0) 100%)}
-#anima{position:absolute;inset:0;width:1080px;height:1350px;z-index:1}
-.anima .foto{display:none}.anima .numero{font-variant-numeric:tabular-nums}`;
-
-// la pagina animata: quella ferma + canvas, riflesso e scena
+// la pagina animata: quella ferma più il movimento (niente WebGL: solo la pagina, quindi ogni fotogramma è la pagina vera)
 export function htmlAnimata(slide, i, n, variante = 0) {
   const ferma = htmlSlide(slide, i, n, variante);
   const x = n > 1 ? 14 + (72 * i) / (n - 1) : 50;
   const xPrima = n > 1 && i > 0 ? 14 + (72 * (i - 1)) / (n - 1) : null;
-  const foto = ['copertina', 'dato', 'verdetto'].includes(slide.layout) ? (ferma.match(/<img class="foto" src="([^"]+)"/) || [])[1] || null : null;
-  const dati = { tipo: slide.layout, durata: DURATA, oro: TEMA.colori.oro, ardesia: TEMA.colori.ardesia, foto, x, xPrima: slide.layout === 'dato' && slide.data ? xPrima : null,
+  const dati = { tipo: slide.layout, durata: DURATA, x, xPrima: slide.layout === 'dato' && slide.data ? xPrima : null,
     numero: slide.layout === 'dato' ? numeroDaContare(slide.numero) : null };
   return ferma
-    .replace('</style>', `${LAMPO_CSS}</style><script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>`)
-    .replace(/<div class="slide ([^"]*)">/, '<div class="slide $1 anima"><canvas id="anima" width="1080" height="1350"></canvas><div class="lampo"></div>')
-    .replace('</body>', `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message)});addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${JSON.stringify(dati).replace(/</g, '\\u003c')};</script><script type="module">${SCENA}</script></body>`);
+    .replace(/<div class="slide ([^"]*)">/, '<div class="slide $1 anima">')
+    .replace('</body>', `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message)});addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${JSON.stringify(dati).replace(/</g, '\\u003c')};</script><script>${ANIMA}</script></body>`);
 }
 
-// server locale: le pagine e three.js (i moduli non si caricano da file://)
+// server locale per le pagine
 async function server(pagine) {
   const s = http.createServer((req, res) => {
     const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (pagine.has(u)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(pagine.get(u)); }
-    const f = path.join(VENDOR, path.normalize(u.replace(/^\/vendor\//, '')));
-    if (u.startsWith('/vendor/') && f.startsWith(VENDOR) && fs.existsSync(f)) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(fs.readFileSync(f)); }
     res.writeHead(404); res.end();
   });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
@@ -198,7 +135,7 @@ function codifica(uscita) {
 }
 
 // scrive dir/video/NN.mp4 per le pagine da animare (daAnimare) e rifà NN.png e jpg/NN.jpg dall'ultimo fotogramma
-// (numero già contato, scia finita: la pagina completa) solo se il video è riuscito; restituisce i nomi dei video
+// (tutto entrato, numero contato: la pagina completa) solo se il video è riuscito; restituisce i nomi dei video
 export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato = null } = {}) {
   const n = scaletta.slide.length; // contatore e nomi dei file: una pagina per slide
   const quali = daAnimare(scaletta.slide).map((i) => ({ s: scaletta.slide[i], i, pagina: i }));
@@ -207,7 +144,7 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
   fs.mkdirSync(path.join(dir, 'video'), { recursive: true });
   const pagine = new Map(quali.map(({ s, i, pagina }) => [`/${due(pagina + 1)}.html`, htmlAnimata(s, pagina, n, variantePieno(scaletta.slide, i))]));
   const srv = await server(pagine);
-  const browser = dato || await apriBrowser({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = dato || await apriBrowser();
   const fatti = [];
   try {
     for (const { pagina } of quali) {
