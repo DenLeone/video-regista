@@ -1,0 +1,125 @@
+{
+  "meta": {
+    "id": "stile-20261210-1956",
+    "nome": "stile-20261210-1956",
+    "versione": "1.0.0",
+    "descrizione": "Stile clonato automaticamente (stile-20261210-1956).",
+    "creatoDa": "clonato",
+    "mode": "produzione",
+    "unsupportedFeatures": [
+      "Texture cromata/liquida lucida 3D con riflessi in movimento applicata ai titoli (iPhone, platinum)",
+      "Transizione a inchiostro organico liquido (matte wipe su GoPro)",
+      "Sovrapposizioni grafiche animate in sovraimpressione (mirino HUD tech, icone software, grafiche scritte a mano)"
+    ],
+    "fixture": false
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "backgroundColor": "#000000",
+    "safeZone": {
+      "xMin": 60,
+      "xMax": 1020,
+      "yMin": 240,
+      "yMax": 1530,
+      "uiRightCutX": 920,
+      "uiRightCutY": 970
+    }
+  },
+  "hookTitle": {
+    "enabled": false,
+    "fontId": "montserrat",
+    "fontSize": 96,
+    "fontWeight": 800,
+    "uppercase": false,
+    "letterSpacing": 0,
+    "lineHeight": 1.05,
+    "x": 540,
+    "y": 290,
+    "maxWidth": 880,
+    "align": "center",
+    "color": "#FFFFFF",
+    "accentColor": "#FFFFFF",
+    "accentMaxWords": 0,
+    "strokePx": 0,
+    "strokeColor": "#000000",
+    "shadow": "0 2px 8px rgba(0, 0, 0, 0.5)",
+    "entryAnimation": {
+      "type": "none",
+      "durationMs": 0,
+      "overshoot": 0
+    }
+  },
+  "subtitles": {
+    "fontId": "poppins",
+    "fontSize": 110,
+    "fontWeight": 900,
+    "displayMode": "kinetic-stack",
+    "uppercase": false,
+    "textTransform": "none",
+    "letterSpacing": -0.04,
+    "lineHeight": 0.82,
+    "align": "center",
+    "y": 960,
+    "maxWidth": 820,
+    "maxWordsPerLine": 3,
+    "color": "#FFFFFF",
+    "accentColor": "#5B96E8",
+    "activeWordColor": "#FFFFFF",
+    "activeWordScale": 1,
+    "strokePx": 0,
+    "strokeColor": "#000000",
+    "shadow": "0 2px 8px rgba(0, 0, 0, 0.5)",
+    "entryAnimation": {
+      "type": "pop",
+      "durationMs": 160,
+      "overshoot": 0.1
+    }
+  },
+  "cards": {
+    "enabled": false,
+    "bgColor": "#000000",
+    "textColor": "#FFFFFF",
+    "accentColor": "#FFFFFF",
+    "kickerItalic": false,
+    "borderPx": 0,
+    "borderColor": "#FFFFFF",
+    "borderRadius": 12,
+    "rotationDeg": 0,
+    "paddingPx": 32,
+    "shadow": "0 16px 40px rgba(0, 0, 0, 0.55)",
+    "entryAnimation": {
+      "type": "fade",
+      "durationMs": 200,
+      "overshoot": 0
+    }
+  },
+  "motion": {
+    "jumpCutZooms": [
+      1,
+      1.08
+    ],
+    "punchInZoom": 1.15,
+    "punchInEverySec": 4,
+    "filmGrainOpacity": 0.08
+  },
+  "sfxProfile": {
+    "whooshOnCard": false,
+    "popOnHook": false,
+    "popOnActiveWord": true,
+    "gainDb": -14
+  },
+  "rules": {
+    "usesHookTitle": false,
+    "usesCards": false,
+    "openingMechanic": "kinetic-stack",
+    "emphasisMechanic": "word-pop",
+    "captionFlow": {
+      "mode": "kinetic-stack",
+      "maxWordsPerCue": 3,
+      "stackVertical": true,
+      "allowModeSwitch": true
+    }
+  }
+}
