@@ -1,6 +1,6 @@
 # itsblackden — Style Guide di Editing
 
-> Versione 1.0 · Formato verticale 9:16 · Documento vincolante per ogni consegna
+> Versione 1.1 (10/12: dati Instagram, vedi 3.4 ter) · Formato verticale 9:16 · Documento vincolante per ogni consegna
 
 ---
 
@@ -193,6 +193,17 @@ Solo nello stile **Kal Orizzontale** (16:9), voluto da Denis dal suo montaggio d
 - **Scritte dietro la testa** anche per frasi di 3–5 parole, non solo numeri e date (3.4): due righe grandi in alto, la persona ritagliata ci passa sopra; senza ritaglio la scritta va davanti, mai sopra la faccia.
 - Registrazioni dello schermo in una **finestra in alto a sinistra** coi bordi sfumati, mentre parlo; B-roll orizzontali a tutto schermo; lampo bianco di 0,5 s all'apertura.
 
+### 3.4 ter Dati Instagram (10/12, decisione di Denis)
+
+Analisi dei dati di @itsblackden fatta dall'AI di Instagram. Denis la considera vincolante e **dove contraddice le regole sopra vince lei**. Vale subito per lo stile **Pulito** (video già montati); per gli altri stili è la direzione da seguire, ma si cambiano solo con l'ok di Denis.
+
+- **Sottotitoli** (eccezione alla 3.2): sempre presenti, **parola per parola**, in basso, **MAIUSCOLO**, bianco grassetto. Sono parte del marchio.
+- **Titolo d'apertura**: enorme, in alto a sinistra, bianco grassetto con **una parola chiave arancione `#FF6A13`** (es. «LA GOD MODE DI *CLAUDE*»). È l'unico arancione del video.
+- **Riprese all'aperto**: solo titolo d'apertura e sottotitoli, nient'altro.
+- **Durata**: consigli e recensioni 23–57 s; opinioni 80–168 s.
+- **Cosa funziona**: opinioni nette che dividono, temi «god mode». Le recensioni neutre e i caroselli rendono poco: una recensione va chiusa con un verdetto.
+- **Export**: resta 1080×1920 (6.2). I 720×1280 / 30 fps misurati sono quasi certamente la ricompressione di Instagram.
+
 ### 3.5 Titoli informativi (fonti, date, contesto)
 
 | Elemento | Specifica |
@@ -312,7 +323,7 @@ Solo nello stile **Kal Orizzontale** (16:9), voluto da Denis dal suo montaggio d
 |---|---|
 | Genere | Dark-minimal, ambient, pulsazioni basse, piano/synth essenziali |
 | ❌ Vietati | Epica, trap, lo-fi "da studio", brani virali riconoscibili |
-| Livello sotto la voce | **−26 / −30 dB** |
+| Livello sotto la voce | **−26 / −30 dB** (musica ElevenLabs, generata di base dal 10/12: +3 dB, perché Denis la sentiva troppo bassa) |
 | Ducking | Automatico sulla voce, attacco e rilascio 300 ms |
 | Ingresso | Dal frame 0, già al suo livello (niente fade-in lunghi) |
 | **Chiusura** | **Hard-cut musicale 1–2 secondi prima della fine**, sulla frase finale: la voce resta nuda |
@@ -417,7 +428,7 @@ Il suono deve sottolineare, **mai** annunciare ogni elemento.
 
 **Audio**
 - [ ] Voce a −14 LUFS, true peak ≤ −1 dBTP
-- [ ] Musica tra −26 e −30 dB, con ducking
+- [ ] Musica tra −26 e −30 dB (ElevenLabs +3 dB), con ducking
 - [ ] Hard-cut della musica 1–2 s prima della fine
 - [ ] SFX solo su gancio, cifre e inserti documentali (−18 / −22 dB)
 - [ ] Nessun whoosh su titoli, sottotitoli o schede
