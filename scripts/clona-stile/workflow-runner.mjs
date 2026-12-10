@@ -73,8 +73,48 @@ function leggiInputDaEvento(env = process.env) {
   return normalizzaInputWorkflow(ev.inputs || {});
 }
 
+export function costruisciArgomentiGitAuth(args, env = process.env) {
+  const token = String(env.GITHUB_TOKEN || '').trim();
+  const subcmd = String(args[0] || '').toLowerCase();
+  const needsAuth = ['fetch', 'push', 'pull', 'ls-remote', 'clone'].includes(subcmd);
+  if (!token || !needsAuth) return [...args];
+  const basic = Buffer.from(`x-access-token:${token}`, 'utf8').toString('base64');
+  return [
+    '-c',
+    'http.https://github.com/.extraheader=',
+    '-c',
+    `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`,
+    ...args,
+  ];
+}
+
+export function sanitizzaErroreGit(rawMessage, env = process.env) {
+  let msg = String(rawMessage || '');
+  msg = msg.replace(/http\.https:\/\/github\.com\/\.extraheader=AUTHORIZATION:\s*basic\s+[A-Za-z0-9+/=]+/gi, 'http.https://github.com/.extraheader=***');
+  msg = msg.replace(/AUTHORIZATION:\s*basic\s+[A-Za-z0-9+/=]+/gi, 'AUTHORIZATION: ***');
+  const ghTok = String(env.GITHUB_TOKEN || '').trim();
+  if (ghTok) msg = msg.split(ghTok).join('***');
+  const tgTok = String(env.ULTRON_TELEGRAM_BOT_TOKEN || '').trim();
+  if (tgTok) msg = msg.split(tgTok).join('***');
+  return msg.replace(/bot[0-9]+:[A-Za-z0-9_-]+/g, 'bot***');
+}
+
 function runGit(args, opts = {}) {
-  return execFileSync('git', args, { cwd: ROOT, stdio: 'pipe', ...opts }).toString('utf8').trim();
+  const authArgs = costruisciArgomentiGitAuth(args, process.env);
+  try {
+    return execFileSync('git', authArgs, {
+      cwd: ROOT,
+      stdio: 'pipe',
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      ...opts,
+    })
+      .toString('utf8')
+      .trim();
+  } catch (err) {
+    const stderr = err?.stderr ? String(err.stderr).trim() : '';
+    const clean = sanitizzaErroreGit(stderr || (err instanceof Error ? err.message : String(err)), process.env);
+    throw new Error(`git ${args[0] || ''} fallito: ${clean.slice(0, 260)}`);
+  }
 }
 
 function callBridge(args) {

@@ -20,9 +20,11 @@ import {
   scaricaVideoDaTelegram,
 } from './telegram-bridge.mjs';
 import {
+  costruisciArgomentiGitAuth,
   ERR_MISSING_ULTRON_TOKEN,
   estraiMotivoErrore,
   normalizzaInputWorkflow,
+  sanitizzaErroreGit,
   validaConfigWorkflow,
 } from './workflow-runner.mjs';
 
@@ -246,4 +248,29 @@ test('workflow-runner: esce con ERR_MISSING_ULTRON_TOKEN se mancano token con ch
   assert.match(motivo, /Gemini gemini-flash-latest HTTP 503/);
   assert.match(motivo, /high demand/);
   assert.equal(estraiMotivoErrore('Errore su https://api.telegram.org/bot12345:SECRET_TOKEN/getFile').includes('SECRET_TOKEN'), false);
+});
+
+test('workflow-runner: costruisciArgomentiGitAuth usa extraheader basic e sanitizzaErroreGit non espone token', () => {
+  const fakeEnv = { GITHUB_TOKEN: 'ghs_SUPER_SECRET_TOKEN_123', ULTRON_TELEGRAM_BOT_TOKEN: '999:TG_SECRET' };
+  const pushArgs = costruisciArgomentiGitAuth(['push', '--force', 'origin', 'HEAD:refs/heads/stile-draft/test'], fakeEnv);
+  const expectedB64 = Buffer.from('x-access-token:ghs_SUPER_SECRET_TOKEN_123', 'utf8').toString('base64');
+  assert.deepEqual(pushArgs.slice(0, 4), [
+    '-c',
+    'http.https://github.com/.extraheader=',
+    '-c',
+    `http.https://github.com/.extraheader=AUTHORIZATION: basic ${expectedB64}`,
+  ]);
+  assert.equal(pushArgs.some((a) => a.includes('https://x-access-token')), false, 'il token non va mai nell URL');
+
+  // Comandi locali (commit/add/status) non ricevono header di auth
+  const commitArgs = costruisciArgomentiGitAuth(['commit', '-m', 'test'], fakeEnv);
+  assert.deepEqual(commitArgs, ['commit', '-m', 'test']);
+
+  // Sanitizzazione errori: mai esporre né raw token né base64 extraheader né bot token
+  const rawErr = `Command failed: git -c http.https://github.com/.extraheader=AUTHORIZATION: basic ${expectedB64} push (tok=ghs_SUPER_SECRET_TOKEN_123, tg=999:TG_SECRET)`;
+  const cleanErr = sanitizzaErroreGit(rawErr, fakeEnv);
+  assert.equal(cleanErr.includes(expectedB64), false);
+  assert.equal(cleanErr.includes('ghs_SUPER_SECRET_TOKEN_123'), false);
+  assert.equal(cleanErr.includes('TG_SECRET'), false);
+  assert.match(cleanErr, /\*\*\*/);
 });
