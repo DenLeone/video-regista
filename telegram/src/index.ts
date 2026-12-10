@@ -151,7 +151,7 @@ const LINEA = '━━━━━━━━━━━━━━━━━━';
 // Denis crea su Drive (cartelle in "12 · Risorse/Stili", elenco mandato dal workflow)
 type Stile = { nome: string; tasto: string; cosa: string };
 // stessi nomi di scripts/regista.mjs: l'elenco sta in scripts/stili-base.json
-// archiviato = il codice resta, ma il tasto non si vede più (Denis, 10/12: solo blackden-v1)
+// archiviato = il codice resta, ma il tasto non si vede più (Denis, 10/12: blackden-v1; Kal Orizzontale torna per i video 16:9)
 const STILI: Stile[] = (STILI_BASE as (Stile & { archiviato?: boolean })[]).filter((s) => !s.archiviato);
 let STILI_DRIVE: string[] = []; // letti dalla memoria a ogni richiesta
 // cartella su Drive e riga "Quando usarlo" di stile.txt (dal workflow), per descrizioni e link

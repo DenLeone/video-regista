@@ -90,20 +90,26 @@ const premi = (data: string) =>
 const bottoniDi = (c: Chiamata): { text: string; callback_data?: string }[] =>
   (c.corpo.reply_markup?.inline_keyboard || []).flat();
 
-test('con solo blackden-v1 in stili/: niente tasti extra, serie e carosello intatti, lancia blackden-v1', async () => {
+test('con solo blackden-v1 in stili/: scelta tra blackden-v1 e Kal Orizzontale (16:9), serie e carosello intatti, lancia blackden-v1', async () => {
   stiliSuGithub = {
     'blackden-v1': { meta: { id: 'blackden-v1', nome: 'Blackden v1', fixture: false } },
     'test-alt': { meta: { id: 'test-alt', nome: 'Test Alt', fixture: true } },
   };
   await caricaStiliLibreria(env, true);
-  assert.deepEqual(tuttiStili().map((s) => s.nome), ['blackden-v1']);
+  // 10/12 (Denis): Kal Orizzontale torna per i video 16:9, sempre dopo blackden-v1
+  assert.deepEqual(tuttiStili().map((s) => s.nome), ['blackden-v1', 'KalOrizzontale']);
 
   // Avvia Nuovo montaggio con una cartella salvata
   memoria.set('cartelle', { elenco: ['Recensione Mic'], vai: [], aggiornato: Date.now() });
   await premi('nuovo');
-  // Scegliendo la cartella salta direttamente a "serie" (zero passo stile superfluo!)
   const dopoCartella = await premi('w:c:0');
-  const schermoSerie = dopoCartella.find((c) => c.corpo.reply_markup)!;
+  const schermoStile = dopoCartella.find((c) => c.corpo.reply_markup)!;
+  assert.deepEqual(
+    bottoniDi(schermoStile).filter((b) => b.callback_data?.startsWith('w:v:stile:')).map((b) => b.callback_data),
+    ['w:v:stile:blackden-v1', 'w:v:stile:KalOrizzontale'],
+  );
+  const dopoStile = await premi('w:v:stile:blackden-v1');
+  const schermoSerie = dopoStile.find((c) => c.corpo.reply_markup)!;
   assert.match(String(schermoSerie.corpo.text), /Che serie\?/);
 
   // Scegli GOD MODE -> va al riepilogo
@@ -112,7 +118,6 @@ test('con solo blackden-v1 in stili/: niente tasti extra, serie e carosello inta
   const bottoni = bottoniDi(riepilogo);
   assert.ok(bottoni.some((b) => b.callback_data === 'w:mod:serie'));
   assert.ok(bottoni.some((b) => b.callback_data === 'w:car'));
-  assert.equal(bottoni.some((b) => b.callback_data === 'w:mod:stile'), false, 'con solo blackden-v1 nessun tasto stile superfluo');
 
   lanciati.length = 0;
   await premi('w:avvia');
@@ -131,7 +136,7 @@ test('con stili extra salvati da ultron in stili/: mostra 🎨 Stile (<attuale>)
     'test-alt': { meta: { id: 'test-alt', nome: 'Fixture', fixture: true } },
   };
   await caricaStiliLibreria(env, true);
-  assert.deepEqual(tuttiStili().map((s) => s.nome), ['blackden-v1', 'hormozi-clean']);
+  assert.deepEqual(tuttiStili().map((s) => s.nome), ['blackden-v1', 'KalOrizzontale', 'hormozi-clean']);
 
   memoria.set('cartelle', { elenco: ['Recensione Mic'], vai: [], aggiornato: Date.now() });
   await premi('nuovo');
@@ -141,7 +146,7 @@ test('con stili extra salvati da ultron in stili/: mostra 🎨 Stile (<attuale>)
   const tastiStile = bottoniDi(schermoStile).filter((b) => b.callback_data?.startsWith('w:v:stile:'));
   assert.deepEqual(
     tastiStile.map((b) => b.callback_data),
-    ['w:v:stile:blackden-v1', 'w:v:stile:hormozi-clean'],
+    ['w:v:stile:blackden-v1', 'w:v:stile:KalOrizzontale', 'w:v:stile:hormozi-clean'],
   );
 
   // Scegli hormozi-clean -> serie -> riepilogo

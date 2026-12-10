@@ -252,11 +252,14 @@ test('StylePackSchema: rifiuta zoom, grana e safeZone fuori range in produzione'
 });
 
 test('loader: caricaStile ed elencaStili (esclude fixture, blocca path traversal e mismatch id)', () => {
-  const list = elencaStili();
-  assert.deepEqual(list.map((s) => s.meta.id), ['blackden-v1']);
+  // Gli stili salvati da ultron in libreria (stili/<slug>/) cambiano nel tempo: qui conta solo che
+  // blackden-v1 ci sia e che le fixture restino fuori, se non richieste.
+  const ids = elencaStili().map((s) => s.meta.id);
+  assert.ok(ids.includes('blackden-v1'));
+  assert.ok(!ids.some((id) => id.startsWith('test-')));
 
-  const listAll = elencaStili({ includiFixture: true });
-  assert.deepEqual(listAll.map((s) => s.meta.id), ['blackden-v1', 'test-alt', 'test-kinetic']);
+  const idsAll = elencaStili({ includiFixture: true }).map((s) => s.meta.id);
+  assert.deepEqual(idsAll.filter((id) => !ids.includes(id)), ['test-alt', 'test-kinetic']);
 
   assert.throws(() => caricaStile('../secret'), /ID stile non valido/);
   assert.throws(() => caricaStile('InvalidoMaiusc'), /ID stile non valido/);
