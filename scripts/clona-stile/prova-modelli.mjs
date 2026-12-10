@@ -67,7 +67,7 @@ async function conTimeout(url, opts) {
   }
 }
 
-async function provaNvidia(model, imgs, tipo) {
+async function provaNvidia(model, imgs, tipo, extra = {}, sistema = 'Rispondi solo con JSON.') {
   const key = String(process.env.NVIDIA_API_KEY || '').trim();
   if (!key) return console.log(`[prova] nvidia ${model} ${tipo}: NVIDIA_API_KEY assente`);
   const kb = imgs.reduce((s, i) => s + i.kb, 0);
@@ -77,11 +77,12 @@ async function provaNvidia(model, imgs, tipo) {
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
       model,
-      messages: [{ role: 'system', content: 'Rispondi solo con JSON.' }, { role: 'user', content }],
+      messages: [{ role: 'system', content: sistema }, { role: 'user', content }],
       temperature: 0.15,
       max_tokens: 4096,
       stream: false,
       response_format: { type: 'json_object' },
+      ...extra,
     }),
   });
   let esito = breve(r.text);
@@ -123,18 +124,11 @@ async function elencoNvidia() {
   }
 }
 
-await elencoNvidia();
 const leggero = await payload('leggero');
-const pesante = await payload('pesante');
-for (const model of NVIDIA_MODELS) {
-  await provaNvidia(model, leggero, 'leggero');
-  await provaNvidia(model, leggero, 'leggero-bis');
-  await provaNvidia(model, pesante, 'pesante');
-}
-const chiavi = [
-  ['gratis', process.env.GEMINI_API_KEY_GRATIS],
-  ['pagata', process.env.GEMINI_API_KEY],
-].filter(([, k]) => String(k || '').trim());
-for (const model of GEMINI_MODELS) {
-  for (const [etichetta, key] of chiavi) await provaGemini(model, leggero, etichetta, String(key).trim());
+const SV = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+for (const giro of ['1', '2']) {
+  await provaNvidia(SV, leggero, `noThink-kwargs-${giro}`, { chat_template_kwargs: { enable_thinking: false } });
+  await provaNvidia(SV, leggero, `noThink-sistema-${giro}`, {}, '/no_think\nRispondi solo con JSON.');
+  await provaNvidia(SV, leggero, `maxTok16k-${giro}`, { max_tokens: 16384 });
+  await provaNvidia(SV, leggero, `reasoningBudget-${giro}`, { max_tokens: 8192, chat_template_kwargs: { reasoning_budget: 2048 } });
 }
