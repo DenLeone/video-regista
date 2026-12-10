@@ -1014,6 +1014,24 @@ test('costruisciOverrideDaGemini: titolo e card solo se Gemini li ha visti', () 
   assert.equal(con.timeline.card.title, 'Card vera');
 });
 
+test('costruisciOverrideDaGemini: testo vero corto (1,6 s) allungato su tutto il clone, non si ferma dopo due parole', () => {
+  // Giro reale 10/12: «This is the» 0–0,4 s, «most» 0,4–1,0, «powerful» 1,0–1,6 → dopo 1,6 s il clone restava vuoto.
+  const ov = {
+    sampleSegments: [
+      { words: ['This', 'is', 'the'], startSec: 0, endSec: 0.4, segmentMode: 'kinetic-stack' },
+      { words: ['most'], accentWords: ['most'], startSec: 0.4, endSec: 1.0, segmentMode: 'kinetic-stack' },
+      { words: ['powerful'], accentWords: ['powerful'], startSec: 1.0, endSec: 1.6, segmentMode: 'kinetic-stack' },
+    ],
+  };
+  const { words } = costruisciOverrideDaGemini(ov).timeline;
+  assert.equal(words.length, 5);
+  assert.equal(words.at(-1).endSec, 5.8, 'l\'ultima parola arriva a fine finestra');
+  assert.ok(words[0].endSec - words[0].startSec > 0.4, 'parole leggibili, non 0,13 s');
+  for (let i = 1; i < words.length; i += 1) assert.ok(words[i].startSec >= words[i - 1].startSec);
+  // Il confronto con l'originale usa sempre i secondi veri del riferimento.
+  const momenti = momentiRappresentativi({ overrideTesti: ov });
+  assert.deepEqual(momenti.map((m) => Number(m.origSec.toFixed(3))), [0.387, 0.52, 1.12]);
+});
 test('momentiRappresentativi: 3 frame distinti ordinati titolo, sottotitoli, card', () => {
   const momenti = momentiRappresentativi({
     overrideTesti: {

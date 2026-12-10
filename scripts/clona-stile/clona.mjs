@@ -539,11 +539,18 @@ function distribuisciParole(overrideTesti) {
   // (solo se i segmenti sono in ordine e non si sovrappongono, se no restano distribuite su tutta la finestra).
   const conTempi = ranges.length > 0 && ranges.every((r, i) =>
     r.origSec !== null && r.endSec !== null && r.endSec > r.origSec && (i === 0 || r.origSec >= ranges[i - 1].endSec));
+  // origInizio: il secondo vero di ogni parola nel riferimento (per il confronto FRAME 1/2/3).
+  const origInizio = items.map(() => null);
   if (conTempi) {
+    // Se il testo vero finisce presto (es. 5 parole in 1,6 s), il clone lo allunga in proporzione fino a
+    // PAROLE_FINE_SEC: stesso ritmo, ma niente schermo vuoto per il resto dei 6 s.
+    const fineVera = ranges[ranges.length - 1].endSec;
+    const scala = fineVera < PAROLE_FINE_SEC ? PAROLE_FINE_SEC / fineVera : 1;
     for (const r of ranges) {
       const passo = (r.endSec - r.origSec) / (r.endIdx - r.startIdx);
       for (let i = r.startIdx; i < r.endIdx; i += 1) {
-        tempi[i] = [r.origSec + (i - r.startIdx) * passo, r.origSec + (i - r.startIdx + 1) * passo];
+        origInizio[i] = r.origSec + (i - r.startIdx) * passo;
+        tempi[i] = [origInizio[i] * scala, (origInizio[i] + passo) * scala];
       }
     }
   }
@@ -554,7 +561,7 @@ function distribuisciParole(overrideTesti) {
     ...(it.accent ? { accent: true } : {}),
     ...(it.mode ? { mode: it.mode } : {}),
   }));
-  return { words, ranges, conTempi };
+  return { words, ranges, conTempi, origInizio };
 }
 
 export function costruisciOverrideDaGemini(overrideTesti, backdropFile = 'backdrop.png') {
@@ -598,7 +605,7 @@ export function costruisciOverrideDaGemini(overrideTesti, backdropFile = 'backdr
 export function momentiRappresentativi(analysis, { fps = 30 } = {}) {
   const ov = analysis?.overrideTesti ?? {};
   const anc = analysis?.anchorSec ?? {};
-  const { words, ranges, conTempi } = distribuisciParole(ov);
+  const { words, ranges, conTempi, origInizio } = distribuisciParole(ov);
   const momenti = [];
   const frameDi = (sec) => Math.max(0, Math.min(Math.round(CLONE_DURATA_SEC * fps) - 1, Math.round(sec * fps)));
 
@@ -619,7 +626,7 @@ export function momentiRappresentativi(analysis, { fps = 30 } = {}) {
       scelti.push({
         cloneFrame: frameDi(last.startSec + 0.12),
         origSec: r.origSec !== null
-          ? (conTempi ? last.startSec + 0.12 : r.origSec + 0.6)
+          ? (conTempi ? origInizio[r.endIdx - 1] + 0.12 : r.origSec + 0.6)
           : (i === 0 ? anc.subSec ?? null : null),
         tipo: 'sottotitoli',
       });
