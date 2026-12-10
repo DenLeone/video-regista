@@ -130,3 +130,24 @@ test('Musica ElevenLabs: solo con «Musica: ElevenLabs» nel brief', () => {
   assert.equal(vuoleElevenLabs(richiestaMusica('Musica: libreria')), false);
   assert.equal(vuoleElevenLabs(richiestaMusica('Musica: no')), false);
 });
+
+// 10/12, prova Rick: con 8 macchine ognuna chiamava ElevenLabs (3 «HTTP 429»). Il brano del giro si usa e i pezzi non chiamano mai l'API
+test('musicaDelGiro: brano del giro condiviso, i pezzi non chiamano l\'API', async () => {
+  const { musicaDelGiro, fileMusicaGiro } = await import('./sfx-cloud.mjs');
+  const giro = fs.mkdtempSync(path.join(os.tmpdir(), 'giro-'));
+  const cartella = fs.mkdtempSync(path.join(os.tmpdir(), 'musica-'));
+  let chiamate = 0;
+  const f = async () => { chiamate++; return { ok: true, status: 200, arrayBuffer: async () => Buffer.alloc(8000) }; };
+  const prompt = 'Warm lo-fi,  85 BPM';
+  assert.deepEqual(await musicaDelGiro({ prompt, durata: 45, cacheGiro: giro, pezzo: true, cartella, chiave: 'k', fetch: f }), { file: null, errore: 'brano del giro non trovato' });
+  assert.equal(chiamate, 0);
+  fs.writeFileSync(path.join(giro, fileMusicaGiro('warm lo-fi, 85 bpm')), Buffer.alloc(8000));
+  const p = await musicaDelGiro({ prompt, durata: 47, cacheGiro: giro, pezzo: true, cartella, chiave: 'k', fetch: f });
+  assert.equal(p.da, 'giro');
+  const u = await musicaDelGiro({ prompt, durata: 47, cacheGiro: giro, cartella, chiave: 'k', fetch: f });
+  assert.equal(u.da, 'giro');
+  assert.equal(chiamate, 0);
+  const solo = await musicaDelGiro({ prompt: 'altro', durata: 47, cacheGiro: giro, cartella, chiave: 'k', fetch: f });
+  assert.equal(solo.da, 'api');
+  assert.equal(chiamate, 1);
+});

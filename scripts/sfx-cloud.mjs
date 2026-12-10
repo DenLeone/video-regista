@@ -78,6 +78,19 @@ export const CACHE_MUSICA = path.join(path.dirname(CACHE_SFX), 'musica');
 export const durataMusica = (d) => Math.round(Math.min(300, Math.max(10, Number(d) || 60)));
 export const chiaveMusica = (prompt, durata) => crypto.createHash('sha256').update(`musica|${String(prompt).trim().toLowerCase()}|${durataMusica(durata)}`).digest('hex').slice(0, 32);
 
+// 🎵 un brano solo per giro (10/12, prova Rick): con il render su 8 macchine ognuna chiamava ElevenLabs
+// (3 su 8 «HTTP 429», crediti pagati 9 volte). La prima macchina lo genera e lo mette nella cache del giro su
+// Drive con questo nome; pezzi e chi riunisce lo trovano lì. Il nome dipende solo dalla descrizione: la durata
+// del piano cambia di poco dopo la regia (gancio, chiusura) e un brano 1–2 s più lungo va bene uguale.
+export const fileMusicaGiro = (prompt) => `musica-elevenlabs-${crypto.createHash('sha256').update(String(prompt).replace(/\s+/g, ' ').trim().toLowerCase()).digest('hex').slice(0, 16)}.mp3`;
+/** brano del giro se c'è; se no lo genera, tranne su una macchina dei pezzi (mai l'API da lì) */
+export async function musicaDelGiro({ prompt, cacheGiro, pezzo = false, ...opzioni }) {
+  const condivisa = cacheGiro ? path.join(cacheGiro, fileMusicaGiro(prompt)) : null;
+  try { if (condivisa && fs.statSync(condivisa).size >= 4096) return { file: condivisa, da: 'giro' }; } catch { /* non c'è */ }
+  if (pezzo) return { file: null, errore: 'brano del giro non trovato' };
+  return generaMusica({ prompt, ...opzioni });
+}
+
 /** { file, da: 'cache' | 'api' } oppure { file: null, errore } (niente chiave, API giù, risposta vuota) */
 export async function generaMusica({ prompt, durata = 60, cartella = CACHE_MUSICA, chiave = process.env.ELEVENLABS_API_KEY, fetch: chiama = globalThis.fetch }) {
   const testo = String(prompt || '').replace(/\s+/g, ' ').trim().slice(0, 1000);

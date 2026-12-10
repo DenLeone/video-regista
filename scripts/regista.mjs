@@ -64,7 +64,7 @@ import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-
 import { allineaParole } from './allinea.mjs';
 import { heroFrame } from './hero-frame.mjs';
 import { chiedeVoceBroadcast, chiedeVocePulita, pulisciVoceAsync, volumeFinale } from './voce-pulita.mjs';
-import { generaMusica, trascriviElevenLabs } from './sfx-cloud.mjs';
+import { fileMusicaGiro, generaMusica, musicaDelGiro, trascriviElevenLabs } from './sfx-cloud.mjs';
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
 const IN_DIR = DIR_EDITARE;
@@ -1921,6 +1921,8 @@ async function chiediRegiaBase(testoMateriale, fogli, regiaPrecedente, valida = 
 // ---------- render su più macchine ----------
 const DIR_PEZZO = path.join(WORK, 'pezzo');
 // lo stesso piano su tutte le macchine: se una ne calcola uno diverso i pezzi non si riuniscono
+// descrizione del brano ElevenLabs: quella della regia o, se manca, una calma e neutra
+const promptMusica = (regia) => regia?.musica_prompt || 'Calm modern instrumental background music, 95 BPM, soft synth pads, light percussion, warm bass, steady and unobtrusive under a spoken voice, no vocals';
 function improntaPiano(piano, stile) {
   const dati = { stile, fps: piano.fps || 30, prova: process.env.PROVA_SECONDI || '', clips: piano.clips.map((c) => [c.file, +c.start.toFixed(3), +c.end.toFixed(3)]), keywords: (piano.keywords || []).map((k) => [k.word, k.at, k.dur]) };
   return crypto.createHash('sha1').update(JSON.stringify(dati)).digest('hex');
@@ -3846,6 +3848,12 @@ async function main() {
       if (originali) {
         if (vai) { try { rclone('moveto', remote(SRC_DIR, nome, vai), remote(SRC_DIR, nome, vaiUsato)); } catch (e) { log('VAI non rinominato', e.message.split('\n')[0]); } }
         if (DA_TELEGRAM || DA_R2) segnale('cartella', { cartella: nome, origine: SRC_DIR === OUT_DIR ? '98' : '97', t0: T0 });
+        // 🎵 il brano ElevenLabs si genera qui, una volta, e va nella cache del giro prima del «via»
+        if (musicaChiesta && musicaElevenLabs(musicaChiesta) && !piano.beat) {
+          const g = await generaMusica({ prompt: promptMusica(regia), durata: piano.clips.reduce((t, c) => t + c.end - c.start, 0) + 3 });
+          if (g.file) { try { rclone('copyto', g.file, remote(SRC_DIR, nome, CACHE, fileMusicaGiro(promptMusica(regia)))); } catch (e) { log('brano ElevenLabs non salvato per le altre macchine', String(e.message).split('\n')[0]); } }
+          log(`musica ElevenLabs per il giro: ${g.file ? (g.da === 'cache' ? 'dalla cache' : 'generata') : `non generata (${g.errore})`}`);
+        }
         segnale('via');
         fs.appendFileSync(process.env.GITHUB_OUTPUT, `pezzi_cartella<<REGISTA_FINE\n${nome}\nREGISTA_FINE\npezzi_origine=${SRC_DIR === OUT_DIR ? '98' : '97'}\npezzi_t0=${T0}\n`);
         log(`regia pronta e salvata: tagli e render passano alle altre macchine (${trascorso()})`);
@@ -3939,8 +3947,9 @@ async function main() {
         if (musicaElevenLabs(musicaChiesta)) {
           // 🎵 ElevenLabs (9/12): brano su misura dal `musica_prompt` della regia; se non arriva, la libreria come sempre
           const durata = piano.clips.reduce((t, c) => t + c.end - c.start, 0) + 3;
-          const g = await generaMusica({ prompt: regia?.musica_prompt || 'Calm modern instrumental background music, 95 BPM, soft synth pads, light percussion, warm bass, steady and unobtrusive under a spoken voice, no vocals', durata });
-          log(`musica ElevenLabs: ${g.file ? (g.da === 'cache' ? 'dalla cache' : 'generata') : `non generata (${g.errore})`}${regia?.musica_prompt ? '' : ' · descrizione di riserva'}`);
+          // su più macchine il brano è uno solo, generato dalla prima (musicaDelGiro): i pezzi non chiamano mai l'API
+          const g = await musicaDelGiro({ prompt: promptMusica(regia), durata, cacheGiro: path.join(WORK, 'cache'), pezzo: Boolean(PEZZO) });
+          log(`musica ElevenLabs: ${g.file ? ({ cache: 'dalla cache', giro: 'dal giro' }[g.da] || 'generata') : `non generata (${g.errore})`}${regia?.musica_prompt ? '' : ' · descrizione di riserva'}`);
           if (g.file) generata = g.file;
           else piano.note = [`⚠️ musica ElevenLabs non generata (${g.errore}): uso la libreria`, piano.note].filter(Boolean).join(' · ');
         }
