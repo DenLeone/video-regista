@@ -1,0 +1,117 @@
+{
+  "meta": {
+    "id": "blackden-v1",
+    "nome": "BlackDen v1",
+    "versione": "1.0.0",
+    "descrizione": "Stile ufficiale editoriale di itsblackden: carta scura opaca con grana 0.09, avorio, una sola parola in oro ambra, azzurro ardesia per date e numeri.",
+    "creatoDa": "manuale",
+    "mode": "produzione",
+    "unsupportedFeatures": [],
+    "fixture": false
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "backgroundColor": "#141416",
+    "safeZone": {
+      "xMin": 60,
+      "xMax": 1020,
+      "yMin": 240,
+      "yMax": 1530,
+      "uiRightCutX": 920,
+      "uiRightCutY": 970
+    }
+  },
+  "hookTitle": {
+    "enabled": true,
+    "fontId": "sofia-sans-extra-condensed",
+    "fontSize": 132,
+    "fontWeight": 900,
+    "uppercase": true,
+    "letterSpacing": -0.01,
+    "lineHeight": 0.94,
+    "x": 84,
+    "y": 270,
+    "maxWidth": 912,
+    "align": "left",
+    "color": "#F4F1EA",
+    "accentColor": "#F5B041",
+    "accentMaxWords": 1,
+    "strokePx": 0,
+    "strokeColor": "#141416",
+    "shadow": "0 4px 20px rgba(0, 0, 0, 0.55)",
+    "entryAnimation": {
+      "type": "none",
+      "durationMs": 0,
+      "overshoot": 0
+    }
+  },
+  "subtitles": {
+    "fontId": "inter",
+    "fontSize": 58,
+    "fontWeight": 600,
+    "displayMode": "highlight-line",
+    "uppercase": false,
+    "letterSpacing": -0.01,
+    "y": 1280,
+    "maxWidth": 820,
+    "maxWordsPerLine": 4,
+    "color": "#F4F1EA",
+    "activeWordColor": "#F5B041",
+    "activeWordScale": 1.0,
+    "strokePx": 0,
+    "strokeColor": "#141416",
+    "shadow": "0 0 2px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.55)",
+    "entryAnimation": {
+      "type": "slide-up",
+      "durationMs": 150,
+      "overshoot": 0
+    }
+  },
+  "cards": {
+    "bgColor": "#141416",
+    "textColor": "#F4F1EA",
+    "accentColor": "#F5B041",
+    "secondaryAccentColor": "#7FA6C9",
+    "kickerFontId": "playfair-display",
+    "kickerItalic": true,
+    "bodyFontId": "inter",
+    "monoFontId": "jetbrains-mono",
+    "borderPx": 1,
+    "borderColor": "#F4F1EA",
+    "borderRadius": 16,
+    "rotationDeg": 1.5,
+    "paddingPx": 40,
+    "shadow": "0 20px 50px rgba(0, 0, 0, 0.65)",
+    "entryAnimation": {
+      "type": "expo-out",
+      "durationMs": 360,
+      "overshoot": 0
+    }
+  },
+  "motion": {
+    "jumpCutZooms": [1.0, 1.08],
+    "punchInZoom": 1.18,
+    "punchInEverySec": 5,
+    "filmGrainOpacity": 0.09
+  },
+  "sfxProfile": {
+    "whooshOnCard": false,
+    "popOnHook": true,
+    "popOnActiveWord": false,
+    "gainDb": -18
+  },
+  "rules": {
+    "usesHookTitle": true,
+    "usesCards": true,
+    "openingMechanic": "hook-title",
+    "emphasisMechanic": "card",
+    "captionFlow": {
+      "mode": "highlight-line",
+      "maxWordsPerCue": 4,
+      "stackVertical": false,
+      "allowModeSwitch": false
+    }
+  }
+}

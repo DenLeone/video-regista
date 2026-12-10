@@ -1,0 +1,519 @@
+// Schema Zod blindato per il sistema modulare Stili (`stili/`).
+// Supporta modalità "produzione" (vincoli tassativi zone.json) e "clone" (canvas 1080x1920 libero per replica 1:1).
+// Solo TypeScript cancellabile: importabile sia da Remotion (Webpack) sia da Node (--experimental-strip-types).
+import { z } from 'zod';
+import { FONT_IDS, supportsWeight } from './fonts.ts';
+import { EMPHASIS_MECHANICS, OPENING_MECHANICS, risolviRegole } from './regole.ts';
+
+// Limiti tassativi da `zone.json` (verticale 1080×1920): in modalità "produzione" si possono solo stringere.
+export const SAFE_ZONE_BOUNDS = {
+  xMin: 60,
+  xMax: 1020,
+  yMin: 240,
+  yMax: 1530,
+  uiRightCutX: 920,
+  uiRightCutY: 970,
+} as const;
+
+export const HEX_COLOR_RE = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SEMVER_RE = /^\d+\.\d+(?:\.\d+)?$/;
+const SAFE_SHADOW_RE = /^(?:none|[0-9a-zA-Z#(),.\-+%\s]+)$/;
+
+export const HexColorSchema = z
+  .string()
+  .regex(HEX_COLOR_RE, 'Colore hex non valido (atteso #RRGGBB o #RRGGBBAA)');
+
+const SingleShadowSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(320)
+  .regex(SAFE_SHADOW_RE, 'Valore shadow CSS non valido');
+
+export const ShadowSchema = z.union([
+  SingleShadowSchema,
+  z.array(SingleShadowSchema).min(1).max(6),
+]);
+
+export const FontIdSchema = z.enum(FONT_IDS);
+
+export const FontWeightSchema = z
+  .number()
+  .int()
+  .min(100)
+  .max(900)
+  .refine((w) => w % 100 === 0, 'fontWeight deve essere un multiplo di 100 (100–900)');
+
+export const StyleModeSchema = z.enum(['clone', 'produzione']);
+export type StyleMode = z.infer<typeof StyleModeSchema>;
+
+export const SubtitleDisplayModeSchema = z.enum([
+  'single-word',
+  'highlight-line',
+  'progressive-build',
+  'active-pill',
+  'kinetic-stack',
+  'word-pop',
+]);
+export type SubtitleDisplayMode = z.infer<typeof SubtitleDisplayModeSchema>;
+
+export const EntryAnimationTypeSchema = z.enum(['none', 'pop', 'slide-up', 'fade', 'expo-out']);
+
+export const EntryAnimationSchema = z
+  .object({
+    type: EntryAnimationTypeSchema,
+    durationMs: z.number().min(0).max(2000),
+    overshoot: z.number().min(0).max(0.5).default(0),
+  })
+  .strict();
+
+export const BackgroundBoxSchema = z
+  .object({
+    color: HexColorSchema,
+    paddingX: z.number().min(0).max(80),
+    paddingY: z.number().min(0).max(80),
+    radius: z.number().min(0).max(64),
+  })
+  .strict();
+
+export const SafeZoneSchema = z
+  .object({
+    xMin: z.number().int().min(0).max(540),
+    xMax: z.number().int().min(200).max(1080),
+    yMin: z.number().int().min(0).max(1200),
+    yMax: z.number().int().min(300).max(1920),
+    uiRightCutX: z.number().int().min(200).max(1080),
+    uiRightCutY: z.number().int().min(200).max(1920),
+  })
+  .strict()
+  .superRefine((sz, ctx) => {
+    if (sz.xMax - sz.xMin < 200) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['xMax'],
+        message: 'safeZone troppo stretta in larghezza (min 200 px)',
+      });
+    }
+    if (sz.yMax - sz.yMin < 300) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['yMax'],
+        message: 'safeZone troppo bassa in altezza (min 300 px)',
+      });
+    }
+    if (sz.uiRightCutX <= sz.xMin || sz.uiRightCutX > sz.xMax) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['uiRightCutX'],
+        message: 'uiRightCutX deve stare tra xMin e xMax',
+      });
+    }
+    if (sz.uiRightCutY <= sz.yMin || sz.uiRightCutY > sz.yMax) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['uiRightCutY'],
+        message: 'uiRightCutY deve stare tra yMin e yMax',
+      });
+    }
+  });
+
+export const MetaSchema = z
+  .object({
+    id: z.string().min(2).max(64).regex(SLUG_RE, 'id deve essere uno slug lowercase (es. blackden-v1)'),
+    nome: z.string().trim().min(1).max(80),
+    versione: z.string().regex(SEMVER_RE, 'versione non valida (es. 1.0.0)'),
+    descrizione: z.string().trim().min(1).max(400),
+    creatoDa: z.enum(['manuale', 'clonato']),
+    mode: StyleModeSchema.default('produzione'),
+    unsupportedFeatures: z.array(z.string().trim().min(1)).default([]),
+    fixture: z.boolean().default(false),
+  })
+  .strict();
+
+export const CanvasSchema = z
+  .object({
+    width: z.literal(1080),
+    height: z.literal(1920),
+    fps: z.literal(30),
+    backgroundColor: HexColorSchema.default('#141416'),
+    safeZone: SafeZoneSchema,
+  })
+  .strict();
+
+export const HookTitleSchema = z
+  .object({
+    enabled: z.boolean(),
+    fontId: FontIdSchema,
+    fontSize: z.number().min(28).max(240),
+    fontWeight: FontWeightSchema,
+    accentFontId: FontIdSchema.optional(),
+    accentFontWeight: FontWeightSchema.optional(),
+    accentItalic: z.boolean().optional(),
+    uppercase: z.boolean(),
+    letterSpacing: z.number().min(-0.15).max(0.4),
+    lineHeight: z.number().min(0.8).max(2.0),
+    x: z.number().min(0).max(1080),
+    y: z.number().min(0).max(1920),
+    maxWidth: z.number().min(160).max(1080),
+    align: z.enum(['left', 'center', 'right']),
+    color: HexColorSchema,
+    accentColor: HexColorSchema,
+    accentMaxWords: z.number().int().min(0).max(5).default(1),
+    strokePx: z.number().min(0).max(24),
+    strokeColor: HexColorSchema,
+    shadow: ShadowSchema,
+    backgroundBox: BackgroundBoxSchema.optional(),
+    entryAnimation: EntryAnimationSchema,
+  })
+  .strict()
+  .superRefine((h, ctx) => {
+    if (!supportsWeight(h.fontId, h.fontWeight, 'normal')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fontWeight'],
+        message: `Peso ${h.fontWeight} non supportato dal font "${h.fontId}"`,
+      });
+    }
+    const accentFont = h.accentFontId ?? h.fontId;
+    if (h.accentFontWeight != null && !supportsWeight(accentFont, h.accentFontWeight, 'normal')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['accentFontWeight'],
+        message: `Peso accento ${h.accentFontWeight} non supportato dal font "${accentFont}"`,
+      });
+    }
+  });
+
+export const SubtitleTextTransformSchema = z.enum(['none', 'uppercase', 'lowercase']);
+export const TextAlignSchema = z.enum(['left', 'center', 'right']);
+
+export const SubtitlesSchema = z
+  .object({
+    fontId: FontIdSchema,
+    fontSize: z.number().min(24).max(220),
+    fontWeight: FontWeightSchema,
+    accentFontId: FontIdSchema.optional(),
+    accentFontWeight: FontWeightSchema.optional(),
+    accentItalic: z.boolean().optional(),
+    displayMode: SubtitleDisplayModeSchema.default('highlight-line'),
+    uppercase: z.boolean(),
+    /** Se presente vince su `uppercase` (none | uppercase | lowercase). */
+    textTransform: SubtitleTextTransformSchema.optional(),
+    letterSpacing: z.number().min(-0.15).max(0.4),
+    /** Interlinea delle righe impilate (kinetic-stack: fino a 0.72, anche sovrapposte). Assente = 1.15. */
+    lineHeight: z.number().min(0.6).max(2.0).optional(),
+    /** Allineamento del blocco sottotitoli. Assente = center. */
+    align: TextAlignSchema.optional(),
+    y: z.number().min(0).max(1920),
+    maxWidth: z.number().min(200).max(1080),
+    maxWordsPerLine: z.number().int().min(1).max(8),
+    color: HexColorSchema,
+    /** Colore delle parole marcate `accent` nella timeline (es. la parola chiave in azzurro). */
+    accentColor: HexColorSchema.optional(),
+    activeWordColor: HexColorSchema,
+    activeWordBg: HexColorSchema.optional(),
+    activeWordScale: z.number().min(1.0).max(1.25),
+    strokePx: z.number().min(0).max(24),
+    strokeColor: HexColorSchema,
+    shadow: ShadowSchema,
+    entryAnimation: EntryAnimationSchema,
+  })
+  .strict()
+  .superRefine((s, ctx) => {
+    if (!supportsWeight(s.fontId, s.fontWeight, 'normal')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fontWeight'],
+        message: `Peso ${s.fontWeight} non supportato dal font "${s.fontId}"`,
+      });
+    }
+    const accentFont = s.accentFontId ?? s.fontId;
+    if (s.accentFontWeight != null && !supportsWeight(accentFont, s.accentFontWeight, 'normal')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['accentFontWeight'],
+        message: `Peso accento ${s.accentFontWeight} non supportato dal font "${accentFont}"`,
+      });
+    }
+  });
+
+export const CardsSchema = z
+  .object({
+    /** false = il video non ha card: nessun renderer la disegna. Assente = true (retrocompatibile). */
+    enabled: z.boolean().default(true),
+    bgColor: HexColorSchema,
+    textColor: HexColorSchema,
+    accentColor: HexColorSchema,
+    secondaryAccentColor: HexColorSchema.optional(),
+    kickerFontId: FontIdSchema.optional(),
+    kickerItalic: z.boolean().default(true),
+    bodyFontId: FontIdSchema.optional(),
+    monoFontId: FontIdSchema.optional(),
+    borderPx: z.number().min(0).max(16),
+    borderColor: HexColorSchema,
+    borderRadius: z.number().min(0).max(64),
+    rotationDeg: z.number().min(-15).max(15),
+    paddingPx: z.number().int().min(8).max(96),
+    shadow: ShadowSchema,
+    entryAnimation: EntryAnimationSchema,
+  })
+  .strict();
+
+export const MotionSchema = z
+  .object({
+    jumpCutZooms: z.tuple([z.number().min(1.0).max(1.35), z.number().min(1.0).max(1.35)]),
+    punchInZoom: z.number().min(1.0).max(1.5),
+    punchInEverySec: z.number().min(1).max(30),
+    filmGrainOpacity: z.number().min(0).max(0.25),
+  })
+  .strict();
+
+export const SfxProfileSchema = z
+  .object({
+    whooshOnCard: z.boolean(),
+    popOnHook: z.boolean(),
+    popOnActiveWord: z.boolean(),
+    gainDb: z.number().min(-40).max(6),
+  })
+  .strict();
+
+/** Regole di regia dello stile: decidono quali moduli esistono (titolo, card) e come apre ed enfatizza. */
+export const RulesSchema = z
+  .object({
+    usesHookTitle: z.boolean(),
+    usesCards: z.boolean(),
+    openingMechanic: z.enum(OPENING_MECHANICS),
+    emphasisMechanic: z.enum(EMPHASIS_MECHANICS),
+    captionFlow: z
+      .object({
+        mode: SubtitleDisplayModeSchema,
+        maxWordsPerCue: z.number().int().min(1).max(8),
+        stackVertical: z.boolean(),
+        allowModeSwitch: z.boolean(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export const StylePackSchema = z
+  .object({
+    meta: MetaSchema,
+    canvas: CanvasSchema,
+    hookTitle: HookTitleSchema,
+    subtitles: SubtitlesSchema,
+    cards: CardsSchema,
+    motion: MotionSchema,
+    sfxProfile: SfxProfileSchema,
+    /** Facoltativo (retrocompatibile): senza, le regole si ricavano da hookTitle.enabled e cards.enabled. */
+    rules: RulesSchema.optional(),
+  })
+  .strict()
+  .superRefine((pack, ctx) => {
+    const hookAttivo = risolviRegole(pack).usesHookTitle;
+    const isProduction = pack.meta.mode === 'produzione';
+    const sz = pack.canvas.safeZone;
+
+    // In modalità "produzione" i vincoli di zone.json sono tassativi.
+    // In modalità "clone" le coordinate possono coprire l'intero canvas 1080×1920 per replica 1:1.
+    if (isProduction) {
+      if (sz.xMin < SAFE_ZONE_BOUNDS.xMin) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'xMin'],
+          message: `safeZone.xMin (${sz.xMin}) viola zone.json (min ${SAFE_ZONE_BOUNDS.xMin})`,
+        });
+      }
+      if (sz.xMax > SAFE_ZONE_BOUNDS.xMax) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'xMax'],
+          message: `safeZone.xMax (${sz.xMax}) viola zone.json (max ${SAFE_ZONE_BOUNDS.xMax})`,
+        });
+      }
+      if (sz.yMin < SAFE_ZONE_BOUNDS.yMin) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'yMin'],
+          message: `safeZone.yMin (${sz.yMin}) viola zone.json (min ${SAFE_ZONE_BOUNDS.yMin})`,
+        });
+      }
+      if (sz.yMax > SAFE_ZONE_BOUNDS.yMax) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'yMax'],
+          message: `safeZone.yMax (${sz.yMax}) viola zone.json (max ${SAFE_ZONE_BOUNDS.yMax})`,
+        });
+      }
+      if (sz.uiRightCutX > SAFE_ZONE_BOUNDS.uiRightCutX) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'uiRightCutX'],
+          message: `safeZone.uiRightCutX (${sz.uiRightCutX}) viola zone.json (max ${SAFE_ZONE_BOUNDS.uiRightCutX})`,
+        });
+      }
+      if (sz.uiRightCutY > SAFE_ZONE_BOUNDS.uiRightCutY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'uiRightCutY'],
+          message: `safeZone.uiRightCutY (${sz.uiRightCutY}) viola zone.json (max ${SAFE_ZONE_BOUNDS.uiRightCutY})`,
+        });
+      }
+      if (sz.xMax - sz.xMin < 300) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'xMax'],
+          message: 'safeZone troppo stretta in produzione (min 300 px)',
+        });
+      }
+      if (sz.yMax - sz.yMin < 400) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['canvas', 'safeZone', 'yMax'],
+          message: 'safeZone troppo bassa in produzione (min 400 px)',
+        });
+      }
+
+      if (hookAttivo) {
+        const h = pack.hookTitle;
+        const rightLimit = h.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+        if (h.y < sz.yMin || h.y > sz.yMax) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['hookTitle', 'y'],
+            message: `hookTitle.y (${h.y}) fuori dalla safeZone [${sz.yMin}, ${sz.yMax}]`,
+          });
+        }
+        const leftEdge = h.align === 'left' ? h.x : h.align === 'center' ? h.x - h.maxWidth / 2 : h.x - h.maxWidth;
+        const rightEdge = h.align === 'left' ? h.x + h.maxWidth : h.align === 'center' ? h.x + h.maxWidth / 2 : h.x;
+        if (leftEdge < sz.xMin || rightEdge > rightLimit) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['hookTitle', 'x'],
+            message: `hookTitle [${leftEdge}..${rightEdge}] esce dalla safeZone orizzontale [${sz.xMin}..${rightLimit}]`,
+          });
+        }
+      }
+
+      const sub = pack.subtitles;
+      const subRightLimit = sottotitoliSottoTaglio(sub, sz) ? sz.uiRightCutX : sz.xMax;
+      if (sub.y < sz.yMin || sub.y > sz.yMax) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['subtitles', 'y'],
+          message: `subtitles.y (${sub.y}) fuori dalla safeZone [${sz.yMin}, ${sz.yMax}]`,
+        });
+      }
+      if (sub.maxWidth > subRightLimit - sz.xMin) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['subtitles', 'maxWidth'],
+          message: `subtitles.maxWidth (${sub.maxWidth}) supera la larghezza utile (${subRightLimit - sz.xMin} px)`,
+        });
+      }
+    } else {
+      // Modalità "clone": controllo base che resti sul canvas 1080×1920
+      if (hookAttivo) {
+        const h = pack.hookTitle;
+        const leftEdge = h.align === 'left' ? h.x : h.align === 'center' ? h.x - h.maxWidth / 2 : h.x - h.maxWidth;
+        const rightEdge = h.align === 'left' ? h.x + h.maxWidth : h.align === 'center' ? h.x + h.maxWidth / 2 : h.x;
+        if (leftEdge < 0 || rightEdge > pack.canvas.width) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['hookTitle', 'x'],
+            message: `hookTitle [${leftEdge}..${rightEdge}] esce dal canvas [0..${pack.canvas.width}]`,
+          });
+        }
+      }
+    }
+  });
+
+export type EntryAnimation = z.infer<typeof EntryAnimationSchema>;
+export type SafeZone = z.infer<typeof SafeZoneSchema>;
+export type StylePack = z.infer<typeof StylePackSchema>;
+export type StyleRulesInput = z.infer<typeof RulesSchema>;
+export type StylePackInput = z.input<typeof StylePackSchema>;
+
+// Vero se il blocco sottotitoli può scendere sotto uiRightCutY (tasti di Instagram a destra):
+// decide il bordo basso, non solo `y` (il bordo alto). kinetic-stack cresce verso il basso.
+export function sottotitoliSottoTaglio(
+  sub: Pick<StylePack['subtitles'], 'y' | 'fontSize' | 'lineHeight' | 'displayMode'>,
+  sz: Pick<SafeZone, 'uiRightCutY'>,
+): boolean {
+  if (sub.y >= sz.uiRightCutY || sub.displayMode === 'kinetic-stack') return true;
+  return sub.y + sub.fontSize * (sub.lineHeight ?? 1.12) * 2 >= sz.uiRightCutY;
+}
+
+// Converte uno stile "clone" (coordinate libere) in "produzione" clampando tutto dentro zone.json.
+export function adattaAZoneProduzione(style: StylePack): { style: StylePack; modifiche: string[] } {
+  const next: StylePack = structuredClone(style);
+  const modifiche: string[] = [];
+
+  if (next.meta.mode !== 'produzione') {
+    modifiche.push(`meta.mode: "${next.meta.mode}" -> "produzione"`);
+    next.meta.mode = 'produzione';
+  }
+
+  const sz = next.canvas.safeZone;
+  const clampField = (label: string, cur: number, min: number, max: number, apply: (v: number) => void) => {
+    const clamped = Math.round(Math.max(min, Math.min(max, cur)));
+    if (clamped !== cur) {
+      apply(clamped);
+      modifiche.push(`${label}: ${cur} -> ${clamped}`);
+    }
+  };
+
+  clampField('canvas.safeZone.xMin', sz.xMin, SAFE_ZONE_BOUNDS.xMin, 400, (v) => { sz.xMin = v; });
+  clampField('canvas.safeZone.xMax', sz.xMax, Math.max(sz.xMin + 300, 600), SAFE_ZONE_BOUNDS.xMax, (v) => { sz.xMax = v; });
+  clampField('canvas.safeZone.yMin', sz.yMin, SAFE_ZONE_BOUNDS.yMin, 700, (v) => { sz.yMin = v; });
+  clampField('canvas.safeZone.yMax', sz.yMax, Math.max(sz.yMin + 400, 900), SAFE_ZONE_BOUNDS.yMax, (v) => { sz.yMax = v; });
+  clampField(
+    'canvas.safeZone.uiRightCutX',
+    sz.uiRightCutX,
+    Math.min(sz.xMax, Math.max(sz.xMin + 200, 500)),
+    Math.min(sz.xMax, SAFE_ZONE_BOUNDS.uiRightCutX),
+    (v) => { sz.uiRightCutX = v; },
+  );
+  clampField(
+    'canvas.safeZone.uiRightCutY',
+    sz.uiRightCutY,
+    Math.min(sz.yMax - 1, Math.max(sz.yMin + 100, 600)),
+    Math.min(sz.yMax - 1, SAFE_ZONE_BOUNDS.uiRightCutY),
+    (v) => { sz.uiRightCutY = v; },
+  );
+
+  // Adatta hookTitle dentro safeZone
+  if (next.hookTitle.enabled) {
+    const h = next.hookTitle;
+    clampField('hookTitle.y', h.y, sz.yMin, sz.yMax, (v) => { h.y = v; });
+    const rightLimit = h.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+    const availW = rightLimit - sz.xMin;
+    clampField('hookTitle.maxWidth', h.maxWidth, 160, availW, (v) => { h.maxWidth = v; });
+
+    if (h.align === 'left') {
+      clampField('hookTitle.x', h.x, sz.xMin, rightLimit - h.maxWidth, (v) => { h.x = v; });
+    } else if (h.align === 'center') {
+      clampField(
+        'hookTitle.x',
+        h.x,
+        Math.ceil(sz.xMin + h.maxWidth / 2),
+        Math.floor(rightLimit - h.maxWidth / 2),
+        (v) => { h.x = v; },
+      );
+    } else {
+      clampField('hookTitle.x', h.x, sz.xMin + h.maxWidth, rightLimit, (v) => { h.x = v; });
+    }
+  }
+
+  // Adatta subtitles dentro safeZone (rispettando uiRightCutX sotto uiRightCutY)
+  const sub = next.subtitles;
+  clampField('subtitles.y', sub.y, sz.yMin, sz.yMax, (v) => { sub.y = v; });
+  const subRightLimit = sottotitoliSottoTaglio(sub, sz) ? sz.uiRightCutX : sz.xMax;
+  clampField('subtitles.maxWidth', sub.maxWidth, 200, subRightLimit - sz.xMin, (v) => { sub.maxWidth = v; });
+
+  return {
+    style: StylePackSchema.parse(next),
+    modifiche,
+  };
+}

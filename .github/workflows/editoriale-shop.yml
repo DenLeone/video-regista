@@ -1,0 +1,81 @@
+name: editoriale-shop
+
+# 🛍 Editoriale Shop: carosello di foto 1080×1920 per TikTok (Photo Mode + Shop) su un prodotto provato da Denis
+# (editoriale/shop.mjs). Lo lancia solo il tasto «🛍 Genera Editoriale Shop» della Squadra (/shop): l'input è una
+# chiave, schermate, link della cartella e note si chiedono al bot col tesserino. Pagine e caption.txt in
+# 03 · Da pubblicare/Editoriale Shop - AAAA-MM-GG - <Slug>; poi a Denis su Telegram. Niente pubblicazione automatica.
+# Fabbrica (8/12): il bot lo lancia anche senza chiave con «auto» = 1…4 (Roma 8–11): prende il prodotto più vecchio
+# da 12 · Risorse/Shop da fare (una cartella per prodotto), max 4 al giorno; i fatti in 00 · Preparazione/_shop-fatti.json.
+# Smistatore (9/12): prima di ogni giro gli screenshot sfusi in Shop da fare vengono raggruppati per prodotto
+# (Gemini) e spostati in una cartella nuova per prodotto; «auto» = ordina fa solo lo smistamento.
+# Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN, GEMINI_API_KEY_GRATIS e/o GEMINI_API_KEY (già presenti).
+on:
+  workflow_dispatch:
+    inputs:
+      chiave:
+        description: 'Chiave della richiesta /shop (la mette il bot)'
+        required: false
+        default: ''
+      auto:
+        description: 'Fabbrica: numero del giro del giorno, «ordina» per smistare solo gli screenshot sfusi, «rifai:<ID cartella>» per rifare un prodotto (vuoto con la chiave)'
+        required: false
+        default: ''
+      risposta:
+        description: 'Indirizzo della Squadra (lo mette il bot)'
+        required: false
+        default: ''
+
+env:
+  DIR_PUBBLICARE: '03 · Da pubblicare'
+
+concurrency:
+  group: editoriale-shop
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # il «tesserino» OIDC per chiedere i dati e mandare l'anteprima alla Squadra (editoriale/squadra.mjs)
+
+jobs:
+  shop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Drive (rclone)
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # ffmpeg (fotogrammi del girato, HDR → SDR): dalla cache di GitHub come negli altri giri
+      - name: Cache strumenti
+        uses: actions/cache@v5
+        with:
+          path: ~/opt/regista-strumenti
+          key: regista-strumenti-v2-${{ runner.os }}
+
+      - name: Strumenti
+        timeout-minutes: 12
+        run: command -v ffmpeg > /dev/null || bash scripts/programma-video.sh
+
+      # solo la libreria: Chrome c'è già sulla macchina di GitHub
+      - name: Playwright
+        run: npm i --no-save --no-audit --no-fund playwright-core
+
+      - name: Genera
+        env:
+          GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          RISPOSTA: ${{ inputs.risposta || vars.SQUADRA_URL || 'https://den-squadra.denisnusinovic.workers.dev' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node --experimental-strip-types editoriale/shop.mjs

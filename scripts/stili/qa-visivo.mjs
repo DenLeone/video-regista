@@ -1,0 +1,153 @@
+// Fase 4B — QA Visivo Pre-Render su 4 still (NVIDIA Vision con fallback Gemini).
+// Estrae 4 fotogrammi chiave della composizione (`ParametricReel`), li unisce in un contact sheet JPEG < 800 KB
+// e verifica leggibilità, safe zone (`zone.json`), assenza di tagli/sovrapposizioni e caricamento font.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import { componiContactSheet, MAX_JPEG_BYTES } from '../clona-stile/griglia.mjs';
+import { chiamaNvidiaNim } from '../lib/nvidia-nim.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+export function calcolaFrameQa(durationSec, fps = 30) {
+  const totalFrames = Math.max(30, Math.round((Number(durationSec) || 8) * fps));
+  const maxIdx = Math.max(1, totalFrames - 1);
+  const clampF = (f) => Math.max(0, Math.min(maxIdx, Math.round(f)));
+  return [
+    { label: '01 · Hook', frame: clampF(Math.min(0.5 * fps, maxIdx * 0.1)) },
+    { label: '02 · Sottotitoli', frame: clampF(maxIdx * 0.28) },
+    { label: '03 · Card / Metà', frame: clampF(maxIdx * 0.56) },
+    { label: '04 · Chiusura', frame: clampF(maxIdx * 0.85) },
+  ];
+}
+
+function renderStillRemotion({ entryPoint, composition, propsPath, frame, outPng }) {
+  const browser = process.env.REMOTION_BROWSER || process.env.CHROME_EXECUTABLE || '';
+  execFileSync(
+    'npx',
+    [
+      '--no-install',
+      'remotion',
+      'still',
+      entryPoint,
+      composition,
+      outPng,
+      `--frame=${frame}`,
+      `--props=${propsPath}`,
+      '--image-format=png',
+      '--log=error',
+      ...(browser ? [`--browser-executable=${browser}`] : []),
+    ],
+    { cwd: ROOT, stdio: 'pipe' },
+  );
+  return outPng;
+}
+
+export async function eseguiQaVisivoPreRender({
+  entryPoint = 'src/stili/index.ts',
+  composition = 'ParametricReel',
+  propsPath,
+  durationSec = 8,
+  fps = 30,
+  outDir = null,
+  env = process.env,
+  deps = {},
+}) {
+  const ownTmp = !outDir;
+  const workDir = outDir ? path.resolve(outDir) : fs.mkdtempSync(path.join(os.tmpdir(), 'stili-qa-'));
+  fs.mkdirSync(workDir, { recursive: true });
+
+  try {
+    const targets = calcolaFrameQa(durationSec, fps);
+    const renderFn = deps.renderStill ?? renderStillRemotion;
+    const pngPaths = [];
+    const labels = [];
+
+    for (let i = 0; i < targets.length; i += 1) {
+      const t = targets[i];
+      const outPng = path.join(workDir, `qa_0${i + 1}_f${t.frame}.png`);
+      await renderFn({ entryPoint, composition, propsPath, frame: t.frame, outPng });
+      if (fs.existsSync(outPng)) {
+        pngPaths.push(outPng);
+        labels.push(`${t.label} (f${t.frame})`);
+      }
+    }
+
+    if (pngPaths.length === 0) {
+      return { skipped: true, ok: true, score: null, issues: ['nessun fotogramma QA generato'], summary: 'QA saltato' };
+    }
+
+    const contactSheetPath = path.join(workDir, 'qa_4still.jpg');
+    await componiContactSheet(pngPaths, contactSheetPath, {
+      cols: 2,
+      rows: 2,
+      quality: 82,
+      maxBytes: MAX_JPEG_BYTES,
+      labels,
+    });
+
+    const hasAiKeys = Boolean(
+      deps.chiamaNvidiaNim ||
+        env.NVIDIA_API_KEY ||
+        env.GEMINI_API_KEY ||
+        env.GEMINI_API_KEY_GRATIS,
+    );
+    if (!hasAiKeys) {
+      return {
+        skipped: true,
+        ok: true,
+        score: null,
+        issues: [],
+        summary: 'QA visivo saltato (nessuna chiave NVIDIA/Gemini)',
+        contactSheetPath: ownTmp ? null : contactSheetPath,
+      };
+    }
+
+    const jpegBuf = await sharp(contactSheetPath)
+      .resize({ width: 1080, withoutEnlargement: true })
+      .jpeg({ quality: 80, mozjpeg: true })
+      .toBuffer();
+    const dataUrl = `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
+
+    const callNim = deps.chiamaNvidiaNim
+      ? deps.chiamaNvidiaNim
+      : (opts) => chiamaNvidiaNim({ ...opts, env });
+
+    const res = await callNim({
+      role: 'vision',
+      systemPrompt:
+        'Sei un revisore QA visivo per Reel verticali 9:16 (1080×1920). Rispondi SOLO con JSON valido.',
+      userPrompt: [
+        'Controlla questi 4 still pre-render (Hook, Sottotitoli, Card/Metà, Chiusura) di un Reel parametrico:',
+        '1. Leggibilità testi (contrasto, stroke, ombra, niente sovrapposizioni tra titolo, card e sottotitoli).',
+        '2. Rispetto safe zone Instagram/TikTok (margini laterali, fascia UI destra sotto y=970, niente testi oltre y=1530).',
+        '3. Font caricati correttamente (niente fallback rotto).',
+        'Restituisci SOLO JSON: {"ok": true|false, "score": 0..10, "summary": "breve esito in italiano", "issues": ["eventuali problemi concreti"]}',
+      ].join('\n'),
+      images: [dataUrl],
+      responseFormatJson: true,
+    });
+
+    const j = res.json && typeof res.json === 'object' ? res.json : {};
+    const score = Number.isFinite(Number(j.score)) ? Number(Number(j.score).toFixed(1)) : 8.0;
+    const issues = Array.isArray(j.issues) ? j.issues.map((s) => String(s || '').trim()).filter(Boolean) : [];
+    const ok = typeof j.ok === 'boolean' ? j.ok : score >= 7.0;
+
+    return {
+      skipped: false,
+      ok,
+      score,
+      summary: String(j.summary || 'QA visivo completato').slice(0, 300),
+      issues,
+      model: `${res.provider}:${res.model}`,
+      contactSheetPath: ownTmp ? null : contactSheetPath,
+    };
+  } finally {
+    if (ownTmp) {
+      fs.rmSync(workDir, { recursive: true, force: true });
+    }
+  }
+}

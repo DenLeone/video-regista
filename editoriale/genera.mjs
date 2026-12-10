@@ -2,8 +2,7 @@
 //   1. tema: argomento a riga di comando, o TEMA (input del workflow / dal bot), o il piano su Drive
 //      (00 · Preparazione/piano-editoriale.json: {"temi":[{"data":"2026-12-08","tema":"…","note":"…"}]} o una lista;
 //      vince la voce con la data di oggi, sennò la prima senza data non ancora usata)
-//   2. scaletta (Gemini, JSON): 6–9 slide con layout, titoli, parole in oro, testi, ricerche d'immagine, didascalia;
-//      circa metà delle volte la copertina diventa «panorama»: un'immagine 2160×1350 tagliata nelle pagine 1 e 2
+//   2. scaletta (Gemini, JSON): 5–6 slide blackden-v1 (copertina, dato/ritaglio, verdetto), didascalia «Parte 2»
 //   2b. fonti: voce di Wikipedia (it + en) sul tema, il testo va nel prompt
 //   3. immagini libere da Wikimedia Commons: candidati dalle ricerche e dalla voce, Gemini sceglie (o nessuna)
 //   4. pagine 1080×1350 (render.mjs) → 03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>/
@@ -13,10 +12,11 @@
 // Variabili: GEMINI_API_KEY_GRATIS / GEMINI_API_KEY, RCLONE_REMOTE, NOTIFY_URL, NOTIFY_TOKEN, TEMA
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { LAYOUT, LIMITI, TEMA } from './tema.ts';
+import { LAYOUT, LIMITI, PAROLE_VIETATE, TEMA, captionCarosello, domandaChiusa, paroleVietate, pulisciHashtag } from './tema.ts';
 import { renderizza, senzaNumero } from './render.mjs';
 import { animaPagine } from './anima.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
@@ -30,6 +30,10 @@ const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
 export const DIR_PREPARAZIONE = process.env.DIR_PREPARAZIONE || '00 · Preparazione';
 export const PIANO = 'piano-editoriale.json';
 export const USATI = '_editoriale-usati.json'; // lo scriviamo noi: il piano di Denis non si tocca mai
+// blackden-v1 (10/12): il carosello è la «Parte 2» di un reel uscito il giorno prima, al massimo 1 a settimana
+export const GIORNI_TRA_CAROSELLI = 7;
+// gli orari del carosello (ora di Roma): 13:30 col giro di pubblicazione, 17:30 e 20:30 li pubblica il bot
+export const ORARI = ['13:30', '17:30', '20:30'];
 const log = (...a) => console.log('[editoriale]', ...a);
 const PROVA = process.env.PROVA === 'true'; // giro di prova: cartella «Prova editoriale - …», niente anteprima né pubblicazione
 
@@ -42,6 +46,20 @@ export function slugga(s) {
   return t || 'Senza titolo';
 }
 const parole = (s) => String(s || '').trim().split(/\s+/).filter(Boolean).length;
+
+// il carosello va al primo orario libero (da ORARI[gia] in poi) ad almeno 45 minuti da adesso (minuti dalla
+// mezzanotte, ora di Roma). '' = oggi non c'è più un orario: lo pubblica Denis
+export function orarioLibero(gia, adesso) {
+  const min = (o) => { const [h, m] = o.split(':').map(Number); return h * 60 + m; };
+  return ORARI.slice(gia).find((o) => min(o) >= adesso + 45) || '';
+}
+// i giorni (ora di Roma) degli ultimi «n» giorni, oggi compreso: per il limite di 1 carosello a settimana
+export const ultimiGiorni = (n, d = new Date()) => Array.from({ length: n }, (_, i) => oggiRoma(new Date(d.getTime() - i * 86400000)));
+export const caroselliRecenti = (cartelle, d = new Date()) => {
+  const giorni = ultimiGiorni(GIORNI_TRA_CAROSELLI, d).map(prefissoCartella);
+  return cartelle.filter((c) => giorni.some((g) => c.startsWith(g)));
+};
+const minutiRoma = (d = new Date()) => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d).split(':').map(Number); return h * 60 + m; };
 
 // ── 1. tema ──────────────────────────────────────────────────────────────────────────────────────────
 // testo incollato: al massimo 20.000 caratteri; il tema (per il nome della cartella e i doppioni) è la
@@ -59,8 +77,24 @@ export function scegliTema({ diretto, piano, usati = [], oggi }) {
     .filter((v) => String(v?.tema || '').trim());
   const fatti = new Set(usati.map((u) => String(u).trim().toLowerCase()));
   const libera = (v) => !fatti.has(String(v.tema).trim().toLowerCase());
-  const scelta = voci.find((v) => v.data === oggi && libera(v)) || voci.find((v) => !v.data && libera(v));
-  return scelta ? { tema: String(scelta.tema).trim(), note: String(scelta.note || '').trim(), daPiano: true } : null;
+  // niente più giro giornaliero (10/12): una voce con la data già passata resta buona per il prossimo carosello
+  const delGiorno = voci.find((v) => v.data === oggi && libera(v));
+  const passate = voci.filter((v) => v.data && v.data < oggi && libera(v)).sort((x, y) => x.data.localeCompare(y.data));
+  const scelta = delGiorno || passate[0] || voci.find((v) => !v.data && libera(v));
+  return scelta ? { tema: String(scelta.tema).trim(), note: String(scelta.nota || scelta.note || '').trim(), daPiano: true } : null;
+}
+
+// la nota di Denis (il «taglio» mandato col link su Telegram) è una direttiva, non un suggerimento:
+// copertina con la sua tesi, sviluppo che la dimostra coi fatti, verdetto dedicato a quella conclusione (7/12)
+export function direttivaNota(note) {
+  const n = String(note || '').replace(/\s+/g, ' ').trim();
+  if (!n) return '';
+  return `DIRETTIVA EDITORIALE PRIORITARIA DI DENIS (vale più di ogni altra scelta di taglio, ma mai più dei fatti verificati): «${n}»
+- COPERTINA (slide 1–2): kicker e titolo esprimono QUESTO angolo, la tesi di Denis, non il titolo neutro della fonte. Restano ancorati ai fatti verificati: niente affermazioni che le fonti non sostengono.
+- SVILUPPO: usa i dati e i fatti delle fonti per argomentare e dimostrare questa tesi, una prova per slide.
+- CHIUSURA: la slide finale "verdetto" (l'analisi) è dedicata proprio a questa conclusione, argomentata coi fatti mostrati prima.
+- TONO: oggettivo e documentato, da itsblackden: la tesi si dimostra coi fatti, mai con aggettivi o slogan. Se un fatto delle fonti la contraddice, non nasconderlo: dillo e spiega.
+`;
 }
 
 // ── 2. scaletta ──────────────────────────────────────────────────────────────────────────────────────
@@ -73,39 +107,34 @@ function bloccoFonti(fonti, { articolo = false, ricerca = false, testo = false }
   return ricerca ? '\nFONTI: cerca con la ricerca Google e usa solo fatti che trovi lì, dando la precedenza alle notizie più recenti.\n' : '';
 }
 
-export const PROMPT = (tema, note, errori = [], fonti = '', max = LIMITI.slideMax, { oggi = oggiRoma(), articolo = false, ricerca = false, testo = false } = {}) => `Sei itsblackden: un creator italiano che racconta tecnologia, giochi e cultura pop come li racconterebbe a un amico sveglio. Scrivi un carosello «Editoriale»: una storia vera per immagini, con un'idea forte e un punto di vista.
-
-VOCE (la cosa più importante)
-- Diretta, tagliente, disincantata. Frasi brevi e concrete, ritmo incalzante: soggetto, verbo, fatto. Una frase, un'idea.
-- Parli dei fatti, non intorno ai fatti: nomi, cifre, date, oggetti. Se una frase si potrebbe scrivere su qualsiasi altro tema, buttala.
-- Mai tono da riassunto scolastico o da comunicato: VIETATI «anzitutto», «innanzitutto», «in primo luogo», «in conclusione», «insomma», «in sintesi», «vale la pena», «non solo… ma anche», «è importante notare», «chi guida la classifica», «scopriamo insieme», «andiamo a vedere», «nel panorama di».
-- Niente domande retoriche, niente punti esclamativi, niente emoji.
+export const PROMPT = (tema, note, errori = [], fonti = '', max = LIMITI.slideMax, { oggi = oggiRoma(), articolo = false, ricerca = false, testo = false, reel = '' } = {}) => `Sei il caporedattore di itsblackden, pagina Instagram italiana. Scrivi un carosello blackden-v1: la «Parte 2 / dossier prove» del Reel uscito ieri. Chi lo vede ti segue già (arriva dal Feed) e guarda in media 2–3 slide: la copertina deve chiudere da sola in 1 secondo, ogni slide dopo è una prova.
 
 Data odierna: ${oggi}
 TEMA: ${tema}
-${note ? `NOTE DI DENIS: ${note}\n` : ''}${bloccoFonti(fonti, { articolo, ricerca, testo })}
+${reel ? `REEL COLLEGATO (la Parte 1, uscito ieri): ${reel}\n` : ''}${direttivaNota(note)}${bloccoFonti(fonti, { articolo, ricerca, testo })}
 REGOLE
 - OGGI È IL ${oggi}: racconta lo stato attuale. Mai presentare come attuali modelli, versioni, prodotti, prezzi o cariche superati: se un fatto è vecchio, dillo con la sua data («nel 2023…»). Se non sei sicuro di quale sia la versione più recente, non chiamare nessuna «l'ultima» o «la nuova».
-- LUNGHEZZA: da ${LIMITI.slideMin} a ${max} slide, decisa dai fatti verificati che hai. Notizia secca o tema singolo: 6–7 slide. Articolo approfondito o cronologia con molte tappe: ${max - 1}–${max} slide. VIETATE le slide riempitive: se le fonti non hanno abbastanza fatti verificati per una slide in più, fai meno slide (mai sotto ${LIMITI.slideMin}). Ogni slide deve portare un fatto NUOVO, mai ripetere quello di un'altra.
-- La prima ha layout "copertina", l'ultima "verdetto"; in mezzo alterna "dato" e "ritaglio" (almeno uno per tipo, MASSIMO 2 "dato" per carosello).
-  · copertina: kicker (frase corsiva breve), titolo d'impatto, "testo" (il sottotitolo, al massimo 15 parole), "cerca" per la foto, "parola" (UNA parola chiave del tema, massimo ${LIMITI.caratteriParola} caratteri, es. "BITCOIN", "1996", "ZELDA": va gigante al centro) e "descrizione" (massimo ${LIMITI.paroleDescrizione} parole, con 1–2 **parole chiave**). Sottotitolo e descrizione NON ripetono MAI il titolo con altre parole: aggiungono il dettaglio concreto che il titolo non dice (una cifra, un nome, una data) o il paradosso della storia. Esempio: titolo «Il Walkman ha cambiato tutto» → sottotitolo «Sony non ci credeva: ne ordinò 30.000. Ne vendette 200 milioni.» (NON «Come il Walkman ha cambiato la musica»). Niente «scorri», «scopri», «ecco come».
-  · dato: un fatto con una cifra (facoltativo "confronto": {"numero":"…","etichetta":"…"}, UN'altra cifra vera della stessa unità da mettere accanto, es. numero "200 mln" e confronto {"numero":"30.000","etichetta":"il primo ordine"}: diventa una barra a confronto; mettilo solo se il paragone è nelle fonti): "numero" (una QUANTITÀ vera: copie vendute, soldi, anni, persone, es. "150 $", "4 mln", "275 mila"; mai il numero di un capitolo o di un episodio; UNA riga corta, numero + al massimo una parola, es. "19+ ANNI", "18 MESI", "47 SU 120", mai una frase) e/o "data" (es. "22 marzo 1996"), titolo, testo, "cerca" per la foto di sfondo. Il numero appare GIGANTE sopra il titolo, quindi il titolo NON ripete il numero ma dice CHE COSA conta, es. numero "65.000" → titolo "spettatori sulle gradinate" (NON "65.000 spettatori").
-  · ritaglio: un momento preciso (una persona, un oggetto, un luogo): "cerca" per la foto, kicker = didascalia breve, "data" se il momento ha una data, titolo, testo in 2–3 frasi (se manca la foto diventa una pagina di articolo).
-  · verdetto: la tesi netta, argomentata dai fatti di prima: kicker, titolo forte, testo breve, "cerca" per la foto. Prendi posizione: niente «da una parte… dall'altra», niente «solo il tempo lo dirà», niente domande al lettore.
-- chiusura (fuori da "slide"): l'ultima pagina del carosello. "punto" = il verdetto finale della storia in 3–7 parole, secco come un titolo di giornale e diverso dal titolo del verdetto (es. «Sony aveva torto. Per fortuna.»); "sintesi" = una frase sola, massimo 22 parole, che chiude il cerchio con un fatto (mai «seguimi», «salva il post», «grazie», mai una domanda).
+- STRUTTURA RIGIDA, da ${LIMITI.slideMin} a ${max} slide (mai riempitive: ogni slide porta un fatto NUOVO):
+  1. "copertina": kicker corsivo brevissimo (massimo ${LIMITI.caratteriKicker} caratteri) + titolo = la tesi in UNA frase (massimo ${LIMITI.caratteriTitolo} caratteri) + "numero" (UN numero gigante: data, cifra o percentuale) + "parola" (UNA parola chiave del tema, massimo ${LIMITI.caratteriParola} caratteri, gigante sullo sfondo) + "cerca". Niente testo superfluo: kicker, titolo e testo insieme al massimo ${LIMITI.paroleCopertina} parole.
+  2–4. "dato" o "ritaglio": UNA prova nuova e verificabile per slide (almeno uno per tipo nel carosello).
+     · dato: "numero" (una QUANTITÀ vera, una riga corta: "150 $", "4 mln", "275 mila") e/o "data", titolo, testo, "cerca" per la foto di sfondo (scurita, mai sui volti). Il numero appare GIGANTE sopra il titolo, quindi il titolo NON ripete il numero ma dice CHE COSA conta, es. numero "65.000" → titolo "spettatori sulle gradinate".
+     · ritaglio: un momento preciso (una persona, un oggetto, un luogo): "cerca" per la foto vera, kicker = didascalia breve, "data" se c'è, titolo, testo.
+  5. (con 6 slide) "dato" o "ritaglio": IL DATO DA SALVARE, il numero, la tabella in 2–3 righe o la sequenza chiave che giustifica il salvataggio.
+  ultima. "verdetto": la tesi netta in una frase (titolo) + "domanda": UNA sola domanda chiusa a bivio «X o Y?», l'unica domanda del carosello.
+- Slide 2–${max - 1}: massimo ${LIMITI.paroleTesto} parole di testo, con ${LIMITI.grassettiMin}–${LIMITI.grassettiMax} parole chiave tra **doppi asterischi** (un nome, una data, una cifra): andranno in grassetto.
 - Racconta IL TEMA: se è «la storia di» una saga, un marchio o un prodotto, segui la sua storia dall'inizio (nascita, persone, svolte, numeri), non la trama di un singolo capitolo. Mai raccontare trame o finali (niente spoiler).
 - OGNI slide porta almeno un fatto concreto e verificabile: un nome di persona, una data, una cifra, un luogo, un titolo di opera. Il lettore deve imparare qualcosa a ogni pagina.
 - Racconta una storia con un filo: causa → svolta → conseguenza, non un elenco di capitoli.
-- VIETATE le frasi fatte e i superlativi vuoti: «fenomeno culturale», «per sempre», «immortale», «leggendario», «iconico», «rivoluzione», «trionfo», «ha segnato un'epoca», «ridefinire», «pietra miliare», «nell'immaginario collettivo». Al loro posto: il fatto che lo dimostra.
+- PAROLE VIETATE (anche al femminile o al plurale): ${PAROLE_VIETATE.map((p) => `«${p}»`).join(', ')}, «pazzesco». Al loro posto: il fatto che lo dimostra.
 - titolo: massimo ${LIMITI.caratteriTitolo} caratteri. kicker: massimo ${LIMITI.caratteriKicker}. numero: massimo ${LIMITI.caratteriNumero}. data: massimo ${LIMITI.caratteriData}.
-- testo: italiano semplice, MASSIMO ${LIMITI.paroleTesto} parole per slide. Metti tra **doppi asterischi** 1–3 parole chiave del testo (un nome, una data, una cifra): andranno in grassetto.
-- evidenzia: 1 o 2 parole chiave copiate identiche dal titolo (andranno in oro).
+- testo: italiano semplice, MASSIMO ${LIMITI.paroleTesto} parole per slide.
+- evidenzia: UNA sola parola chiave copiata identica dal titolo (andrà in oro, mai due).
 - cerca: in inglese, 2–5 parole per trovare una foto vera (Wikimedia Commons o foto stock) di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo). Se la slide parla di un'idea astratta, una cosa fotografabile che la mostra (es. "server room", "padlock on keyboard"), mai un concetto nudo.
 - Solo fatti veri e verificabili. Se non sei sicuro di una cifra, non metterla.
-- caption: la didascalia di Instagram in italiano, massimo 1800 caratteri: un attacco forte, 3–5 paragrafi brevi con fatti precisi, una chiusura netta che prende posizione (MAI una domanda ai lettori, mai «fatemi sapere nei commenti»), poi 5–8 hashtag. Stessa voce delle slide.${articolo ? ' Nomina la testata dell\'articolo nel testo (la riga «Fonte:» la aggiungiamo noi in fondo).' : ''}
+- didascalia: NON scriverla intera, la componiamo noi in 5 righe (massimo ${LIMITI.caratteriCaption} caratteri in tutto). Dai solo i pezzi: "tesi" (la tesi in una frase, massimo 140 caratteri), "numero_chiave" (il numero chiave con cosa conta, una riga), "fonte" (UNA sola fonte autorevole: testata o ente, con la data se c'è${articolo ? '; qui è la testata dell\'articolo' : ''}), "hashtag" (esattamente ${LIMITI.hashtag} hashtag mirati sul tema, mai generici come #viral #fyp #perte #content).
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI:\n- ${errori.join('\n- ')}\n` : ''}
-Rispondi SOLO con JSON: {"slug":"…","slide":[{"layout":"copertina","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…","parola":"…","descrizione":"…"},{"layout":"dato","data":"…","numero":"…","confronto":{"numero":"…","etichetta":"…"},"kicker":"…","titolo":"…","evidenzia":["…"],"testo":"…","cerca":"…"}],"chiusura":{"punto":"…","sintesi":"…"},"caption":"…"}`;
+Rispondi SOLO con JSON: {"slug":"…","slide":[{"layout":"copertina","kicker":"…","titolo":"…","evidenzia":["…"],"cerca":"…","numero":"…","parola":"…"},{"layout":"dato","data":"…","numero":"…","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"… **…** …","cerca":"…"},{"layout":"verdetto","titolo":"…","evidenzia":["…"],"domanda":"… o …?"}],"tesi":"…","numero_chiave":"…","fonte":"…","hashtag":["#…","#…","#…","#…","#…"]}`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 export function normalizzaScaletta(j, tema) {
@@ -120,28 +149,21 @@ export function normalizzaScaletta(j, tema) {
     if (out.layout === 'dato' && out.numero) out.titolo = senzaNumero(titolo, out.numero); // la cifra gigante c'è già
     if (s?.cerca) out.cerca = taglia(s.cerca, 80);
     if (s?.parola) out.parola = taglia(s.parola, LIMITI.caratteriParola);
-    if (s?.descrizione) out.descrizione = String(s.descrizione).replace(/\s+/g, ' ').trim();
+    if (s?.domanda) out.domanda = taglia(s.domanda, 120);
     // in oro solo parole che ci sono davvero nel titolo
     const ev = (Array.isArray(s?.evidenzia) ? s.evidenzia : [s?.evidenzia]).map((p) => String(p || '').trim()).filter((p) => p && out.titolo.toLowerCase().includes(p.toLowerCase()));
-    if (ev.length) out.evidenzia = ev.slice(0, 3);
+    if (ev.length) out.evidenzia = ev; // blackden-v1: una sola (validaScaletta lo controlla)
     return out;
   });
-  const out = { tema, slug: slugga(j?.slug || tema), slide, caption: String(j?.caption || '').trim() };
-  if (j?.chiusura?.punto) out.chiusura = { punto: taglia(j.chiusura.punto, LIMITI.caratteriTitolo), sintesi: String(j.chiusura.sintesi || '').replace(/\s+/g, ' ').trim() };
-  return out;
+  const fuori = { tema, slug: slugga(j?.slug || tema), slide, tesi: taglia(j?.tesi, 200), numero_chiave: taglia(j?.numero_chiave, 120), fonte: taglia(j?.fonte, 120), hashtag: pulisciHashtag(j?.hashtag) };
+  if (j?.reel_collegato) fuori.reel_collegato = taglia(j.reel_collegato, 200);
+  fuori.caption = captionCarosello({ tesi: fuori.tesi, numero: fuori.numero_chiave, domanda: slide.at(-1)?.domanda, fonte: fuori.fonte, hashtag: fuori.hashtag });
+  return fuori;
 }
 
-// parole «piene» (4+ lettere) per capire se due frasi dicono la stessa cosa
-const piene = (s) => new Set(String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || []);
-export function ripete(frase, titolo) {
-  const a = piene(frase), b = piene(titolo);
-  const comuni = [...a].filter((w) => b.has(w)).length;
-  return a.size > 0 && comuni >= 2 && comuni / a.size > 0.5;
-}
-const domanda = (s) => /\?\s*$/.test(String(s || '').replace(/\*/g, ''));
+const grassetti = (t) => (String(t || '').match(/\*\*[^*\n]+?\*\*/g) || []).length;
 
 // errori da correggere (vuoto = va bene)
-// max: con la doppia pagina iniziale (panorama) una slide in meno, perché la copertina occupa due pagine
 export function validaScaletta(s, max = LIMITI.slideMax) {
   const e = [];
   const n = s?.slide?.length || 0;
@@ -150,48 +172,37 @@ export function validaScaletta(s, max = LIMITI.slideMax) {
   if (n && s.slide[n - 1].layout !== 'verdetto') e.push('l\'ultima slide deve essere "verdetto"');
   (s?.slide || []).forEach((x, i) => {
     const k = `slide ${i + 1}`;
-    if (!SCELTI.includes(x.layout)) e.push(`${k}: layout "${x.layout}" sconosciuto (${SCELTI.join(', ')})`);
+    if (!LAYOUT.includes(x.layout)) e.push(`${k}: layout "${x.layout}" sconosciuto (${LAYOUT.join(', ')})`);
     if (!x.titolo) e.push(`${k}: manca il titolo`);
     else if (x.titolo.length > LIMITI.caratteriTitolo) e.push(`${k}: titolo di ${x.titolo.length} caratteri (massimo ${LIMITI.caratteriTitolo})`);
     if (parole(x.testo) > LIMITI.paroleTesto) e.push(`${k}: testo di ${parole(x.testo)} parole (massimo ${LIMITI.paroleTesto})`);
-    if (parole(x.descrizione) > LIMITI.paroleDescrizione) e.push(`${k}: descrizione di ${parole(x.descrizione)} parole (massimo ${LIMITI.paroleDescrizione})`);
     if (x.layout === 'dato' && !x.numero && !x.data) e.push(`${k}: un "dato" vuole "numero" o "data"`);
-    // errori di voce: «stile:» = tornano a Gemini, ma all'ultimo tentativo non fermano il carosello
-    if (x.layout === 'copertina') for (const c of ['testo', 'descrizione']) if (ripete(x[c], x.titolo)) e.push(`stile: ${k}: il ${c === 'testo' ? 'sottotitolo' : 'la descrizione'} ripete il titolo, deve aggiungere un fatto o il paradosso`);
-    if (x.layout === 'verdetto' && (domanda(x.titolo) || domanda(x.testo))) e.push(`stile: ${k}: il verdetto finisce con una domanda, deve prendere posizione`);
+    if ((x.evidenzia?.length || 0) > 1) e.push(`${k}: in oro UNA sola parola del titolo, sono ${x.evidenzia.length}`);
+    if (x.layout === 'copertina') {
+      if (!x.evidenzia?.length) e.push(`${k}: la copertina vuole UNA parola del titolo in "evidenzia"`);
+      if (!x.numero) e.push(`${k}: la copertina vuole UN "numero" gigante`);
+      const p = parole(x.kicker) + parole(x.titolo) + parole(x.testo);
+      if (p > LIMITI.paroleCopertina) e.push(`${k}: copertina di ${p} parole (massimo ${LIMITI.paroleCopertina})`);
+    }
+    if (['dato', 'ritaglio'].includes(x.layout)) {
+      const g = grassetti(x.testo);
+      if (g < LIMITI.grassettiMin || g > LIMITI.grassettiMax) e.push(`${k}: ${g} parole in **grassetto** (da ${LIMITI.grassettiMin} a ${LIMITI.grassettiMax})`);
+    }
+    if (x.layout === 'verdetto' && !domandaChiusa(x.domanda)) e.push(`${k}: il verdetto vuole "domanda", UNA domanda chiusa a bivio «X o Y?»`);
+    const v = paroleVietate([x.kicker, x.titolo, x.testo, x.domanda].filter(Boolean).join(' '));
+    if (v.length) e.push(`${k}: parole vietate: ${v.join(', ')}`);
   });
-  const ultimo = s?.slide?.[n - 1];
-  if (!s?.chiusura?.punto) e.push('stile: manca "chiusura" con "punto" e "sintesi"');
-  else {
-    const w = parole(s.chiusura.punto);
-    if (w < 3 || w > 7) e.push(`stile: chiusura: "punto" di ${w} parole (da 3 a 7)`);
-    if (domanda(s.chiusura.punto) || domanda(s.chiusura.sintesi)) e.push('stile: chiusura: niente domande, un verdetto netto');
-    if (ultimo && ripete(s.chiusura.punto, ultimo.titolo)) e.push('stile: chiusura: "punto" ripete il titolo del verdetto');
-  }
-  const dati = (s?.slide || []).filter((x) => x.layout === 'dato').length;
-  if (dati > 2) e.push(`massimo 2 slide "dato", sono ${dati}`);
+  const tipi = new Set((s?.slide || []).slice(1, -1).map((x) => x.layout));
+  if (n >= LIMITI.slideMin && !(tipi.has('dato') && tipi.has('ritaglio'))) e.push('in mezzo serve almeno un "dato" e almeno un "ritaglio"');
+  if ((s?.slide || []).slice(1, -1).some((x) => ['copertina', 'verdetto'].includes(x.layout))) e.push('in mezzo solo "dato" o "ritaglio"');
   if (!s?.caption) e.push('manca la caption');
-  else if (s.caption.length > LIMITI.caratteriCaption - 300) e.push(`caption di ${s.caption.length} caratteri (massimo ${LIMITI.caratteriCaption - 300})`);
+  else if (s.caption.length > LIMITI.caratteriCaption) e.push(`didascalia di ${s.caption.length} caratteri (massimo ${LIMITI.caratteriCaption}): accorcia "tesi" e "numero_chiave"`);
+  if ('hashtag' in (s || {}) && s.hashtag.length !== LIMITI.hashtag) e.push(`servono esattamente ${LIMITI.hashtag} hashtag mirati, sono ${s.hashtag.length}`);
+  if ('tesi' in (s || {}) && !s.tesi) e.push('manca "tesi"');
+  if ('fonte' in (s || {}) && !s.fonte) e.push('manca "fonte" (una sola fonte autorevole)');
+  const vc = paroleVietate(s?.caption || '');
+  if (vc.length) e.push(`didascalia: parole vietate: ${vc.join(', ')}`);
   return e;
-}
-
-// l'ultima pagina (8/12): il punto e la sintesi scritti da Gemini; se mancano, titolo e testo del verdetto
-export function paginaChiusura(scaletta, log = () => {}) {
-  const c = scaletta.chiusura;
-  if (c?.punto) return { layout: 'chiusura', titolo: c.punto, punto: c.punto, ...(c.sintesi ? { sintesi: c.sintesi } : {}) };
-  const v = scaletta.slide.findLast((s) => s.layout === 'verdetto') || {};
-  log('chiusura: niente punto da Gemini, uso il verdetto');
-  return { layout: 'chiusura', titolo: v.titolo || '', punto: v.titolo || '', ...(v.testo ? { sintesi: v.testo } : {}) };
-}
-
-// panorama = copertina su due pagine (2160×1350 tagliata a metà): la sceglie genera, non Gemini.
-// PANORAMA=si/no la forza (input del workflow); sennò nei giorni dispari del mese, cioè circa metà dei caroselli.
-const SCELTI = LAYOUT.filter((l) => l !== 'panorama');
-export function vuolePanorama(data, env = process.env) {
-  const f = String(env.PANORAMA || '').trim().toLowerCase();
-  if (['si', 'sì', 'true', '1'].includes(f)) return true;
-  if (['no', 'false', '0'].includes(f)) return false;
-  return Number(String(data).slice(8, 10)) % 2 === 1;
 }
 
 // prima Flash (chiave gratuita, poi quella a pagamento), Flash-Lite solo come ultima spiaggia: con Lite i
@@ -200,6 +211,7 @@ function giriGemini(env = process.env) {
   const g = env.GEMINI_API_KEY_GRATIS, p = env.GEMINI_API_KEY;
   return [
     ...(g ? [[g, 'gemini-flash-latest']] : []), ...(p ? [[p, 'gemini-flash-latest']] : []),
+    ...(g ? [[g, 'gemini-3.5-flash-lite']] : []), ...(p ? [[p, 'gemini-3.5-flash-lite']] : []),
     ...(g ? [[g, 'gemini-flash-lite-latest']] : []), ...(p ? [[p, 'gemini-flash-lite-latest']] : []),
   ];
 }
@@ -217,14 +229,16 @@ export function jsonDaTesto(t) {
 
 // ricerca: true = Gemini cerca su Google prima di rispondere (7/12: senza, scriveva di Claude 2 nel 2026). Se un
 // modello di riserva non ha lo strumento (400) si riprova lo stesso modello senza. info.ricerca = la risposta usa la ricerca.
-export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000], ricerca = false, info = {} } = {}) {
+// `immagini` (Editoriale Shop, 8/12): [{ mime, dati (base64) }] dopo il testo, per leggere schermate e fotogrammi
+export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000], ricerca = false, info = {}, immagini = [] } = {}) {
+  const parti = [{ text: testo }, ...immagini.map((i) => ({ inline_data: { mime_type: i.mime, data: i.dati } }))];
   for (const [chiave, modello] of giriGemini(env)) {
     let conRicerca = ricerca;
     for (let t = 0; t <= attese.length; t++) {
       try {
         const body = conRicerca
-          ? { contents: [{ role: 'user', parts: [{ text: testo }] }], tools: [{ googleSearch: {} }], generationConfig: { temperature: 0.7 } }
-          : { contents: [{ role: 'user', parts: [{ text: testo }] }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json' } };
+          ? { contents: [{ role: 'user', parts: parti }], tools: [{ googleSearch: {} }], generationConfig: { temperature: 0.7 } }
+          : { contents: [{ role: 'user', parts: parti }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json' } };
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modello}:generateContent`, {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chiave }, signal: AbortSignal.timeout(120_000),
           body: JSON.stringify(body),
@@ -254,12 +268,11 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   if (!giriGemini(opz.env).length) throw new Error('manca GEMINI_API_KEY');
   let errori = [];
   for (let t = 1; t <= 3; t++) {
-    const max = opz.panorama ? LIMITI.slideMax - 1 : LIMITI.slideMax;
-    const s = normalizzaScaletta(await gemini(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo }), opz), tema);
+    const max = LIMITI.slideMax;
+    const s = normalizzaScaletta({ ...(await gemini(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema);
     errori = validaScaletta(s, max);
     if (!errori.length) return s;
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
-    if (t === 3 && errori.every((x) => x.startsWith('stile:'))) { log('scaletta: restano solo errori di stile, la tengo'); return s; }
   }
   throw new Error(`scaletta non valida dopo 3 tentativi (${errori.length} errori)`);
 }
@@ -395,15 +408,15 @@ async function scegliConGemini(voci, opz) {
   });
 }
 
-// per ogni pagina tranne la chiusura (7/12: anche dato e verdetto, foto scurita dietro il testo): candidati dalla sua ricerca
+// per ogni pagina (7/12: anche dato e verdetto, foto scurita dietro il testo): candidati dalla sua ricerca
 // su Commons (intera, poi più corta) + foto stock (Pixabay o Pexels) + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
 // mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, senza credito
 // articolo = le foto dell'articolo mandato da Denis: prime tra i candidati di ogni pagina, subito dopo le sue foto
 export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], articolo = [], opz = {}, log = () => {} } = {}) {
   const voci = [];
   let mia = 0;
-  // le foto di Denis prima dove la foto è il soggetto (copertina, panorama, ritaglio), poi come sfondo di dato/verdetto
-  const pagine = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => ['copertina', 'panorama', 'ritaglio', 'dato', 'verdetto'].includes(s.layout));
+  // le foto di Denis prima dove la foto è il soggetto (copertina, ritaglio), poi come sfondo di dato/verdetto
+  const pagine = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => ['copertina', 'ritaglio', 'dato', 'verdetto'].includes(s.layout));
   const sfondo = ({ s }) => ['dato', 'verdetto'].includes(s.layout);
   for (const { s, i } of [...pagine.filter((p) => !sfondo(p)), ...pagine.filter(sfondo)]) {
     if (mia < mie.length) { Object.assign(s, { immagine: mie[mia].immagine, fotoFile: mie[mia].nome }); delete s.credito; mia++; continue; }
@@ -445,21 +458,20 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   return trovate;
 }
 
-// la didascalia con i crediti delle foto in fondo, entro il limite di Instagram
-// articolo (se il carosello nasce da un link): la riga «Fonte: Testata, data» c'è sempre e non si accorcia mai
+// la didascalia «Parte 2» in 5 righe (captionCarosello di tema.ts), mai oltre 600 caratteri. Se il carosello
+// nasce da un articolo la riga «Fonte:» è la sua testata con la data. I crediti delle foto sono scritti in basso
+// su ogni pagina: in didascalia non ci stanno più (blackden-v1, 10/12).
 const dataLunga = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`)) : '');
 export function captionFinale(scaletta, articolo = null) {
-  const di = (fonte) => [...new Set(scaletta.slide.filter((s) => s.credito && (s.fotoFonte || 'Commons') === fonte).map((s) => s.credito))];
-  const commons = di('Commons'), stock = [...di('Pexels'), ...di('Pixabay')], dalPezzo = di('Articolo'); // i crediti stock finiscono già con «· Pexels»/«· Pixabay»
-  const tutti = [...(commons.length ? [`${commons.join('; ')} (Wikimedia Commons)`] : []), ...stock, ...dalPezzo];
-  const fonte = articolo ? `\n\nFonte: ${[articolo.testata, dataLunga(articolo.data)].filter(Boolean).join(', ')}` : '';
-  const testo = scaletta.caption.slice(0, LIMITI.caratteriCaption - fonte.length) + fonte;
-  let coda = tutti.length ? `${fonte ? '\n' : '\n\n'}Foto: ${tutti.join('; ')}` : '';
-  // la caption (domanda e hashtag in fondo) resta intera: se non c'è posto si accorcia la riga dei
-  // crediti, che sono comunque scritti in basso su ogni pagina
-  const posto = LIMITI.caratteriCaption - testo.length;
-  if (coda.length > posto) coda = posto > 12 ? `${coda.slice(0, posto - 1)}…` : '';
-  return (testo + coda).slice(0, LIMITI.caratteriCaption);
+  const fonte = articolo ? [articolo.testata, dataLunga(articolo.data)].filter(Boolean).join(', ') : scaletta.fonte;
+  const pezzi = { tesi: scaletta.tesi, numero: scaletta.numero_chiave, domanda: scaletta.slide?.at(-1)?.domanda, fonte, hashtag: scaletta.hashtag };
+  let c = captionCarosello(pezzi);
+  // troppo lunga: si accorcia la tesi, mai domanda, fonte e hashtag
+  if (c.length > LIMITI.caratteriCaption) {
+    const via = c.length - LIMITI.caratteriCaption + 1;
+    c = captionCarosello({ ...pezzi, tesi: `${String(pezzi.tesi || '').slice(0, Math.max(0, String(pezzi.tesi || '').length - via)).trim()}…` });
+  }
+  return c.slice(0, LIMITI.caratteriCaption);
 }
 
 // ── 4–5. Drive e Telegram ────────────────────────────────────────────────────────────────────────────
@@ -470,12 +482,13 @@ const leggiJson = (percorso) => { try { return JSON.parse(rclone('cat', percorso
 // anteprima alla Squadra (rotta /editoriale-anteprima; se non risponde, al bot Regista su /editoriale): le
 // pagine JPG come album (le pagine animate anche come video/NN.mp4, campo «video»: il bot li mette al posto
 // della foto), poi i tasti Pubblica ora / Salta. true solo se il bot l'ha mandata davvero su Telegram.
-export async function inviaAnteprima({ dir, data, cartella, caption, prova = false, fetchFn = globalThis.fetch, env = process.env }) {
+export async function inviaAnteprima({ dir, data, cartella, caption, prova = false, ora = '', fetchFn = globalThis.fetch, env = process.env }) {
   const f = new FormData();
   f.set('data', data);
   f.set('cartella', cartella);
   f.set('caption', caption);
   if (prova) f.set('prova', 'true'); // il bot la manda senza tasti
+  if (ora) f.set('ora', ora); // HH:MM = il bot lo pubblica a quell'ora; «-» = oggi niente orario, lo pubblica Denis
   for (const nome of fs.readdirSync(path.join(dir, 'jpg')).filter((x) => x.endsWith('.jpg')).sort())
     f.append('foto', new Blob([fs.readFileSync(path.join(dir, 'jpg', nome))], { type: 'image/jpeg' }), nome);
   const vdir = path.join(dir, 'video');
@@ -537,9 +550,18 @@ async function main() {
   const pub = remote(DIR_PUBBLICARE);
   let cartelle = [];
   try { cartelle = JSON.parse(rclone('lsjson', pub, '--dirs-only')).map((d) => d.Name); } catch { /* cartella vuota o assente */ }
-  if (!PROVA && cartelle.some((c) => c.startsWith(prefissoCartella(oggi)))) {
-    log('il carosello di oggi c\'è già: non ne faccio un altro');
-    await avvisa('📰 Il carosello di oggi è già in <b>03 · Da pubblicare</b>: non ne ho fatto un secondo.');
+  // blackden-v1: al massimo 1 carosello ogni 7 giorni (anche quelli saltati contano), sempre collegato a un reel
+  const recenti = caroselliRecenti(cartelle).length;
+  if (!PROVA && recenti) {
+    log(`carosello degli ultimi ${GIORNI_TRA_CAROSELLI} giorni già fatto (${recenti}): non ne faccio un altro`);
+    await avvisa(`📰 Negli ultimi ${GIORNI_TRA_CAROSELLI} giorni c'è già un carosello in <b>03 · Da pubblicare</b>: al massimo 1 a settimana.`);
+    return;
+  }
+  // il reel di ieri (titolo o link): dall'evento, come il tema, mai in env
+  const reel = (inputEvento('reel_collegato') || process.env.REEL_COLLEGATO || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (!reel && !PROVA) {
+    log('manca reel_collegato: niente carosello');
+    await avvisa('📰 Il carosello è la «Parte 2» di un reel: manda <b>/carosello</b> col titolo o il link del reel di ieri.');
     return;
   }
   const usati = leggiJson(remote(DIR_PREPARAZIONE, USATI)) || [];
@@ -557,11 +579,10 @@ async function main() {
   const link = suo ? null : trovaLink(scelto.tema);
   let articolo = null, fonti = { testo: '', foto: [] }, titolo = scelto.tema;
   const info = {};
-  const panorama = vuolePanorama(oggi);
   let scaletta;
   if (suo) {
     log(`testo di Denis: ${suo.length} caratteri`);
-    scaletta = await chiediScaletta(scelto.tema, scelto.note, { fonti: suo, panorama, oggi, testo: true });
+    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: suo, oggi, testo: true });
   } else if (link) {
     articolo = await estraiArticolo(link.url);
     if (!articolo) {
@@ -572,11 +593,11 @@ async function main() {
     log(`articolo: ${articolo.testo.length} caratteri, ${articolo.immagini.length} foto, via ${articolo.via}`);
     titolo = articolo.titolo || link.url;
     const note = [scelto.note, link.nota].filter(Boolean).join(' · ');
-    scaletta = await chiediScaletta(titolo, note, { fonti: fontiArticolo(articolo), panorama, oggi, articolo: true });
+    scaletta = await chiediScaletta(titolo, note, { reel, fonti: fontiArticolo(articolo), oggi, articolo: true });
   } else {
     fonti = await fontiWikipedia(scelto.tema);
     log(`fonti: ${fonti.testo.length} caratteri, ${fonti.foto.length} foto libere`);
-    scaletta = await chiediScaletta(scelto.tema, scelto.note, { fonti: fonti.testo, panorama, oggi, ricerca: true, info });
+    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: fonti.testo, oggi, ricerca: true, info });
     // senza fonti il modello scrive a memoria: dati vecchi o inventati (7/12, Claude: prezzi del 2024). Meglio fermarsi.
     if (fonti.testo.length < FONTI_MINIME && !info.ricerca) {
       log('fonti troppo corte e ricerca non usata: niente carosello');
@@ -584,31 +605,29 @@ async function main() {
       return;
     }
   }
-  if (panorama) scaletta.slide[0].layout = 'panorama';
-  log(`doppia pagina iniziale: ${panorama ? 'sì' : 'no'}`);
   fontDiDenis(path.join(ROOT, 'work', 'editoriale-font'));
   const mie = fotoDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'));
   log(`foto di Denis: ${mie.length}`);
   const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, articolo: articolo?.immagini || [], log });
-  scaletta.slide.push(paginaChiusura(scaletta, log)); // ultima pagina: il punto, la sintesi, la firma (al massimo 10 pagine, il limite di Instagram)
   const cartella = `${PROVA ? 'Prova editoriale - ' + oggi + ' - ' : prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
   fs.rmSync(dir, { recursive: true, force: true });
   const pagine = await renderizza(scaletta, dir);
-  // copertina, dato e pagine senza foto fino al 70% in movimento (la pagina che si compone); se qualcosa non va restano immagini
+  // copertina, dato e pagine senza foto fino al 70% in movimento (three.js); se qualcosa non va restano immagini
   let video = [];
   try { video = await animaPagine(scaletta, dir, { log }); } catch (e) { log(`animazioni saltate: ${String(e.message).split('\n')[0].slice(0, 160)}`); }
   const caption = captionFinale(scaletta, articolo);
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, ...r }) => r), null, 2));
-  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, slide: pagine.length, video, anteprima_inviata: false };
+  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, video, anteprima_inviata: false };
+  // il primo orario libero di oggi: 13:30 col giro di pubblicazione, 17:30 / 20:30 li pubblica il bot
+  const ora = PROVA ? ORARI[0] : orarioLibero(0, minutiRoma());
+  if (ora !== ORARI[0]) stato.programmato = ora || 'a mano';
   fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
-  // la regola del 70% (Denis 7/12: «solo foto vere»): pagine con una foto vera, la chiusura fissa non conta
-  const contate = scaletta.slide.filter((s) => s.layout !== 'chiusura');
-  const peso = (s) => (s.layout === 'panorama' ? 2 : 1);
-  const vere = contate.filter((s) => s.immagine).reduce((t, s) => t + peso(s), 0);
-  log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video; foto vere: ${vere}/${contate.reduce((t, s) => t + peso(s), 0)} pagine (chiusura esclusa)`);
+  // la regola del 70% (Denis 7/12: «solo foto vere»): pagine con una foto vera
+  const vere = scaletta.slide.filter((s) => s.immagine).length;
+  log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video; foto vere: ${vere}/${scaletta.slide.length} pagine`);
 
   // la prova riusa la cartella se il tema è lo stesso: sync toglie i file dei giri prima (nel cestino, 7/12)
   if (PROVA) rclone('sync', dir, remote(DIR_PUBBLICARE, cartella), '--drive-use-trash');
@@ -626,14 +645,14 @@ async function main() {
     rclone('copyto', f, remote(DIR_PREPARAZIONE, USATI));
   }
   // senza anteprima su Telegram niente pubblicazione automatica: Denis deve poter dire «Salta»
-  if (await inviaAnteprima({ dir, data: oggi, cartella, caption })) {
+  if (await inviaAnteprima({ dir, data: oggi, cartella, caption, ora: ora === ORARI[0] ? '' : ora || '-' })) {
     stato.anteprima_inviata = true;
     fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
     rclone('copyto', path.join(dir, 'stato.json'), remote(DIR_PUBBLICARE, cartella, 'stato.json'));
     log('anteprima inviata');
   } else {
     log('anteprima non inviata: niente pubblicazione automatica');
-    await avvisa('📰 Carosello pronto in <b>03 · Da pubblicare</b>, ma l\'anteprima non è partita: alle 13:30 non lo pubblico.');
+    await avvisa('📰 Carosello pronto in <b>03 · Da pubblicare</b>, ma l\'anteprima non è partita: non lo pubblico da solo.');
   }
 }
 

@@ -3,34 +3,39 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama } from './genera.mjs';
-import { decidi, pubblicaCarosello } from './pubblica-ig.mjs';
-import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
+import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, orarioLibero, ORARI, GIORNI_TRA_CAROSELLI, ultimiGiorni, caroselliRecenti } from './genera.mjs';
+import { decidi, scegliCartella, cartelleDelGiorno, pubblicaCarosello } from './pubblica-ig.mjs';
+import { scegliProdotto, prodottiInCoda, leggiNotaShop, cartellaArchivio, cartellaArchivioGemini, stessaMarca, fattiOggi } from './shop.mjs';
+import { capoversi, esc, grafica, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
 const buona = () => ({
   slug: 'Walkman 1979',
   slide: [
-    { layout: 'copertina', kicker: 'Tokyo, estate 1979', titolo: 'Il giorno in cui la musica uscì di casa', evidenzia: ['musica'], cerca: 'Sony Walkman TPS-L2' },
-    { layout: 'dato', data: '1 luglio 1979', numero: '150 $', titolo: 'Il prezzo del primo Walkman', evidenzia: ['prezzo'], testo: 'Costava circa 150 dollari.' },
-    { layout: 'ritaglio', kicker: 'Il TPS-L2', titolo: 'Blu e argento, due cuffie', testo: 'Due prese per ascoltare in due.', cerca: 'Walkman TPS-L2 1979' },
-    { layout: 'dato', numero: '400 mln', titolo: 'Walkman venduti nel mondo', evidenzia: ['venduti'] },
-    { layout: 'ritaglio', kicker: 'Pubblicità', titolo: 'Ascoltare camminando', cerca: 'Walkman advertisement' },
-    { layout: 'verdetto', kicker: 'Il verdetto', titolo: 'Ha inventato la colonna sonora personale', evidenzia: ['colonna sonora'] },
+    { layout: 'copertina', kicker: 'Tokyo, estate 1979', titolo: 'La musica esce di casa', evidenzia: ['musica'], numero: '1979', cerca: 'Sony Walkman TPS-L2' },
+    { layout: 'dato', data: '1 luglio 1979', numero: '150 $', titolo: 'Il prezzo del primo Walkman', evidenzia: ['prezzo'], testo: 'Costava circa **150 dollari**.' },
+    { layout: 'ritaglio', kicker: 'Il TPS-L2', titolo: 'Blu e argento, due cuffie', testo: 'Due prese per ascoltare **in due**.', cerca: 'Walkman TPS-L2 1979' },
+    { layout: 'dato', numero: '400 mln', titolo: 'Walkman venduti nel mondo', evidenzia: ['venduti'], testo: 'Fino al **2010**, cassette comprese.' },
+    { layout: 'ritaglio', kicker: 'Pubblicità', titolo: 'Ascoltare camminando', testo: 'Lo slogan di **Sony** nel 1980.', cerca: 'Walkman advertisement' },
+    { layout: 'verdetto', kicker: 'Il verdetto', titolo: 'Ha inventato la colonna sonora personale', evidenzia: ['colonna'], domanda: 'Walkman o smartphone?' },
   ],
-  chiusura: { punto: 'Sony aveva torto. Per fortuna.', sintesi: 'Il primo ordine era di 30.000 pezzi: ne vendettero 400 milioni.' },
-  caption: 'Nel 1979 Sony cambiò il modo di ascoltare. #walkman #sony',
+  tesi: 'Il Walkman ha portato la musica fuori casa.',
+  numero_chiave: '400 milioni di pezzi venduti.',
+  fonte: 'Sony, 1979',
+  hashtag: ['#walkman', '#sony', '#anni80', '#musica', '#tecnologia'],
 });
 
 test('tema: diretto, poi la data di oggi, poi il primo libero; i temi usati si saltano', () => {
   const piano = { temi: [{ tema: 'Senza data A' }, { data: '2026-12-07', tema: 'Di oggi', note: 'n' }, { tema: 'Senza data B' }] };
   assert.deepEqual(scegliTema({ diretto: ' Walkman ', piano, oggi: '2026-12-07' }), { tema: 'Walkman', note: '', daPiano: false });
   assert.equal(scegliTema({ piano, oggi: '2026-12-07' }).tema, 'Di oggi');
-  assert.equal(scegliTema({ piano, oggi: '2026-12-08' }).tema, 'Senza data A');
-  assert.equal(scegliTema({ piano, oggi: '2026-12-08', usati: ['senza data a'] }).tema, 'Senza data B');
+  assert.equal(scegliTema({ piano, oggi: '2026-12-08' }).tema, 'Di oggi', 'una data passata non si perde');
+  assert.equal(scegliTema({ piano, oggi: '2026-12-08', usati: ['di oggi'] }).tema, 'Senza data A');
+  assert.equal(scegliTema({ piano, oggi: '2026-12-08', usati: ['di oggi', 'senza data a'] }).tema, 'Senza data B');
   assert.equal(scegliTema({ piano: ['Solo testo'], oggi: '2026-12-08' }).tema, 'Solo testo');
   assert.equal(scegliTema({ piano: null, oggi: '2026-12-08' }), null);
-  assert.equal(scegliTema({ piano: [{ data: '2026-12-01', tema: 'Passato' }], oggi: '2026-12-08' }), null);
+  assert.equal(scegliTema({ piano: [{ data: '2026-12-01', tema: 'Passato' }], oggi: '2026-12-08' }).tema, 'Passato', 'senza giro giornaliero il passato resta in coda');
+  assert.equal(scegliTema({ piano: [{ data: '2026-12-30', tema: 'Futuro' }], oggi: '2026-12-08' }), null);
 });
 
 test('data in Italia e slug per Drive', () => {
@@ -41,9 +46,10 @@ test('data in Italia e slug per Drive', () => {
 });
 
 test('scaletta buona: nessun errore; le parole in oro devono stare nel titolo', () => {
-  const s = normalizzaScaletta({ ...buona(), slide: buona().slide.map((x, i) => (i ? x : { ...x, evidenzia: ['musica', 'inventata'] })) }, 'Walkman');
-  assert.deepEqual(s.slide[0].evidenzia, ['musica']);
-  assert.deepEqual(validaScaletta(s), []);
+  const s = normalizzaScaletta({ ...buona(), slide: buona().slide.map((x, i) => (i ? x : { ...x, evidenzia: ['musica', 'casa', 'inventata'] })) }, 'Walkman');
+  assert.deepEqual(s.slide[0].evidenzia, ['musica', 'casa'], 'via le parole che non stanno nel titolo');
+  assert.match(validaScaletta(s).join(), /UNA sola parola del titolo, sono 2/);
+  assert.deepEqual(validaScaletta(normalizzaScaletta(buona(), 'Walkman')), []);
 });
 
 test('scaletta: tutti gli errori che tornano a Gemini', () => {
@@ -57,7 +63,7 @@ test('scaletta: tutti gli errori che tornano a Gemini', () => {
   s.caption = '';
   const e = validaScaletta(s).join('\n');
   for (const atteso of ['prima slide', 'ultima slide', '71 caratteri', '41 parole', 'numero', 'poster', 'caption']) assert.match(e, new RegExp(atteso));
-  assert.match(validaScaletta({ slide: buona().slide.slice(0, 3), caption: 'x' }).join(), /da 6 a 9 slide, sono 3/);
+  assert.match(validaScaletta({ slide: buona().slide.slice(0, 3), caption: 'x' }).join(), /da 5 a 6 slide, sono 3/);
 });
 
 test('Gemini: 503 riprova lo stesso modello, poi cambia; gli errori tornano nel prompt con le fonti', async () => {
@@ -94,10 +100,10 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   assert.equal(s.slide[0].fotoFile, 'TPS-L2.jpg');
   assert.equal(s.slide[2].immagine, undefined);
   assert.match(PROMPT_FOTO(voci), /SLIDE 1 \(copertina\)[\s\S]*F2 \[Commons\]: Akio Morita\.jpg/);
-  assert.match(captionFinale(s), /Foto: Autore TPS-L2\.jpg · CC BY \(Wikimedia Commons\)$/);
-  assert.ok(captionFinale({ ...s, caption: 'x'.repeat(3000) }).length <= 2200);
-  const lunghi = { caption: `${'x'.repeat(1900)} #walkman`, slide: Array.from({ length: 8 }, (_, i) => ({ credito: `Autore Con Un Nome Lungo ${i} · CC BY-SA 4.0` })) };
-  assert.match(captionFinale(lunghi), /#walkman\n\nFoto: .*…$/s, 'gli hashtag restano, si accorciano i crediti');
+  assert.doesNotMatch(captionFinale(s), /Foto:/, 'i crediti stanno sulle pagine, non in didascalia');
+  const lunga = captionFinale({ ...s, tesi: 'x'.repeat(900) });
+  assert.ok(lunga.length <= 600);
+  assert.match(lunga, /Walkman o smartphone\?\nFonte: Sony, 1979\n#walkman #sony #anni80 #musica #tecnologia$/, 'si accorcia la tesi, mai domanda, fonte e hashtag');
 });
 
 test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivano sempre', async () => {
@@ -129,7 +135,7 @@ test('Pixabay: senza chiave nessuna chiamata; chiave nell\'indirizzo; foto e cre
     assert.ok(chiamate.every((u) => !u.includes('pixabay')));
   } finally { if (prima === undefined) delete process.env.PIXABAY_API_KEY; else process.env.PIXABAY_API_KEY = prima; }
   const s = { caption: 'Ciao', slide: [{ credito: 'Luca · Pixabay', fotoFonte: 'Pixabay' }, { credito: 'Mia · Pexels', fotoFonte: 'Pexels' }] };
-  assert.match(captionFinale(s), /Foto: Mia · Pexels; Luca · Pixabay$/);
+  assert.doesNotMatch(captionFinale(s), /Foto:/);
   assert.match(PROMPT_FOTO([{ n: 1, slide: { layout: 'dato', titolo: 'T' }, candidati: trovate }]), /F1 \[Pixabay\]: Pixabay 9 — server, data center/);
 });
 test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segnate, scelte e accreditate', async () => {
@@ -153,7 +159,7 @@ test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segna
   assert.deepEqual(voci.map((v) => v.n), [1, 3, 5]); // dato e verdetto senza «cerca» né foto della voce: niente candidati
   assert.deepEqual(s.slide.map((x) => x.fotoFonte), ['Commons', undefined, 'Pexels', undefined, undefined, undefined]);
   assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 1 stock \+ 0 voce, scelta sì, scaricata sì$/);
-  assert.match(captionFinale(s), /Foto: Autore TPS-L2\.jpg · CC BY \(Wikimedia Commons\); Mia Rossi · Pexels$/);
+  assert.doesNotMatch(captionFinale(s), /Foto:/);
 });
 
 test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza credito; cartella dal tema', async () => {
@@ -211,7 +217,7 @@ test('dato: il titolo non ripete la cifra gigante', () => {
 });
 
 test('ritaglio senza foto: pagina piena, grassetti, due capoversi, impaginazione alternata', () => {
-  assert.equal(testoHtml('Il **Colosseo** <b> e ** spaiati'), 'Il <b>Colosseo</b> &lt;b&gt; e  spaiati');
+  assert.equal(testoHtml('Il **Colosseo** <b> e ** spaiati'), 'Il <strong>Colosseo</strong> &lt;b&gt; e  spaiati');
   assert.deepEqual(capoversi('Una frase breve. Poi un\'altra frase un po\' più lunga. E la terza.'), ['Una frase breve.', 'Poi un\'altra frase un po\' più lunga. E la terza.']);
   assert.deepEqual(capoversi('Una sola frase'), ['Una sola frase']);
   const r = { layout: 'ritaglio', kicker: 'Anfiteatro Flavio', data: '80 d.C.', titolo: 'Cento giorni di giochi', testo: 'Tito lo inaugura nell\'**80 d.C.** con cento giorni di giochi. Muoiono **9.000 animali**.' };
@@ -220,8 +226,8 @@ test('ritaglio senza foto: pagina piena, grassetti, due capoversi, impaginazione
   assert.match(b, /class="slide ritaglio pieno pieno-b/);
   assert.match(a, /class="barra"[^>]*>.*80 d\.C\./s);
   assert.equal((a.match(/<p class="testo">/g) || []).length, 2);
-  assert.match(a, /<b>9\.000 animali<\/b>/);
-  assert.match(a, /class="chiusura"/);
+  assert.match(a, /<strong>9\.000 animali<\/strong>/);
+  assert.match(a, /class="rimando"/);
   assert.doesNotMatch(a, /class="carta[ "]|testata/);
   assert.equal((a.match(/>itsblackden</gi) || []).length, 1); // il marchio solo in alto a sinistra
   const scaletta = [{ layout: 'copertina' }, { layout: 'dato' }, r, { layout: 'dato' }, r, { layout: 'ritaglio', immagine: 'data:image/jpeg;base64,AA' }, r];
@@ -238,52 +244,6 @@ test('render: 6 pagine PNG 1080×1350 e i JPG per Instagram', { timeout: 120_000
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350]);
   assert.equal(fs.readdirSync(path.join(dir, 'jpg')).length, 6);
   fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('panorama: due pagine 1080×1350 dalla stessa immagine, contatore e nomi per pagina', { timeout: 120_000 }, async (t) => {
-  const { apriBrowser, renderizza } = await import('./render.mjs');
-  try { const b = await apriBrowser(); await b.close(); } catch { t.skip('niente browser qui'); return; }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'));
-  const sc = normalizzaScaletta(buona(), 'Walkman');
-  sc.slide[0] = { ...sc.slide[0], layout: 'panorama', parola: 'WALKMAN', descrizione: 'La storia del **Walkman** in sei pagine.' };
-  const pagine = await renderizza(sc, dir);
-  assert.equal(pagine.length, 7);
-  for (const f of ['01.png', '02.png']) {
-    const png = fs.readFileSync(path.join(dir, f));
-    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350]);
-  }
-  assert.notDeepEqual(fs.readFileSync(path.join(dir, '01.png')), fs.readFileSync(path.join(dir, '02.png')));
-  assert.equal(fs.readdirSync(path.join(dir, 'jpg')).length, 7);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('panorama: pagine contate giuste, HTML largo col testo nelle due metà, Gemini non lo sceglie', () => {
-  const slide = [{ layout: 'panorama' }, { layout: 'dato' }, { layout: 'ritaglio' }, { layout: 'chiusura' }];
-  assert.equal(totalePagine(slide), 5);
-  assert.deepEqual(slide.map((s, i) => paginaDi(slide, i)), [0, 2, 3, 4]);
-  const h = htmlSlide({ layout: 'panorama', kicker: 'k', titolo: 'Titolo', parola: 'AI', descrizione: 'giù' }, 0, 5);
-  assert.match(h, /<html[^>]*class="largo"/);
-  assert.match(h, /<b>01<\/b>\/05/); assert.match(h, /<b>02<\/b>\/05/);
-  assert.match(h, /contenuto sinistra[\s\S]*Titolo[\s\S]*contenuto destra[\s\S]*giù/);
-  assert.match(htmlSlide(slide[1], 2, 5), /<b>03<\/b>\/05/);
-  const s = { ...buona(), slide: buona().slide.map((x, i) => (i === 0 ? { ...x, layout: 'panorama' } : x)) };
-  assert.match(validaScaletta(s).join(), /layout "panorama" sconosciuto/);
-  const lunga = { ...buona(), slide: [buona().slide[0], ...Array(7).fill(buona().slide[2]), buona().slide[5]] };
-  assert.deepEqual(validaScaletta(lunga), []);
-  assert.match(validaScaletta(lunga, 8).join(), /da 6 a 8 slide, sono 9/);
-});
-
-test('panorama: si/no forzati, sennò i giorni dispari', () => {
-  assert.equal(vuolePanorama('2026-12-08', { PANORAMA: 'si' }), true);
-  assert.equal(vuolePanorama('2026-12-07', { PANORAMA: 'no' }), false);
-  assert.equal(vuolePanorama('2026-12-07', { PANORAMA: 'auto' }), true);
-  assert.equal(vuolePanorama('2026-12-08', {}), false);
-});
-
-test('anima: il panorama non si muove ma conta due pagine visive', () => {
-  const s = [{ layout: 'panorama' }, { layout: 'dato' }, { layout: 'ritaglio' }, { layout: 'ritaglio' }, { layout: 'verdetto' }, { layout: 'chiusura' }];
-  // 7 pagine → servono 5 visive: panorama (2) + dato (1) + verdetto + un ritaglio
-  assert.deepEqual(daAnimare(s), [1, 3, 4]);
 });
 
 // Graph API finta: registra le chiamate, i figli sono «IN_PROGRESS» una volta e poi «FINISHED»
@@ -361,7 +321,7 @@ test('fonti Wikipedia: tema a frase, se nessun titolo ci sta dentro cerca il sog
   assert.doesNotMatch(testo, /Kamikatsu/);
 });
 
-test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto nascosta', () => {
+test('anima: quali pagine si muovono, numeri da contare, movimento senza three.js', () => {
   const s = buona().slide;
   assert.deepEqual(s.map(animabile), [true, true, false, true, false, false]);
   // almeno il 70% con foto o grafica: senza foto si aggiungono il verdetto e poi i testi dall'ultimo (6 pagine → 5)
@@ -374,21 +334,33 @@ test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto
   assert.equal(numeroDaContare('1,2 miliardi').dopo, ' miliardi');
   assert.equal(numeroDaContare('mai'), null);
   const h = htmlAnimata({ ...s[0], immagine: 'data:image/jpeg;base64,AAAA' }, 0, 6);
-  assert.match(h, /window\.__seek *=/);
+  assert.doesNotMatch(h, /<canvas id="anima"|three\.module\.min\.js/);
   assert.match(h, /window\.SCENA=\{/);
-  assert.doesNotMatch(h, /three|<canvas/, 'niente poliedri 3D: si muove la pagina vera');
-  assert.doesNotMatch(h, /parola-sfondo/);
+  assert.match(h, /window\.__seek/);
 });
 
-test('anima: almeno il 30% delle pagine si muove anche quando tutte hanno la foto vera (7/12: 9 jpg, 0 video)', () => {
+test('anima: almeno il 30% delle pagine si muove anche quando tutte hanno la foto vera; grafica anti-slop su render', () => {
   const foto = 'data:image/jpeg;base64,AAAA';
-  const s = [{ layout: 'panorama', immagine: foto }, { layout: 'ritaglio', immagine: foto }, { layout: 'dato', immagine: foto },
-    { layout: 'ritaglio', immagine: foto }, { layout: 'verdetto', immagine: foto }, { layout: 'ritaglio', immagine: foto },
-    { layout: 'ritaglio', immagine: foto }, { layout: 'chiusura' }];
-  // 9 pagine → almeno 3 in movimento: prima il dato, poi il verdetto, poi il primo ritaglio; mai panorama e chiusura
-  assert.deepEqual(daAnimare(s), [1, 2, 4]);
-  const h = htmlAnimata({ layout: 'dato', numero: '275.000', titolo: 'x', immagine: foto }, 2, 9);
-  assert.match(h, /class="banda"[\s\S]*__seek/, 'la foto resta nella banda e si muove (Ken Burns)');
+  const s = [{ layout: 'copertina', immagine: foto }, { layout: 'ritaglio', immagine: foto }, { layout: 'dato', immagine: foto },
+    { layout: 'ritaglio', immagine: foto }, { layout: 'ritaglio', immagine: foto }, { layout: 'verdetto', immagine: foto }];
+  // 6 pagine → almeno 2 in movimento: la copertina e il dato
+  assert.deepEqual(daAnimare(s), [0, 2]);
+  const h = htmlAnimata({ layout: 'dato', numero: '275.000', titolo: 'x', immagine: foto }, 2, 6);
+  assert.match(h, /class="banda"/);
+  assert.doesNotMatch(h, /parola-sfondo/);
+
+  // anti-slop: etichetta da rivista sul ritaglio con foto (e nessun doppio credito in fondo)
+  const rit = htmlSlide({ layout: 'ritaglio', kicker: 'TPS-L2', titolo: 'Il prototipo', testo: 'Due **prese**.', immagine: foto, credito: 'Sony · CC BY' }, 2, 6);
+  assert.match(rit, /class="scatto"/);
+  assert.match(rit, /class="etichetta"/);
+  assert.match(rit, /class="fonte">Sony · CC BY</);
+  assert.doesNotMatch(rit, /class="crediti"/);
+
+  // grafica data-driven per «dato»
+  assert.deepEqual(grafica({ layout: 'dato', numero: '38%' }), { tipo: 'percento', p: 0.38 });
+  assert.equal(grafica({ layout: 'dato', numero: '150 $', confronto: { numero: '300 $', etichetta: 'media' } }).tipo, 'confronto');
+  assert.deepEqual(grafica({ layout: 'dato', data: '1979', numero: 'N64' }), { tipo: 'tempo' });
+  assert.deepEqual(grafica({ layout: 'dato', numero: 'N64' }), { tipo: 'filo' });
 });
 
 test('decidi: alle 13:30 solo «pronto» con anteprima arrivata; il tasto non chiede l\'anteprima', () => {
@@ -398,6 +370,21 @@ test('decidi: alle 13:30 solo «pronto» con anteprima arrivata; il tasto non ch
   assert.match(decidi({ stato: 'saltato' }, { manuale: true }).perche, /saltato/);
   assert.match(decidi({ stato: 'pubblicato' }, { manuale: true }).perche, /già/);
   assert.equal(decidi(null, { manuale: false }).fai, false);
+});
+
+test('decidi: la prova si pubblica solo col tasto; «programmato» ferma il giro delle 13:30 ma non il bot', () => {
+  assert.equal(decidi({ stato: 'prova' }, { manuale: true }).fai, true);
+  assert.equal(decidi({ stato: 'prova' }, { manuale: false }).fai, false);
+  assert.match(decidi({ stato: 'pronto', anteprima_inviata: true, programmato: '18:30' }, { manuale: false }).perche, /18:30/);
+  assert.equal(decidi({ stato: 'pronto', anteprima_inviata: true, programmato: '18:30' }, { manuale: true }).fai, true);
+});
+
+test('scegliCartella: nome esatto (anche una prova) o la prima della data', () => {
+  const c = ['Prova editoriale - 2026-12-08 - lego', 'Editoriale - 2026-12-08 - lego', 'Editoriale - 2026-12-07 - ieri'];
+  assert.equal(scegliCartella(c, { data: '2026-12-08', cartella: 'Prova editoriale - 2026-12-08 - lego' }), 'Prova editoriale - 2026-12-08 - lego');
+  assert.equal(scegliCartella(c, { data: '2026-12-08', cartella: 'non c\'è' }), null);
+  assert.equal(scegliCartella(c, { data: '2026-12-08' }), 'Editoriale - 2026-12-08 - lego');
+  assert.equal(scegliCartella(c, { data: '2026-12-09' }), null);
 });
 
 test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il giro vero no', async () => {
@@ -417,73 +404,13 @@ test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il g
   }
 });
 
-test('chiusura (8/12): il punto in grande, la sintesi, la firma sobria; niente grazie/seguimi, mai animata', async () => {
-  const { paginaChiusura } = await import('./genera.mjs');
-  const p = paginaChiusura(buona());
-  assert.deepEqual(p, { layout: 'chiusura', titolo: 'Sony aveva torto. Per fortuna.', punto: 'Sony aveva torto. Per fortuna.', sintesi: buona().chiusura.sintesi });
-  const log = [];
-  const senza = paginaChiusura({ slide: buona().slide }, (x) => log.push(x));
-  assert.equal(senza.punto, 'Ha inventato la colonna sonora personale');
-  assert.match(log.join(), /verdetto/);
-  const a = htmlSlide(p, 9, 10);
-  assert.match(a, /class="titolo"[^>]*>Sony aveva torto/);
-  assert.match(a, /class="sintesi"[^>]*>Il primo ordine/);
-  assert.match(a, /class="firma"[\s\S]*@itsblackden/);
-  assert.doesNotMatch(a, /Grazie|Seguimi|Salva il post/i);
-  assert.doesNotMatch(a, /class="marchio"/);
-  const slide = [{ layout: 'copertina' }, ...Array(8).fill({ layout: 'verdetto' }), { layout: 'chiusura' }];
-  assert.ok(!daAnimare(slide).includes(9));
-});
-
-test('voce (8/12): il prompt vieta il linguaggio da tema e le domande; la validazione rimanda indietro i doppioni', async () => {
-  const { PROMPT, ripete } = await import('./genera.mjs');
-  const p = PROMPT('Walkman', '');
-  assert.match(p, /anzitutto/); assert.match(p, /NON ripetono MAI il titolo/); assert.match(p, /"chiusura":\{"punto"/);
-  assert.doesNotMatch(p, /domanda ai lettori, poi/);
-  assert.doesNotMatch(p, /invitando a scorrere/);
-  assert.equal(ripete('Come il Walkman ha cambiato la musica', 'Il Walkman ha cambiato la musica'), true);
-  assert.equal(ripete('Sony ne ordinò 30.000. Ne vendette 200 milioni.', 'Il Walkman ha cambiato la musica'), false);
-  const s = normalizzaScaletta(buona(), 'Walkman');
-  s.slide[0].testo = 'Il giorno in cui la musica uscì per strada';
-  s.slide[5].testo = 'Chi lo sa davvero?';
-  s.chiusura = { punto: 'Ha inventato la colonna sonora personale', sintesi: 'x' };
-  const e = validaScaletta(s).join('\n');
-  assert.match(e, /sottotitolo ripete il titolo/);
-  assert.match(e, /verdetto finisce con una domanda/);
-  assert.match(e, /"punto" ripete il titolo del verdetto/);
-  delete s.chiusura;
-  assert.match(validaScaletta(s).join(), /manca "chiusura"/);
-  // dopo 3 tentativi restano solo errori di stile: il carosello esce lo stesso
-  const fetch = async () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ ...buona(), chiusura: undefined }) }] } }] });
-  const t = await chiediScaletta('Walkman', '', { fetch, env: { GEMINI_API_KEY: 'p' }, attese: [0] });
-  assert.equal(t.slide.length, 6);
-});
-
-test('confronto e barre (8/12): la cifra in più diventa una barra solo con la stessa unità', async () => {
-  const { grafica } = await import('./render.mjs');
-  const c = grafica({ layout: 'dato', numero: '200 mln', kicker: 'vendute', confronto: { numero: '50 mln', etichetta: 'il rivale' } });
-  assert.equal(c.tipo, 'confronto');
-  assert.deepEqual(c.voci.map((v) => v.p), [1, 0.25]);
-  assert.equal(grafica({ layout: 'dato', numero: '200 mln', confronto: { numero: '30 %', etichetta: 'x' } }).tipo, 'filo');
-  assert.deepEqual(grafica({ layout: 'dato', numero: '42%' }), { tipo: 'percento', p: 0.42 });
-  assert.equal(grafica({ layout: 'dato', numero: '420' }).tipo, 'filo');
-  assert.equal(grafica({ layout: 'dato', data: '1979' }).tipo, 'tempo');
-  const n = normalizzaScaletta({ ...buona(), slide: buona().slide.map((x, i) => (i === 3 ? { ...x, confronto: { numero: '50 mln', etichetta: 'il Discman' } } : x)) }, 'Walkman');
-  assert.deepEqual(n.slide[3].confronto, { numero: '50 mln', etichetta: 'il Discman' });
-  assert.match(htmlSlide(n.slide[3], 3, 8), /viz confronto[\s\S]*400 mln[\s\S]*50 mln/);
-});
-
-test('niente decorazioni finte (8/12): via le lettere giganti, il numero mai sopra la foto, etichetta da rivista', () => {
-  const foto = 'data:image/jpeg;base64,AAAA';
-  for (const x of buona().slide) assert.doesNotMatch(htmlSlide({ ...x, immagine: foto }, 1, 8), /parola-sfondo/);
-  const d = htmlSlide({ layout: 'dato', numero: '275.000', titolo: 'x', data: '2024', immagine: foto }, 2, 8);
-  const banda = d.match(/<div class="banda">[\s\S]*?<\/div><\/div>/)[0];
-  assert.doesNotMatch(banda, /numero/);
-  assert.match(d, /class="banda"[\s\S]*class="contenuto"[\s\S]*class="numero"/);
-  const r = htmlSlide({ layout: 'ritaglio', kicker: 'Il TPS-L2', titolo: 't', immagine: foto, credito: 'Wikimedia' }, 3, 8);
-  assert.doesNotMatch(r, /didascalia/);
-  assert.match(r, /<figcaption class="etichetta"><span class="filo"><\/span><span class="voce">Il TPS-L2<\/span><span class="fonte">Wikimedia<\/span>/);
-});
+test('blackden-v1: niente pagina di chiusura fissa, il verdetto chiude con la domanda a bivio', () => {
+  const a = htmlSlide({ layout: 'verdetto', titolo: 'Vale i soldi', testo: 'Per chi gira **ogni giorno**.', domanda: 'Lo compreresti o è una *truffa*?' }, 5, 6);
+  assert.doesNotMatch(a, /Grazie per aver letto|Seguimi per supportarmi/);
+  assert.match(a, /<p class="domanda">Lo compreresti o è una <em>truffa<\/em>\?<\/p>/);
+  assert.match(a, /data-stile="blackden-v1"/);
+  assert.doesNotMatch(a.match(/<p class="testo">[\s\S]*?<p class="domanda">[\s\S]*?<\/p>/)[0], /\*/);
+})
 
 test('prompt: c\'è sempre la data di oggi e la regola contro i modelli superati', async () => {
   const { PROMPT } = await import('./genera.mjs');
@@ -533,21 +460,139 @@ test('articolo: le sue foto vengono prima e la caption chiude con «Fonte: testa
   assert.equal(s.slide[0].fotoFonte, 'Articolo');
   assert.match(PROMPT_FOTO(voci), /F1 \[Articolo\]: Il Post · foto 1/);
   const c = captionFinale(s, art);
-  assert.match(c, /#walkman\n\nFonte: Il Post, 1 dicembre 2026\nFoto: Il Post$/);
-  const lunga = captionFinale({ ...s, caption: 'x'.repeat(3000) }, art);
-  assert.ok(lunga.length <= 2200);
+  assert.equal(c, 'Ieri il reel, oggi le prove. Il Walkman ha portato la musica fuori casa.\n400 milioni di pezzi venduti.\nWalkman o smartphone?\nFonte: Il Post, 1 dicembre 2026\n#walkman #sony #anni80 #musica #tecnologia');
+  const lunga = captionFinale({ ...s, tesi: 'x'.repeat(3000) }, art);
+  assert.ok(lunga.length <= 600);
   assert.match(lunga, /Fonte: Il Post, 1 dicembre 2026/, 'la fonte non si taglia mai');
-  assert.doesNotMatch(captionFinale(s), /Fonte:/, 'senza articolo niente riga Fonte');
+  assert.match(captionFinale(s), /Fonte: Sony, 1979/, 'senza articolo la fonte della scaletta');
 });
 
-test('dettagli 7/12: niente firma nel verdetto, massimo 2 «dato»', () => {
+test('dettagli 7/12: niente firma nel verdetto; in mezzo solo prove', () => {
   const h = htmlSlide({ layout: 'verdetto', titolo: 'Tesi', testo: 'x' }, 7, 9);
   assert.doesNotMatch(h, /class="firma"/);
   const s = buona();
   const dato = { layout: 'dato', numero: '18 MESI', titolo: 'di lavoro' };
   s.slide.splice(1, 0, dato, dato);
-  assert.match(validaScaletta(s).join(), /massimo 2 slide "dato", sono 4/);
+  assert.match(validaScaletta(s).join(), /da 5 a 6 slide, sono 8/);
+  const v = buona();
+  v.slide[2] = { ...v.slide[2], layout: 'verdetto' };
+  assert.match(validaScaletta(v).join(), /in mezzo solo "dato" o "ritaglio"/);
   const css = fs.readFileSync(new URL('./stile.css', import.meta.url), 'utf8');
   assert.match(css, /\.numero \{[^}]*white-space: nowrap/);
-  assert.match(css, /\.ritaglio \.carta img \{[^}]*object-position: center 15%/);
+  assert.match(css, /\.ritaglio \.carta img \{ object-position: center 15%/);
+});
+
+test('nota di Denis: direttiva editoriale prioritaria nel prompt (copertina, sviluppo, verdetto)', async () => {
+  const { PROMPT } = await import('./genera.mjs');
+  const nota = 'la BBC non lo dice, ma i dazi stanno uccidendo le piccole fabbriche';
+  const p = PROMPT('Titolo neutro della BBC', nota, [], '[Articolo: BBC]', 9, { oggi: '2026-12-07', articolo: true });
+  assert.match(p, /DIRETTIVA EDITORIALE PRIORITARIA DI DENIS/);
+  assert.ok(p.includes(`«${nota}»`));
+  assert.match(p, /COPERTINA \(slide 1–2\): kicker e titolo esprimono QUESTO angolo/);
+  assert.match(p, /ancorati ai fatti verificati/);
+  assert.match(p, /slide finale "verdetto" \(l'analisi\) è dedicata proprio a questa conclusione/);
+  assert.match(p, /oggettivo e documentato/);
+  // prima delle fonti e delle regole: si legge per prima
+  assert.ok(p.indexOf('DIRETTIVA EDITORIALE') < p.indexOf('FONTE PRIMARIA') && p.indexOf('FONTE PRIMARIA') < p.indexOf('REGOLE'));
+  // senza nota niente direttiva
+  assert.equal(direttivaNota('  '), '');
+  assert.doesNotMatch(PROMPT('Titolo', '', [], '', 9, { oggi: '2026-12-07' }), /DIRETTIVA/);
+  // la nota dal piano: campo «nota» (nuovo) o «note» (voci vecchie)
+  assert.equal(scegliTema({ piano: { temi: [{ data: '2026-12-07', tema: 'https://x.it/a', nota: 'tesi' }] }, oggi: '2026-12-07' }).note, 'tesi');
+  assert.equal(scegliTema({ piano: { temi: [{ data: '2026-12-07', tema: 'https://x.it/a', note: 'vecchia' }] }, oggi: '2026-12-07' }).note, 'vecchia');
+});
+
+test('decidi: la prova del PC (prova: true, senza campo stato) si pubblica solo a mano', () => {
+  const pc = { data: '2026-12-08', prova: true, motore: 'pc-rtx-ollama' };
+  assert.equal(decidi(pc, { manuale: true }).fai, true);
+  assert.equal(decidi(pc, { manuale: false }).fai, false);
+  assert.equal(decidi({ ...pc, stato: 'pubblicato' }, { manuale: true }).fai, false, 'mai due volte');
+});
+
+test('blackden-v1: niente più file dei link della Fabbrica, il piano basta', () => {
+  assert.equal(scegliTema({ oggi: '2026-12-08', fileLink: 'https://a.it/uno' }), null);
+  assert.equal(scegliTema({ oggi: '2026-12-08', piano: [{ tema: 'Oggi', data: '2026-12-08' }] }).tema, 'Oggi');
+});
+
+test('blackden-v1: orari di Roma 13:30 / 17:30 / 20:30, il primo libero ad almeno 45 minuti', () => {
+  assert.deepEqual(ORARI, ['13:30', '17:30', '20:30']);
+  assert.equal(orarioLibero(0, 9 * 60), '13:30');
+  assert.equal(orarioLibero(0, 13 * 60), '17:30');
+  assert.equal(orarioLibero(0, 17 * 60), '20:30');
+  assert.equal(orarioLibero(0, 20 * 60), '');
+});
+
+test('blackden-v1: al massimo 1 carosello ogni 7 giorni (giorni di Roma)', () => {
+  assert.equal(GIORNI_TRA_CAROSELLI, 7);
+  // 10/12 alle 23:30 UTC a Roma è già l'11/12
+  const d = new Date('2026-12-10T23:30:00Z');
+  assert.equal(ultimiGiorni(1, d)[0], '2026-12-11');
+  assert.deepEqual(ultimiGiorni(7, d).slice(-1), ['2026-12-05']);
+  const cartelle = ['Editoriale - 2026-12-05 - Walkman', 'Editoriale - 2026-12-04 - Vecchio', 'Editoriale Shop - 2026-12-10 - Lampada', 'Prova editoriale - 2026-12-10 - X'];
+  assert.deepEqual(caroselliRecenti(cartelle, d), ['Editoriale - 2026-12-05 - Walkman']);
+  assert.deepEqual(caroselliRecenti(cartelle.slice(1), d), []);
+});
+
+test('pubblica: tutte le cartelle del giorno, in ordine', () => {
+  const c = ['Editoriale - 2026-12-08 - b', 'Editoriale - 2026-12-08 - a', 'Editoriale - 2026-12-07 - x'];
+  assert.deepEqual(cartelleDelGiorno(c, { data: '2026-12-08' }), ['Editoriale - 2026-12-08 - a', 'Editoriale - 2026-12-08 - b']);
+  assert.deepEqual(cartelleDelGiorno(c, { data: '2026-12-08', cartella: 'nessuna' }), []);
+  assert.equal(scegliCartella(c, { data: '2026-12-08' }), 'Editoriale - 2026-12-08 - a');
+});
+
+test('Shop Fabbrica: il prodotto più vecchio non fatto, fermo da 30 minuti', () => {
+  const ora = Date.parse('2026-12-08T10:00:00Z');
+  const v = [
+    { ID: 'c', Name: 'C', IsDir: true, ModTime: '2026-12-08T09:50:00Z' }, // troppo fresco
+    { ID: 'b', Name: 'B', IsDir: true, ModTime: '2026-12-05T09:00:00Z' },
+    { ID: 'a', Name: 'A', IsDir: true, ModTime: '2026-12-01T09:00:00Z' },
+    { ID: 'd', Name: 'D', IsDir: true, ModTime: '2026-11-01T09:00:00Z' },
+  ];
+  assert.equal(scegliProdotto(v, {}, ora).ID, 'd');
+  assert.equal(scegliProdotto(v, { d: { data: '2026-12-07' } }, ora).ID, 'a');
+  assert.equal(scegliProdotto(v, { d: { tentativi: 2 }, a: { tentativi: 1 } }, ora).ID, 'a');
+  assert.equal(scegliProdotto(v, { d: { data: 'x' }, a: { data: 'x' }, b: { data: 'x' } }, ora), null);
+  const dc = [{ ID: 'z', Name: 'Da controllare', IsDir: true, ModTime: '2026-10-01T09:00:00Z' }, ...v];
+  assert.equal(scegliProdotto(dc, {}, ora).ID, 'd'); // la cartella dello smistatore non è un prodotto
+  assert.equal(fattiOggi({ a: { data: '2026-12-08' }, b: { data: '2026-12-07' }, c: { tentativi: 1 } }, '2026-12-08'), 1);
+});
+
+test('Shop Fabbrica: nel .txt il link di Drive è la cartella del video, il resto la nota', () => {
+  assert.deepEqual(leggiNotaShop('https://drive.google.com/drive/folders/abc123\nBatteria ottima,\nscalda un po\''), { cartella: 'https://drive.google.com/drive/folders/abc123', nota: 'Batteria ottima, scalda un po\'' });
+  assert.deepEqual(leggiNotaShop('solo nota'), { cartella: '', nota: 'solo nota' });
+  assert.deepEqual(leggiNotaShop(''), { cartella: '', nota: '' });
+});
+
+test('Shop Fabbrica: senza .txt la cartella del video è quella di 05 · Archivio col nome più simile', () => {
+  const archivio = [{ Name: 'Anker', ID: 'a' }, { Name: 'Anker Laptop Power Bank', ID: 'b' }, { Name: 'Anker Power Bank Laptop 2', ID: 'c' }, { Name: 'FIFINE', ID: 'f' }];
+  assert.equal(cartellaArchivio('Anker Powerbank ', archivio)?.ID, 'b');
+  assert.equal(cartellaArchivio('fifine', archivio)?.ID, 'f');
+  assert.equal(cartellaArchivio('Sony ZV-E10', archivio), null);
+  assert.equal(cartellaArchivio('', archivio), null);
+});
+
+test('Shop Fabbrica: senza video in 05 il prodotto si salta per un giorno, poi si riprova', () => {
+  const ora = Date.parse('2026-12-09T16:00:00Z');
+  const v = [{ ID: 'p', Name: 'Paxa', IsDir: true, ModTime: '2026-12-09T10:00:00Z' }, { ID: 'q', Name: 'Aula', IsDir: true, ModTime: '2026-12-09T11:00:00Z' }];
+  assert.deepEqual(prodottiInCoda(v, {}, ora).map((x) => x.ID), ['p', 'q']);
+  assert.deepEqual(prodottiInCoda(v, { p: { senzaVideo: '2026-12-09T15:00:00Z' } }, ora).map((x) => x.ID), ['q']);
+  assert.deepEqual(prodottiInCoda(v, { p: { senzaVideo: '2026-12-08T15:00:00Z' } }, ora).map((x) => x.ID), ['p', 'q']);
+});
+
+test('Shop Fabbrica: Gemini sceglie la cartella video solo se esiste e ha la stessa marca', async () => {
+  const archivio = ['Panettone Sicily', 'Natale', 'Fantikk E1 Max', 'Fanttik', 'Smartwatch', 'Honor Watch X5i', 'Moero', 'Moero air', '_Vari']
+    .map((Name, i) => ({ Name, ID: `i${i}` }));
+  const risponde = (cartella) => async () => ({ cartella });
+  assert.equal((await cartellaArchivioGemini('Sicilyaddict panettone', archivio, { gemini: risponde('Panettone Sicily') }))?.Name, 'Panettone Sicily');
+  assert.equal((await cartellaArchivioGemini('Fanttik NEX E1 Max', archivio, { gemini: risponde('Fantikk E1 Max') }))?.Name, 'Fantikk E1 Max');
+  assert.equal(await cartellaArchivioGemini('Sicilyaddict panettone', archivio, { gemini: risponde('Natale') }), null); // marca diversa
+  assert.equal(await cartellaArchivioGemini('Honor Smartwatch', archivio, { gemini: risponde('Smartwatch') }), null); // cartella generica
+  assert.equal(await cartellaArchivioGemini('Paxa Rasoio Elettrico', archivio, { gemini: risponde(null) }), null);
+  assert.equal(await cartellaArchivioGemini('Moero PRO PLUS Zip', archivio, { gemini: risponde('Moero pro') }), null); // non è nella lista
+  assert.equal(await cartellaArchivioGemini('Paxa', archivio, { gemini: async () => { throw new Error('giù'); } }), null);
+  assert.ok(stessaMarca('AULA Tastiera Meccanica', 'Aula'));
+  assert.ok(!stessaMarca('TitanX Sacchetti Sottovuoto', 'Sacchetti'));
+  assert.ok(stessaMarca('Insta360 Luna Ultra', 'Luna Ultra'));
+  assert.ok(stessaMarca('Anker soundcore Space One', 'Soundcore space one'));
+  assert.ok(!stessaMarca('Insta360 Luna Ultra', 'Luna Ultra - accessori'));
 });

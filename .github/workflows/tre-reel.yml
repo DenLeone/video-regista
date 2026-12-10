@@ -12,7 +12,7 @@ on:
       stili:
         description: 'Uno stile per reel, separati da | '
         required: false
-        default: 'Cinematico|Kal|Ultra'
+        default: 'blackden-v1'
       quanti:
         description: 'Quanti reel (1–5)'
         required: false
@@ -71,6 +71,7 @@ jobs:
           FORMATO: ${{ inputs.formato }}
           BRIEF: ${{ inputs.brief }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

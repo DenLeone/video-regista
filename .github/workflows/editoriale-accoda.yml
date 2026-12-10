@@ -1,7 +1,7 @@
 name: editoriale-accoda
 
 # 📰 Editoriale: un link mandato sul bot entra nel piano su Drive (00 · Preparazione/piano-editoriale.json)
-# col primo giorno libero; il giro delle 09:00 di quel giorno ne fa il carosello (editoriale/accoda.mjs).
+# col primo giorno libero; il prossimo /carosello senza tema lo usa (editoriale/accoda.mjs).
 # Link e nota restano fuori dal log (repo pubblico): lo script li legge dal file dell'evento.
 # Niente «concurrency»: GitHub annullerebbe i link in attesa. Due giri insieme: lo script scrive, aspetta 20 s,
 # rilegge, e se il suo link è stato sovrascritto lo rimette.
@@ -16,6 +16,10 @@ on:
         description: 'Nota per il carosello (facoltativa)'
         required: false
         default: ''
+      aggiorna:
+        description: 'true = cambia solo la nota della voce con questo link (Reply su Telegram)'
+        required: false
+        default: 'false'
       risposta:
         description: 'Indirizzo della Squadra per avvisi e anteprima (lo mette il bot)'
         required: false

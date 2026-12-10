@@ -44,11 +44,12 @@ import { filtroRampa, grigliaBattute, motoRipresa, pianoBeat, scegliTratto, tagl
 import { maniglie, pianoJL } from './jl-cut.mjs';
 import { DIR_LUT, filtroFilm, preparaLutFilm, sceltaFilm } from './film-finish.mjs';
 import { compatibile, controllaLut } from './lut-check.mjs';
-import { aggiornaCatalogo, analizzaBrano, argomentiMusica, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momentiParlati, richiestaMusica, scegliBrano, scegliMusica } from './musica.mjs';
+import { aggiornaCatalogo, analizzaBrano, argomentiMusica, descriviCatalogo, DIR_MUSICA, ESTENSIONI_MUSICA, momentiParlati, richiestaMusica, scegliBrano, scegliMusica, vuoleElevenLabs } from './musica.mjs';
 import { AUDIO_EXT, IMAGE_EXT, NOMI_DISPOSITIVO, VIDEO_EXT, dispositivo, prioritaAudio, tagsPiatti } from './sorgenti.mjs';
 import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
 import { costruisciMento } from './persona-misure.mjs';
 import { generaSchermateAI } from './schermate-ai.mjs';
+import { conCarosello, pulisciHashtag, senzaMarkdown, SERIE, serieDalBrief, validaCaptionReel } from '../editoriale/tema.ts';
 import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { guardiaZone } from './guardia-zone.mjs';
@@ -63,7 +64,8 @@ import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalis
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
 import { allineaParole } from './allinea.mjs';
 import { heroFrame } from './hero-frame.mjs';
-import { chiedeVoceBroadcast, chiedeVocePulita, pulisciVoce, volumeFinale } from './voce-pulita.mjs';
+import { chiedeVoceBroadcast, chiedeVocePulita, pulisciVoceAsync, volumeFinale } from './voce-pulita.mjs';
+import { fileMusicaGiro, generaMusica, musicaDelGiro, trascriviElevenLabs } from './sfx-cloud.mjs';
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
 const IN_DIR = DIR_EDITARE;
@@ -299,9 +301,13 @@ export function unisciBrief(briefFile = '', extra = '', briefPrima = '') {
 export function discorsoConBroll(sorgenti, brief = '') {
   if (!modoDiscorso(1, brief)) return false;
   const voci = sorgenti.filter((s) => s.principale);
-  return voci.length === 1 && voci[0].tipo === 'video' && !sorgenti.some((s) => s.sync || (!s.principale && s.parlato && !s.soloImmagini))
+  return voci.length === 1 && voci[0].tipo === 'video' && !sorgenti.some((s) => s.sync || (!s.principale && s.parlato && !s.soloImmagini && !nomeDaBroll(s.file || s.originale)))
     && sorgenti.some((s) => s.tipo === 'video' && !s.principale);
 }
+// nome da B-roll (prefisso BR_ dell'archivio o «broll»/«b-roll» nel nome): mai voce principale, anche se dentro
+// c'è una voce (Aiden, 8/12: lo screen recording «accensione aiden broll» con la voce di AIDEN era diventato una
+// seconda voce, con le sue frasi; il montaggio lo metteva in fondo, piccolo su nero, e il B-roll vero restava fuori)
+export const nomeDaBroll = (nome = '') => /^BR_|(^|[^a-z])b[\s_-]?roll([^a-z]|$)/i.test(path.basename(String(nome)));
 export function modoDiscorso(nVideo, brief = '') {
   if (/\bregia\s+(completa|normale)\b|\bmontaggio\s+completo\b|\bdurata\s*:\s*\d/i.test(brief)) return false;
   if (/\bmodalit[àa]\s+discorso\b|\bsolo\s+pulizia\b|\bniente\s+regia\b/i.test(brief) || senzaTagli(brief)) return true;
@@ -309,6 +315,8 @@ export function modoDiscorso(nVideo, brief = '') {
 }
 // «senza tagli» nel brief (Denis, 15/11): il girato resta intero, pause comprese; l'AI sceglie solo la grafica
 export const senzaTagli = (brief = '') => /\bsenza\s+tagli\b|\bsolo\s+silenzi\b/i.test(brief);
+// «già montato da me» (Denis, 8/12, AIDEN): il montaggio è suo e finito (B-roll, musica, lampo e SFX già dentro): Kal Orizzontale non rimette il lampo
+export const giaMontato = (brief = '') => /già montato da me/i.test(brief);
 // «solo silenzi» (Denis, 30/11): tutto il discorso resta, escono solo le pause tra una frase e l'altra; mai un pezzo di discorso tolto a metà
 export const soloSilenzi = (brief = '') => /\bsolo\s+silenzi\b/i.test(brief);
 let SENZA_TAGLI = false;
@@ -1106,14 +1114,14 @@ function preparaAmbiente(piano) {
   } catch (e) { log('fondo della stanza non preparato', String(e.message).split('\n')[0]); }
 }
 
-function voceStile(piano) {
+async function voceStile(piano) {
   const broadcast = piano.grafica?.voce === 'broadcast' || chiedeVoceBroadcast(BRIEF_PIENO);
   const pulita = broadcast || piano.grafica?.voce === 'pulita' || chiedeVocePulita(BRIEF_PIENO);
   if (piano.grafica?.voce !== 'podcast' && !pulita) return;
   // video già montato da Denis con l'audio finito («audio pronto», «già montato da me» nel brief, 19/11): la voce non si tocca
   if (/(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) { log('voce già pronta (brief): la voce non si tocca'); return; }
   for (const f of new Set(piano.clips.map((c) => c.audio?.file).filter(Boolean))) {
-    if (pulita) pulisciVoce(path.join(MEDIA, f), { run, log, dir: WORK, broadcast });
+    if (pulita) await pulisciVoceAsync(path.join(MEDIA, f), { run, log, dir: WORK, broadcast });
     if (piano.grafica?.voce !== 'podcast') continue;
     const p = path.join(MEDIA, f), segno = `${p}.podcast`;
     if (!fs.existsSync(p) || fs.existsSync(segno)) continue;
@@ -1158,15 +1166,18 @@ async function misuraViso(piano, solo = null) {
   // schermate (src/SchermateSopra.tsx postoSchermata: sopra la testa o a tutto schermo)
   const titoli = [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || []).map((s) => ({ at: s.at, dur: s.dur || 3 }))].map((k) => [k.at, k.at + k.dur]);
   let t1 = 0;
-  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
-  if (/^Kal/.test(stileCorrente) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
+  // Kal Orizzontale (9/12, Denis: blocchi «destra e sinistra, soprattutto in base a dove sono io»): viso su tutto il video,
+  // anche sulle clip orizzontali; i sottotitoli a blocchi vanno dal lato libero (src/crisp.ts latiBlocchi)
+  const kalO = stileCorrente === 'KalOrizzontale';
+  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
+  if ((/^Kal/.test(stileCorrente) && !kalO) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
   try {
     const { tracciaViso } = await import('./viso-zone.mjs');
     const punti = [];
     let t0 = 0;
     for (const [i, c] of piano.clips.entries()) {
       const dur = c.end - c.start;
-      if (sotto[i] && !c.broll && c.orient !== 'h' && (!solo || solo.has(i))) {
+      if (sotto[i] && !c.broll && (c.orient !== 'h' || kalO) && (!solo || solo.has(i))) {
         const z = c.punch ? 1.18 : 1; // il punch-in del render ingrandisce dal centro
         for (const p of tracciaViso(path.join(MEDIA, c.file), fs.mkdtempSync(path.join(os.tmpdir(), 'viso-'))) || []) {
           if (p.y == null || p.t < c.start || p.t > c.end) continue;
@@ -1176,6 +1187,7 @@ async function misuraViso(piano, solo = null) {
       t0 += dur;
     }
     if (punti.length) { piano.viso = punti; log(`viso sotto schede e titoli: ${punti.length} misure`); }
+    else log('viso sotto schede e titoli: nessuna misura (schede al solito posto)');
   } catch (e) { log('viso sotto le schede non misurato: schede al solito posto', String(e.message).split('\n')[0]); }
 }
 
@@ -1184,8 +1196,11 @@ async function ritagliPersona(piano, solo = null) {
   const reazione = g?.cornice === 'reazione';
   // stile Focus (09/11): le parole grandi passano sempre dietro la persona
   const focus = stileCorrente === 'Focus';
-  if (!g?.dietro && !reazione && !focus) return;
-  const intervalli = [];
+  // Kal Orizzontale (8/12): le scritte crisp «dietro» passano dietro la testa, anche sulle clip orizzontali
+  const kalO = stileCorrente === 'KalOrizzontale';
+  const dietroKal = kalO ? piano.keywords.filter((k) => k.posto === 'dietro') : [];
+  if (!g?.dietro && !reazione && !focus && !dietroKal.length) return;
+  const intervalli = dietroKal.map((k) => [k.at, k.at + k.dur]);
   // Focus: le parole grandi arrivano ogni 2–3 s (src/Focus.tsx riempie i buchi dal parlato), quindi la persona
   // va ritagliata per tutto il video, non solo sulle parole chiave della regia
   if (focus) intervalli.push([0, piano.clips.reduce((t, c) => t + (c.end - c.start), 0)]);
@@ -1220,7 +1235,7 @@ async function ritagliPersona(piano, solo = null) {
     for (const [i, c] of piano.clips.entries()) {
       const dur = c.end - c.start;
       const sovrapposti = intervalli.map(([a, b]) => [Math.max(a, t), Math.min(b, t + dur)]).filter(([a, b]) => b - a > 0.1);
-      if (sovrapposti.length && c.orient !== 'h' && (!c.inserto || reazione || focus) && (!solo || solo.has(i))) {
+      if (sovrapposti.length && (c.orient !== 'h' || kalO) && !(kalO && c.broll) && (!c.inserto || reazione || focus || kalO) && (!solo || solo.has(i))) {
         const da = Math.min(...sovrapposti.map(([a]) => a)) - t, a = Math.max(...sovrapposti.map(([, b]) => b)) - t;
         const out = `rit_${String(i).padStart(3, '0')}.webm`;
         lavori.push(async () => {
@@ -1266,7 +1281,14 @@ async function trascrivi(file, lingua = 'it', nomi = []) {
       const j = await res.json();
       return (j.words || []).map((w) => ({ w: w.word, s: +w.start.toFixed(2), e: +w.end.toFixed(2) }));
     } catch (e) {
-      if (modello.endsWith('turbo')) throw e;
+      if (modello.endsWith('turbo')) {
+        if (process.env.ELEVENLABS_API_KEY) {
+          log(`trascrizione Groq non riuscita (${e.message}), passo a ElevenLabs Scribe v2`);
+          const parole11 = await trascriviElevenLabs(mp3, { lingua });
+          if (parole11) return parole11;
+        }
+        throw e;
+      }
       log(`trascrizione con ${modello} non riuscita (${e.message}), provo whisper-large-v3-turbo`);
     }
   }
@@ -1370,14 +1392,14 @@ async function fogliProvino(file, id, durata, offset = 0, colore = null) {
   return { fogli, passo: +passo.toFixed(1), etichette };
 }
 
-// Fogli di tutte le clip insieme (3 alla volta). Nel discorso non servono: niente scelte di inquadratura.
-// forza: la correzione li vuole comunque, l'AI deve vedere i B-roll.
+// Fogli di tutte le clip insieme (3 alla volta). Nel discorso quelli della voce non servono (niente scelte di
+// inquadratura), quelli dei B-roll sì: senza fogli il prompt dice all'AI di ignorare i B-roll (Aiden 2, 8/12: con
+// «senza tagli» il B-roll di 14 s restava fuori). forza: la correzione li vuole tutti.
+export const clipDaFogli = (sorgenti, discorso) => sorgenti.filter((x) => x.tipo === 'video' && (!discorso || (!x.principale && !x.sync)));
 async function faiFogli(sorgenti, frasi, { forza = false } = {}) {
-  const clip = sorgenti.filter((x) => x.tipo === 'video');
-  if (!forza && DISCORSO && frasi.length >= 3) {
-    for (const s of clip) s.fogli = [];
-    return;
-  }
+  const clip = clipDaFogli(sorgenti, !forza && DISCORSO && frasi.length >= 3);
+  for (const s of sorgenti) if (s.tipo === 'video' && !clip.includes(s)) s.fogli = [];
+  if (!clip.length) return;
   const insieme = Math.max(1, Math.min(3, os.availableParallelism() - 1));
   await pool(clip.map((s) => async () => {
     const fp = await fogliProvino(s.originale, s.id, s.durata, s.sync ? s.sync.offset : 0, s.colore);
@@ -1416,8 +1438,13 @@ function preparaCatalogoMusica() {
 // il brano scelto, a volume uniforme (-18 LUFS), in public/media; volumi e momenti parlati per il render.
 // 7/12: scelta per stile (scegliMusica: brief → prefisso nel nome → catalogo → neutro_*); il brano parte da `entrata`, si
 // ripete con una dissolvenza incrociata se è più corto del video e si taglia alla sua durata (argomentiMusica): da = 0
-const COME_MUSICA = { brief: 'chiesta da Denis', nome: 'mood dal nome', catalogo: 'mood dalle misure', ai: "scelta dall'AI", riserva: 'di riserva', stile: 'dello stile' };
-function preparaMusica(piano, regia, richiesta) {
+const LIVELLO_ELEVENLABS = +(LIVELLO_MUSICA * 10 ** (3 / 20)).toFixed(3); // ≈ 0,247
+const COME_MUSICA = { brief: 'chiesta da Denis', nome: 'mood dal nome', catalogo: 'mood dalle misure', ai: "scelta dall'AI", riserva: 'di riserva', stile: 'dello stile', elevenlabs: 'generata da ElevenLabs' };
+// ElevenLabs sempre (9/12), tranne un brano o mood chiesto nel brief o il brano dello stile su misura (asset/)
+const musicaElevenLabs = (r) => vuoleElevenLabs(r) && (!!r.nome || !stileSuMisura?.grafica?.musica?.file);
+function preparaMusica(piano, regia, richiesta, generata = null) {
+  // 🎵 brano generato da ElevenLabs (sempre dal 9/12, musicaElevenLabs): vince su stile e libreria
+  if (generata) return mixaMusica(piano, generata, { nome: 'ElevenLabs', come: 'elevenlabs' }, analizzaBrano(generata));
   // la musica dello stile su misura (asset/, «Musica: sì» in stile.txt) vince sulla libreria, se il brief non ne chiede una
   const dalloStile = !richiesta?.nome && stileSuMisura?.grafica?.musica?.file ? path.join(ROOT, 'public', stileSuMisura.grafica.musica.file) : null;
   if (!dalloStile && (!catalogoMusica || !Object.keys(catalogoMusica).length)) return null;
@@ -1426,16 +1453,20 @@ function preparaMusica(piano, regia, richiesta) {
   const nomeBrano = scelta.nome;
   const sorgente = dalloStile || path.join(WORK, 'musica', nomeBrano);
   if (!fs.existsSync(sorgente)) rclone('copyto', remote(DIR_MUSICA, nomeBrano), sorgente);
+  return mixaMusica(piano, sorgente, scelta, dalloStile ? analizzaBrano(sorgente) : catalogoMusica[nomeBrano]);
+}
+function mixaMusica(piano, sorgente, scelta, misure) {
+  const nomeBrano = scelta.nome;
   // solo l'audio: gli mp3 di Suno hanno la copertina come flusso video e l'.m4a la rifiutava (14/11, AJ139 V3 senza musica)
   // video senza voce (unboxing a tempo, 14/11): la musica è la protagonista, piena e al volume dei social
   const parlato = momentiParlati(piano.parole);
   const soloMusica = !parlato.length;
-  const misure = dalloStile ? analizzaBrano(sorgente) : catalogoMusica[nomeBrano];
   const totale = piano.clips.reduce((t, c) => t + c.end - c.start, 0);
   const pronta = argomentiMusica({ sorgente, uscita: path.join(MEDIA, 'musica.m4a'), entrata: misure.entrata || 0, durata: misure.durata, serve: +(totale + 3).toFixed(2), lufs: soloMusica ? -14 : -18, voce: !soloMusica });
   run('ffmpeg', pronta.args);
   log(`musica: ${nomeBrano} (${COME_MUSICA[scelta.come]})${pronta.copie > 1 ? ` · ripetuta ${pronta.copie} volte con dissolvenza` : ''}${soloMusica ? ' · senza voce: volume pieno' : ''}`);
-  return { file: 'media/musica.m4a', nome: nomeBrano, da: 0, volume: soloMusica ? 1 : LIVELLO_MUSICA, parlato };
+  // ElevenLabs un po' più alta (Denis, 9/12: «quasi non si sente»): +3 dB sul livello della libreria
+  return { file: 'media/musica.m4a', nome: nomeBrano, da: 0, volume: soloMusica ? 1 : scelta.come === 'elevenlabs' ? LIVELLO_ELEVENLABS : LIVELLO_MUSICA, parlato };
 }
 
 // ---------- stile Beat: montaggio a tempo di musica, senza regia dell'AI (scripts/beat.mjs) ----------
@@ -1521,6 +1552,11 @@ export function sceltaDurata(brief = '', { stile = '', formula = '' } = {}) {
   const { proprio, numeri } = separaNumeri(brief);
   const fonti = [['brief', proprio], ['stile', durataLibera(stile) ? '' : String(stile).split('\n').filter((r) => /^\s*durata\s*:/i.test(r)).join('\n')],
     ['formula dello stile', formula], ...(durataLibera(stile) ? [] : [['numeri dell\'Analista', numeri]])];
+  const brief0 = fonti.shift();
+  { const d = durataChiesta(brief0[1]); if (d) return { durata: d, da: 'brief' }; }
+  // blackden-v1 (10/12): la serie del brief ha la sua durata (GOD MODE 30–40, FERMATELO 80–135, VALE I SOLDI? 25–55)
+  const serie = serieDalBrief(brief);
+  if (serie) return { durata: [...SERIE[serie].durata], da: `serie ${serie}` };
   for (const [da, t] of fonti) { const d = durataChiesta(t); if (d) return { durata: d, da }; }
   return { durata: null, da: durataLibera(stile) ? 'stile (durata libera)' : '' };
 }
@@ -1555,6 +1591,13 @@ function formulaStile() {
 
 // per i test: il prompt di regia vero, con Drive finto (scripts/analista-regia.test.mjs)
 export const _promptPerTest = (o) => promptRegia(o);
+// blackden-v1 (10/12): la serie scelta nel brief («Serie: GOD MODE») nel prompt di regia, con struttura, durata e chiusura
+export function sezioneSerie(brief = '') {
+  const s = serieDalBrief(brief);
+  if (!s) return '\n\n## SERIE\nIl brief non dice la serie: scegli tu la più adatta tra GOD MODE, FERMATELO e VALE I SOLDI? (sezione «Le 3 serie») e scrivila in `"serie"`.';
+  const d = SERIE[s];
+  return `\n\n## SERIE: ${s} (scelta da Denis)\nScrivi \`"serie": "${s}"\`. Durata ${d.durata[0]}–${d.durata[1]} s, obiettivo ${d.obiettivo}. Segui la struttura della serie (sezione «Le 3 serie»). Chiusura: ${d.chiusura}.${s === 'FERMATELO' ? ' Scrivi anche `"risposte_commenti"`: 3 risposte pronte per i commenti.' : ''}`;
+}
 function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   let p = fs.readFileSync(path.join(ROOT, 'scripts', 'prompt-regista.md'), 'utf8')
     .replace('{{GRAFICA}}', stileSuMisura ? promptSuMisura(stileSuMisura.grafica, stileSuMisura.testoAI, { stock: fontiStock().length > 0 && !(analisiCorrente && materialeProprio(analisiCorrente)),
@@ -1563,6 +1606,7 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
   if (stileConProve(stileCorrente, stileSuMisura)) p += `\n\n${PROMPT_PROVE}`;
   if (vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) p += '\n\n## 3 GANCI (Hook Matrix)\nDenis vuole tre aperture visive dello stesso video: la cifra (il tuo gancio), una prova visiva e una domanda. Scrivi in cima alla regia `"gancio_domanda": "<domanda o contrasto, al massimo 6 parole, con le parole di Denis>"` (es. «Vale davvero 40 €?»). Se puoi, metti almeno una prova visiva (vedi PROVE VISIVE) nel video.';
+  p += sezioneSerie(BRIEF_PIENO);
   p += `\n\n## ${REGOLA_ZONE}\nNei video verticali scegli «top» e posizioni dentro queste zone, guardando nei fogli provino dove sta la faccia in quell'inquadratura.`;
   // 📘 Style Guide di itsblackden (Denis, 1/12: «le regole voglio che le segua il Regista»): intera, in ogni montaggio. L'AI la segue
   // per quello che sceglie lei (racconto, gancio, scritte, B-roll e prove visive, ritmo); colori, suono, export li fa lo script
@@ -1589,7 +1633,9 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
     const { conBroll } = discorso;
     p += `\n\n## MODALITÀ DISCORSO (regola di Denis: nella cartella c'è un solo video parlato)\nÈ un discorso di Denis: l'ORDINE resta il suo, ma il testo deve uscire sensato, conciso e lineare (Denis, 10/11: «non posso ripetere tre volte la stessa cosa»). ${SENZA_TAGLI ? '**SENZA TAGLI** (lo chiede Denis nel brief): il video resta INTERO' + (soloSilenzi(BRIEF_PIENO) ? ' (tolte solo le pause tra le frasi: nessuna frase e nessun pezzo di discorso si toglie)' : ', pause comprese') + '. Copia la sequenza qui sotto IDENTICA, tutti gli elementi, senza togliere niente e senza `da_parola`/`fino_a`; le regole qui sotto su cosa togliere NON valgono. Il tuo lavoro è solo la grafica dello stile. ' : ''}Parti da questa sequenza (lo script ha già tolto pause e false partenze evidenti):\n\`\`\`json\n"sequenza": ${JSON.stringify(discorso.sequenza)}\n\`\`\`\nOgni elemento è un pezzo di frase tra due respiri, corto apposta. **MAI togliere un pezzo in mezzo a una frase per accorciare** (Denis, 4/12: «invitati ad Israele, completamente, | vitto e alloggio» è un riassunto con le forbici, la frase esce rotta): una frase si tiene tutta o esce tutta, e un pezzo che finisce con la virgola o senza punto va col suo seguito. Copiala nella regia togliendo SOLO: le false partenze e le ripetizioni complete (lo stesso concetto detto due volte: tieni la versione più chiara, di solito l'ultima), le autocorrezioni («nel receiver, nel ricevitore»: resta solo la parola giusta), le frasi lasciate a metà e poi riprese, le code morte («quindi…», «niente», «boh») e le frasi INTERE che non aggiungono niente. Non riordinare (unica eccezione: il GANCIO, qui sotto), non aggiungere frasi che non sono nell'elenco, ${daAccorciare(discorso.durata, DURATA_BRIEF) ? `non togliere l'aggancio né la chiusura. **DURATA (dal brief): ${DURATA_BRIEF[0]}–${DURATA_BRIEF[1]} s**, il discorso ne dura ${Math.round(discorso.durata)}: dopo ripetizioni e inciampi togli anche le frasi INTERE meno importanti (dettagli secondari, esempi in più, divagazioni) finché ci stai, sempre in ordine e mai un pezzo in mezzo a una frase. Restano cos'è, i dati che contano (prezzo, pregi e difetti principali) e il verdetto, e il filo si deve seguire: un pezzo che finisce appeso («…perché», «…quindi») esce insieme alla sua continuazione o resta con lei.` : 'non togliere informazioni (un dato, un pregio o un difetto detti una volta sola restano), non togliere l\'aggancio né la chiusura; togli al massimo un terzo del discorso.'} Gli inciampi DENTRO un pezzo (stesso respiro, niente pausa) si tolgono con due campi sull'elemento, solo per false partenze, autocorrezioni e code morte, mai per accorciare il discorso: \`"da_parola": "<prime parole da tenere>"\` fa partire il pezzo da lì (toglie una falsa partenza: «anche se anche completely black non è male» → \`"da_parola": "anche completely"\`), \`"fino_a": "<ultime parole da tenere>"\` lo chiude lì (toglie una coda poi ridetta: «in carica nel receiver,» seguito da «nel ricevitore ed è qui» → \`"fino_a": "carica"\`). Scrivi le parole esattamente come nel testo del pezzo. Controlla una per una le coppie di pezzi vicini: se il secondo ridice o corregge il primo (stessa parola in italiano e in inglese, stesso soggetto ripreso, «cioè», «anzi»), uno dei due esce. **GANCIO (regola di Denis): i primi 2 secondi decidono tutto.** Se più avanti c'è un pezzo più forte dell'apertura (il prezzo, un dato che sorprende, il verdetto, una promessa: «a 50€ vi portate a casa un mic semi-professionale»), scrivi in cima alla regia \`"gancio": "<frase>"\` (o più pezzi di fila, nell'ordine in cui vanno detti, se l'apertura giusta è fatta di due frasi: \`"gancio": ["F006","F007","F003"]\`, es. «cos'è» + «dove lo trovi»): lo script li porta in apertura e non li ripete dopo. Se il pezzo comincia con una parola che rimanda a prima («perché», «quindi», «e»…), sull'elemento metti \`"da_parola"\` sulla parte forte («a 50€»). Se il pezzo prima lo introduceva («il prezzo è ultra competitivo perché»), toglilo. Il resto del discorso deve continuare a filare. Se l'apertura di Denis è già la frase più forte, niente \`gancio\`.${vuoleTreGanci(BRIEF_PIENO) ? ' **3 GANCI** (lo chiede Denis): scrivi anche \`"ganci_alternativi": [<gancio 2>, <gancio 3>]\` con due aperture DIVERSE da quella scelta (ognuna una frase o una lista di frasi di fila, stesse regole del gancio): verranno montate due versioni in più del video, una per apertura.' : ''} Scrivi \`testo_montato\` con le frasi rimaste (il gancio per primo) e rileggilo: nessun concetto due volte, nessuna frase monca, il filo si segue. In \`note\` elenca le frasi tolte e perché. Poi la grafica dello stile (sezione Grafica): \`titolo\`, \`soggetto\`, \`copertina\`, \`enfasi\` se lo stile ha l'apertura a lettere enormi (sulle prime parole del discorso), le \`keywords\` con le regole dello stile e, se lo stile ha il bianco e nero nei momenti, \`"bn": true\` su qualche elemento della sequenza${stileSuMisura?.grafica.fumo || stileSuMisura?.grafica.stock ? '; se la sezione Grafica li prevede, puoi aggiungere agli elementi anche `fumo`, `stock` e `inserto` (sempre con la stessa `frase`)' : ''}. ${scritte} ${stileSuMisura?.grafica.cornice === 'reazione' && analisiCorrente?.sorgenti?.some((s) => s.reazione) ? 'Nella cartella ci sono le clip dell\'altro creator a cui Denis risponde (vedi Sorgenti, con cosa dicono e quando): mettile come `"inserto": "<id>", "inserto_da": <secondi>` sulle frasi in cui Denis ne parla, le cita o le commenta, come dice la sezione Grafica; anche le immagini (screenshot, copertina) come `inserto`. Le clip "DA GUARDARE IN SILENZIO" invece vanno con `"guarda": "<id>"` (e `"guarda_da"`) sulla frase subito prima del silenzio in cui Denis la guarda (vedi i silenzi elencati in Sorgenti), una per silenzio. Usale TUTTE almeno una volta. Ignora le regole su durata, scaletta e scelta delle frasi.' : conBroll ? 'Nella cartella ci sono anche dei B-roll di Denis (vedi Sorgenti e fogli provino): mettili sopra la voce aggiungendo all\'elemento `"broll": "<id>", "da": <secondi>` (stessa `frase`), dove mostrano quello che dice in quel momento, ' + (stileCorrente === 'Cinematico' ? 'ALTERNANDO Denis alla scrivania e i B-roll del prodotto in modo coerente (stile Cinematico, 10/11): circa metà del video sui B-roll, pezzi da 2–4 s, sulle frasi che descrivono il prodotto, le sue parti e cosa fa; Denis in volto su aggancio, opinioni, confronti e verdetto; mai due B-roll uguali di fila, riusa la stessa clip solo da un momento diverso ("da")' : 'circa uno ogni 8–12 s') + ', mai sull\'aggancio né sulla chiusura: usali TUTTI almeno una volta (anche le registrazioni dello schermo e le immagini, come `inserto`). Le regole sui B-roll valgono (niente bocca che parla, non riusare lo stesso momento); ignora quelle su durata, scaletta e scelta delle frasi.' : 'Ignora le regole su durata, scaletta, inquadrature e B-roll.'} \`scaletta\` = i 3–6 temi del discorso.`;
   }
-  if (catalogoMusica && Object.keys(catalogoMusica).length) {
+  if (musicaElevenLabs(richiestaMusica(BRIEF_PIENO))) {
+    p += `\n\n## Musica (generata su misura)\nLa musica di questo video si genera con ElevenLabs. Scrivi in cima alla regia \`"musica_prompt"\`: una descrizione IN INGLESE (max 400 caratteri) di un brano strumentale di sottofondo adatto al tema e al tono di QUESTO video: genere, mood, BPM, strumenti principali, energia costante e semplice sotto la voce. Niente voce né cori, niente nomi di artisti o canzoni. Es. "Minimal warm lo-fi hip hop, 85 BPM, soft Rhodes piano, mellow bass, light vinyl crackle, calm and focused, instrumental, no vocals, steady background for a spoken product review".`;
+  } else if (catalogoMusica && Object.keys(catalogoMusica).length) {
     p += `\n\n## Musica\nDenis vuole la musica sotto la voce (bassa, scende quando parla). Scegli il brano più adatto al tono e al ritmo di QUESTO video e scrivilo nel campo \`"musica"\` in cima alla regia (il nome esatto, tra virgolette): energico e veloce per prodotti, tech e ritmo serrato; morbido e lento per racconti, riflessioni e discorsi seri; mai un brano allegro su un argomento serio.\n${descriviCatalogo(catalogoMusica)}`;
   }
   // 🧬 DNA del gusto (16/11): le preferenze di Denis imparate dai suoi 👍/👎 (squadra Den, scripts/dna.mjs),
@@ -1889,6 +1935,8 @@ async function chiediRegiaBase(testoMateriale, fogli, regiaPrecedente, valida = 
 // ---------- render su più macchine ----------
 const DIR_PEZZO = path.join(WORK, 'pezzo');
 // lo stesso piano su tutte le macchine: se una ne calcola uno diverso i pezzi non si riuniscono
+// descrizione del brano ElevenLabs: quella della regia o, se manca, una calma e neutra
+const promptMusica = (regia) => regia?.musica_prompt || 'Calm modern instrumental background music, 95 BPM, soft synth pads, light percussion, warm bass, steady and unobtrusive under a spoken voice, no vocals';
 function improntaPiano(piano, stile) {
   const dati = { stile, fps: piano.fps || 30, prova: process.env.PROVA_SECONDI || '', clips: piano.clips.map((c) => [c.file, +c.start.toFixed(3), +c.end.toFixed(3)]), keywords: (piano.keywords || []).map((k) => [k.word, k.at, k.dur]) };
   return crypto.createHash('sha1').update(JSON.stringify(dati)).digest('hex');
@@ -1942,10 +1990,14 @@ function validaPiano(p, solo = null) {
 // (le istruzioni di grafica per l'AI, inserite nel prompt al posto di {{GRAFICA}}).
 // Gli altri stili sono "su misura": una cartella su Drive in DIR_STILI con stile.txt e asset/,
 // renderizzata dalla composizione SuMisura (scripts/stile-su-misura.mjs, src/SuMisura.tsx).
-const STILI = JSON.parse(fs.readFileSync(new URL('./stili-base.json', import.meta.url), 'utf8')).map((s) => s.nome);
+const STILI_BASE = JSON.parse(fs.readFileSync(new URL('./stili-base.json', import.meta.url), 'utf8'));
+// blackden-v1 (10/12) è lo stile ufficiale unico: non ha un motore suo, monta col motore indicato in «motore»
+const STILI = STILI_BASE.filter((s) => !s.motore).map((s) => s.nome);
+const ALIAS_STILI = Object.fromEntries(STILI_BASE.filter((s) => s.motore).map((s) => [s.nome.toLowerCase(), s.motore]));
 let stileCorrente = STILI[0];
 let DIAG_ELABORATO = ''; // numeri di controllo dello stile Elaborato, anche in _regista/tempi.json
 let stileSuMisura = null; // { nome, grafica, testoAI, avvisi }
+let stileParametrico = null; // StylePack validato da stili/<slug>/style.json (Fase 4B)
 // ✨ Ultron: «Motion graphic: sì» nello stile o nel brief; motionFatte = quelle messe (per le note)
 export const vuoleMotion = (t) => /motion\s*graphics?\s*:\s*s[iì](?!\p{L})/iu.test(String(t || ''));
 // 7/12 (Denis: «tutti gli stili, quando necessario»): senza «Motion graphic: sì» Ultron lavora «quando serve»; «Motion graphic: no» lo spegne
@@ -1991,15 +2043,28 @@ function scegliStile(brief) {
     try { INSIEME['suoni veri'] = Object.keys(preparaSuoni({ ROOT, WORK, rclone, remote, run, log, seme: String(process.env.CARTELLA || '').trim() })).length; }
     catch (e) { log('suoni veri non preparati, restano i sintetici', String(e.message).split('\n')[0]); }
   }
-  const richiesto = (/stile\s*:\s*([^\n.,;]+)/i.exec(brief || '') || [])[1]?.trim();
+  const richiesto = (/stile\s*:\s*([^\n.,;]+)/i.exec(brief || '') || [])[1]?.trim() || String(process.env.STYLE_ID || '').trim();
   stileSuMisura = null;
+  stileParametrico = null;
   LUT_STILE = null;
   LOOK_12K = false;
   LOOK_STILE = null;
   if (!richiesto) return { stile: STILI[0] };
   // «Kal Orizzontale» = KalOrizzontale: spazi e maiuscole non contano
+  if (ALIAS_STILI[richiesto.toLowerCase().replace(/\s+/g, '')]) return { stile: ALIAS_STILI[richiesto.toLowerCase().replace(/\s+/g, '')] };
   const trovato = STILI.find((x) => x.toLowerCase() === richiesto.toLowerCase().replace(/\s+/g, ''));
   if (trovato) return { stile: trovato };
+  // Fase 4B: qualsiasi stile valido in `stili/<slug>/style.json` (non fixture) va su `ParametricReel`
+  const slugParam = richiesto.trim().toLowerCase().replace(/\s+/g, '-');
+  const fileParam = slugParam ? path.join(ROOT, 'stili', slugParam, 'style.json') : '';
+  if (fileParam && fs.existsSync(fileParam)) {
+    const rawParam = JSON.parse(fs.readFileSync(fileParam, 'utf8'));
+    if (rawParam?.meta?.fixture === true) {
+      throw new Error(`Lo stile "${slugParam}" è una fixture di test e non può essere usato in produzione.`);
+    }
+    stileParametrico = slugParam;
+    return { stile: 'ParametricReel' };
+  }
   try {
     const cartelle = JSON.parse(rclone('lsjson', remote(DIR_STILI), '--dirs-only')).map((d) => d.Name).filter((d) => !d.startsWith('_'));
     const nome = cartelle.find((d) => normNome(d) === normNome(richiesto));
@@ -2475,23 +2540,28 @@ Rispondi SOLO con JSON: {"descrizione": "...", "hashtag": ["#...", "#...", "#...
 Regole:
 - Italiano, in prima persona come se scrivesse Denis; mai "Denis" in terza persona.
 - Solo cose dette nel video o scritte nel brief: niente prezzi, dati tecnici o giudizi inventati. Se dà un giudizio, usa le sue parole.
-- descrizione (per Instagram e TikTok): prima riga = gancio breve (massimo 70 caratteri) che fa fermare chi scorre; poi 1–3 righe brevi su cosa si vede e cosa ne pensa. Senza hashtag. Al massimo 3 emoji. Niente link, niente "link in bio".
-- Ricerca: Instagram e TikTok si usano anche per cercare. Nelle righe dopo il gancio metti, in modo naturale, le parole con cui la gente cercherebbe questo video (marca e modello per intero se ci sono, e una parola come «recensione», «prova», «vale la pena», «come funziona»). Niente elenchi di parole chiave.
-- hashtag: ESATTAMENTE 5, pertinenti al video (argomento, prodotto, categoria), soprattutto italiani, ognuno con # e senza spazi; niente hashtag generici come #fyp o #viral.
-- Se il brief parla di sponsor o collaborazione pagata: "#adv" all'inizio della prima riga.
+- descrizione (per Instagram e TikTok, stile blackden-v1): 2–3 frasi, e con i 5 hashtag la didascalia intera sta tra 200 e 350 caratteri. Prima frase = la promessa, il verdetto o la domanda-bivio con cui si apre il Reel. Ultima riga = UNA sola domanda chiusa (sì/no oppure «X o Y?»), mai una domanda aperta. MAI riassumere il video. Senza hashtag, al massimo 2 emoji, niente link né "link in bio". Le parole con cui la gente cerca il video (marca e modello per intero) mettile dentro le frasi in modo naturale.
+- Serie GOD MODE: niente domande di opinione; l'ultima riga resta una domanda chiusa pratica («Lo provi stasera, sì o no?»).
+- hashtag: ESATTAMENTE 5, mirati al video (argomento, prodotto, categoria), soprattutto italiani, ognuno con # e senza spazi; vietati quelli generici (#viral, #fyp, #perte, #content, #explore, #reels).
+- Se il brief parla di sponsor o collaborazione pagata: "#adv" all'inizio della descrizione (non conta tra i 5).
 - youtube_titolo: massimo 70 caratteri, chiaro e cercabile (prodotto + cosa succede), senza hashtag.
 - youtube_descrizione: 2–3 righe, poi 3 hashtag tra cui #shorts.
 ${ANTI_SLOP}`;
 
+// cosa dice il brief per la didascalia del Reel: serie, carosello collegato, sponsor
+export const opzioniDidascalia = (brief = '') => ({ serie: serieDalBrief(brief) || undefined, carosello: conCarosello(brief),
+  sponsorizzato: /\b(sponsor|sponsorizzat|collaborazione\s+pagata|#adv|adv\b)/i.test(String(brief || '')) });
+
 // testo dell'AI → { descrizione, hashtag (5), instagram, youtube_titolo, youtube_descrizione }
-function pulisciDidascalie(d) {
+// blackden-v1 (10/12): 5 hashtag mirati (via i generici), #adv per primo se sponsorizzato, niente asterischi del Markdown
+export function pulisciDidascalie(d, { sponsorizzato = false } = {}) {
   const testoDi = (x, max) => String(x || '').trim().slice(0, max);
-  // 5 hashtag puliti (Denis, 29/10: con ogni video descrizione e 5 hashtag): # davanti, niente spazi né doppioni
-  const hashtag = [...new Map((Array.isArray(d.hashtag) ? d.hashtag : String(d.hashtag || '').split(/[\s,]+/))
-    .map((h) => `#${String(h).replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, '')}`).filter((h) => h.length > 2)
-    .map((h) => [h.toLowerCase(), h])).values()].slice(0, 5);
-  const descrizione = testoDi(d.descrizione || String(d.instagram || '').replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, ''), 2000);
+  const tutti = pulisciHashtag(Array.isArray(d.hashtag) ? d.hashtag : String(d.hashtag || ''));
+  const hashtag = tutti.filter((h) => h !== '#adv').slice(0, 5);
+  let descrizione = senzaMarkdown(testoDi(d.descrizione || String(d.instagram || '').replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, ''), 2000));
   if (!descrizione) return null;
+  descrizione = descrizione.replace(/^#adv\s*/i, '');
+  if (sponsorizzato || tutti.includes('#adv')) descrizione = `#adv ${descrizione}`;
   return { descrizione, hashtag, instagram: testoDi(`${descrizione}${hashtag.length ? `\n\n${hashtag.join(' ')}` : ''}`, 2200),
     youtube_titolo: testoDi(d.youtube_titolo, 100), youtube_descrizione: testoDi(d.youtube_descrizione, 4000) };
 }
@@ -2505,7 +2575,7 @@ function didascalieSemplici({ titolo, testo, keywords }) {
 }
 
 // Claude Code (abbonamento) come riserva quando Gemini è sovraccarico: senza strumenti, solo testo
-function didascalieConClaude(testoPrompt) {
+function didascalieConClaude(testoPrompt, opz = {}) {
   return new Promise((ok) => {
     if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) return ok(null);
     const c = spawnSync('claude', ['--version'], { encoding: 'utf8' });
@@ -2523,7 +2593,7 @@ function didascalieConClaude(testoPrompt) {
       try {
         const j = JSON.parse(out);
         const testo = String(j.result || '');
-        ok(pulisciDidascalie(JSON.parse(testo.slice(testo.indexOf('{'), testo.lastIndexOf('}') + 1))));
+        ok(pulisciDidascalie(JSON.parse(testo.slice(testo.indexOf('{'), testo.lastIndexOf('}') + 1)), opz));
       } catch { ok(null); }
     });
     p.stdin.end(testoPrompt);
@@ -2532,10 +2602,13 @@ function didascalieConClaude(testoPrompt) {
 
 async function scriviDidascalie({ titolo, testo, brief, keywords }) {
   if (!testo) return null;
-  const dati = [`Titolo del video: ${titolo}`, `Testo detto nel video (montato): ${testo}`, `Scritte a schermo: ${keywords.join(' · ') || '—'}`, `Brief: ${brief || '—'}`].join('\n');
+  const opz = opzioniDidascalia(brief);
+  const dati = [`Titolo del video: ${titolo}`, `Testo detto nel video (montato): ${testo}`, `Scritte a schermo: ${keywords.join(' · ') || '—'}`, `Brief: ${brief || '—'}`,
+    ...(opz.serie ? [`Serie: ${opz.serie}`] : []), ...(opz.carosello ? ['Il Reel ha un carosello collegato: penultima riga «Le prove nel carosello di domani.»'] : [])].join('\n');
   // lavoro facile (16/11): prima la chiave gratuita (GEMINI_API_KEY_GRATIS), poi Claude (abbonamento), e la chiave
   // a pagamento solo alla fine e solo con Flash-Lite
   const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${PROMPT_DIDASCALIE}\n\n${dati}` }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } });
+  let riserva = null; // la prima didascalia arrivata, se nessuna rispetta tutte le regole
   const conChiave = async (chiave, soloLite) => {
     const headers = { 'content-type': 'application/json', 'x-goog-api-key': chiave };
     const scadenza = Date.now() + TETTO_DIDASCALIE_MS;
@@ -2548,8 +2621,13 @@ async function scriviDidascalie({ titolo, testo, brief, keywords }) {
       if (!esito.risposta) { log(`didascalie: ${modello} ${esito.motivo}`); continue; }
       try {
         const j = await esito.risposta.json();
-        const out = pulisciDidascalie(JSON.parse((j.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('').replace(/^```(?:json)?\s*|\s*```$/g, '')));
-        if (out) return out;
+        const out = pulisciDidascalie(JSON.parse((j.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('').replace(/^```(?:json)?\s*|\s*```$/g, '')), opz);
+        if (!out) continue;
+        // blackden-v1: una didascalia fuori regola (lunghezza, domanda chiusa, hashtag, parole vietate) → provo il modello dopo
+        const errori = validaCaptionReel(out.instagram, opz);
+        if (!errori.length) return out;
+        log(`didascalie: ${modello} fuori regola (${errori.length})`);
+        riserva ||= out;
       } catch (e) { log(`didascalie: risposta di ${modello} non usabile`, e.message); }
     }
     return null;
@@ -2558,9 +2636,11 @@ async function scriviDidascalie({ titolo, testo, brief, keywords }) {
   if (gratis) { const out = await conChiave(gratis, false); if (out) return out; }
   else if (process.env.GEMINI_API_KEY) { const out = await conChiave(process.env.GEMINI_API_KEY, true); if (out) return out; }
   // MacBook, 29/10: Gemini sovraccarico (503) e niente descrizione. Prima Claude, poi le parole di Denis
-  const daClaude = await didascalieConClaude(`${PROMPT_DIDASCALIE}\n\n${dati}`);
-  if (daClaude) { log('didascalie: scritte da Claude'); return daClaude; }
+  const daClaude = await didascalieConClaude(`${PROMPT_DIDASCALIE}\n\n${dati}`, opz);
+  if (daClaude && !validaCaptionReel(daClaude.instagram, opz).length) { log('didascalie: scritte da Claude'); return daClaude; }
+  riserva ||= daClaude;
   if (gratis && process.env.GEMINI_API_KEY) { const out = await conChiave(process.env.GEMINI_API_KEY, true); if (out) return out; }
+  if (riserva) { log('didascalie: nessuna rispetta tutte le regole, uso la prima'); return riserva; }
   log('didascalie: nessuna AI ha risposto, descrizione semplice dalle parole del video');
   return didascalieSemplici({ titolo, testo, keywords });
 }
@@ -2910,7 +2990,7 @@ export async function analizza(nome, brief, cache) {
 
   // audio principale: mic esterno > Insta360 > iPhone > altre camere > Sony.
   // Chi è sincronizzato con una voce migliore diventa solo un'inquadratura.
-  const candidati = sorgenti.filter((s) => s.parlato).sort((a, b) => prioritaAudio(a.dispositivo) - prioritaAudio(b.dispositivo) || b.durata - a.durata);
+  const candidati = sorgenti.filter((s) => s.parlato && !nomeDaBroll(s.file || s.originale)).sort((a, b) => prioritaAudio(a.dispositivo) - prioritaAudio(b.dispositivo) || b.durata - a.durata);
   const principali = [];
   const prova = (s) => {
     for (const p of principali) {
@@ -2928,6 +3008,7 @@ export async function analizza(nome, brief, cache) {
     principali.push(s);
   }
   for (const s of sorgenti) if (!s.principale && !s.sync && db.has(s.id) && s.tipo === 'video') prova(s);
+  for (const s of sorgenti) if (s.parlato && nomeDaBroll(s.file || s.originale)) log(`${s.id}: ha una voce ma il nome dice B-roll, non è una voce principale`);
 
   // trascrizione solo delle voci principali (le altre camere non servono)
   const tutteFrasi = [];
@@ -3813,6 +3894,12 @@ async function main() {
       if (originali) {
         if (vai) { try { rclone('moveto', remote(SRC_DIR, nome, vai), remote(SRC_DIR, nome, vaiUsato)); } catch (e) { log('VAI non rinominato', e.message.split('\n')[0]); } }
         if (DA_TELEGRAM || DA_R2) segnale('cartella', { cartella: nome, origine: SRC_DIR === OUT_DIR ? '98' : '97', t0: T0 });
+        // 🎵 il brano ElevenLabs si genera qui, una volta, e va nella cache del giro prima del «via»
+        if (musicaChiesta && musicaElevenLabs(musicaChiesta) && !piano.beat) {
+          const g = await generaMusica({ prompt: promptMusica(regia), durata: piano.clips.reduce((t, c) => t + c.end - c.start, 0) + 3 });
+          if (g.file) { try { rclone('copyto', g.file, remote(SRC_DIR, nome, CACHE, fileMusicaGiro(promptMusica(regia)))); } catch (e) { log('brano ElevenLabs non salvato per le altre macchine', String(e.message).split('\n')[0]); } }
+          log(`musica ElevenLabs per il giro: ${g.file ? (g.da === 'cache' ? 'dalla cache' : 'generata') : `non generata (${g.errore})`}`);
+        }
         segnale('via');
         fs.appendFileSync(process.env.GITHUB_OUTPUT, `pezzi_cartella<<REGISTA_FINE\n${nome}\nREGISTA_FINE\npezzi_origine=${SRC_DIR === OUT_DIR ? '98' : '97'}\npezzi_t0=${T0}\n`);
         log(`regia pronta e salvata: tagli e render passano alle altre macchine (${trascorso()})`);
@@ -3822,6 +3909,7 @@ async function main() {
     const nomeStile = stileSuMisura?.nome || stile;
     // Kal: inquadratura fissa come nei riferimenti, niente zoom alternato sui tagli
     if (stile === 'Kal' || stile === 'KalOrizzontale') for (const c of piano.clips) c.punch = false;
+    if (stile === 'KalOrizzontale' && giaMontato(BRIEF_PIENO)) piano.lampo = false;
     // 🎬 «Hollywood: sì» (brief o stile): luce anamorfica e Camera Impact (scripts/hollywood.mjs)
     if (vuoleHollywood(BRIEF_PIENO, stileSuMisura?.grafica)) piano.hollywood = true;
     // 🛑 critico del gancio (scripts/controlli-video.mjs): primi 3 s da scroll-stopper, corretto dove si può; nel log solo numeri
@@ -3883,7 +3971,7 @@ async function main() {
     }
     { const g = guardiaZone(piano, { conViso: !PEZZO }); if (g.rientrate || g.spostate) log(`guardia zone: ${g.rientrate} scritte rientrate nella zona, ${g.spostate} spostate fuori dalla faccia (su ${g.controllate})`); }
     tappa('prima del render');
-    voceStile(piano);
+    await voceStile(piano);
     preparaAmbiente(piano);
     await preparaMappe(piano, { dir: WORK, log });
     // prima di cancellarli, gli originali devono essere su Drive; se la copia fallisce il video si consegna lo stesso
@@ -3901,7 +3989,17 @@ async function main() {
     fs.rmSync(SCARICO, { recursive: true, force: true });
     if (musicaChiesta && !piano.beat) {
       try {
-        piano.musica = preparaMusica(piano, regia, musicaChiesta);
+        let generata = null;
+        if (musicaElevenLabs(musicaChiesta)) {
+          // 🎵 ElevenLabs (9/12): brano su misura dal `musica_prompt` della regia; se non arriva, la libreria come sempre
+          const durata = piano.clips.reduce((t, c) => t + c.end - c.start, 0) + 3;
+          // su più macchine il brano è uno solo, generato dalla prima (musicaDelGiro): i pezzi non chiamano mai l'API
+          const g = await musicaDelGiro({ prompt: promptMusica(regia), durata, cacheGiro: path.join(WORK, 'cache'), pezzo: Boolean(PEZZO) });
+          log(`musica ElevenLabs: ${g.file ? ({ cache: 'dalla cache', giro: 'dal giro' }[g.da] || 'generata') : `non generata (${g.errore})`}${regia?.musica_prompt ? '' : ' · descrizione di riserva'}`);
+          if (g.file) generata = g.file;
+          else piano.note = [`⚠️ musica ElevenLabs non generata (${g.errore}): uso la libreria`, piano.note].filter(Boolean).join(' · ');
+        }
+        piano.musica = preparaMusica(piano, regia, musicaElevenLabs(musicaChiesta) ? {} : musicaChiesta, generata);
         // 🎚️ sidechain (4/12): Remotion rende senza musica, la mette scripts/mix-finale.mjs dopo il render
         if (piano.musica) piano.musica.sidechain = true;
         if (piano.musica) piano.note = [`🎵 musica: ${piano.musica.nome}`, piano.note].filter(Boolean).join(' · ');
@@ -3927,6 +4025,19 @@ async function main() {
     if (!PROVA_SECONDI) { try { const { scenaNelPiano } = await import('./scene-mano.mjs'); const a = scenaNelPiano(piano, brief || ''); if (a) log(a); } catch (e) { log('scena fatta a mano saltata:', e.message.slice(0, 120)); } }
     fs.writeFileSync(path.join(WORK, 'piano.json'), JSON.stringify(piano, null, 1));
     validaPiano(piano, solo);
+    let propsRender = path.join(WORK, 'piano.json');
+    let qaMod = null;
+    if (stile === 'ParametricReel' && stileParametrico) {
+      const modAdatta = './stili/adatta-regia.mjs';
+      const modQa = './stili/qa-visivo.mjs';
+      const { adattaRegiaAParametricReel, caricaStileProduzione } = await import(modAdatta);
+      qaMod = await import(modQa);
+      const { style: stylePack, modifiche } = caricaStileProduzione(stileParametrico);
+      const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia });
+      propsRender = path.join(WORK, 'parametric-props.json');
+      fs.writeFileSync(propsRender, JSON.stringify(adapted.props, null, 1));
+      log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
+    }
     if (process.env.AZIONE === 'kit') { await preparaKit(piano, nome, DEST); return; }
     if (mio) {
       await fase(nome, `🎬 Render su più macchine: ${mio.quanti} pezzi insieme`, 'render');
@@ -3940,7 +4051,7 @@ async function main() {
           catch (e) { log(`foto per la copertina ${i}-${j} non fatta`, e.message.split('\n')[0]); }
         });
       }
-      run(process.execPath, [path.join(ROOT, 'scripts', 'render-pezzi.mjs'), '--pezzo', PACCHETTO, stile, path.join(WORK, 'piano.json'),
+      run(process.execPath, [path.join(ROOT, 'scripts', 'render-pezzi.mjs'), '--pezzo', PACCHETTO, stile, propsRender,
         String(mio.tratto[0]), String(mio.tratto[1]), path.join(DIR_PEZZO, 'v.ts'), path.join(DIR_PEZZO, 'a.aac'), String(os.availableParallelism())], { cwd: ROOT, stdio: 'inherit' });
       // 🙂 il viso misurato qui (solo il mio tratto) torna a chi riunisce: il piano salvato (guarda, controlli) lo deve avere (Gita, 4/12)
       const visoMio = (piano.viso || []).filter(([t]) => t >= mio.tratto[0] / mio.fps && t < (mio.tratto[1] + 1) / mio.fps);
@@ -3969,7 +4080,26 @@ async function main() {
       try { rclone('delete', remote(OUT_DIR, '_giri'), '--min-age', '1d', '--rmdirs'); } catch { /* niente da togliere */ }
     } else {
       await pacchettoPronto;
-      renderizza(outFile, stile);
+      if (stile === 'ParametricReel' && stileParametrico && qaMod) {
+        try {
+          const qa = await qaMod.eseguiQaVisivoPreRender({
+            entryPoint: ingressoRemotion(),
+            composition: 'ParametricReel',
+            propsPath: propsRender,
+            durationSec: durataPiano,
+            fps: piano.fps || 30,
+          });
+          if (!qa.skipped) {
+            log(`QA Visivo 4-still (${qa.model}): ${qa.score}/10 · ${qa.ok ? 'OK' : 'AVVISO'}${qa.issues.length ? ` (${qa.issues.length} note)` : ''}`);
+            if (!qa.ok && qa.issues.length) {
+              piano.note = [`⚠️ QA Visivo ${qa.score}/10: ${qa.issues.slice(0, 2).join('; ')}`, piano.note].filter(Boolean).join(' · ');
+            }
+          }
+        } catch (e) {
+          log('QA Visivo pre-render saltato:', String(e.message).slice(0, 120));
+        }
+      }
+      renderizza(outFile, stile, { props: propsRender });
     }
     // ✨ Ultron (17/11): con «Motion graphic: sì» nello stile (o nel brief) le motion graphic si creano sul parlato
     // del video montato e si sovrappongono sulle parole giuste. Se non riesce, il video resta com'era

@@ -1,19 +1,16 @@
-// 📰 Editoriale, pagine in movimento (7/12; rifatto 8/12, Denis: «stop ai poliedri wireframe casuali»). Alcune pagine
-// diventano video brevi (video/NN.mp4, 1080×1350, 6 s); le altre restano immagini. Il video è la pagina ferma stessa
-// che si compone, niente scene 3D: il testo entra a scalare, la foto si avvicina piano (Ken Burns), il numero del «dato»
-// sale con la sua grafica (quota, confronto, linea del tempo) e l'evidenziatore d'oro si stende sulle parole chiave.
-// L'ultimo fotogramma è la pagina completa (il JPG di quella pagina è proprio lui). Il titolo della copertina c'è già
-// al fotogramma 0, perché Instagram può usarlo come miniatura della griglia.
-// Se qualcosa va storto (browser, ffmpeg) quella pagina resta solo immagine: il carosello del giorno non salta mai per questo.
+// 📰 Editoriale, pagine in movimento (anti-slop: niente WebGL/three.js o poliedri finti).
+// Copertina, «dato» e pagine scelte diventano brevi video (video/NN.mp4, 1080×1350, 6 s): Ken Burns sulla foto,
+// testo che entra in sequenza, numero che sale con la sua grafica (quota/confronto/linea del tempo), evidenziatore
+// d'oro sulle parole chiave. Il titolo della copertina è già visibile al fotogramma 0 (miniatura del post).
+// Se qualcosa va storto (browser, ffmpeg) quella pagina resta solo immagine: il carosello del giorno non salta mai.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { TEMA } from './tema.ts';
-import { htmlSlide, apriBrowser, comeDataUri, variantePieno, largo, paginaDi, totalePagine, numeroDaContare } from './render.mjs';
+import { htmlSlide, apriBrowser, comeDataUri, variantePieno, numeroDaContare } from './render.mjs';
 
-const QUI = path.dirname(new URL(import.meta.url).pathname);
 const due = (n) => String(n).padStart(2, '0');
 export const DURATA = 6; // secondi
 export const FPS = 30;
@@ -24,17 +21,17 @@ export const animabile = (s) => s.layout === 'copertina' || s.layout === 'dato';
 export const QUOTA_VISIVA = 0.7;
 export const QUOTA_MOTION = 0.3;
 export const conFoto = (s) => Boolean(comeDataUri(s.immagine));
-// si conta in pagine: il panorama (due pagine, disco d'oro o foto) è già visivo e non si anima
+// una slide = una pagina 1080×1350 (blackden-v1)
 export function daAnimare(slide) {
   const scelte = new Set(slide.map((s, i) => (animabile(s) ? i : -1)).filter((i) => i >= 0));
-  const serve = Math.ceil(QUOTA_VISIVA * totalePagine(slide) - 1e-9);
-  const visive = () => slide.reduce((t, s, i) => t + (scelte.has(i) || conFoto(s) || largo(s) ? (largo(s) ? 2 : 1) : 0), 0);
-  const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]) && !largo(slide[i]) && slide[i].layout !== 'chiusura')
+  const serve = Math.ceil(QUOTA_VISIVA * slide.length - 1e-9);
+  const visive = () => slide.reduce((t, s, i) => t + (scelte.has(i) || conFoto(s) ? 1 : 0), 0);
+  const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]))
     .sort((a, b) => (slide[b].layout === 'verdetto') - (slide[a].layout === 'verdetto') || b - a);
   for (const i of altre) { if (visive() >= serve) break; scelte.add(i); }
-  // Denis 7/12: «un 30% minimo di slide con motion graphics» (quel giorno tutte foto vere → 0 video). Si animano anche
-  // le pagine con foto: prima dato e verdetto (fascia in bicromia), poi i ritagli (foto che si avvicina, etichetta che si disegna)
-  const minimo = Math.ceil(QUOTA_MOTION * totalePagine(slide) - 1e-9);
+  // Denis 7/12: «un 30% minimo di slide con motion graphics». Si animano anche le pagine con foto:
+  // prima dato e verdetto (fascia in bicromia), poi i ritagli (foto che si avvicina, etichetta che si disegna)
+  const minimo = Math.ceil(QUOTA_MOTION * slide.length - 1e-9);
   const ordine = ['dato', 'verdetto', 'ritaglio'];
   const conFotoDaAnimare = slide.map((s, i) => i).filter((i) => !scelte.has(i) && conFoto(slide[i]) && ordine.includes(slide[i].layout))
     .sort((a, b) => ordine.indexOf(slide[a].layout) - ordine.indexOf(slide[b].layout) || a - b);
@@ -64,7 +61,7 @@ const quota = tutti('.viz.percento .riempi'), confronti = tutti('.viz.confronto 
 // 4. la linea del tempo che si disegna e il punto che avanza dalla pagina prima
 const barra = document.querySelector('.barra'), linea = document.querySelector('.barra .linea');
 // 5. l'evidenziatore d'oro che si stende sulle parole chiave, una dopo l'altra
-const evidenzia = tutti('.verdetto .titolo .oro, .testo b, .sintesi b');
+const evidenzia = tutti('.verdetto .titolo .oro, .testo strong, .testo b');
 const fili = tutti('.etichetta .filo');
 window.__seek = (t) => {
   for (const { el, k, linea: l } of entrate) {
@@ -106,7 +103,7 @@ export function htmlAnimata(slide, i, n, variante = 0) {
     numero: slide.layout === 'dato' ? numeroDaContare(slide.numero) : null };
   return ferma
     .replace(/<div class="slide ([^"]*)">/, '<div class="slide $1 anima">')
-    .replace('</body>', `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message)});window.SCENA=${JSON.stringify(dati).replace(/</g, '\\u003c')};</script><script>${ANIMA}</script></body>`);
+    .replace('</body>', `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message)});addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${JSON.stringify(dati).replace(/</g, '\\u003c')};</script><script>${ANIMA}</script></body>`);
 }
 
 // server locale per le pagine
@@ -140,8 +137,8 @@ function codifica(uscita) {
 // scrive dir/video/NN.mp4 per le pagine da animare (daAnimare) e rifà NN.png e jpg/NN.jpg dall'ultimo fotogramma
 // (tutto entrato, numero contato: la pagina completa) solo se il video è riuscito; restituisce i nomi dei video
 export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato = null } = {}) {
-  const n = totalePagine(scaletta.slide); // contatore e nomi dei file vanno per pagina (il panorama ne occupa due)
-  const quali = daAnimare(scaletta.slide).map((i) => ({ s: scaletta.slide[i], i, pagina: paginaDi(scaletta.slide, i) }));
+  const n = scaletta.slide.length; // contatore e nomi dei file: una pagina per slide
+  const quali = daAnimare(scaletta.slide).map((i) => ({ s: scaletta.slide[i], i, pagina: i }));
   if (!quali.length) return [];
   if (spawnSync('ffmpeg', ['-version']).status !== 0) { log('animazioni saltate: ffmpeg non c\'è'); return []; }
   fs.mkdirSync(path.join(dir, 'video'), { recursive: true });

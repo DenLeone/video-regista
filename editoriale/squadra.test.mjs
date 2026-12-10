@@ -25,6 +25,13 @@ test('avviso: alla Squadra col tesserino; il bot Regista solo se la Squadra non 
   a = finto((u) => (u.startsWith('https://oidc') ? { ok: true, json: { value: 'jwt' } } : !u.startsWith('https://sq')));
   await avvisa('ciao', { env, fetchFn: a.fetchFn });
   assert.equal(a.visti.at(-1).u, 'https://reg.example/notify');
+  // extra (il link dell'accoda) solo alla Squadra, non al bot Regista
+  a = finto((u) => (u.startsWith('https://oidc') ? { ok: true, json: { value: 'jwt' } } : true));
+  await avvisa('in coda', { env, fetchFn: a.fetchFn, extra: { url: 'https://x.it/a' } });
+  assert.deepEqual(JSON.parse(a.visti[1].corpo), { url: 'https://x.it/a', testo: 'in coda' });
+  a = finto((u) => (u.startsWith('https://oidc') ? { ok: true, json: { value: 'jwt' } } : !u.startsWith('https://sq')));
+  await avvisa('in coda', { env, fetchFn: a.fetchFn, extra: { url: 'https://x.it/a' } });
+  assert.ok(!a.visti.at(-1).corpo.includes('x.it'));
 });
 
 test('allaSquadra: niente indirizzo https = false, senza chiamate', async () => {

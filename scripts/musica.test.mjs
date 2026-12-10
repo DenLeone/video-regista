@@ -27,6 +27,8 @@ const SENZA_PREFISSI = {
 test('musica SEMPRE: richiesta di base per ogni brief; «Musica: no» (o «senza musica») la spegne', () => {
   for (const b of ['', 'Stile: Kal', 'video sul microfono, ritmo serrato', 'Musica: sì']) assert.deepEqual(richiestaMusica(b), {}, b);
   for (const b of ['Musica: no', 'musica: NO', 'Stile: Kal\nMusica: no', 'senza musica', 'niente musica']) assert.equal(richiestaMusica(b), null, b);
+  // 9/12: «Motion graphic: no» a capo «Musica: ElevenLabs» non spegne la musica
+  assert.deepEqual(richiestaMusica('Motion graphic: no\nMusica: ElevenLabs'), { nome: 'ElevenLabs' });
   assert.deepEqual(richiestaMusica('Musica: Torque Mode'), { nome: 'Torque Mode' });
   assert.deepEqual(richiestaMusica('Mood: cinematico'), { nome: 'cinematico' });
 });

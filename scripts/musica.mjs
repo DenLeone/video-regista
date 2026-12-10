@@ -1,4 +1,4 @@
-// Musica sotto i video (Denis, 29/10; SEMPRE dal 7/12, tranne «Musica: no» nel brief): il brano si sceglie tra quelli
+// Musica sotto i video (Denis, 29/10; SEMPRE dal 7/12, tranne «Musica: no» nel brief; dal 9/12 generata da ElevenLabs, la libreria
 // della sua cartella (12 · Risorse/Assets/Suoni/Musica) con scegliMusica: brief → prefisso di mood nel nome del file
 // (cinematico_, kal_, unboxing_, tech_, ultron_, neutro_, phonk…) → misure del catalogo → neutro_* → uno qualsiasi.
 // Sta bassa sotto la voce e scende ancora mentre parla (scripts/mix-finale.mjs, sidechain).
@@ -12,10 +12,14 @@ export const ESTENSIONI_MUSICA = /\.(mp3|wav|m4a|aac|flac|ogg|aif|aiff)$/i;
 /** musica SEMPRE (7/12): {} di base; "musica: Torque Mode" / "musica: cinematico" → { nome }; "Musica: no" / "senza musica" → null */
 export function richiestaMusica(brief = '') {
   const t = String(brief);
-  if (/\b(senza|niente|no)\s+musica\b|\bmusica\s*:\s*no\b/i.test(t)) return null;
+  if (/\b(senza|niente|no)[ \t]+musica\b|\bmusica\s*:\s*no\b/i.test(t)) return null;
   const nome = (/\b(?:musica|mood)\s*:\s*([^\n.,;]+)/i.exec(t) || [])[1]?.trim();
   return nome && !/^s[iì]$/i.test(nome) ? { nome } : {};
 }
+
+/** musica da ElevenLabs SEMPRE (Denis, 9/12): brano generato su misura (scripts/sfx-cloud.mjs, generaMusica); la libreria solo
+ *  se il brief nomina un brano o un mood («Musica: cinematico», «Musica: libreria») o se ElevenLabs non risponde */
+export const vuoleElevenLabs = (richiesta) => !!richiesta && (!richiesta.nome || /\beleven\s*labs?\b/i.test(richiesta.nome));
 
 // audio mono a 11025 Hz, i primi `max` secondi
 function campioni(file, max = 240) {

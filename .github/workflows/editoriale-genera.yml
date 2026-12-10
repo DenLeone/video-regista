@@ -1,28 +1,25 @@
 name: editoriale-genera
 
-# 📰 Editoriale: il carosello Instagram del giorno (editoriale/genera.mjs). Alle 09:00 italiane (08:00 UTC:
-# con l'ora legale diventano le 10:00) o a mano con un tema. Tema, pagine e didascalia vanno in
-# 03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>; l'anteprima arriva nella Squadra (riserva: bot Regista)
-# con «Pubblica ora» / «Salta». Si lancia anche dal tasto 📰 Editoriale della Squadra, con un tema o un testo.
+# 📰 Editoriale blackden-v1 (10/12): il carosello «Parte 2 / dossier prove» del reel uscito ieri (editoriale/genera.mjs).
+# Solo a mano, dal comando /carosello della Squadra (o dal tasto 📰 Editoriale) con reel_collegato: niente giro
+# automatico, al massimo 1 carosello ogni 7 giorni. Pagine e didascalia in 03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>;
+# l'anteprima arriva nella Squadra con «Pubblica ora» / «Salta», poi esce alle 13:30, 17:30 o 20:30 di Roma.
 # Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN, GEMINI_API_KEY_GRATIS e/o GEMINI_API_KEY (già presenti).
 on:
-  schedule:
-    - cron: '0 8 * * *'
   workflow_dispatch:
     inputs:
       tema:
         description: 'Tema del carosello (vuoto = dal piano su Drive: 00 · Preparazione/piano-editoriale.json)'
         required: false
         default: ''
+      reel_collegato:
+        description: 'Titolo o link del reel uscito ieri (la Parte 1): obbligatorio, tranne nelle prove'
+        required: false
+        default: ''
       prova:
         description: 'Solo prova: cartella «Prova editoriale», niente anteprima e niente pubblicazione'
         type: boolean
         default: false
-      panorama:
-        description: 'Prime due pagine come un''unica immagine tagliata a metà (auto = giorni dispari)'
-        type: choice
-        options: [auto, si, 'no']
-        default: auto
       testo:
         description: 'Testo incollato da Denis nella Squadra (copione, appunti): la fonte unica del carosello'
         required: false
@@ -81,7 +78,6 @@ jobs:
       - name: Genera
         env:
           PROVA: ${{ inputs.prova }}
-          PANORAMA: ${{ inputs.panorama }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}

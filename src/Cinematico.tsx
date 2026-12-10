@@ -93,6 +93,18 @@ const Parola: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
 // Movimento da montatore (30/11, prima entrava sfocato tutto insieme a orologio): la parola grande arriva per prima, con
 // slancio, sull'accento della parola detta (scripts/regia.mjs); etichetta e nota la seguono con un ritardo che cresce con la
 // loro lunghezza, ognuna con la sua corsa. Esce accelerando, senza sfocatura.
+// blackden-v1: la sola parola `oro` del titolo in #F5B041, il resto bianco
+const pulita = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}€%$]/gu, '');
+const conOro = (word: string, oro?: string) => {
+  if (!oro) return word;
+  let fatto = false;
+  return word.split(' ').map((w, i, tutte) => {
+    const si = !fatto && pulita(w) === pulita(oro);
+    if (si) fatto = true;
+    return <span key={i} style={si ? { color: GIALLO } : undefined}>{w}{i < tutte.length - 1 ? ' ' : ''}</span>;
+  });
+};
+
 const Titolo: React.FC<{ k: Keyword; len: number; viso?: Box | null }> = ({ k, len, viso }) => {
   const fr = useCurrentFrame();
   const esce = via(fr, len, 6);
@@ -116,12 +128,13 @@ const Titolo: React.FC<{ k: Keyword; len: number; viso?: Box | null }> = ({ k, l
     <AbsoluteFill>
       {/* 1/12: via l'alone scuro dietro il titolo (sui B-roll chiari era una macchia): basta l'ombra delle lettere */}
       <div style={{
-        position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, display: 'flex', flexDirection: 'column', alignItems: 'center',
-        textAlign: 'center', fontFamily: TESTO, color: '#FFFFFF', textShadow: OMBRA,
+        // blackden-v1: il titolo del gancio sta in alto a sinistra; gli altri restano centrati
+        position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, display: 'flex', flexDirection: 'column', alignItems: k.gancio ? 'flex-start' : 'center',
+        textAlign: k.gancio ? 'left' : 'center', fontFamily: TESTO, color: '#FFFFFF', textShadow: OMBRA,
         transform: `translateX(${mano.dx}px) rotate(${mano.rot}deg) scale(${mano.scala})`,
       }}>
         {k.tag ? <div style={{ fontWeight: 600, fontSize: 50, lineHeight: 1.1, ...pezzo(dTag, 16) }}>{k.tag}</div> : null}
-        <div style={{ fontFamily: TITOLI, fontWeight: 900, fontSize: fs, lineHeight: 0.92, letterSpacing: '0', textTransform: 'uppercase', ...pezzo(0, 46) }}>{k.word}</div>
+        <div style={{ fontFamily: TITOLI, fontWeight: 900, fontSize: fs, lineHeight: 0.92, letterSpacing: '0', textTransform: 'uppercase', ...pezzo(0, 46) }}>{conOro(k.word, k.oro)}</div>
         {k.gancio ? <Sottolineatura larghezza={Math.min(900, fs * 0.46 * k.word.length)} colore={GIALLO} /> : null}
         {note ? <div style={{ fontWeight: 600, fontSize: 56, lineHeight: 1.15, color: GIALLO, letterSpacing: '-0.01em', marginTop: 4, ...pezzo(dNota, 24) }}>{note}</div> : null}
       </div>

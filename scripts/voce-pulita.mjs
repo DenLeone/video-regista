@@ -18,7 +18,8 @@ export const FILTRO_FFMPEG = 'highpass=f=70,afftdn=nr=12:nf=-50:tn=1';
 // canale), il volume non sale (4/12, prova vera su P2: con −17 il video usciva a −16,8);
 // LRA 20: quasi sempre guadagno puro, la dinamica della voce resta com'è
 export const LIVELLO_VOCE = 'loudnorm=I=-14:TP=-1.5:LRA=20';
-export const chiedeVocePulita = (testo = '') => /\bvoce\s*:?\s*pulit/i.test(String(testo));
+export const URL_AUDIO_ISOLATION = 'https://api.elevenlabs.io/v1/audio-isolation';
+export const chiedeVocePulita = (testo = '') => /\bvoce\s*:?\s*(pulit|studio)/i.test(String(testo));
 // 📻 «Voce: broadcast» (3/12, nel brief o nello stile; spenta di default): dopo la pulizia la voce da radio. Taglio sotto 80 Hz,
 // corpo +2 dB a 130 Hz, rimbombo −2,5 dB a 300 Hz, presenza +2,5 dB a 4,5 kHz, de-esser morbido, compressione 3:1, poi −14 LUFS
 // sulla voce mono (= −14 LUFS nel video, come la voce pulita: Style Guide 5.4, allineata il 4/12; prima −16 e 75 Hz) e picco −1,5 dB. Nessun filtro qui ritarda o allunga: la durata resta quella di prima al millisecondo (-t sulla durata vera)
@@ -73,6 +74,47 @@ export function pulisciVoce(file, { run, log, dir = os.tmpdir(), broadcast = fal
     livella(run, file, tmp, `${FILTRO_FFMPEG}${radio}`, durata > 0 ? durata : 0, broadcast);
     return finisci('ffmpeg');
   } catch (e) { fs.rmSync(tmp, { force: true }); log(`voce pulita non riuscita su ${path.basename(file)}: ${String(e.message).split('\n')[0]}`); return null; }
+}
+
+/** Pulizia studio async: prima ElevenLabs Audio Isolation (se ELEVENLABS_API_KEY c'è), poi ripiego automatico su DeepFilterNet → ffmpeg. */
+export async function pulisciVoceAsync(file, { run, log, dir = os.tmpdir(), broadcast = false, chiave = process.env.ELEVENLABS_API_KEY, fetch: chiama = globalThis.fetch, url = URL_AUDIO_ISOLATION }) {
+  const segno = `${file}.pulita`;
+  if (!fs.existsSync(file) || fs.existsSync(segno)) return null;
+  if (chiave) {
+    const tmp = file.replace(/\.wav$/i, '') + '.pulita-tmp.wav';
+    const fuori = fs.mkdtempSync(path.join(dir, 'voce-11labs-'));
+    try {
+      const mp3In = path.join(fuori, 'in.mp3');
+      const mp3Out = path.join(fuori, 'out.mp3');
+      const durata = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).trim());
+      if (!(durata > 0)) throw new Error('durata non leggibile');
+      run('ffmpeg', ['-y', '-v', 'error', '-i', file, '-ac', '1', '-ar', '48000', '-c:a', 'libmp3lame', '-b:a', '192k', mp3In]);
+      const form = new FormData();
+      form.append('audio', new Blob([fs.readFileSync(mp3In)], { type: 'audio/mpeg' }), 'voce.mp3');
+      const r = await chiama(url, {
+        method: 'POST',
+        headers: { 'xi-api-key': chiave },
+        body: form,
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length < 512) throw new Error('audio vuoto');
+      fs.writeFileSync(mp3Out, buf);
+      const radio = broadcast ? `,${CATENA_BROADCAST}` : '';
+      livella(run, mp3Out, tmp, `apad=whole_dur=${durata}${radio}`, durata, broadcast);
+      fs.renameSync(tmp, file);
+      fs.writeFileSync(segno, 'elevenlabs');
+      log(`voce pulita (elevenlabs): ${path.basename(file)}`);
+      return 'elevenlabs';
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      log(`voce pulita: ElevenLabs non riuscito su ${path.basename(file)} (${String(e.message || e).split('\n')[0]}), ripiego locale`);
+    } finally {
+      fs.rmSync(fuori, { recursive: true, force: true });
+    }
+  }
+  return pulisciVoce(file, { run, log, dir, broadcast });
 }
 
 // livello in due passaggi (misura, poi guadagno lineare): preciso anche sulle clip corte e senza «pompare» la voce.

@@ -1,18 +1,27 @@
 [
   {
+    "nome": "blackden-v1",
+    "tasto": "⚫ blackden-v1",
+    "cosa": "stile ufficiale unico: hook in 2,5 s, titolo con una parola oro, prove a schermo, sottotitoli parola per parola (motore di montaggio: Cinematico)",
+    "motore": "Cinematico"
+  },
+  {
     "nome": "Cinematico",
     "tasto": "🎬 Cinematico",
-    "cosa": "spot di prodotto, sottotitoli parola per parola, titoli grandi"
+    "cosa": "spot di prodotto, sottotitoli parola per parola, titoli grandi",
+    "archiviato": true
   },
   {
     "nome": "Kal",
     "tasto": "🩵 Kal",
-    "cosa": "seduto alla scrivania, parola grande color Tiffany in alto con la scritta blu a mano, sottotitoli sempre, prodotto in un riquadro sul tappetino verde"
+    "cosa": "seduto alla scrivania, parola grande color Tiffany in alto con la scritta blu a mano, sottotitoli sempre, prodotto in un riquadro sul tappetino verde",
+    "archiviato": true
   },
   {
     "nome": "KalOrizzontale",
     "tasto": "🩵 Kal Orizzontale",
-    "cosa": "Kal in 16:9 per TikTok orizzontale: parola grande Tiffany in alto, sottotitoli in basso, B-roll in un riquadro sul tappetino verde"
+    "cosa": "16:9 orizzontale: solo parole chiave bianche crisp (davanti, dietro la testa, di lato) con uscita sfocata, schermo in una finestra in alto a sinistra, B-roll a tutto schermo",
+    "archiviato": true
   },
   {
     "nome": "ListaUI",

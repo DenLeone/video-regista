@@ -1,0 +1,240 @@
+// 🛍 Editoriale Shop (8/12): i fotogrammi del girato di Denis per le slide.
+// 1. elenca i .mp4/.mov della cartella Drive (link di Denis, anche B-roll/) e ne scarica pochi (limiti di numero e di
+//    peso: il runner ha ~14 GB); un posto è sempre per il parlato (il video più pesante fuori da B-roll/)
+// 2. ogni clip è parlato o B-roll (tipoClip: cartella, durata, quanta voce c'è)
+// 3. ffmpeg: un fotogramma al secondo, HDR → SDR come il Regista (mai altre correzioni di colore)
+// 4. scarta neri, transizioni e mossi/sfocati (varianza del Laplaciano, prima di Gemini: tieniFrame è una regola pura)
+// 5. Gemini Vision: via ogni fotogramma con sottotitoli, scritte o grafiche; copertina solo dal parlato (Denis col
+//    prodotto in mano, in una pausa), dettagli dal B-roll (prodotto riconoscibile almeno al 60%, a fuoco, senza riflessi)
+// Senza cartella, senza video o senza fotogrammi puliti: la foto del prodotto dalle schermate (fotoShop in shop.mjs).
+// Nei log solo numeri (repo pubblico): mai nomi di file.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { perFiltro } from '../scripts/colore.mjs';
+
+export const PASSO_S = 1;
+export const LIMITI_VIDEO = { quanti: 4, byte: 6e9, frameVideo: 90, candidati: 36 };
+// nitidezza: varianza del Laplaciano su grigio 320×320 (prova 8/12 su testsrc2 1080p: nitido 329, boxblur=2 173,
+// boxblur=4 72, boxblur=6 31). Minimo assoluto basso; conta soprattutto il confronto con la mediana dello stesso video
+export const SOGLIE = { nero: 22, nitidezza: 20, relativa: 0.45, scena: 0.45 };
+export const LATO_GRIGIO = 320;
+// parlato: almeno 20 s e voce per almeno il 40% del tempo; B-roll: cartella B-roll/, sotto i 15 s, muto o poca voce
+export const CLIP = { parlatoS: 20, brollS: 15, voce: 0.4 };
+const REMOTE = () => process.env.RCLONE_REMOTE || 'gdrive';
+const VIDEO = /\.(mp4|mov)$/i;
+const run = (cmd, args) => String(execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }));
+
+// ID della cartella da un link di Drive (…/folders/<id>, ?id=<id>) o l'ID nudo; '' se non si capisce
+export function idCartella(link) {
+  const t = String(link || '').trim();
+  const m = /\/folders\/([\w-]{10,})/.exec(t) || /[?&]id=([\w-]{10,})/.exec(t);
+  if (m) return m[1];
+  return /^[\w-]{20,}$/.test(t) ? t : '';
+}
+
+const inBroll = (v) => /(^|\/)b-?roll\//i.test(v.Path || v.Name);
+
+// quali video scaricare: prima il più pesante fuori da B-roll/ che ci sta (di solito il parlato: serve alla copertina),
+// poi i più leggeri; al massimo `quanti` e `byte` in tutto
+export function videoDaScaricare(voci, lim = LIMITI_VIDEO) {
+  const ok = voci.filter((v) => !v.IsDir && VIDEO.test(v.Name) && v.Size > 0).sort((a, b) => a.Size - b.Size);
+  const parlato = ok.filter((v) => !inBroll(v) && v.Size <= lim.byte).pop();
+  const out = parlato && lim.quanti > 0 ? [parlato] : [];
+  let tot = parlato ? parlato.Size : 0;
+  for (const v of ok.filter((x) => x !== parlato)) {
+    if (out.length >= lim.quanti || tot + v.Size > lim.byte) break;
+    out.push(v); tot += v.Size;
+  }
+  return out;
+}
+
+// l'uscita di `metadata=print` di ffmpeg → [{ n, valori: { chiave: numero } }] in ordine di fotogramma
+export function leggiMetadati(testo) {
+  const out = [];
+  for (const riga of String(testo || '').split('\n')) {
+    if (/^frame:\d+/.test(riga)) out.push({ n: Number(/^frame:(\d+)/.exec(riga)[1]), valori: {} });
+    else if (out.length) {
+      const m = /^lavfi\.([\w.]+)=(-?[\d.]+)/.exec(riga.trim());
+      if (m) out[out.length - 1].valori[m[1]] = Number(m[2]);
+    }
+  }
+  return out;
+}
+
+// parlato o B-roll (pura): percorso su Drive, durata in s, voce = quota del tempo non silenzioso (0–1, null = senza audio)
+export function tipoClip({ percorso = '', durata = 0, voce = null } = {}) {
+  if (inBroll({ Path: percorso })) return 'broll';
+  if (voce === null || durata < CLIP.brollS) return 'broll';
+  return durata >= CLIP.parlatoS && voce >= CLIP.voce ? 'parlato' : 'broll';
+}
+
+// quota di voce dall'uscita di silencedetect (ametadata print o stderr): 1 − silenzio/durata; null se il video non ha audio
+export function quotaVoce(testo, durata) {
+  const t = String(testo || '');
+  if (!(durata > 0) || /does not contain any stream|matches no streams/i.test(t)) return null;
+  const silenzio = [...t.matchAll(/silence_duration[:=]\s*([\d.]+)/g)].reduce((a, m) => a + Number(m[1]), 0);
+  const aperto = /silence_start[:=]\s*([\d.]+)(?![\s\S]*silence_end)/.exec(t); // silenzio fino alla fine
+  const tot = silenzio + (aperto ? Math.max(0, durata - Number(aperto[1])) : 0);
+  return Math.max(0, Math.min(1, 1 - tot / durata));
+}
+
+// varianza del Laplaciano (4 vicini) di un'immagine grigia w×h: alta = bordi netti, bassa = mosso o sfocato (pura)
+export function varianzaLaplaciano(px, w, h) {
+  let s = 0, q = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const v = px[i - 1] + px[i + 1] + px[i - w] + px[i + w] - 4 * px[i];
+      s += v; q += v * v; n++;
+    }
+  }
+  return n ? q / n - (s / n) ** 2 : 0;
+}
+
+// tieni o scarta un fotogramma (pura): luma = luminosità media 0–255, nitidezza = varianza del Laplaciano,
+// scena/scenaDopo = quanto cambia rispetto al fotogramma prima e a quello dopo (0–1). Una transizione (dissolvenza,
+// colpo di frusta, flash) è diversa sia da chi viene prima sia da chi viene dopo; un taglio netto no.
+export function tieniFrame({ luma, nitidezza, scena = 0, scenaDopo = 0 }, s = SOGLIE) {
+  if (!(luma >= s.nero)) return 'nero';
+  if (!(nitidezza >= s.nitidezza)) return 'sfocato';
+  if (scena > s.scena && scenaDopo > s.scena) return 'transizione';
+  return '';
+}
+
+// unisce luma e scena (ffmpeg) con la nitidezza (varianza del Laplaciano per fotogramma) e applica tieniFrame;
+// la nitidezza minima sale a una quota della mediana del video: un fotogramma molto più morbido degli altri è mosso
+export function valutaFrame(prima, nitidezze) {
+  const nit = nitidezze.filter(Number.isFinite).sort((a, b) => a - b);
+  const mediana = nit.length ? nit[Math.floor(nit.length / 2)] : 0;
+  const s = { ...SOGLIE, nitidezza: Math.max(SOGLIE.nitidezza, SOGLIE.relativa * mediana) };
+  return prima.map((f, i) => {
+    const st = { luma: f.valori['signalstats.YAVG'], nitidezza: nitidezze[i],
+      scena: i ? (f.valori.scene_score ?? 0) : 0, scenaDopo: prima[i + 1]?.valori.scene_score ?? 0 };
+    return { i, ...st, scarto: tieniFrame(st, s) };
+  });
+}
+
+// al massimo `max` elementi presi a distanza regolare (per Vision: richiesta sotto i 20 MB)
+export function sparsi(lista, max) {
+  if (lista.length <= max) return lista;
+  return Array.from({ length: max }, (_, k) => lista[Math.floor((k * lista.length) / max)]);
+}
+
+// il piccolo (512 px) accanto al grande: quello che va a Gemini
+export const piccolo = (f) => f.replace(/\.jpg$/, '_p.jpg');
+
+// la nitidezza di ogni fotogramma da un file grigio grezzo (LATO_GRIGIO², uno dopo l'altro)
+export function nitidezzeGrezze(buf, lato = LATO_GRIGIO) {
+  const passo = lato * lato, out = [];
+  for (let o = 0; o + passo <= buf.length; o += passo) out.push(varianzaLaplaciano(buf.subarray(o, o + passo), lato, lato));
+  return out;
+}
+
+// estrae i fotogrammi di un video in dir/<tag>_NNNN.jpg (lato corto 1080, per le slide) e dir/<tag>_NNNN_p.jpg
+// (512 px, per Gemini), li valuta e restituisce i grandi da tenere
+export function estraiFrame(file, dir, tag, { exec = run, filtroColore = null } = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  const tec = filtroColore ? filtroColore(file) : 'format=yuv420p';
+  const schema = path.join(dir, `${tag}_%04d.jpg`);
+  exec('ffmpeg', ['-v', 'error', '-y', '-i', file, '-vf', `${tec},fps=1/${PASSO_S},scale='if(gt(iw,ih),-2,1080)':'if(gt(iw,ih),1080,-2)'`,
+    '-frames:v', String(LIMITI_VIDEO.frameVideo), '-q:v', '3', schema]);
+  exec('ffmpeg', ['-v', 'error', '-y', '-i', schema, '-vf', 'scale=512:-2', '-q:v', '5', path.join(dir, `${tag}_%04d_p.jpg`)]);
+  const fA = path.join(dir, `${tag}_a.txt`), fG = path.join(dir, `${tag}_g.raw`);
+  // luma e cambio scena sui piccoli; nitidezza sui grandi (q3: i blocchi del JPEG piccolo falsano il Laplaciano)
+  exec('ffmpeg', ['-v', 'error', '-y', '-i', path.join(dir, `${tag}_%04d_p.jpg`), '-vf',
+    `select='gte(scene,0)',signalstats,metadata=print:file='${perFiltro(fA)}'`, '-f', 'null', '-']);
+  exec('ffmpeg', ['-v', 'error', '-y', '-i', schema, '-vf', `scale=${LATO_GRIGIO}:${LATO_GRIGIO},format=gray`, '-f', 'rawvideo', fG]);
+  const prima = leggiMetadati(fs.existsSync(fA) ? fs.readFileSync(fA, 'utf8') : '');
+  const voti = valutaFrame(prima, fs.existsSync(fG) ? nitidezzeGrezze(fs.readFileSync(fG)) : []);
+  fs.rmSync(fG, { force: true });
+  const grande = (i) => path.join(dir, `${tag}_${String(i + 1).padStart(4, '0')}.jpg`);
+  return { tenuti: voti.filter((v) => !v.scarto).map((v) => grande(v.i)).filter((f) => fs.existsSync(f)), scartati: voti.filter((v) => v.scarto).length };
+}
+
+export const PROMPT_FRAME = (tipi) => {
+  const elenco = (t) => tipi.map((x, k) => (x === t ? k : -1)).filter((k) => k >= 0).join(', ') || 'nessuno';
+  return `Sei il photo editor di itsblackden. Ti mando ${tipi.length} fotogrammi (numerati da 0 nell'ordine) del girato di un video su un prodotto.
+Dal parlato (Denis parla in camera): ${elenco('parlato')}. Dal B-roll (riprese del prodotto): ${elenco('broll')}.
+REGOLA ASSOLUTA: scarta ogni fotogramma con sottotitoli, scritte sovrapposte, didascalie, loghi o grafiche di CapCut/TikTok (anche piccoli, anche in un angolo). Mettili tutti in "con_testo" e non sceglierli mai.
+Scegli:
+- "frame_copertina": SOLO fra quelli del parlato. Denis in una pausa (bocca chiusa o quasi, niente scritte), col volto e il prodotto in mano ben visibili, nitidi e separati (il prodotto non copre il volto). Se nessuno va bene: null.
+- "frame_dettaglio": 1 o 2 close up puliti, prima dal B-roll: il prodotto intero o almeno il 60% del suo corpo principale riconoscibile, a fuoco, senza riflessi che lo coprono, senza mani che lo nascondono. Se nessuno va bene: [].
+Mai fotogrammi mossi, sfocati, bui o a metà di una transizione.
+Rispondi solo JSON: {"con_testo": [<numeri>], "frame_copertina": <numero o null>, "frame_dettaglio": [<numeri>], "motivo": "<breve>"}`;
+};
+
+// la risposta di Gemini → indici validi (pura): mai un fotogramma con testo, copertina solo dal parlato,
+// dettagli dal B-roll (dal parlato solo se di B-roll non ce n'è), al massimo 2, mai la copertina
+export function sceltaValida(r, tipi) {
+  const ok = (n) => Number.isInteger(n) && n >= 0 && n < tipi.length;
+  const testo = new Set((Array.isArray(r?.con_testo) ? r.con_testo : []).filter(ok));
+  const pulito = (n) => ok(n) && !testo.has(n);
+  const copertina = pulito(r?.frame_copertina) && tipi[r.frame_copertina] === 'parlato' ? r.frame_copertina : null;
+  const fonte = tipi.includes('broll') ? 'broll' : 'parlato';
+  const dettagli = [...new Set((Array.isArray(r?.frame_dettaglio) ? r.frame_dettaglio : [])
+    .filter((n) => pulito(n) && n !== copertina && tipi[n] === fonte))].slice(0, 2);
+  return { copertina, dettagli };
+}
+
+// Gemini sceglie fra i candidati ({ file, tipo }); se risponde male niente fotogrammi (senza Vision non si può
+// escludere un sottotitolo): le slide usano la foto del prodotto dalle schermate
+export async function scegliFrame(candidati, { gemini, leggiFile = (f) => fs.readFileSync(fs.existsSync(piccolo(f)) ? piccolo(f) : f) } = {}) {
+  const vuoto = { copertina: null, dettagli: [] };
+  if (!candidati.length) return vuoto;
+  const tipi = candidati.map((c) => c.tipo);
+  let r = null;
+  try {
+    r = await gemini(PROMPT_FRAME(tipi), { immagini: candidati.map((c) => ({ mime: 'image/jpeg', dati: leggiFile(c.file).toString('base64') })) });
+  } catch { return vuoto; }
+  const v = sceltaValida(r, tipi);
+  return { copertina: v.copertina === null ? null : candidati[v.copertina].file, dettagli: v.dettagli.map((n) => candidati[n].file) };
+}
+
+// durata e quota di voce di un video scaricato (ffprobe + silencedetect); senza audio voce = null
+export function misuraClip(file, dir, tag, { exec = run } = {}) {
+  let durata = 0, voce = null;
+  try { durata = Number(String(exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])).trim()) || 0; } catch { /* resta 0 */ }
+  const fS = path.join(dir, `${tag}_s.txt`);
+  try {
+    exec('ffmpeg', ['-v', 'error', '-y', '-i', file, '-vn', '-af', `silencedetect=noise=-35dB:d=0.6,ametadata=mode=print:file='${perFiltro(fS)}'`, '-f', 'null', '-']);
+    voce = quotaVoce(fs.existsSync(fS) ? fs.readFileSync(fS, 'utf8') : '', durata);
+  } catch { voce = null; } // niente traccia audio: ffmpeg si ferma
+  return { durata, voce };
+}
+
+// tutto il giro: cartella Drive → { copertina, dettagli } (percorsi locali) oppure null se non c'è niente da usare
+// rclone, exec, gemini e probe si passano da fuori (prove con finti)
+export async function frameShop({ cartella, tmp, rclone, exec = run, gemini, filtroColore = null, log = () => {} }) {
+  const id = idCartella(cartella);
+  if (!id) { log('cartella: nessuna, uso le schermate'); return null; }
+  let voci = [];
+  try { voci = JSON.parse(rclone('lsjson', `${REMOTE()}:`, '--drive-root-folder-id', id, '--files-only', '-R', '--max-depth', '2')); } catch { log('cartella: non leggibile, uso le schermate'); return null; }
+  const scelti = videoDaScaricare(voci);
+  log(`video nella cartella: ${voci.filter((v) => VIDEO.test(v.Name)).length}, scaricati: ${scelti.length}`);
+  if (!scelti.length) return null;
+  const dirV = path.join(tmp, 'video'), dirF = path.join(tmp, 'frame');
+  fs.mkdirSync(dirV, { recursive: true });
+  fs.mkdirSync(dirF, { recursive: true });
+  const per = { parlato: [], broll: [] };
+  let scartati = 0;
+  for (const [k, v] of scelti.entries()) {
+    const locale = path.join(dirV, `v${k}${path.extname(v.Name).toLowerCase()}`);
+    try {
+      rclone('copyto', `${REMOTE()}:${v.Path || v.Name}`, locale, '--drive-root-folder-id', id);
+      const tipo = tipoClip({ percorso: v.Path || v.Name, ...misuraClip(locale, dirF, `v${k}`, { exec }) });
+      const e = estraiFrame(locale, dirF, `v${k}`, { exec, filtroColore });
+      per[tipo].push(...e.tenuti.map((file) => ({ file, tipo }))); scartati += e.scartati;
+    } catch { log(`video ${k + 1}: fotogrammi non estratti`); }
+    fs.rmSync(locale, { force: true }); // via subito: il disco del runner è poco
+  }
+  log(`fotogrammi buoni: parlato ${per.parlato.length}, B-roll ${per.broll.length}; scartati: ${scartati}`);
+  // metà dei posti a ciascun tipo (quelli che avanzano all'altro), distribuiti su tutto il video
+  const metaP = Math.min(per.parlato.length, Math.max(LIMITI_VIDEO.candidati / 2, LIMITI_VIDEO.candidati - per.broll.length));
+  const candidati = [...sparsi(per.parlato, metaP), ...sparsi(per.broll, LIMITI_VIDEO.candidati - metaP)];
+  if (!candidati.length) return null;
+  const r = await scegliFrame(candidati, { gemini });
+  log(`scelti: copertina ${r.copertina ? 1 : 0}, dettagli ${r.dettagli.length}`);
+  return r;
+}

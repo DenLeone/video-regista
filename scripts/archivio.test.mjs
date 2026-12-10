@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, idVero, MAPPA, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
+import { aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, idVero, MAPPA, nomeDelGiro, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
 
 // Drive finto: percorso → { size, link } (link = collegamento). Solo i comandi che usa archivio.mjs.
 function driveFinto(file = {}) {
@@ -321,4 +321,12 @@ test('manda il resto a video fatto: file nel prodotto piatto, mai sopra un omoni
   assert.equal(reg['VOCE 2.mp4'].video, 'P video');
   assert.equal(reg['NUOVO.mp4'].video, 'P video');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// 10/12, prova Rick: rifatto da 01 un video già in 02, il controllo di 01 cercava «nome 2» e il giro si fermava
+test('nomeDelGiro: con il video già in 02 la cartella di 01 si rinomina in «nome 2»', () => {
+  assert.deepEqual(nomeDelGiro({ nome: 'Rick', in01: ['Rick'], in02: ['rick'] }), { nome: 'Rick 2', rinomina: true });
+  assert.deepEqual(nomeDelGiro({ nome: 'Rick', in01: ['Rick', 'Rick 2'], in02: ['Rick'] }), { nome: 'Rick 2', rinomina: false });
+  assert.deepEqual(nomeDelGiro({ nome: 'Rick', in01: [], in02: ['Rick'] }), { nome: 'Rick 2', rinomina: false });
+  assert.deepEqual(nomeDelGiro({ nome: 'Rick', in01: ['Rick'], in02: [] }), { nome: 'Rick', rinomina: false });
 });
