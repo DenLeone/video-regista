@@ -8,7 +8,8 @@
 // squadra: avviato dal 📤 Pubblicatore di Den Squadra: l'esito si scrive anche su Drive in
 //   02 · Fatti/<nome>/_squadra/pubblicato.json (la Squadra lo legge da lì; il bot Regista lo ignora: nonce non suo)
 // copertina: ms del fotogramma di copertina; copertinaId: la copertina fatta dal regista (jpg su Drive), se c'è vince lei
-//   prova: 'MANUAL' (passa ai follower quando lo decide Denis dall'app) | 'SS_PERFORMANCE'
+//   prova: vuoto = Reel normale (di base dal 10/12); solo se scelto apposta: 'MANUAL' (passa ai follower quando lo decide
+//   Denis dall'app) | 'SS_PERFORMANCE'
 //   (Instagram lo passa da solo se va bene con i non follower) | '' (Reel normale)
 // Instagram: chiave custodita (e rinnovata) dal bot, chiesta a /ig-token. Il video lo scarica
 // Instagram da un link pubblico temporaneo di Drive, tolto alla fine in ogni caso.
@@ -34,6 +35,8 @@ const DRIVE = () => process.env.DRIVE_BASE || 'https://www.googleapis.com';
 const YT_UPLOAD = () => process.env.YT_UPLOAD_BASE || 'https://www.googleapis.com';
 const OAUTH = () => process.env.OAUTH_URL || 'https://oauth2.googleapis.com/token';
 
+// reel di prova solo con una strategia valida scelta apposta (opt-in); tutto il resto = Reel normale (10/12)
+export const provaIg = (p) => (p === 'MANUAL' || p === 'SS_PERFORMANCE' ? p : '');
 const log = (...a) => console.log('[pubblica]', ...a);
 const attesa = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const rclone = (...args) => String(execFileSync('rclone', args, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 26 }));
@@ -114,7 +117,7 @@ async function instagram(d) {
       media_type: 'REELS', video_url: linkDrive(d.fileId), caption: d.didascalia || '',
       ...(conCopertina ? { cover_url: linkDrive(d.copertinaId) } : { thumb_offset: String(Math.max(0, Math.round(d.copertina || 0))) }),
       access_token: token,
-      ...(d.prova ? { trial_params: JSON.stringify({ graduation_strategy: d.prova }) } : { share_to_feed: 'true' }),
+      ...(provaIg(d.prova) ? { trial_params: JSON.stringify({ graduation_strategy: provaIg(d.prova) }) } : { share_to_feed: 'true' }),
     });
     const contenitore = await json(await fetch(`${IG()}/${io}/media`, { method: 'POST', body: campi }), 'caricamento Instagram');
     log(`Instagram: contenitore ${contenitore.id}, elaborazione…`);
@@ -128,8 +131,8 @@ async function instagram(d) {
     }
     const media = await json(await fetch(`${IG()}/${io}/media_publish`, { method: 'POST', body: new URLSearchParams({ creation_id: contenitore.id, access_token: token }) }), 'pubblicazione Instagram');
     const info = await json(await fetch(`${IG()}/${media.id}?fields=permalink&access_token=${encodeURIComponent(token)}`), 'link del Reel').catch(() => ({}));
-    log(`Instagram: pubblicato ${media.id}${d.prova ? ` come reel di prova (${d.prova})` : ''}`);
-    return { ok: true, link: info.permalink || `https://www.instagram.com/${me.username || ''}`, prova: Boolean(d.prova) };
+    log(`Instagram: pubblicato ${media.id}${provaIg(d.prova) ? ` come reel di prova (${provaIg(d.prova)})` : ' come Reel normale'}`);
+    return { ok: true, link: info.permalink || `https://www.instagram.com/${me.username || ''}`, prova: Boolean(provaIg(d.prova)) };
   } finally {
     await Promise.all([linkPubblico(d.fileId, false), conCopertina ? linkPubblico(d.copertinaId, false) : null].map((p) => Promise.resolve(p).catch((e) => log(e.message))));
   }

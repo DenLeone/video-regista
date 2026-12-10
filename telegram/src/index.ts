@@ -17,6 +17,7 @@
 // ALLOWED_CHAT_ID (separati da virgola); le notifiche vanno a tutte.
 
 import { DurableObject } from 'cloudflare:workers';
+import { avvisoFinestraReel } from './orari';
 import { ANTEPRIMA_STILI } from './anteprima-stili';
 import { correggiStileSalvato, riceviEsitoStile } from './stile-api';
 import { gestisciApp } from './api';
@@ -182,10 +183,11 @@ const righeStili = (fai: (x: Stile) => Button): Kb => {
 };
 
 // ai = AI principale; l'altra fa sempre da riserva automatica; stile = quello proposto di default
-// prova = come esce il Reel: reel di prova che passa ai follower quando lo decide Denis (manuale)
-// o da solo se va bene con i non follower (auto), oppure Reel normale (no)
-type Imp = { versione: 'stabile' | 'beta'; ai: 'gemini' | 'claude'; modello: 'haiku' | 'sonnet' | 'opus'; gemini: 'flash' | 'pro'; stile: string; prova: 'manuale' | 'auto' | 'no' };
-const IMP_BASE: Imp = { versione: 'stabile', ai: 'gemini', modello: 'sonnet', gemini: 'flash', stile: 'blackden-v1', prova: 'manuale' };
+// prova = come esce il Reel: Reel normale (no, di base dal 10/12: 8 dei 9 reel flop erano rimasti in prova) oppure, solo se
+// Denis lo sceglie, reel di prova che passa ai follower quando lo decide lui (manuale) o da solo se va bene (auto).
+// provaScelta: la prova l'ha scelta Denis dopo il 10/12 (le vecchie impostazioni salvate con «manuale» tornano a «no»)
+type Imp = { versione: 'stabile' | 'beta'; ai: 'gemini' | 'claude'; modello: 'haiku' | 'sonnet' | 'opus'; gemini: 'flash' | 'pro'; stile: string; prova: 'manuale' | 'auto' | 'no'; provaScelta?: boolean };
+const IMP_BASE: Imp = { versione: 'stabile', ai: 'gemini', modello: 'sonnet', gemini: 'flash', stile: 'blackden-v1', prova: 'no' };
 const PROVA: Record<Imp['prova'], { nome: string; api: string }> = {
   manuale: { nome: 'reel di prova · ai follower quando decidi tu', api: 'MANUAL' },
   auto: { nome: 'reel di prova · ai follower da solo se va bene', api: 'SS_PERFORMANCE' },
@@ -197,6 +199,7 @@ const NOME_GEMINI: Record<Imp['gemini'], string> = { flash: 'Flash', pro: 'Pro' 
 async function impostazioni(env: Env): Promise<Imp> {
   const i = { ...IMP_BASE, ...((await leggi<Partial<Imp>>(env, 'impostazioni')) || {}) };
   if (i.ai !== 'claude') i.ai = 'gemini'; // il vecchio "auto" diventa Gemini
+  if (!i.provaScelta) i.prova = 'no'; // reel di prova solo se scelto apposta (10/12)
   i.stile = nomeStile(i.stile) || STILI[0].nome;
   return i;
 }
@@ -493,7 +496,7 @@ async function schermoImpostazioni(env: Env): Promise<Schermo> {
       ...righeStili((x) => tasto(sel(i.stile === x.nome, x.tasto), `i:stile:${x.nome}`)),
       [tasto(sel(i.ai === 'gemini', 'AI: Gemini'), 'i:ai:gemini'), tasto(sel(i.ai === 'claude', 'AI: Claude'), 'i:ai:claude')],
       [tasto(sel(i.gemini === 'flash', 'Gemini Flash'), 'i:gemini:flash'), tasto(sel(i.gemini === 'pro', 'Gemini Pro'), 'i:gemini:pro')],
-      [tasto(sel(i.prova === 'manuale', 'Prova: decido io'), 'i:prova:manuale'), tasto(sel(i.prova === 'auto', 'Prova: automatica'), 'i:prova:auto'), tasto(sel(i.prova === 'no', 'Reel normale'), 'i:prova:no')],
+      [tasto(sel(i.prova === 'no', 'Reel normale'), 'i:prova:no'), tasto(sel(i.prova === 'manuale', 'Prova: decido io'), 'i:prova:manuale'), tasto(sel(i.prova === 'auto', 'Prova: automatica'), 'i:prova:auto')],
       [tasto('🔗 Instagram e YouTube', 'col'), tasto('🔧 Avanzate', 'i:avanzate')],
       [MENU_TASTO],
     ],
@@ -655,7 +658,7 @@ const GUIDA: Schermo = {
     '<b>3. Il video finito</b>',
     '👍 Approva · 📤 Pubblica · ✏️ Correggi (scrivi cosa cambiare) · 🔄 Solo render (stessa regia, grafica e colori aggiornati, pochi minuti) · 🔁 Rifai da zero.',
     `🎨 <b>Cambia stile</b>: stessa regia con un altro stile. Prima 🧪 una prova dei primi ${PROVA_S} s (arriva prima), poi 🎬 il video intero se ti piace.`,
-    '📤 <b>Pubblica</b>: Instagram (reel di prova, da ⚙️ Impostazioni) e YouTube Shorts. Ti mostro didascalia e titolo scritti dall\'AI (li puoi cambiare, link compresi), poi ti mando i link. Il video passa in 03 · Da pubblicare. Da collegare una volta: ⚙️ Impostazioni → 🔗 Instagram e YouTube.',
+    '📤 <b>Pubblica</b>: Instagram (Reel normale; reel di prova solo se lo scegli in ⚙️ Impostazioni) e YouTube Shorts. Ti mostro didascalia e titolo scritti dall\'AI (li puoi cambiare, link compresi), poi ti mando i link. Il video passa in 03 · Da pubblicare. Da collegare una volta: ⚙️ Impostazioni → 🔗 Instagram e YouTube.',
     '📼 <b>Ultimi video</b>: tutti i video finiti (anche le prove); toccane uno e te lo rimando giù con i suoi tasti.',
     '',
     '<b>Da sapere</b>',
@@ -683,8 +686,12 @@ type Brief = {
   cartella?: string; scritta?: string; stile?: string; sponsor?: string; durata?: string; tono?: string;
   giudizio?: string; tavola?: string; note?: string; telegram?: boolean; confronta?: string[];
   senzaTagli?: boolean; // ✂️ il girato resta intero, la regia fa solo la grafica (16/11)
+  serie?: string; // blackden-v1 (10/12): GOD MODE, FERMATELO, VALE I SOLDI? ('' = la sceglie la regia)
+  carosello?: boolean; // 🗂 carosello «Parte 2» il giorno dopo: la didascalia rimanda alle prove
 };
-type Passo = 'cartella' | 'stile' | 'sponsor' | 'sponsor_testo' | 'durata' | 'tono' | 'giudizio' | 'tavola' | 'note' | 'riepilogo' | 'confronta';
+// Le 3 serie fisse dei Reel (blackden-v1): stessi nomi di SERIE in editoriale/tema.ts
+export const SERIE_REEL = ['GOD MODE', 'FERMATELO', 'VALE I SOLDI?'] as const;
+type Passo = 'cartella' | 'stile' | 'serie' | 'sponsor' | 'sponsor_testo' | 'durata' | 'tono' | 'giudizio' | 'tavola' | 'note' | 'riepilogo' | 'confronta';
 type Attesa =
   | AttesaMotion
   | { tipo: 'nuovo'; passo: Passo; dati: Brief; msg?: number; modifica?: boolean }
@@ -783,7 +790,7 @@ function schermoFormatoMotion(modello: ModelloMotion, t: TestiMotion): Schermo {
     ],
   };
 }
-const ORDINE: Passo[] = ['cartella', 'stile', 'riepilogo'];
+const ORDINE: Passo[] = ['cartella', 'stile', 'serie', 'riepilogo'];
 // primo passo dei video mandati in chat (la cartella è già il nome dato al bot)
 const PRIMO_TELEGRAM: Passo = 'stile';
 const A_TESTO: Passo[] = ['cartella', 'sponsor_testo', 'giudizio', 'tavola', 'note'];
@@ -872,15 +879,16 @@ async function mostraLotto(env: Env, chat: string, a: Attesa & { tipo: 'lotto' }
 function testata(a: Attesa & { tipo: 'nuovo' }) {
   const i = ORDINE.indexOf(a.passo);
   if (a.modifica || i < 0 || a.passo === 'riepilogo') return `🆕 <b>Nuovo montaggio</b>${a.dati.cartella ? ` · ${esc(a.dati.cartella)}` : ''}\n`;
-  const tot = a.dati.telegram ? 1 : 2, n = a.dati.telegram ? 1 : i + 1;
+  const tot = a.dati.telegram ? 2 : 3, n = a.dati.telegram ? Math.max(1, i) : i + 1;
   return `🆕 <b>Nuovo montaggio</b> · passo ${n}/${tot}\n<code>${'●'.repeat(n)}${'○'.repeat(tot - n)}</code>\n`;
 }
 const nav = (a: Attesa & { tipo: 'nuovo' }): Button[] => (a.modifica
   ? [tasto('◀ Riepilogo', 'w:riepilogo'), tasto('✖️ Annulla', 'annulla')]
-  : [...(a.passo === 'stile' && !a.dati.telegram ? [tasto('◀ Indietro', 'w:indietro')] : []), tasto('✖️ Annulla', 'annulla')]);
+  : [...(a.passo === 'serie' || (a.passo === 'stile' && !a.dati.telegram) ? [tasto('◀ Indietro', 'w:indietro')] : []), tasto('✖️ Annulla', 'annulla')]);
 
 function riassunto(d: Brief, imp: Imp): string {
   const opz = [
+    d.carosello ? '🗂 carosello domani' : '',
     d.sponsor ? `💰 ${esc(d.sponsor)}` : '',
     d.durata ? `⏱ ${esc(d.durata)}` : '',
     d.tono ? `🎭 ${esc(d.tono)}` : '',
@@ -891,6 +899,7 @@ function riassunto(d: Brief, imp: Imp): string {
   return [
     d.telegram ? `📥 <b>Video</b>       ${esc(d.cartella || '')} · file da Telegram` : `📁 <b>Cartella</b>   ${d.cartella ? esc(d.cartella) : '⚡ tutte quelle con VAI'}`,
     `🎨 <b>Stile</b>         ${d.confronta?.length ? esc(d.confronta.join(' · ')) : esc(d.stile || imp.stile)}`,
+    `🎬 <b>Serie</b>         ${d.serie ? esc(d.serie) : '<i>la sceglie la regia</i>'}`,
     `⚙️ <b>Opzioni</b>    ${opz.length ? opz.join(' · ') : '<i>nessuna, regia automatica</i>'}`,
     ...(d.note ? [`📝 <b>Note</b>        ${esc(tronca(d.note, 200))}`] : []),
     `🧠 <b>AI</b>             ${esc(motore(imp))}`,
@@ -957,6 +966,15 @@ async function schermoPasso(env: Env, a: Attesa & { tipo: 'nuovo' }): Promise<Sc
         ],
       };
     }
+    case 'serie':
+      return {
+        testo: `${testata(a)}\n🎬 <b>Che serie?</b>\n🧠 GOD MODE: <i>AI pratica, 30–40 s, salvataggi</i>\n🔥 FERMATELO: <i>opinione, 80–135 s, commenti</i>\n💶 VALE I SOLDI?: <i>recensione, 25–55 s, verdetto</i>`,
+        tasti: [
+          SERIE_REEL.map((x) => tasto(`${x}${x === d.serie ? ' ✓' : ''}`, `w:v:serie:${x}`)),
+          [tasto('Scegli tu (regia)', 'w:v:serie:')],
+          nav(a),
+        ],
+      };
     case 'sponsor':
       return { testo: `${testata(a)}\n💰 <b>C'è uno sponsor?</b>`, tasti: [[tasto('No', 'w:v:sponsor:no'), tasto('Sì', 'w:v:sponsor:si')], nav(a)] };
     case 'sponsor_testo':
@@ -987,6 +1005,7 @@ async function schermoPasso(env: Env, a: Attesa & { tipo: 'nuovo' }): Promise<Sc
           [tasto(d.confronta?.length ? `👁 Confronta · ${d.confronta.length}` : '👁 Confronta 2–3 stili', 'w:con')],
           [...(d.telegram ? [] : [tasto('📁 Cartella', 'w:mod:cartella')]), tasto('🎨 Stile', 'w:mod:stile'), tasto('💰 Sponsor', 'w:mod:sponsor')],
           [tasto('⏱ Durata', 'w:mod:durata'), tasto('🎭 Tono', 'w:mod:tono'), tasto('🏁 Giudizio', 'w:mod:giudizio')],
+          [tasto('🎬 Serie', 'w:mod:serie'), tasto(d.carosello ? '🗂 Carosello domani ✓' : '🗂 Carosello domani', 'w:car')],
           [tasto('📝 Note', 'w:mod:note'), ...(conTavola(d, imp.stile) ? [tasto('📐 Tavola', 'w:mod:tavola')] : []), tasto('✖️ Annulla', 'annulla')],
         ],
       };
@@ -1020,6 +1039,7 @@ async function rispondiPasso(env: Env, chat: string, a: Attesa & { tipo: 'nuovo'
     d.cartella = valore;
     delete d.scritta;
   } else if (p === 'stile') d.stile = nomeStile(valore) || d.stile;
+  else if (p === 'serie') d.serie = (SERIE_REEL as readonly string[]).includes(valore) ? valore : '';
   else if (p === 'sponsor' && valore !== 'si') d.sponsor = '';
   else if (p === 'sponsor_testo') d.sponsor = valore;
   else if (p === 'durata') d.durata = valore;
@@ -1030,8 +1050,9 @@ async function rispondiPasso(env: Env, chat: string, a: Attesa & { tipo: 'nuovo'
   await vaiAPasso(env, chat, { ...a, dati: d, passo: prossimo(a, p, valore) }, msgId, scritto);
 }
 
-const componiBrief = (d: Brief, stileBase: string) => [
+export const componiBrief = (d: Brief, stileBase: string) => [
   `Stile: ${d.stile || stileBase}`,
+  d.serie ? `Serie: ${d.serie}` : '', d.carosello ? 'Carosello: sì' : '',
   d.sponsor ? `Sponsor: ${d.sponsor}` : '',
   d.durata ? `Durata: ${d.durata}` : '', d.tono ? `Tono: ${d.tono}` : '',
   d.giudizio ? (d.giudizio === '-' ? 'Giudizio finale: nessuno, niente scritta di esito' : `Giudizio finale: ${d.giudizio}`) : '',
@@ -1595,7 +1616,7 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
   if (data.startsWith('i:')) {
     const [, chiave, valore] = data.split(':') as [string, keyof Imp | 'avanzate', string];
     if (chiave === 'avanzate') { await avviso(); return mostra(env, chat, await schermoAvanzate(env), msgId); }
-    const imp = { ...(await impostazioni(env)), [chiave]: valore } as Imp;
+    const imp = { ...(await impostazioni(env)), [chiave]: valore, ...(chiave === 'prova' ? { provaScelta: true } : {}) } as Imp;
     await mem(env).scrivi('impostazioni', imp);
     await avviso('Salvato');
     return mostra(env, chat, chiave === 'versione' || chiave === 'modello' ? await schermoAvanzate(env) : await schermoImpostazioni(env), msgId);
@@ -1616,6 +1637,11 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
     if (azione === 'usa' && a.passo === 'cartella' && a.dati.scritta) { await avviso(); return rispondiPasso(env, chat, a, a.dati.scritta, msgId); }
     if (azione === 'riepilogo') { await avviso(); return vaiAPasso(env, chat, { ...a, passo: 'riepilogo', modifica: false }, msgId); }
     if (azione === 'mod') { await avviso(); return vaiAPasso(env, chat, { ...a, passo: x as Passo, modifica: true }, msgId); }
+    if (azione === 'car') {
+      const carosello = !a.dati.carosello;
+      await avviso(carosello ? 'Carosello domani: la didascalia rimanda alle prove' : 'Niente carosello collegato');
+      return vaiAPasso(env, chat, { ...a, dati: { ...a.dati, carosello }, passo: 'riepilogo', modifica: false }, msgId);
+    }
     if (azione === 'st') {
       const senzaTagli = !a.dati.senzaTagli;
       await avviso(senzaTagli ? 'Senza tagli: il video resta intero' : 'Con i tagli della regia');
@@ -1751,6 +1777,7 @@ async function schermoPubblica(env: Env, runId: string, memo: RunMemo): Promise<
     testo: [
       `📤 <b>Pubblico ${esc(memo.nome)}</b>`, LINEA,
       `📸 Instagram: ${!c.ig ? '⚠️ <i>da collegare</i>' : ig ? esc(PROVA[imp.prova].nome) : '<i>no</i>'}`,
+      ...(ig ? [avvisoFinestraReel()] : []),
       `▶️ YouTube Shorts: ${c.yt === false ? '⚠️ <i>da collegare</i>' : yt ? `«${esc(titolo)}»` : '<i>no</i>'}`,
       `🎵 TikTok: ${!c.tt ? '⚠️ <i>da collegare (/tiktok)</i>' : tt ? '<i>bozza nella tua app: testo e copertina li metti tu</i>' : '<i>no</i>'}`,
       p.didascalia ? `<blockquote expandable>${esc(p.didascalia)}</blockquote>` : '<i>Nessuna didascalia: scrivila con ✏️ (o pubblica senza).</i>',

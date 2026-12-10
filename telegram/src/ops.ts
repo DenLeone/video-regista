@@ -27,12 +27,13 @@ export interface Segreti {
 
 export type Imp = {
   versione: 'stabile' | 'beta'; ai: 'gemini' | 'claude'; modello: 'haiku' | 'sonnet' | 'opus';
-  gemini: 'flash' | 'pro'; stile: string; prova: 'manuale' | 'auto' | 'no';
+  gemini: 'flash' | 'pro'; stile: string; prova: 'manuale' | 'auto' | 'no'; provaScelta?: boolean;
 };
 
 export type BriefApp = {
   cartella?: string; stile?: string; sponsor?: string; durata?: string; tono?: string;
   giudizio?: string; tavola?: string; note?: string;
+  serie?: string; carosello?: boolean; // blackden-v1 (10/12)
 };
 
 export type Avvio = {
