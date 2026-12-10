@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { caricaStile } from '../stili/loader.ts';
+import { StylePackSchema } from '../stili/schema.ts';
 import { DEMO_TIMELINE } from '../src/stili/demoTimeline.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,6 +28,7 @@ export const STILL_FRAMES = [
 export function parseArgs(argv) {
   const opts = {
     style: '',
+    styleFile: '',
     mode: 'stills',
     out: '',
     frames: null,
@@ -46,6 +48,7 @@ export function parseArgs(argv) {
     if (eqIdx < 0 && key.startsWith('--')) i += 1;
 
     if (key === '--style') opts.style = String(val || '').trim();
+    else if (key === '--style-file') opts.styleFile = String(val || '').trim();
     else if (key === '--mode') opts.mode = String(val || '').trim().toLowerCase();
     else if (key === '--out') opts.out = String(val || '').trim();
     else if (key === '--override') opts.override = String(val || '').trim();
@@ -67,13 +70,27 @@ export function parseArgs(argv) {
   }
 
   if (!opts.help) {
-    if (!opts.style) throw new Error('Manca --style=<id> (es. --style=blackden-v1)');
+    if (!opts.style && !opts.styleFile) {
+      throw new Error('Manca --style=<id> oppure --style-file=<path> (es. --style=blackden-v1)');
+    }
     if (opts.mode !== 'stills' && opts.mode !== 'video') {
       throw new Error(`--mode deve essere "stills" oppure "video" (ricevuto "${opts.mode}")`);
     }
-    if (!opts.out) opts.out = path.join(os.tmpdir(), 'stili-preview', opts.style);
+    if (!opts.out) opts.out = path.join(os.tmpdir(), 'stili-preview', opts.style || 'custom');
   }
   return opts;
+}
+
+function caricaStileDaOpzioni(opts) {
+  if (opts.styleFile) {
+    const resolved = path.resolve(opts.styleFile);
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`File --style-file non trovato: ${resolved}`);
+    }
+    const raw = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+    return StylePackSchema.parse(raw);
+  }
+  return caricaStile(opts.style);
 }
 
 function imageFileToDataUrl(filePath) {
@@ -156,14 +173,14 @@ function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
     console.log(
-      'Uso: node scripts/stili-preview.mjs --style=<id> --mode=stills|video --out=<dir> [--frames=15,45,75,115,155] [--override=<file.json>] [--safe-zone]',
+      'Uso: node scripts/stili-preview.mjs (--style=<id> | --style-file=<path>) --mode=stills|video --out=<dir> [--frames=15,45,75,115,155] [--override=<file.json>] [--safe-zone]',
     );
     return;
   }
 
   const t0 = Date.now();
   const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;
-  const style = caricaStile(opts.style);
+  const style = caricaStileDaOpzioni(opts);
   const overrideProps = caricaOverride(opts.override);
 
   const outDir = path.resolve(opts.out);

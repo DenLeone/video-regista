@@ -209,7 +209,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   `caption.txt`, rotta `/editoriale-shop-anteprima`; errori su `/editoriale-shop-avviso`.
 - NIENTE pubblicazione automatica: l'eccezione dell'Editoriale non vale qui, pubblica Denis a mano.
 
-## Sistema modulare Stili (`stili/`, Fase 1 + Fase 2)
+## Sistema modulare Stili (`stili/`, Fase 1 + Fase 2 + Fase 3)
 - Modulo isolato dal Regista legacy: definisce stili 100% parametrici in JSON validati da Zod, senza toccare `blackden-v1`
   né le composizioni esistenti.
 - **`stili/fonts.ts`**: catalogo chiuso di 30 Google Fonts reali (5 categorie: `condensed`, `sans`, `serif`, `mono`, `display`),
@@ -225,7 +225,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Motore parametrico Remotion**: `<ParametricStyleRenderer />` (`src/stili/ParametricStyleRenderer.tsx`, `paintOrder: "stroke fill"`
   sempre attivo su `strokePx > 0`) registrato come `ParametricStylePreview` (1080×1920, 30 fps, 180 frame = 6 s) con fixture
   sintetica `src/stili/demoTimeline.ts` e supporto a testi/sfondo immagine reali (`--override=<file.json>`).
-- **CLI di anteprima rapida**: `npm run stili:preview -- --style=<id> --mode=stills|video --out=<dir> [--override=<file.json>]`
+- **CLI di anteprima rapida**: `npm run stili:preview -- (--style=<id> | --style-file=<path>) --mode=stills|video --out=<dir> [--override=<file.json>]`
   (`scripts/stili-preview.mjs`): esporta 5 PNG chiave (frame `15`, `45`, `75`, `115`, `155`) via `npx remotion still` o MP4 H.264 da 6 s.
   Test in `stili/stili.test.mjs`.
 - **Autopsia deterministica frame-by-frame @ 30 fps (Fase 2, zero AI)**:
@@ -241,6 +241,19 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
     `< 800 KB` (`componiContactSheet`) e confronto `ORIGINALE` | `CLONE` (`componiSideBySide` + `componiSideBySideJpeg`).
   - Workflow manuale `.github/workflows/clona-autopsia.yml` (`workflow_dispatch`, supporta `video_url` oppure `usa_fixture_test: true`
     + `anchor_frames` letti da `GITHUB_EVENT_PATH`, artifact 7 giorni). Test in `scripts/clona-stile/autopsia.test.mjs`.
+- **Clonatore AI a loop chiuso (Fase 3)**:
+  `npm run stili:clona -- --action=clona|rifinisci|personalizza ... [--save]` (`scripts/clona-stile/` + `scripts/lib/nvidia-nim.mjs`):
+  - `scripts/lib/nvidia-nim.mjs`: client condiviso `fetch` verso NVIDIA NIM (`NVIDIA_API_KEY`, `.env.example`), modelli via env
+    (`NVIDIA_MODEL_VISION`, `NVIDIA_MODEL_CODE`, `NVIDIA_MODEL_CODE_FALLBACK`), backoff esponenziale su HTTP `429`/`503` (max 3 retry)
+    e fallback automatico `CODE` → `CODE_FALLBACK` → Gemini.
+  - `analizza-gemini.mjs`: 1 sola chiamata Gemini sul video+audio normalizzato (`overrideTesti`, `anchorSec`, `motionAndFeel`, `unsupportedFeatures`).
+  - `clona.mjs`: genera `backdrop.png` pulito anti-doppio-testo + `v0` (`mode: "clone"`) con sanitizzazione Zod, poi fino a 3 iterazioni
+    chiuse (`render still` → side-by-side JPEG `< 800 KB` → Critico Vision → Patcher Code JSON Merge Patch parziale) con **best-of rollback**,
+    early stop a `score >= 9.0` e video finale `preview_side_by_side.mp4` (`FFmpeg hstack`, `< 12 MB`, audio originale).
+  - `modifica.mjs`: `rifinisciStile` (in `mode: "clone"`) e `personalizzaStile` (passa i token `blackden-v1` + applica automaticamente
+    `adattaAZoneProduzione()` impostando `meta.mode = "produzione"` dentro `zone.json` + preview 6 s su `demoTimeline.ts`).
+  - Workflow `.github/workflows/clona-stile.yml` (`workflow_dispatch`, input letti da `GITHUB_EVENT_PATH`, supporta `usa_fixture_test: true`,
+    carica `style.json`, `report.json`, `sbs_best.jpg` e preview MP4 per 7 giorni). Test offline con mock HTTP in `scripts/clona-stile/clona.test.mjs`.
 
 
 

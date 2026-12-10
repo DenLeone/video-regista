@@ -1,17 +1,21 @@
-// Fase 2 Clonatore di Stili — CLI completa `stili:autopsia`.
-// Uso:
-//   npm run stili:autopsia -- --input=<clip.mp4_o_url> --out=/tmp/autopsia [--anchor-frames='{"hookFrame":4}']
-// Output in --out: autopsia.json, raw/, griglia/, crop/, filmstrip_{hook,sub,card}.png, contact_*.jpg.
-// Repo pubblico: nei log solo misure e conteggi, mai URL o cookie.
+// CLI unificata Clonatore di Stili (Fase 2 + Fase 3):
+//   npm run stili:autopsia -- --input=<clip.mp4_o_url> --out=/tmp/autopsia [--anchor-frames='...']
+//   npm run stili:clona -- --action=clona --input=<file_o_url> --id=<slug> --out=/tmp/clona [--max-iterations=3] [--save]
+//   npm run stili:clona -- --action=rifinisci --style=<path> --feedback="..." --out=/tmp/rifinisci [--save]
+//   npm run stili:clona -- --action=personalizza --style=<path> --istruzione="..." --out=/tmp/pers [--save]
+// Repo pubblico: nei log solo misure e conteggi, mai URL, cookie o chiavi API.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { StylePackSchema } from '../../stili/schema.ts';
 import { eseguiAutopsia } from './autopsia.mjs';
 import { applicaGrigliaRighello, componiContactSheet, estraiCropTesto } from './griglia.mjs';
 import { ERR_URL_BLOCKED_USE_MP4, preparaVideo } from './scarica.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const VALID_ACTIONS = ['autopsia', 'clona', 'rifinisci', 'personalizza'];
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function parseAnchorFrames(rawValue) {
   if (!rawValue) return {};
@@ -42,10 +46,19 @@ export function parseAnchorFrames(rawValue) {
 
 export function parseCliArgs(argv) {
   const opts = {
+    action: 'autopsia',
     input: '',
-    out: path.join(os.tmpdir(), 'autopsia'),
+    id: '',
+    style: '',
+    feedback: '',
+    istruzione: '',
+    override: '',
+    origVideo: '',
+    out: '',
+    maxIterations: 3,
     anchorFrames: {},
     keepVideo: false,
+    save: false,
     help: false,
   };
 
@@ -59,24 +72,73 @@ export function parseCliArgs(argv) {
       opts.keepVideo = true;
       continue;
     }
+    if (arg === '--save') {
+      opts.save = true;
+      continue;
+    }
     const eqIdx = arg.indexOf('=');
     const key = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
     const val = eqIdx >= 0 ? arg.slice(eqIdx + 1) : argv[i + 1];
     if (eqIdx < 0 && key.startsWith('--')) i += 1;
 
-    if (key === '--input') opts.input = String(val || '').trim();
+    if (key === '--action') opts.action = String(val || '').trim().toLowerCase();
+    else if (key === '--input') opts.input = String(val || '').trim();
+    else if (key === '--id') opts.id = String(val || '').trim().toLowerCase();
+    else if (key === '--style') opts.style = String(val || '').trim();
+    else if (key === '--feedback') opts.feedback = String(val || '').trim();
+    else if (key === '--istruzione') opts.istruzione = String(val || '').trim();
+    else if (key === '--override') opts.override = String(val || '').trim();
+    else if (key === '--orig-video') opts.origVideo = String(val || '').trim();
     else if (key === '--out') opts.out = String(val || '').trim();
-    else if (key === '--anchor-frames') opts.anchorFrames = parseAnchorFrames(val);
+    else if (key === '--max-iterations') {
+      const n = Number(val);
+      if (!Number.isInteger(n) || n < 1 || n > 6) {
+        throw new Error('--max-iterations deve essere un intero tra 1 e 6');
+      }
+      opts.maxIterations = n;
+    } else if (key === '--anchor-frames') opts.anchorFrames = parseAnchorFrames(val);
     else throw new Error(`Opzione sconosciuta: ${arg}`);
   }
 
-  if (!opts.help && !opts.input) {
-    throw new Error('Manca --input=<path_mp4_o_url>');
+  if (opts.help) return opts;
+
+  if (!VALID_ACTIONS.includes(opts.action)) {
+    throw new Error(`--action non valida: "${opts.action}" (attese: ${VALID_ACTIONS.join(', ')})`);
   }
+
+  if (opts.action === 'autopsia' || opts.action === 'clona') {
+    if (!opts.input) throw new Error('Manca --input=<path_mp4_o_url>');
+  }
+  if (opts.action === 'clona') {
+    if (!opts.id) throw new Error('Manca --id=<slug> (es. --id=creator-test)');
+    if (!SLUG_RE.test(opts.id)) throw new Error(`--id non valido: "${opts.id}" (atteso slug lowercase)`);
+  }
+  if (opts.action === 'rifinisci') {
+    if (!opts.style) throw new Error('Manca --style=<path_style.json>');
+    if (!opts.feedback) throw new Error('Manca --feedback="<nota>"');
+  }
+  if (opts.action === 'personalizza') {
+    if (!opts.style) throw new Error('Manca --style=<path_style.json>');
+    if (!opts.istruzione) throw new Error('Manca --istruzione="<istruzione>"');
+  }
+
   if (!opts.out) {
-    opts.out = path.join(os.tmpdir(), 'autopsia');
+    opts.out = path.join(os.tmpdir(), opts.action === 'autopsia' ? 'autopsia' : `stili-${opts.action}`);
   }
   return opts;
+}
+
+export function salvaStileInLibreria(styleObj, { stiliDir = path.join(ROOT, 'stili') } = {}) {
+  const validated = StylePackSchema.parse(styleObj);
+  const slug = validated.meta.id;
+  if (!SLUG_RE.test(slug)) {
+    throw new Error(`Slug stile non valido per salvataggio: "${slug}"`);
+  }
+  const targetDir = path.join(stiliDir, slug);
+  fs.mkdirSync(targetDir, { recursive: true });
+  const targetFile = path.join(targetDir, 'style.json');
+  fs.writeFileSync(targetFile, `${JSON.stringify(validated, null, 2)}\n`, 'utf8');
+  return targetFile;
 }
 
 export async function runAutopsiaPipeline({
@@ -123,7 +185,6 @@ export async function runAutopsiaPipeline({
       gridLabels.push(`${st.id} · f${st.frameIdx} (${st.timeSec}s)`);
     }
 
-    // Crop testo 2x sui primi 4 stati più rappresentativi distribuiti lungo la timeline
     const cropTargets =
       autopsia.states.length <= 4
         ? autopsia.states
@@ -147,7 +208,6 @@ export async function runAutopsiaPipeline({
       cropLabels.push(`crop ${st.id} · f${st.frameIdx}`);
     }
 
-    // Contact sheet JPEG anti-413 (< 800 KB ciascuno) per NVIDIA NIM Vision (Fase 3)
     const contactSheets = [];
     const maxGridSheets = 2;
     const perSheet = 4;
@@ -199,7 +259,7 @@ export async function runAutopsiaPipeline({
   }
 }
 
-function stampaRiepilogo({ autopsia, outDir, elapsedSec }) {
+function stampaRiepilogoAutopsia({ autopsia, outDir, elapsedSec }) {
   const v = autopsia.video;
   const c = autopsia.cuts;
   const a = autopsia.audio;
@@ -229,12 +289,73 @@ async function main() {
   const opts = parseCliArgs(process.argv.slice(2));
   if (opts.help) {
     console.log(
-      'Uso: npm run stili:autopsia -- --input=<clip.mp4_o_url> --out=/tmp/autopsia [--anchor-frames=\'{"hookFrame":4,"subFrame":45,"cardFrame":105}\'] [--keep-video]',
+      [
+        'Uso:',
+        '  npm run stili:autopsia -- --input=<clip.mp4_o_url> --out=/tmp/autopsia [--anchor-frames=\'{"hookFrame":4}\']',
+        '  npm run stili:clona -- --action=clona --input=<file_o_url> --id=<slug> --out=/tmp/clona [--max-iterations=3] [--save]',
+        '  npm run stili:clona -- --action=rifinisci --style=<path> --feedback="..." [--override=<path>] [--orig-video=<path>] --out=/tmp/rifinisci [--save]',
+        '  npm run stili:clona -- --action=personalizza --style=<path> --istruzione="..." --out=/tmp/pers [--save]',
+      ].join('\n'),
     );
     return;
   }
-  const res = await runAutopsiaPipeline(opts);
-  stampaRiepilogo(res);
+
+  if (opts.action === 'autopsia') {
+    const res = await runAutopsiaPipeline(opts);
+    stampaRiepilogoAutopsia(res);
+    return;
+  }
+
+  if (opts.action === 'clona') {
+    const { clonaStile } = await import('./clona.mjs');
+    const res = await clonaStile({
+      input: opts.input,
+      styleId: opts.id,
+      outDir: opts.out,
+      maxIterations: opts.maxIterations,
+    });
+    if (opts.save) {
+      const savedPath = salvaStileInLibreria(res.style);
+      console.log(`[stili:clona] Stile salvato in libreria: ${savedPath}`);
+    }
+    console.log(
+      `[stili:clona] Completato "${res.style.meta.id}" · best iter #${res.report.bestIteration} (score ${res.report.bestScore}/10) in ${res.report.elapsedSec}s -> ${opts.out}`,
+    );
+    return;
+  }
+
+  if (opts.action === 'rifinisci') {
+    const { rifinisciStile } = await import('./modifica.mjs');
+    const res = await rifinisciStile({
+      stylePath: opts.style,
+      feedback: opts.feedback,
+      overridePath: opts.override,
+      origVideoPath: opts.origVideo,
+      outDir: opts.out,
+    });
+    if (opts.save) {
+      const savedPath = salvaStileInLibreria(res.style);
+      console.log(`[stili:clona] Stile salvato in libreria: ${savedPath}`);
+    }
+    console.log(`[stili:clona] Rifinitura completata per "${res.style.meta.id}" in ${res.report.elapsedSec}s -> ${opts.out}`);
+    return;
+  }
+
+  if (opts.action === 'personalizza') {
+    const { personalizzaStile } = await import('./modifica.mjs');
+    const res = await personalizzaStile({
+      stylePath: opts.style,
+      istruzione: opts.istruzione,
+      outDir: opts.out,
+    });
+    if (opts.save) {
+      const savedPath = salvaStileInLibreria(res.style);
+      console.log(`[stili:clona] Stile produzione salvato in libreria: ${savedPath}`);
+    }
+    console.log(
+      `[stili:clona] Personalizzazione produzione completata per "${res.style.meta.id}" (${res.safeZoneModifiche.length} adattamenti safeZone) in ${res.report.elapsedSec}s -> ${opts.out}`,
+    );
+  }
 }
 
 if (
@@ -246,7 +367,7 @@ if (
       console.error(`[stili:autopsia] ${ERR_URL_BLOCKED_USE_MP4}: ${err.message}`);
       process.exit(2);
     }
-    console.error(`[stili:autopsia] Errore: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`[stili:clona] Errore: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   });
 }

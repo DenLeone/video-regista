@@ -1,0 +1,150 @@
+name: clona-stile
+
+# Fase 3 Clonatore di Stili: loop chiuso AI (Autopsia 30fps + Gemini video/audio + NVIDIA NIM Vision/Code).
+# Gli input si leggono da GITHUB_EVENT_PATH (mai in env: per non esporre URL o istruzioni nei log pubblici).
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Azione da eseguire'
+        required: true
+        default: 'clona'
+        type: choice
+        options:
+          - clona
+          - rifinisci
+          - personalizza
+      style_id:
+        description: 'Slug dello stile (es. creator-test)'
+        required: true
+        default: 'test-clone'
+        type: string
+      video_url:
+        description: 'URL Reel/TikTok/Shorts (solo per clona; opzionale se usa_fixture_test=true)'
+        required: false
+        default: ''
+        type: string
+      usa_fixture_test:
+        description: 'Genera una clip di prova da test-alt e lancia il clonatore alla cieca in cloud'
+        required: false
+        default: false
+        type: boolean
+      istruzione:
+        description: 'Feedback per rifinisci oppure istruzione per personalizza'
+        required: false
+        default: ''
+        type: string
+      callback_url:
+        description: 'URL callback opzionale per integrazione bot Telegram (Fase 4A)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  clona-stile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installa FFmpeg e yt-dlp aggiornato
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o /usr/local/bin/yt-dlp
+          sudo chmod +x /usr/local/bin/yt-dlp
+          ffmpeg -version | head -n 1
+          yt-dlp --version
+
+      - name: Dipendenze Node
+        run: npm ci --ignore-scripts
+
+      - name: Esegui Clonatore di Stili (Fase 3)
+        id: run_clona
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
+          YTDLP_COOKIES_B64: ${{ secrets.YTDLP_COOKIES_B64 }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const { execFileSync } = require("node:child_process");
+
+            const ev = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+            const inputs = ev.inputs || {};
+            const action = String(inputs.action || "clona").trim().toLowerCase();
+            const styleId = String(inputs.style_id || "test-clone")
+              .toLowerCase()
+              .replace(/[^a-z0-9-]+/g, "-")
+              .replace(/^-+|-+$/g, "")
+              .slice(0, 50) || "test-clone";
+            const useFixture = String(inputs.usa_fixture_test || "false").toLowerCase() === "true";
+            const videoUrl = String(inputs.video_url || "").trim();
+            const istruzione = String(inputs.istruzione || "").trim();
+            const outDir = "/tmp/clona-stile-out";
+            const artifactDir = "/tmp/clona-stile-artifact";
+
+            fs.mkdirSync(outDir, { recursive: true });
+            fs.mkdirSync(artifactDir, { recursive: true });
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `artifact_name=clona-stile-${action}-${styleId}\n`);
+
+            if (action === "clona") {
+              let targetInput = videoUrl;
+              if (useFixture) {
+                console.log("[clona-stile] Generazione clip fixture test-alt via stili:preview...");
+                execFileSync("npm", ["--silent", "run", "stili:preview", "--", "--style=test-alt", "--mode=video", "--out=/tmp/fixture-vid"], {
+                  stdio: "inherit",
+                });
+                targetInput = "/tmp/fixture-vid/test-alt-preview.mp4";
+              } else if (!targetInput) {
+                console.error("Per action=clona serve video_url oppure usa_fixture_test=true");
+                process.exit(2);
+              }
+              execFileSync(
+                "npm",
+                ["--silent", "run", "stili:clona", "--", "--action=clona", `--input=${targetInput}`, `--id=${styleId}`, `--out=${outDir}`],
+                { stdio: "inherit" },
+              );
+            } else if (action === "rifinisci") {
+              const stylePath = path.join("stili", styleId, "style.json");
+              execFileSync(
+                "npm",
+                ["--silent", "run", "stili:clona", "--", "--action=rifinisci", `--style=${stylePath}`, `--feedback=${istruzione}`, `--out=${outDir}`],
+                { stdio: "inherit" },
+              );
+            } else if (action === "personalizza") {
+              const stylePath = path.join("stili", styleId, "style.json");
+              execFileSync(
+                "npm",
+                ["--silent", "run", "stili:clona", "--", "--action=personalizza", `--style=${stylePath}`, `--istruzione=${istruzione}`, `--out=${outDir}`],
+                { stdio: "inherit" },
+              );
+            } else {
+              console.error(`Azione non valida: ${action}`);
+              process.exit(2);
+            }
+
+            // Raccoglie i file finali puliti per artifact (style.json, report.json, sbs_best.jpg, preview MP4)
+            for (const fname of ["style.json", "report.json", "sbs_best.jpg", "preview_side_by_side.mp4", "preview_produzione.mp4"]) {
+              const src = path.join(outDir, fname);
+              if (fs.existsSync(src)) fs.copyFileSync(src, path.join(artifactDir, fname));
+            }
+          '
+
+      - name: Carica artifact stile clonato (7 giorni)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.run_clona.outputs.artifact_name || 'clona-stile' }}
+          path: /tmp/clona-stile-artifact
+          retention-days: 7
+          if-no-files-found: error
