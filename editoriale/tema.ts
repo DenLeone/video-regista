@@ -71,7 +71,8 @@ export type Slide = {
   cerca?: string; // copertina, dato e ritaglio: ricerca dell'immagine su Wikimedia Commons (in inglese)
   immagine?: string; // data: URI o file locale, riempito da genera.mjs
   credito?: string; // autore · licenza dell'immagine
-  parola?: string; // copertina: una parola chiave, gigante sullo sfondo
+  parola?: string; // copertina: parola chiave opzionale
+  confronto?: { numero: string; etichetta: string }; // «dato»: cifra di paragone per la barra a confronto
   domanda?: string; // verdetto: UNA domanda chiusa a bivio («X o Y?»), uguale alla riga 3 della didascalia
 };
 
