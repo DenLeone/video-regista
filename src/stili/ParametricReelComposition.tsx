@@ -19,7 +19,8 @@ import {
   loadRemotionFonts,
   type FontId,
 } from '../../stili/fonts.ts';
-import type { EntryAnimation, StylePack } from '../../stili/schema.ts';
+import { sottotitoliSottoTaglio, type EntryAnimation, type StylePack } from '../../stili/schema.ts';
+import { measureText } from '@remotion/layout-utils';
 import { volumeMusica } from '../volumi';
 import {
   cardsEnabled,
@@ -398,6 +399,31 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
     [activeLine, displayMode, timeSec],
   );
 
+  // Una parola più larga del box (es. word-pop a 200 px, anche col rimbalzo d'entrata) uscirebbe dalla safe zone:
+  // in quel caso rimpicciolisce i sottotitoli quanto basta. Se tutto ci sta resta 1.
+  const subFontSize = useMemo(() => {
+    const sub = style.subtitles;
+    let widest = 0;
+    for (const w of visibleSubWords) {
+      widest = Math.max(
+        widest,
+        measureText({
+          text: w.text,
+          fontFamily: fontFor(sub.fontId),
+          fontSize: sub.fontSize,
+          fontWeight: String(sub.fontWeight),
+          letterSpacing: `${sub.letterSpacing}em`,
+          textTransform: resolveSubtitleTextTransform(sub),
+          validateFontIsLoaded: false,
+        }).width *
+          Math.max(1, sub.activeWordScale) *
+          (1 + sub.entryAnimation.overshoot) +
+          4,
+      );
+    }
+    return widest > sub.maxWidth ? Math.floor((sub.fontSize * sub.maxWidth) / widest) : sub.fontSize;
+  }, [visibleSubWords, style.subtitles, loadedFamilies]);
+
   // Hook title (0..2.5s)
   const showHook =
     Boolean(hook) &&
@@ -444,7 +470,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
 
   // Posizionamento sottotitoli in safe zone (`zone.json`)
   const subLeftBound = sz.xMin;
-  const subRightLimit = style.subtitles.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+  const subRightLimit = sottotitoliSottoTaglio(style.subtitles, sz) ? sz.uiRightCutX : sz.xMax;
   const subRegionWidth = Math.max(style.subtitles.maxWidth, subRightLimit - subLeftBound);
   const subLeft = subLeftBound + Math.round((subRegionWidth - style.subtitles.maxWidth) / 2);
 
@@ -764,7 +790,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
                     isActive && style.subtitles.accentFontId
                       ? fontFor(style.subtitles.accentFontId)
                       : fontFor(style.subtitles.fontId),
-                  fontSize: style.subtitles.fontSize,
+                  fontSize: subFontSize,
                   fontWeight:
                     isActive && style.subtitles.accentFontWeight
                       ? style.subtitles.accentFontWeight

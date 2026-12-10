@@ -11,7 +11,7 @@ import {
   loadRemotionFonts,
   supportsWeight,
 } from './fonts.ts';
-import { adattaAZoneProduzione, StylePackSchema } from './schema.ts';
+import { adattaAZoneProduzione, sottotitoliSottoTaglio, StylePackSchema } from './schema.ts';
 import { caricaStile, elencaStili } from './loader.ts';
 import { TEMA } from '../editoriale/tema.ts';
 import { caricaOverride, parseArgs, STILL_FRAMES } from '../scripts/stili-preview.mjs';
@@ -382,4 +382,23 @@ test('kinetic-stack e word-pop: schema, parole visibili, accento e card spenta',
     ['Cambiando', 'solo'],
   );
   assert.equal(resolveVisibleSubtitleWords(line, 'word-pop', 10).length, 2);
+});
+
+test('sottotitoli che scendono sotto y 970: taglio a destra a 920 anche se y è sopra', () => {
+  const sz = { uiRightCutY: 970 };
+  assert.equal(sottotitoliSottoTaglio({ y: 1280, fontSize: 58, displayMode: 'highlight-line' }, sz), true);
+  assert.equal(sottotitoliSottoTaglio({ y: 600, fontSize: 58, displayMode: 'highlight-line' }, sz), false);
+  assert.equal(sottotitoliSottoTaglio({ y: 900, fontSize: 200, lineHeight: 0.78, displayMode: 'word-pop' }, sz), true);
+  assert.equal(sottotitoliSottoTaglio({ y: 600, fontSize: 58, displayMode: 'kinetic-stack' }, sz), true, 'la pila cresce verso il basso');
+
+  const style = cloneBlackden();
+  style.meta.mode = 'clone';
+  Object.assign(style.subtitles, { displayMode: 'word-pop', fontSize: 200, lineHeight: 0.78, y: 900, maxWidth: 900 });
+  const { style: adattato, modifiche } = adattaAZoneProduzione(StylePackSchema.parse(style));
+  const sz2 = adattato.canvas.safeZone;
+  assert.ok(adattato.subtitles.maxWidth <= sz2.uiRightCutX - sz2.xMin, `maxWidth ${adattato.subtitles.maxWidth}`);
+  assert.ok(modifiche.some((m) => m.startsWith('subtitles.maxWidth')));
+
+  // blackden-v1 non cambia
+  assert.deepEqual(adattaAZoneProduzione(StylePackSchema.parse(cloneBlackden())).modifiche, []);
 });

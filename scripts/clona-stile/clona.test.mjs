@@ -1027,6 +1027,7 @@ test('momentiRappresentativi: 3 frame distinti ordinati titolo, sottotitoli, car
   assert.deepEqual(momenti.map((m) => m.tipo), ['titolo', 'sottotitoli', 'card']);
   assert.deepEqual(momenti.map((m) => m.label), ['FRAME 1', 'FRAME 2', 'FRAME 3']);
   assert.equal(new Set(momenti.map((m) => m.cloneFrame)).size, 3);
+  assert.equal(momenti[1].origSec, 3.6, 'FRAME 2 a metà del segmento vero (3 s + 3 parole)');
 
   const soloParole = momentiRappresentativi({ overrideTesti: { subtitleWords: 'a b c d e f g h'.split(' ') } });
   assert.equal(soloParole.length, 3);

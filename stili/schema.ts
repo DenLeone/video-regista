@@ -374,7 +374,7 @@ export const StylePackSchema = z
       }
 
       const sub = pack.subtitles;
-      const subRightLimit = sub.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+      const subRightLimit = sottotitoliSottoTaglio(sub, sz) ? sz.uiRightCutX : sz.xMax;
       if (sub.y < sz.yMin || sub.y > sz.yMax) {
         ctx.addIssue({
           code: 'custom',
@@ -410,6 +410,16 @@ export type EntryAnimation = z.infer<typeof EntryAnimationSchema>;
 export type SafeZone = z.infer<typeof SafeZoneSchema>;
 export type StylePack = z.infer<typeof StylePackSchema>;
 export type StylePackInput = z.input<typeof StylePackSchema>;
+
+// Vero se il blocco sottotitoli può scendere sotto uiRightCutY (tasti di Instagram a destra):
+// decide il bordo basso, non solo `y` (il bordo alto). kinetic-stack cresce verso il basso.
+export function sottotitoliSottoTaglio(
+  sub: Pick<StylePack['subtitles'], 'y' | 'fontSize' | 'lineHeight' | 'displayMode'>,
+  sz: Pick<SafeZone, 'uiRightCutY'>,
+): boolean {
+  if (sub.y >= sz.uiRightCutY || sub.displayMode === 'kinetic-stack') return true;
+  return sub.y + sub.fontSize * (sub.lineHeight ?? 1.12) * 2 >= sz.uiRightCutY;
+}
 
 // Converte uno stile "clone" (coordinate libere) in "produzione" clampando tutto dentro zone.json.
 export function adattaAZoneProduzione(style: StylePack): { style: StylePack; modifiche: string[] } {
@@ -475,7 +485,7 @@ export function adattaAZoneProduzione(style: StylePack): { style: StylePack; mod
   // Adatta subtitles dentro safeZone (rispettando uiRightCutX sotto uiRightCutY)
   const sub = next.subtitles;
   clampField('subtitles.y', sub.y, sz.yMin, sz.yMax, (v) => { sub.y = v; });
-  const subRightLimit = sub.y >= sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
+  const subRightLimit = sottotitoliSottoTaglio(sub, sz) ? sz.uiRightCutX : sz.xMax;
   clampField('subtitles.maxWidth', sub.maxWidth, 200, subRightLimit - sz.xMin, (v) => { sub.maxWidth = v; });
 
   return {

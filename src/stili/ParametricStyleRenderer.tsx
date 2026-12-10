@@ -7,7 +7,7 @@ import {
   loadRemotionFonts,
   type FontId,
 } from '../../stili/fonts.ts';
-import type { EntryAnimation, StylePack } from '../../stili/schema.ts';
+import { sottotitoliSottoTaglio, type EntryAnimation, type StylePack } from '../../stili/schema.ts';
 import { DEMO_TIMELINE, type DemoTimeline, type DemoWord } from './demoTimeline.ts';
 import {
   cardsEnabled,
@@ -224,7 +224,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
   const subLeftBound = isClone ? 0 : sz.xMin;
   const subRightLimit = isClone
     ? style.canvas.width
-    : style.subtitles.y >= sz.uiRightCutY
+    : sottotitoliSottoTaglio(style.subtitles, sz)
       ? sz.uiRightCutX
       : sz.xMax;
   const subRegionWidth = Math.max(style.subtitles.maxWidth, subRightLimit - subLeftBound);
