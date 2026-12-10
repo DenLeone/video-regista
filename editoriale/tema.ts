@@ -1,23 +1,26 @@
-// 📰 Editoriale (7/12): design system dei caroselli Instagram giornalieri, identità itsblackden.
-// Fonte unica di colori, font, misure e limiti: la leggono render.mjs (pagine) e genera.mjs (controlli).
+// blackden-v1 (10/12): l'unico stile ufficiale di itsblackden, condiviso da caroselli (Editoriale), Editoriale Shop e
+// regole dei Reel (parole vietate). Fonte unica di colori, font, misure, limiti, parole vietate e pulizia del Markdown:
+// la leggono render.mjs (pagine), genera.mjs (controlli), shop.mjs e i controlli dei Reel. Documentazione:
+// .claude/skills/blackden-motion/references/stile.md.
 // Solo TypeScript «cancellabile» (niente enum): si importa da .mjs con --experimental-strip-types.
 
 export const TEMA = {
+  nome: 'blackden-v1',
   marchio: 'itsblackden',
   larghezza: 1080,
   altezza: 1350,
   margine: 84,
   colori: {
-    fondo: '#141416', // carta antracite opaca
+    fondo: '#141416', // carta scura opaca
     testo: '#F4F1EA', // avorio
-    oro: '#F5B041', // accento primario: parole chiave
-    ardesia: '#7FA6C9', // accento secondario: date e numeri
+    oro: '#F5B041', // accento primario, unico: UNA parola chiave per titolo
+    ardesia: '#7FA6C9', // accento secondario: solo date e numeri
   },
   font: {
-    titolo: "'Sofia Sans Extra Condensed', 'Arial Narrow', sans-serif",
+    titolo: "'Sofia Sans Extra Condensed', 'Arial Narrow', sans-serif", // sempre MAIUSCOLO
     kicker: "'Playfair Display', Georgia, serif", // sempre corsivo
     corpo: "'Inter', Arial, sans-serif",
-    mono: "'JetBrains Mono', monospace",
+    mono: "'JetBrains Mono', monospace", // numeri, dati, metadati
   },
   // file dei font (licenza OFL): Inter e JetBrains Mono sono già in motion/fonts
   fileFont: [
@@ -30,49 +33,46 @@ export const TEMA = {
   // in una cartella temporanea e la passa in EDITORIALE_FONT_DIR; se mancano resta Inter 900 (--f-marchio)
   fontDrive: [{ famiglia: 'Tactic Sans Wide', file: 'TacticSansExtExd-Blk.otf', peso: '900', stile: 'normal' }],
   fontMarchio: "'Tactic Sans Wide', 'Inter', Arial, sans-serif",
-  grana: 0.09, // opacità della grana analogica
+  grana: 0.09, // opacità della grana pellicola
   rotazioneRitaglio: 1.5, // gradi, alternati + e −
-  // ultima pagina fissa di ogni carosello (la aggiunge genera.mjs, non Gemini): grazie, invito e social
-  chiusura: {
-    grazie: 'Grazie per aver letto',
-    invito: 'Seguimi per supportarmi',
-    social: [{ rete: 'Instagram', nome: '@itsblackden' }],
-    nota: 'Salva il post · Condividilo',
-  },
 } as const;
 
-// «panorama» (7/12, Denis): la copertina larga il doppio (2160×1350) tagliata in due pagine, titolo a sinistra,
-// descrizione a destra, immagine o grafica al centro sul taglio. La sceglie genera.mjs (circa un carosello su due)
-export const LAYOUT = ['copertina', 'panorama', 'dato', 'ritaglio', 'verdetto'] as const;
+// Carosello «Parte 2 / dossier prove» (10/12): copertina → 3–4 prove (dato/ritaglio) → verdetto.
+export const LAYOUT = ['copertina', 'dato', 'ritaglio', 'verdetto'] as const;
 export type Layout = (typeof LAYOUT)[number];
 
 export const LIMITI = {
-  slideMin: 6,
-  slideMax: 9, // senza panorama: 9 + chiusura = 10 pagine, il massimo di Instagram (col panorama una in meno)
-  pagineMax: 10,
+  slideMin: 5,
+  slideMax: 6,
+  pagineMax: 6, // una slide = una pagina 1080×1350
   caratteriParola: 12,
-  paroleDescrizione: 30, // testo a destra della doppia pagina iniziale
+  paroleCopertina: 10, // copertina: kicker + titolo + numero, al massimo 10 parole in tutto
   paroleTesto: 40, // corpo Inter: massimo 40 parole per slide
+  grassettiMin: 1, // prove (dato/ritaglio): da 1 a 3 parole chiave in **grassetto**
+  grassettiMax: 3,
   caratteriTitolo: 70,
   caratteriKicker: 48,
   caratteriNumero: 14,
   caratteriData: 24,
-  caratteriCaption: 2200, // limite di Instagram
+  caratteriCaption: 600, // didascalia del carosello
+  caratteriCaptionReelMin: 200, // didascalia dei Reel
+  caratteriCaptionReelMax: 350,
+  hashtag: 5, // esattamente 5 hashtag mirati (più #adv se sponsorizzato)
 } as const;
 
 export type Slide = {
   layout: Layout;
   kicker?: string; // Playfair corsivo, sopra il titolo
   titolo: string; // Sofia Sans Extra Condensed, maiuscolo
-  evidenzia?: string[]; // parole del titolo in oro
+  evidenzia?: string[]; // UNA sola parola del titolo in oro
   testo?: string; // corpo Inter, ≤ 40 parole
   data?: string; // «dato»: data sulla barra del tempo (Playfair corsivo, ardesia)
-  numero?: string; // «dato»: cifra chiave (ardesia)
-  cerca?: string; // copertina e ritaglio: ricerca dell'immagine su Wikimedia Commons (in inglese)
+  numero?: string; // copertina e «dato»: cifra chiave gigante (ardesia)
+  cerca?: string; // copertina, dato e ritaglio: ricerca dell'immagine su Wikimedia Commons (in inglese)
   immagine?: string; // data: URI o file locale, riempito da genera.mjs
   credito?: string; // autore · licenza dell'immagine
-  parola?: string; // copertina/panorama: una parola chiave, gigante sullo sfondo (e al centro del panorama senza foto)
-  descrizione?: string; // panorama: la descrizione breve della seconda pagina
+  parola?: string; // copertina: una parola chiave, gigante sullo sfondo
+  domanda?: string; // verdetto: UNA domanda chiusa a bivio («X o Y?»), uguale alla riga 3 della didascalia
 };
 
 export type Scaletta = {
@@ -80,4 +80,122 @@ export type Scaletta = {
   slug: string;
   slide: Slide[];
   caption: string;
+  reel_collegato?: string; // titolo o link del Reel uscito il giorno prima («Parte 1»)
 };
+
+// ── Parole vietate (Reel e Caroselli: titoli, testi, didascalie, parlato) ──
+export const PAROLE_VIETATE = [
+  'rivoluzionario', 'fenomeno culturale', 'iconico', 'leggendario', 'immortale', 'per sempre',
+  "ha segnato un'epoca", 'ridefinire', 'pietra miliare', "nell'immaginario collettivo", 'incredibile',
+  'svolta epocale', 'trionfo', 'game changer', 'AI slop', 'in conclusione', 'in sintesi',
+  'fatemi sapere cosa ne pensate', 'lasciate un like', 'iscrivetevi', 'oggi vi parlo di', 'allora',
+] as const;
+// «pazzesco» è ammesso solo come marchio della serie GOD MODE
+export const PAROLE_SOLO_GOD_MODE = ['pazzesco'] as const;
+
+const SENZA_ACCENTI = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’`]/g, "'");
+const rx = (p: string) => new RegExp(`(^|[^\\p{L}])${SENZA_ACCENTI(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')}(?=$|[^\\p{L}])`, 'u');
+
+// Le parole vietate trovate nel testo (forme base: «iconico» prende anche «iconica/iconici/iconiche»).
+export function paroleVietate(testo: string, opz: { serie?: string } = {}): string[] {
+  const t = SENZA_ACCENTI(String(testo || ''));
+  const varianti = (p: string) => (/o$/.test(p) && !p.includes(' ') ? [p, p.slice(0, -1) + 'a', p.slice(0, -1) + 'i', p.slice(0, -1) + 'he', p.slice(0, -1) + 'e'] : [p]);
+  const lista: string[] = [...PAROLE_VIETATE];
+  if (!/god\s*mode/i.test(opz.serie || '')) lista.push(...PAROLE_SOLO_GOD_MODE);
+  return lista.filter((p) => varianti(p).some((v) => rx(v).test(t)));
+}
+
+// ── Markdown → HTML: niente asterischi letterali nelle slide ──
+// Riceve testo grezzo (non ancora escapato): fa l'escape HTML e converte **x** → <strong>, *x* → <em>; gli asterischi
+// rimasti spaiati spariscono.
+export function markdownHtml(testo: string): string {
+  const esc = String(testo ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return esc
+    .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*\w])\*([^*\n]+?)\*(?=[^*\w]|$)/g, '$1<em>$2</em>')
+    .replace(/\*+/g, '');
+}
+
+// Lo stesso testo senza Markdown né asterischi (didascalie e testo piano)
+export function senzaMarkdown(testo: string): string {
+  return String(testo ?? '').replace(/\*\*([^*\n]+?)\*\*/g, '$1').replace(/\*([^*\n]+?)\*/g, '$1').replace(/\*+/g, '');
+}
+
+// ── Hashtag e didascalie (Reel e Caroselli) ──
+// vietati gli hashtag generici: portano solo pubblico a caso
+export const HASHTAG_VIETATI = ['viral', 'fyp', 'foryou', 'foryoupage', 'perte', 'perteee', 'content', 'explore', 'instagood', 'reels'] as const;
+
+// «#Sony Walkman», «sony_walkman», «#sony» → «#sonywalkman», «#sony_walkman», «#sony»; via doppioni e generici
+export function pulisciHashtag(lista: unknown): string[] {
+  const arr = Array.isArray(lista) ? lista : String(lista || '').split(/[\s,]+/);
+  const fuori: string[] = [];
+  for (const h of arr) {
+    const t = String(h || '').replace(/^#+/, '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}_]/gu, '');
+    if (t && !(HASHTAG_VIETATI as readonly string[]).includes(t) && !fuori.includes(`#${t}`)) fuori.push(`#${t}`);
+  }
+  return fuori;
+}
+
+// la domanda chiusa: «sì o no?» o «X o Y?» (una sola, con il punto di domanda)
+export const domandaChiusa = (d: string) => {
+  const t = String(d || '').trim();
+  return /\?$/.test(t) && (t.match(/\?/g) || []).length === 1 && /\s(o|oppure)\s/i.test(t);
+};
+
+// la domanda chiusa di un Reel: anche sì/no («Lo compreresti?»), mai aperta («Cosa ne pensate?»)
+const APERTE = /^(che|cosa|come|perch[eé]|quale|quali|quanto|quanti|quanta|quante|chi|dove|quando)(?![\p{L}])/iu;
+export const domandaSiNo = (d: string) => {
+  const t = String(d || '').trim();
+  return domandaChiusa(t) || (/\?$/.test(t) && (t.match(/\?/g) || []).length === 1 && !APERTE.test(t.replace(/^[^\p{L}]+/u, '')));
+};
+
+// La didascalia del carosello «Parte 2» (5 righe, ≤ 600 caratteri): 1. «Ieri il reel, oggi le prove.» + tesi;
+// 2. il numero chiave; 3. la domanda-bivio (uguale alla slide finale); 4. «Fonte: …» (una sola); 5. 5 hashtag.
+export function captionCarosello(c: { tesi?: string; numero?: string; domanda?: string; fonte?: string; hashtag?: string[] }): string {
+  const riga = (s?: string) => senzaMarkdown(String(s || '')).replace(/\s+/g, ' ').trim();
+  const tag = pulisciHashtag(c.hashtag).slice(0, LIMITI.hashtag).join(' ');
+  const righe = [`Ieri il reel, oggi le prove. ${riga(c.tesi)}`.trim(), riga(c.numero), riga(c.domanda), c.fonte ? `Fonte: ${riga(c.fonte).replace(/^fonte:\s*/i, '')}` : '', tag];
+  return righe.filter(Boolean).join('\n');
+}
+
+// Errori della didascalia di un Reel (vuoto = va bene): 200–350 caratteri, ultima riga di testo = UNA domanda
+// chiusa, esattamente 5 hashtag mirati (+ #adv in testa se sponsorizzato), niente parole vietate.
+export function validaCaptionReel(caption: string, opz: { serie?: string; sponsorizzato?: boolean; carosello?: boolean } = {}): string[] {
+  const e: string[] = [];
+  const c = String(caption || '').trim();
+  const tag = c.match(/#[\p{L}\p{N}_]+/gu) || [];
+  const testo = c.replace(/#[\p{L}\p{N}_]+/gu, '').trim();
+  if (c.length < LIMITI.caratteriCaptionReelMin || c.length > LIMITI.caratteriCaptionReelMax)
+    e.push(`didascalia di ${c.length} caratteri (da ${LIMITI.caratteriCaptionReelMin} a ${LIMITI.caratteriCaptionReelMax})`);
+  const mirati = tag.filter((t) => t.toLowerCase() !== '#adv');
+  if (mirati.length !== LIMITI.hashtag) e.push(`servono esattamente ${LIMITI.hashtag} hashtag mirati, sono ${mirati.length}`);
+  const generici = mirati.filter((t) => (HASHTAG_VIETATI as readonly string[]).includes(t.slice(1).toLowerCase()));
+  if (generici.length) e.push(`hashtag generici vietati: ${generici.join(' ')}`);
+  if (opz.sponsorizzato && tag[0]?.toLowerCase() !== '#adv') e.push('sponsorizzato: #adv va per primo');
+  const righe = testo.split('\n').map((r) => r.trim()).filter(Boolean);
+  const ultima = righe.filter((r) => !/le prove nel carosello di domani/i.test(r)).pop() || '';
+  if (!domandaSiNo(ultima.replace(/.*[.!]\s+/, ''))) e.push('l\'ultima riga deve essere UNA domanda chiusa (sì/no o X/Y)');
+  if (opz.carosello && !/le prove nel carosello di domani/i.test(testo)) e.push('manca «le prove nel carosello di domani»');
+  const v = paroleVietate(testo, { serie: opz.serie });
+  if (v.length) e.push(`parole vietate: ${v.join(', ')}`);
+  return e;
+}
+
+// Le 3 serie fisse dei Reel (blackden-v1, 10/12): un solo obiettivo metrico per serie, mai mescolare salvataggi e commenti
+export const SERIE = {
+  'GOD MODE': { durata: [30, 40], obiettivo: 'salvataggi + follow', chiusura: '«Salvalo, ti serve quando…» + «domani la prossima»; vietata ogni domanda di opinione' },
+  'FERMATELO': { durata: [80, 135], obiettivo: 'commenti + repost', chiusura: 'bivio secco «o X o Y — da che parte stai?» + 3 risposte pronte per i commenti' },
+  'VALE I SOLDI?': { durata: [25, 55], obiettivo: 'commenti + verdetto', chiusura: 'verdetto ripetuto + bivio («lo compreresti o è una truffa legalizzata?»)' },
+} as const;
+export type Serie = keyof typeof SERIE;
+
+// «Serie: god mode», «serie: Vale i soldi», «Serie: fermatelo!» → nome ufficiale; null se il brief non la dice
+export function serieDalBrief(brief: string): Serie | null {
+  const m = /serie\s*:\s*([^\n.,;]+)/i.exec(String(brief || ''));
+  if (!m) return null;
+  const n = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
+  return (Object.keys(SERIE) as Serie[]).find((s) => n(s) === n(m[1])) || null;
+}
+
+// il Reel ha un carosello «Parte 2» collegato? («Carosello: sì» nel brief)
+export const conCarosello = (brief: string) => /carosello\s*:\s*(s[iì]|yes|domani)/i.test(String(brief || ''));

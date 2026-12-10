@@ -481,6 +481,7 @@ export function risolviRegia(regia, analisi) {
     const [tag, note] = [k.tag, k.note].map((t) => (t && !/^#\d+$/.test(String(t).trim()) && !detto(String(t).replace(/^\/\/\s*/, ''), vicine, nomi) ? (avvisi.push(`scritta «${word}»: «${t}» non è detto da Denis, tolto`), undefined) : t));
     if (!k.gancio && !detto(word, vicine, nomi)) avvisi.push(`scritta «${word}»: non sono parole dette da Denis lì`);
     keywords.push({ at, dur: q(dur), word, note, tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}),
+      ...(parolaOro(word, k.oro) ? { oro: parolaOro(word, k.oro) } : {}),
       ...(['davanti', 'dietro', 'lato'].includes(k.posto) ? { posto: k.posto } : {}), ...(k.sfoca ? { sfoca: true } : {}) }); // senza top: quello dello stile
   }
   keywords.sort((a, b) => a.at - b.at);
@@ -671,6 +672,14 @@ export function frazioneAccento(parola) {
   const inizio = vocali[i] > 0 && !/[aeiouàèéìíòóù]/.test(w[vocali[i] - 1]) ? vocali[i] - 1 : vocali[i]; // la consonante prima della vocale
   return inizio / w.length;
 }
+// blackden-v1: UNA sola parola del titolo in oro. Vale solo se è davvero nel titolo (prima parola se l'AI ne manda più d'una).
+export function parolaOro(titolo, oro) {
+  const p = String(oro || '').trim().split(/\s+/)[0];
+  if (!p) return null;
+  const n = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}€%$]/gu, '');
+  return String(titolo || '').split(/\s+/).some((w) => n(w) === n(p) && n(p)) ? p : null;
+}
+
 export function accentoDelTitolo(titolo, parole = [], da = 0) {
   const cerca = paroleDi(titolo).filter((t) => t.length >= 3 || /\d/.test(t));
   if (!cerca.length) return null;

@@ -28,7 +28,7 @@ export const promptVocale = (testo: string, cartelle: string[], stili: string[])
 «${testo}»
 
 Capisci se è un COMANDO per il bot e quale. Azioni:
-- "monta": montare un video nuovo da una cartella di "01 · Da editare" (es. «monta Stuzzicadenti in Ultra»).
+- "monta": montare un video nuovo da una cartella di "01 · Da editare" (es. «monta Stuzzicadenti in blackden-v1»).
 - "correggi": correggere/rifare un video già montato (es. «nel video Stuzzicadenti togli la musica»): "correzione" = cosa cambiare, a parole di Denis.
 - "youtube": documentario YouTube 16:9 con capitoli e immagini d'archivio da una cartella.
 - "netflix": documentario 16:9 stile Netflix (solo titoli e parole rosse) da una cartella.
@@ -88,6 +88,6 @@ export function riepilogoVocale(c: Comando, stileBase: string, esc: (s: string) 
     if (c.note) righe.push(`📝 ${esc(c.note)}`);
   }
   if (c.azione === 'correggi') righe.push(`📝 ${esc(c.correzione || '')}`);
-  if (c.azione === 'tre_reel') righe.push('🎨 Uno in Cinematico, uno in Kal, uno in Ultra');
+  if (c.azione === 'tre_reel') righe.push('🎨 Tutti e 3 in blackden-v1');
   return righe.join('\n');
 }

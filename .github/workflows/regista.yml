@@ -71,6 +71,10 @@ on:
         description: 'Cartella in 05 · Archivio da cui montare (es. CreateMate): collegamenti in 01, gli originali restano in 05'
         required: false
         default: ''
+      style_id:
+        description: 'Slug stile da stili/<slug>/style.json (vuoto o blackden-v1 = percorso ufficiale blackden-v1)'
+        required: false
+        default: ''
 
 # cartelle di Drive (rinominate da Denis il 20/10): le legge anche scripts/cartelle.mjs
 env:
@@ -427,6 +431,15 @@ jobs:
           key: sfx-v1-${{ github.run_id }}
           restore-keys: sfx-v1-
 
+      # 🎵 Musica di ElevenLabs (9/12, «Musica: ElevenLabs» nel brief): stessa idea, un brano già generato non si ripaga
+      - name: Cache musica ElevenLabs
+        if: steps.check.outputs.cartella != '' && inputs.azione != 'regia' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
+        uses: actions/cache@v5
+        with:
+          path: .cache/musica
+          key: musica-v1-${{ github.run_id }}
+          restore-keys: musica-v1-
+
       # 🎞️ LUT del film look (7/12, scripts/film-finish.mjs): scaricate da Drive una volta, poi dalla cache (nome = file + data su Drive)
       - name: Cache LUT
         if: steps.check.outputs.cartella != '' && inputs.azione != 'regia' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
@@ -495,6 +508,8 @@ jobs:
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           BRIEF_EXTRA: ${{ inputs.brief }}
+          STYLE_ID: ${{ inputs.style_id }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           ORIGINE: ${{ inputs.origine }}
           CORREZIONE: ${{ inputs.correzione }}
           AZIONE: ${{ inputs.azione }}
@@ -752,6 +767,7 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           BRIEF_EXTRA: ${{ inputs.brief }}
+          STYLE_ID: ${{ inputs.style_id }}
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
           PEZZO: ${{ matrix.i }}/${{ strategy.job-total }}
@@ -852,6 +868,8 @@ jobs:
           ORIGINE: ${{ needs.monta.outputs.pezzi_origine }}
           REGISTA_T0: ${{ needs.monta.outputs.pezzi_t0 }}
           BRIEF_EXTRA: ${{ inputs.brief }}
+          STYLE_ID: ${{ inputs.style_id }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
           UNISCI: '1'

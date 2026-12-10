@@ -48,6 +48,7 @@ export type Keyword = {
   filled?: boolean; // box pieno verde (sponsor, verdetto)
   top?: number;    // y del box, default 1330
   gancio?: boolean; // la prima scritta, a schermo dal fotogramma 0 (scripts/regia.mjs, gancioAlZero)
+  oro?: string;     // blackden-v1: la sola parola del titolo in oro #F5B041 (mai due)
   posto?: 'davanti' | 'dietro' | 'lato'; // Kal Orizzontale (8/12): dove sta la scritta crisp (src/crisp.ts)
   sfoca?: boolean; // Kal Orizzontale: esce sfocandosi (solo il testo)
 };
@@ -133,6 +134,7 @@ export type Piano = {
 export type FontStile = { famiglia: string; peso: number; corsivo?: boolean; file?: string };
 export type Posizione = 'alto' | 'centro' | 'basso';
 export type GraficaStile = {
+  gancioSinistra?: boolean; // «Titolo apertura: alto a sinistra» (10/12): gancio MAIUSCOLO in alto a sinistra, una parola nel colore d'accento
   paginaProfilo?: boolean; // «Pagina profilo: sì»
   nomeProfilo?: string;    // «Nome profilo: @nome»
   fotoProfilo?: string;    // la foto profilo di Denis: propic.jpg nella cartella dello stile su Drive (mai nel repo), copiata in stili/corrente

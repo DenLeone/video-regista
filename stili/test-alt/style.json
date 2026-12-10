@@ -1,0 +1,112 @@
+{
+  "meta": {
+    "id": "test-alt",
+    "nome": "Test Alt (Fixture)",
+    "versione": "1.0.0",
+    "descrizione": "Fixture di verifica parametrica ad alto contrasto (Montserrat 900, stroke 6px, giallo attivo, box hook, zero grana). Esclusa dall'elenco del bot.",
+    "creatoDa": "manuale",
+    "mode": "produzione",
+    "unsupportedFeatures": [],
+    "fixture": true
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "backgroundColor": "#090B14",
+    "safeZone": {
+      "xMin": 60,
+      "xMax": 1020,
+      "yMin": 240,
+      "yMax": 1530,
+      "uiRightCutX": 920,
+      "uiRightCutY": 970
+    }
+  },
+  "hookTitle": {
+    "enabled": true,
+    "fontId": "montserrat",
+    "fontSize": 92,
+    "fontWeight": 900,
+    "uppercase": true,
+    "letterSpacing": 0.02,
+    "lineHeight": 1.05,
+    "x": 540,
+    "y": 290,
+    "maxWidth": 880,
+    "align": "center",
+    "color": "#FFFFFF",
+    "accentColor": "#FFE600",
+    "accentMaxWords": 2,
+    "strokePx": 5,
+    "strokeColor": "#000000",
+    "shadow": "0 8px 0 #000000",
+    "backgroundBox": {
+      "color": "#11131CE6",
+      "paddingX": 36,
+      "paddingY": 22,
+      "radius": 18
+    },
+    "entryAnimation": {
+      "type": "pop",
+      "durationMs": 280,
+      "overshoot": 0.2
+    }
+  },
+  "subtitles": {
+    "fontId": "montserrat",
+    "fontSize": 64,
+    "fontWeight": 900,
+    "displayMode": "active-pill",
+    "uppercase": true,
+    "letterSpacing": 0.02,
+    "y": 1260,
+    "maxWidth": 800,
+    "maxWordsPerLine": 3,
+    "color": "#FFFFFF",
+    "activeWordColor": "#FFE600",
+    "activeWordBg": "#000000CC",
+    "activeWordScale": 1.15,
+    "strokePx": 6,
+    "strokeColor": "#000000",
+    "shadow": "0 6px 0 #000000",
+    "entryAnimation": {
+      "type": "pop",
+      "durationMs": 180,
+      "overshoot": 0.15
+    }
+  },
+  "cards": {
+    "bgColor": "#FFE600",
+    "textColor": "#0B0C10",
+    "accentColor": "#FF2E63",
+    "secondaryAccentColor": "#1B1F3B",
+    "kickerFontId": "space-grotesk",
+    "kickerItalic": false,
+    "bodyFontId": "montserrat",
+    "monoFontId": "fira-code",
+    "borderPx": 5,
+    "borderColor": "#000000",
+    "borderRadius": 28,
+    "rotationDeg": -2.5,
+    "paddingPx": 36,
+    "shadow": "12px 12px 0 #000000",
+    "entryAnimation": {
+      "type": "pop",
+      "durationMs": 260,
+      "overshoot": 0.18
+    }
+  },
+  "motion": {
+    "jumpCutZooms": [1.02, 1.12],
+    "punchInZoom": 1.24,
+    "punchInEverySec": 4,
+    "filmGrainOpacity": 0
+  },
+  "sfxProfile": {
+    "whooshOnCard": true,
+    "popOnHook": true,
+    "popOnActiveWord": true,
+    "gainDb": -12
+  }
+}

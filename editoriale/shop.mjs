@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { TEMA } from './tema.ts';
+import { TEMA, markdownHtml, paroleVietate } from './tema.ts';
 import { esc, comeDataUri, fontFace, GRANA, apriBrowser } from './render.mjs';
 import { gemini as geminiVero, oggiRoma, slugga } from './genera.mjs';
 import { chiediSquadra, allaSquadra } from './squadra.mjs';
@@ -116,7 +116,7 @@ export const marchio = (s) => String(s ?? '').replace(/(^|[^\p{L}\p{N}_@.])([@.]
 const senzaEmoji = (s) => String(s ?? '').replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').replace(/[ \t]{2,}/g, ' ').trim();
 // Markdown minimo delle slide: **x** → <strong>, *x* → <em> (mai con lo spazio dentro: «a * b» non è corsivo), nessun asterisco resta a vista
 export function mdHtml(testo) {
-  return esc(marchio(senzaEmoji(testo))).replace(/\*\*(?!\s)(.+?)(?<!\s)\*\*/g, '<strong>$1</strong>').replace(/\*(?!\s)(.+?)(?<!\s)\*/g, '<em>$1</em>').replace(/\*/g, '').replace(/ {2,}/g, ' ');
+  return markdownHtml(marchio(senzaEmoji(testo))).replace(/ {2,}/g, ' ');
 }
 // testo semplice (caption.txt): niente marcatori
 export const senzaMarcatori = (s) => marchio(String(s ?? '').replace(/\*+/g, ''));
@@ -256,6 +256,8 @@ export function validaScheda(s) {
   if (conta(s.comeFunziona) > LIMITI_SHOP.parole) e.push(`come_funziona oltre ${LIMITI_SHOP.parole} parole`);
   if (conta(s.contesto) > LIMITI_SHOP.parole) e.push(`contesto oltre ${LIMITI_SHOP.parole} parole`);
   if (conta(s.verdetto) > 30) e.push('verdetto oltre 30 parole');
+  const vietate = paroleVietate([s.gancio, s.comeFunziona, s.contesto, s.verdetto, s.caption, ...s.pro, ...s.contro].join('\n'));
+  if (vietate.length) e.push(`parole vietate (blackden-v1): ${vietate.join(', ')}`);
   return e;
 }
 

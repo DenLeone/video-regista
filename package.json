@@ -8,9 +8,13 @@
     "studio": "remotion studio src/index.ts",
     "render": "remotion render src/index.ts Blueprint out/video.mp4 --props=work/piano.json",
     "regista": "node scripts/regista.mjs",
+    "stili:preview": "node scripts/stili-preview.mjs",
+    "stili:render-test": "node scripts/stili/render-test.mjs",
+    "stili:autopsia": "node scripts/clona-stile/cli.mjs",
+    "stili:clona": "node scripts/clona-stile/cli.mjs",
     "app:check": "npx --yes -p typescript@5.9.3 tsc -p telegram/tsconfig.json --noEmit && node --experimental-strip-types --import ./telegram/test/register.mjs --test telegram/test/*.test.ts",
-    "test": "node --experimental-strip-types --test scripts/*.test.mjs editoriale/*.test.mjs",
-    "controlli": "npx --yes -p typescript@5.9.3 tsc -p tsconfig.json --noEmit && for f in scripts/*.mjs editoriale/*.mjs; do node --experimental-strip-types --check \"$f\" || exit 1; done && npm run -s test && npm run -s app:check"
+    "test": "node --experimental-strip-types --test scripts/*.test.mjs scripts/clona-stile/*.test.mjs scripts/stili/*.test.mjs editoriale/*.test.mjs stili/*.test.mjs",
+    "controlli": "npx --yes -p typescript@5.9.3 tsc -p tsconfig.json --noEmit && for f in scripts/*.mjs scripts/lib/*.mjs scripts/clona-stile/*.mjs scripts/stili/*.mjs editoriale/*.mjs stili/*.mjs; do [ -e \"$f\" ] || continue; node --experimental-strip-types --check \"$f\" || exit 1; done && npm run -s test && npm run -s app:check"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.520",
@@ -21,7 +25,9 @@
     "@tabler/icons-react": "^3.31.0",
     "react": "19.2.1",
     "react-dom": "19.2.1",
-    "remotion": "4.0.520"
+    "remotion": "4.0.520",
+    "sharp": "^0.35.6",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/react": "19.2.2",

@@ -1,0 +1,123 @@
+name: clona-stile
+
+# Fase 3 + Fase 4A Clonatore di Stili:
+# Telecomandato 24/7 dal bot Telegram `ultron` (o lanciabile manualmente da Actions).
+# - Tutta la logica gira in `scripts/clona-stile/workflow-runner.mjs` (zero `node -e` inline, verificato da `node --check`).
+# - Bozze stateless sul branch temporaneo `stile-draft/<style_id>` (solo file leggeri, mai MP4 su Git).
+# - Gli input si leggono da GITHUB_EVENT_PATH (mai in env: per non esporre URL o istruzioni nei log pubblici).
+# - MAI passare bot token negli input: si usa solo ${{ secrets.ULTRON_TELEGRAM_BOT_TOKEN }}.
+run-name: "clona-stile · ${{ inputs.action || 'clona' }} · ${{ inputs.style_id || 'stile' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Azione da eseguire'
+        required: true
+        default: 'clona'
+        type: choice
+        options:
+          - clona
+          - rifinisci
+          - personalizza
+          - salva
+          - scarta
+          - elimina
+      style_id:
+        description: 'Slug dello stile (es. hormozi-clean)'
+        required: true
+        default: 'test-clone'
+        type: string
+      video_url:
+        description: 'URL Reel/TikTok/Shorts (solo per clona; opzionale se telegram_file_id o usa_fixture_test)'
+        required: false
+        default: ''
+        type: string
+      telegram_file_id:
+        description: 'Telegram file_id del video MP4 (< 20 MB), scaricato in sicurezza via ULTRON_TELEGRAM_BOT_TOKEN'
+        required: false
+        default: ''
+        type: string
+      chat_id:
+        description: 'Chat ID Telegram a cui inviare anteprima, bottoni e conferme'
+        required: false
+        default: ''
+        type: string
+      usa_fixture_test:
+        description: 'Genera una clip di prova da test-alt e lancia il clonatore alla cieca in cloud'
+        required: false
+        default: false
+        type: boolean
+      istruzione:
+        description: 'Feedback per rifinisci oppure istruzione per personalizza'
+        required: false
+        default: ''
+        type: string
+      callback_url:
+        description: 'URL callback opzionale'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  clona-stile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Classifica azione (leggera vs render)
+        id: meta
+        run: node scripts/clona-stile/workflow-runner.mjs --mode=meta
+
+      - name: Installa FFmpeg e yt-dlp aggiornato
+        if: steps.meta.outputs.heavy == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o /usr/local/bin/yt-dlp
+          sudo chmod +x /usr/local/bin/yt-dlp
+          ffmpeg -version | head -n 1
+          yt-dlp --version
+
+      - name: Dipendenze Node
+        run: npm ci --ignore-scripts
+
+      - name: Esegui azione Clonatore di Stili
+        id: run_clona
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
+          YTDLP_COOKIES_B64: ${{ secrets.YTDLP_COOKIES_B64 }}
+          ULTRON_TELEGRAM_BOT_TOKEN: ${{ secrets.ULTRON_TELEGRAM_BOT_TOKEN }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/clona-stile/workflow-runner.mjs --mode=run
+
+      - name: Avvisa Telegram in caso di errore imprevisto
+        if: failure()
+        env:
+          ULTRON_TELEGRAM_BOT_TOKEN: ${{ secrets.ULTRON_TELEGRAM_BOT_TOKEN }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/clona-stile/workflow-runner.mjs --mode=notify-failure
+
+      - name: Carica artifact stile clonato (7 giorni)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.artifact_name || 'clona-stile' }}
+          path: /tmp/clona-stile-artifact
+          retention-days: 7
+          if-no-files-found: ignore

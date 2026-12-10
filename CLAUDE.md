@@ -3,6 +3,27 @@
 Leggi prima `PASSAGGIO.md` (com'è fatto il progetto). **Prima di ogni montaggio, stile o modifica grafica leggi `STYLE-GUIDE.md`** (Style Guide di editing di itsblackden, Denis 1/12): vale per ogni video; se una regola del codice o di uno stile la contraddice, dillo a Denis prima di cambiare. Repo PUBBLICO: mai girato, voce, segreti o nomi dei video di
 Denis nel codice o nei log (nei log solo conteggi). Parla con Denis in italiano, frasi brevi (ha l'ADHD).
 
+## blackden-v1: l'unico stile ufficiale (10/12)
+- **Fonte unica**: costanti in `editoriale/tema.ts` (`TEMA`, `LIMITI`, `SERIE`, `PAROLE_VIETATE`, `markdownHtml`,
+  `paroleVietate`, `validaCaptionReel`), regole in `.claude/skills/blackden-motion/references/stile.md` (design) e
+  `regia.md` (Reel). Il bot Regista offre solo blackden-v1 (lo stile predefinito); il codice dei vecchi look del Regista
+  resta solo come motore sotto blackden-v1, non si propone più. Panorama, pagina «Grazie per aver letto», lettere fantasma,
+  poliedri e box rossi non esistono più: non rimetterli.
+- **Palette**: sfondo `#141416` con grana 0,09, testo `#F4F1EA`, UN accento `#F5B041` (una sola parola in oro nel titolo,
+  mai due), `#7FA6C9` solo per date e numeri. Font: Sofia Sans Extra Condensed (titoli MAIUSCOLI), Playfair Display corsivo
+  (occhielli), Inter (corpo), JetBrains Mono (numeri). `itsblackden` in alto a sinistra, `01/05` a destra, margine 84 px, ±1,5°.
+- **Testi**: niente asterischi (`markdownHtml` li converte), parole vietate centralizzate (valgono per Reel, caroselli,
+  titoli, didascalie e Shop; «pazzesco» solo nella serie GOD MODE).
+- **Reel**: 9:16 (1080×1920), 30 fps, mai 16:9, mai fotogramma 0 bianco; zone come sotto. Hook entro 2,5 s: titolo con
+  una parola in oro dal fotogramma 0 + prima frase PROMESSA/VERDETTO/DOMANDA-BIVIO + prova visiva. Punch-in 1,18× ogni 4–7 s,
+  un cambio visivo ogni 5 s, una sequenza di 5–8 s che si capisce ad audio spento. Serie nel brief (`Serie: GOD MODE` 30–40 s,
+  `FERMATELO` 80–135 s, `VALE I SOLDI?` 25–55 s): un solo obiettivo per serie. Didascalia 200–350 caratteri, chiusa da UNA
+  domanda sì/no o X/Y, esattamente 5 hashtag (#adv in testa se sponsorizzato); con `Carosello: sì` rimanda «le prove nel
+  carosello di domani».
+- **Pubblicazione**: Reel normale di base; il reel di prova (trial) solo se Denis lo sceglie in ⚙️ Impostazioni
+  (`provaIg` in `scripts/pubblica.mjs`). Orari sempre `Europe/Rome`: Reel 18:00–19:00 (4–5 a settimana, avviso nel bot,
+  `telegram/src/orari.ts`); carosello «Parte 2» 13:30, 17:30 o 20:30 il giorno dopo il Reel, max 1 a settimana.
+
 ## Come scrivere codice qui (4 regole, dalle «Karpathy guidelines», multica-ai/andrej-karpathy-skills, MIT)
 1. **Pensa prima di scrivere.** Di' cosa stai dando per scontato; se una richiesta si può capire in due modi, chiedi o
    scegli e dillo. Se c'è una strada più semplice, proponila.
@@ -116,7 +137,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   Micro-crossfade di 4 fotogrammi (`audioJL` in src/comune.tsx). Mai su B-roll, clip mute, al rallentatore o con audio a parte.
 - Skill: `.claude/skills/blackden-motion` (regia ed esempi), `remotion-regole`, `anti-slop-writing` (testi).
 
-## Editoriale: carosello Instagram del giorno (7/12)
+## Editoriale: carosello «Parte 2 / dossier prove» di un Reel (7/12, rifatto 10/12 su blackden-v1)
 - Modulo a parte in `editoriale/`: `tema.ts` (colori, font, layout `copertina`/`dato`/`ritaglio`/`verdetto`, limiti),
   `stile.css`, `render.mjs` (Playwright → PNG 1080x1350 + `jpg/`), `genera.mjs`, `pubblica-ig.mjs`, test in `editoriale.test.mjs`.
 - Tema: input `tema` (dispatch o tasto 📰 Editoriale nella Squadra, repo Den) o input `testo` (testo/script di Denis,
@@ -134,12 +155,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   (6 s, 1080x1350, H.264); `jpg/NN.jpg` resta per ogni pagina (preso dall'ultimo fotogramma). Se un video fallisce o
   Instagram lo rifiuta, quella pagina va come foto. `PROVA=true`: cartella `Prova editoriale - …`, niente anteprima.
   Dopo la pubblicazione la cartella va in `05 · Archivio/_Editoriale/`.
-- Pagine (7/12): da 6 a 9, decise dai fatti verificati (6-7 notizia secca, 8-9 approfondimento o cronologia), niente
-  riempitivi. Nel `dato` il titolo non ripete la cifra gigante (`senzaNumero`); sfondo animato = archi concentrici sottili
-  + griglia lontana (niente anelli «atomo»). `ritaglio` senza foto = pagina piena (timeline, titolo, due capoversi con
-  **grassetti**, riga→ di chiusura), impaginazione alternata `pieno-a`/`pieno-b`.
-- Workflow: `editoriale-genera.yml` (cron `0 8 * * *` UTC = 09:00 d'inverno, 10:00 d'estate) e `editoriale-pubblica.yml`
-  (`30 12 * * *` UTC = 13:30 d'inverno, 14:30 d'estate). Stesso gruppo di concorrenza `editoriale`.
+- Pagine (10/12): 5–6 da 1080×1350. 1 `copertina` (occhiello ≤48, tesi ≤70 con una parola in oro, UN numero gigante),
+  2–4 `dato`/`ritaglio` (una prova nuova per pagina, ≤40 parole, 1–3 grassetti; nel `dato` il titolo non ripete la cifra,
+  `senzaNumero`), 5 il dato da salvare, ultima `verdetto` (tesi + UNA domanda X o Y). Caption ≤600 caratteri: «Ieri il reel,
+  oggi le prove.» + tesi, numero chiave, la stessa domanda, `Fonte: …`, 5 hashtag. Campo `reel_collegato` obbligatorio.
+- Workflow: `editoriale-genera.yml` solo a mano o dal bot Squadra (niente giro automatico delle 09:00) e
+  `editoriale-pubblica.yml` (due cron UTC + controllo `TZ=Europe/Rome`: passa solo quello delle 13:30 di Roma; anche 17:30
+  o 20:30 se scelto). Stesso gruppo di concorrenza `editoriale`.
 - Pubblicazione automatica APPROVATA DA DENIS solo per l'Editoriale: il giro delle 13:30 pubblica solo se `stato` è
   `pronto` E l'anteprima è arrivata su Telegram. «⏭ Salta» nel bot la ferma; «📤 Pubblica ora» pubblica subito.
 - Anteprima, avvisi e tasti «Pubblica ora»/«Salta» (7/12 sera): nel bot della Squadra (Den, `bot/src/editoriale.js`),
@@ -186,3 +208,65 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   si aggiunge ` (2)`, ` (3)`… (mai sovrascrivere). Su Telegram arrivano i PNG come documenti (niente compressione) e
   `caption.txt`, rotta `/editoriale-shop-anteprima`; errori su `/editoriale-shop-avviso`.
 - NIENTE pubblicazione automatica: l'eccezione dell'Editoriale non vale qui, pubblica Denis a mano.
+
+## Sistema modulare Stili (`stili/`, Fase 1 + Fase 2 + Fase 3)
+- Modulo isolato dal Regista legacy: definisce stili 100% parametrici in JSON validati da Zod, senza toccare `blackden-v1`
+  né le composizioni esistenti.
+- **`stili/fonts.ts`**: catalogo chiuso di 30 Google Fonts reali (5 categorie: `condensed`, `sans`, `serif`, `mono`, `display`),
+  tipo `FontId`, pesi supportati e helper `loadRemotionFonts()` con `delayRender()` / `continueRender()` e verifica
+  `document.fonts` (niente fallback silenzioso su Arial).
+- **`stili/schema.ts`**: `StylePackSchema` (`StylePack`) con blocchi `meta` (`mode: "clone" | "produzione"`), `canvas`,
+  `hookTitle`, `subtitles` (`displayMode: "single-word" | "highlight-line" | "progressive-build" | "active-pill"`), `cards`,
+  `motion`, `sfxProfile`; font misti sulle parole enfatizzate (`accentFontId`, `accentFontWeight`, `accentItalic`), ombre
+  multilivello/glow e helper `adattaAZoneProduzione(style)` per convertire uno stile `"clone"` dentro i vincoli `zone.json`.
+- **`stili/loader.ts`**: `caricaStile(id)` e `elencaStili()` (esclude automaticamente le fixture con `meta.fixture: true`).
+  Stili inclusi: `stili/blackden-v1/style.json` (allineato a `editoriale/tema.ts` e `zone.json`) e fixture di verifica
+  `stili/test-alt/style.json`.
+- **Motore parametrico Remotion**: `<ParametricStyleRenderer />` (`src/stili/ParametricStyleRenderer.tsx`, `paintOrder: "stroke fill"`
+  sempre attivo su `strokePx > 0`) registrato come `ParametricStylePreview` (1080×1920, 30 fps, 180 frame = 6 s) con fixture
+  sintetica `src/stili/demoTimeline.ts` e supporto a testi/sfondo immagine reali (`--override=<file.json>`).
+- **CLI di anteprima rapida**: `npm run stili:preview -- (--style=<id> | --style-file=<path>) --mode=stills|video --out=<dir> [--override=<file.json>]`
+  (`scripts/stili-preview.mjs`): esporta 5 PNG chiave (frame `15`, `45`, `75`, `115`, `155`) via `npx remotion still` o MP4 H.264 da 6 s.
+  Test in `stili/stili.test.mjs`.
+- **Autopsia deterministica frame-by-frame @ 30 fps (Fase 2, zero AI)**:
+  `npm run stili:autopsia -- --input=<clip.mp4_o_url> --out=<dir> [--anchor-frames=<json>]` (`scripts/clona-stile/`):
+  - `scarica.mjs`: ingresso `.mp4` locale primario + URL via `yt-dlp` (cookie opzionali da `YTDLP_COOKIES_B64`, mai loggati;
+    blocchi piattaforma restituiti come errore strutturato `ERR_URL_BLOCKED_USE_MP4`), normalizzazione `1080×1920 @ 30 fps` (max `30 s`).
+  - `autopsia.mjs`: scansione densa a `30 fps` (max 900 frame), tagli `FFmpeg scdet` calibrati + audio ogni `33 ms` (`cutsFrame`,
+    `cutsSec`, `sfxSyncedToCutsRatio`, `sfxSyncedToGraphicsRatio`, `raw/cut_pre.png` + `raw/cut_post.png`), entrate grafiche
+    immuni a mani/volto/B-roll (stabilità spaziale ≥ 5 frame / ≥ 150 ms), fino a 14 stati visivi unici (`raw/state_01.png`..),
+    3 micro-filmstrip da 6 frame (`filmstrip_hook.png`, `filmstrip_sub.png`, `filmstrip_card.png`: `0ms..+166ms`) e `#HEX`
+    separati per regione (`colorsByRegion: { hook, subtitles, cards }`).
+  - `griglia.mjs`: griglia righello `100 px` + limiti `zone.json` (`griglia/`), crop 2× (`crop/`), contact sheet JPEG anti-413
+    `< 800 KB` (`componiContactSheet`) e confronto `ORIGINALE` | `CLONE` (`componiSideBySide` + `componiSideBySideJpeg`).
+  - Workflow manuale `.github/workflows/clona-autopsia.yml` (`workflow_dispatch`, supporta `video_url` oppure `usa_fixture_test: true`
+    + `anchor_frames` letti da `GITHUB_EVENT_PATH`, artifact 7 giorni). Test in `scripts/clona-stile/autopsia.test.mjs`.
+- **Clonatore AI a loop chiuso (Fase 3)**:
+  `npm run stili:clona -- --action=clona|rifinisci|personalizza ... [--save]` (`scripts/clona-stile/` + `scripts/lib/nvidia-nim.mjs`):
+  - `scripts/lib/nvidia-nim.mjs`: client condiviso `fetch` verso NVIDIA NIM (`NVIDIA_API_KEY`, `.env.example`), modelli via env
+    (`NVIDIA_MODEL_VISION`, `NVIDIA_MODEL_CODE`, `NVIDIA_MODEL_CODE_FALLBACK`), backoff esponenziale su HTTP `429`/`503` (max 3 retry)
+    e fallback automatico `CODE` → `CODE_FALLBACK` → Gemini.
+  - `analizza-gemini.mjs`: 1 sola chiamata Gemini sul video+audio normalizzato (`overrideTesti`, `anchorSec`, `motionAndFeel`, `unsupportedFeatures`).
+  - `clona.mjs`: genera `backdrop.png` pulito anti-doppio-testo + `v0` (`mode: "clone"`) con sanitizzazione Zod, poi fino a 3 iterazioni
+    chiuse (`render still` → side-by-side JPEG `< 800 KB` → Critico Vision → Patcher Code JSON Merge Patch parziale) con **best-of rollback**,
+    early stop a `score >= 9.0` e video finale `preview_side_by_side.mp4` (`FFmpeg hstack`, `< 12 MB`, audio originale).
+  - `modifica.mjs`: `rifinisciStile` (in `mode: "clone"`) e `personalizzaStile` (passa i token `blackden-v1` + applica automaticamente
+    `adattaAZoneProduzione()` impostando `meta.mode = "produzione"` dentro `zone.json` + preview 6 s su `demoTimeline.ts`).
+  - Workflow `.github/workflows/clona-stile.yml` (`workflow_dispatch`, input letti da `GITHUB_EVENT_PATH`, supporta `usa_fixture_test: true`,
+    carica `style.json`, `report.json`, `sbs_best.jpg` e preview MP4 per 7 giorni). Test offline con mock HTTP in `scripts/clona-stile/clona.test.mjs`.
+- **Telecomando Telegram 24/7 — Bot `ultron` (Fase 4A)**:
+  - Cloudflare Worker `ultron` in `DenLeone/Den/ultron/` (`wrangler.toml`, `src/index.js`, test `ultron/test/ultron.test.mjs`, deploy via `Den/.github/workflows/ultron.yml`).
+  - Flusso: invio diretto video MP4 `< 20 MB` (consigliato) o URL Reel/TikTok/Shorts con slug opzionale, comandi `/stili` e `/stato`, bottoni inline `🔁 Rifinisci`, `🎨 Personalizza`, `✅ Salva stile`, `🗑 Scarta` (`ForceReply` `#rifinisci:<slug>` / `#personalizza:<slug>` + stato DO `MEMORIA`).
+  - Bozze stateless in `clona-stile.yml` su branch temporaneo `stile-draft/<slug>` (solo `style.json`, `override.json`, `report.json`, `backdrop.png`, `meta.json`; mai MP4 su Git). Ponte Telegram in `scripts/clona-stile/telegram-bridge.mjs` (test `telegram-bridge.test.mjs`). `salva` applica `adattaAZoneProduzione()` → committa `stili/<slug>/style.json` su `main` ed elimina `stile-draft/<slug>`.
+  - **Secret richiesti su Cloudflare Worker `ultron`** (impostati da `Den/.github/workflows/ultron.yml`): `TELEGRAM_BOT_TOKEN` (da `ULTRON_TELEGRAM_TOKEN`), `TELEGRAM_ALLOWED_CHAT_ID` (fallback `ALLOWED_CHAT_ID`), `SETUP_TOKEN` (da `NOTIFY_TOKEN`), `GH_TOKEN_REGISTA` (da `SQUADRA_GH_TOKEN`, permessi `actions:write` + `contents:read` su `video-regista`).
+  - **Secret richiesti su GitHub Actions (`DenLeone/video-regista`)**: `ULTRON_TELEGRAM_BOT_TOKEN` (stesso token BotFather di Ultron, mai passato nei parametri `workflow_dispatch`), `NVIDIA_API_KEY`, `GEMINI_API_KEY` (o `GEMINI_API_KEY_GRATIS`), `YTDLP_COOKIES_B64` (opzionale).
+- **Ponte Produzione Reel & Ciclo Chiuso Completo (Fase 4B)**:
+  `ultron (clona/rifinisci/personalizza/salva) → stili/<slug>/style.json → regista-telegram → regista.mjs → ParametricReel`:
+  - `scripts/stili/adatta-regia.mjs`: `risolviRoutingStile` mantiene `blackden-v1` sul percorso legacy collaudato (`Cinematico`, zero regressioni su 3 serie, orario `Europe/Rome` 18:00–19:00, parole vietate e caption) e instrada qualsiasi altro stile valido in `stili/<slug>/style.json` (rifiutando fixture e stili inesistenti) su `ParametricReel`, adattandolo automaticamente a `mode: "produzione"` (`zone.json`); `adattaRegiaAParametricReel` converte il `Piano` reale (clip, audio/musica, word timestamps, hook, card, punch-in, SFX) in props tipizzate.
+  - `src/stili/ParametricReelComposition.tsx` (registrata come `ParametricReel` in `src/Root.tsx` e `src/stili/StiliPreviewRoot.tsx`): `1080×1920`, durata/fps dinamici, `loadRemotionFonts` con `delayRender`/`continueRender`, applica `motion` (`jumpCutZooms`, `punchInZoom`, `filmGrainOpacity`), `hookTitle`, `subtitles` (4 `displayMode` + font misti + `paintOrder: "stroke fill"`), `cards` e `sfxProfile` (`public/sfx/`, `gainDb`) al girato reale.
+  - `scripts/stili/qa-visivo.mjs`: QA Visivo pre-render su 4 still (contact sheet JPEG `< 800 KB` → NVIDIA Vision con fallback Gemini; degradazione graziosa senza chiavi), integrato in `scripts/regista.mjs`.
+  - **Tastiera dinamica in `regista-telegram`** (`telegram/src/index.ts`): legge `stili/` su `main` escludendo `meta.fixture === true`; `blackden-v1` resta sempre il primo tasto e predefinito. Se c'è solo `blackden-v1` non mostra passaggi extra; con altri stili salvati mostra `🎨 Stile (<attuale>)` lasciando intatti `🎬 Serie` e `🗂 Carosello domani`, e passa `style_id` a `.github/workflows/regista.yml`.
+  - **CLI smoke test produzione**: `npm run stili:render-test -- --style=<slug> [--allow-fixture] [--mode=stills|video]` (`scripts/stili/render-test.mjs`, 8 s). Test in `scripts/stili/adatta-regia.test.mjs` e `telegram/test/stili-dinamici.test.ts`.
+
+
+

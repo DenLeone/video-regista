@@ -1,6 +1,6 @@
 # itsblackden — Style Guide di Editing
 
-> Versione 1.0 · Formato verticale 9:16 · Documento vincolante per ogni consegna
+> Versione 1.1 (10/12: dati Instagram, vedi 3.4 ter) · Formato verticale 9:16 · Documento vincolante per ogni consegna
 
 ---
 
@@ -58,18 +58,19 @@ Il riferimento è il linguaggio di **Vox, Johnny Harris e del giornalismo visivo
 
 | Fase | Tempo | Obiettivo | Regole chiave |
 |---|---|---|---|
-| **Hook** | 0–3 s | Fermare lo scroll | Prova visiva + voce a gamba tesa, micro-zoom continuo, zero pause |
+| **Hook** | 0–2,5 s | Fermare lo scroll | Prova visiva + voce a gamba tesa, micro-zoom continuo, zero pause |
 | **Contesto** | 3–15 s | Agganciare il "perché" | Tagli serrati, J/L-cut, cambio visivo ogni 3–4 s |
 | **Corpo** | 15 s – fine −5 s | Argomentare | Alternanza mezzobusto / prova visiva, ritmo che segue la voce |
 | **Punchline** | Ultimi 3–5 s | Chiudere con autorità | Sguardo in camera, jump-cut secco, musica in hard-cut |
 
-### 2.2 Hook (0–3 secondi)
+### 2.2 Hook (0–2,5 secondi, blackden-v1 10/12)
 
 **Obiettivo:** chi scorre deve capire in meno di un secondo *di cosa si parla* e *perché gli interessa*.
 
 - **Il fotogramma 0 non è mai vuoto.** Dal primo frame ci sono:
   - la **prova visiva** (titolo di giornale, dato, grafico, clip d'archivio, prodotto con il prezzo);
-  - una **scritta gancio** con la cifra o il concetto più forte, già leggibile e senza animazione d'entrata.
+  - una **scritta gancio** con la cifra o il concetto più forte, già leggibile e senza animazione d'entrata: titolo gigante in alto a sinistra, bianco, con **una sola parola in `#F5B041`**.
+- **Prima frase** solo in una di tre forme: **PROMESSA** («Questa skill gratuita fa X»), **VERDETTO** («Non vale i soldi»), **DOMANDA-BIVIO** («Vi scandalizza davvero o no?»). Vietato aprire col nome del prodotto, unboxing, saluti, elenchi o guardando il telefono. Il verdetto non va mai alla fine.
 - **Split-screen immediato:**
 
   | Metà superiore (y 240–960) | Metà inferiore (y 960–1530) |
@@ -86,7 +87,7 @@ Il riferimento è il linguaggio di **Vox, Johnny Harris e del giornalismo visivo
 - **Cambio visivo ogni 3–4 secondi.** Vale come cambio:
   - un taglio di inquadratura;
   - un B-roll o un inserto;
-  - un punch-in del 108–110% sullo stesso girato;
+  - un punch-in sul viso (**1,18×**, blackden-v1) sullo stesso girato, ogni 4–7 s;
   - una grafica che entra.
 - **J-Cut** (l'audio della scena successiva entra prima del video): da usare per anticipare la prova visiva. Il B-roll compare **4–6 frame prima** della frase che lo nomina.
 - **L-Cut** (l'audio prosegue sul video successivo): da usare per uscire dal mezzobusto sul B-roll a metà frase.
@@ -192,6 +193,17 @@ Solo nello stile **Kal Orizzontale** (16:9), voluto da Denis dal suo montaggio d
 - Entrata **da sfocata a nitida**, parola per parola sull'accento; alcune escono **sfocandosi**. La sfocatura è **solo sul testo**, mai sul video.
 - **Scritte dietro la testa** anche per frasi di 3–5 parole, non solo numeri e date (3.4): due righe grandi in alto, la persona ritagliata ci passa sopra; senza ritaglio la scritta va davanti, mai sopra la faccia.
 - Registrazioni dello schermo in una **finestra in alto a sinistra** coi bordi sfumati, mentre parlo; B-roll orizzontali a tutto schermo; lampo bianco di 0,5 s all'apertura.
+
+### 3.4 ter Dati Instagram (10/12, decisione di Denis)
+
+Analisi dei dati di @itsblackden fatta dall'AI di Instagram. Denis la considera vincolante e **dove contraddice le regole sopra vince lei**. Vale subito per lo stile **Pulito** (video già montati); per gli altri stili è la direzione da seguire, ma si cambiano solo con l'ok di Denis.
+
+- **Sottotitoli** (eccezione alla 3.2): sempre presenti, **parola per parola**, in basso, **MAIUSCOLO**, bianco grassetto. Sono parte del marchio.
+- **Titolo d'apertura**: enorme, in alto a sinistra, bianco grassetto con **una parola chiave arancione `#FF6A13`** (es. «LA GOD MODE DI *CLAUDE*»). È l'unico arancione del video. Negli stili su misura: riga `Titolo apertura: alto a sinistra` in stile.txt (attiva in Pulito); la parola arancione è quella tra `*asterischi*` nella keyword, se no la più lunga.
+- **Riprese all'aperto**: solo titolo d'apertura e sottotitoli, nient'altro.
+- **Durata**: consigli e recensioni 23–57 s; opinioni 80–168 s.
+- **Cosa funziona**: opinioni nette che dividono, temi «god mode». Le recensioni neutre e i caroselli rendono poco: una recensione va chiusa con un verdetto.
+- **Export**: resta 1080×1920 (6.2). I 720×1280 / 30 fps misurati sono quasi certamente la ricompressione di Instagram.
 
 ### 3.5 Titoli informativi (fonti, date, contesto)
 
@@ -312,7 +324,7 @@ Solo nello stile **Kal Orizzontale** (16:9), voluto da Denis dal suo montaggio d
 |---|---|
 | Genere | Dark-minimal, ambient, pulsazioni basse, piano/synth essenziali |
 | ❌ Vietati | Epica, trap, lo-fi "da studio", brani virali riconoscibili |
-| Livello sotto la voce | **−26 / −30 dB** |
+| Livello sotto la voce | **−26 / −30 dB** (musica ElevenLabs, generata di base dal 10/12: +3 dB, perché Denis la sentiva troppo bassa) |
 | Ducking | Automatico sulla voce, attacco e rilascio 300 ms |
 | Ingresso | Dal frame 0, già al suo livello (niente fade-in lunghi) |
 | **Chiusura** | **Hard-cut musicale 1–2 secondi prima della fine**, sulla frase finale: la voce resta nuda |
@@ -417,7 +429,7 @@ Il suono deve sottolineare, **mai** annunciare ogni elemento.
 
 **Audio**
 - [ ] Voce a −14 LUFS, true peak ≤ −1 dBTP
-- [ ] Musica tra −26 e −30 dB, con ducking
+- [ ] Musica tra −26 e −30 dB (ElevenLabs +3 dB), con ducking
 - [ ] Hard-cut della musica 1–2 s prima della fine
 - [ ] SFX solo su gancio, cifre e inserti documentali (−18 / −22 dB)
 - [ ] Nessun whoosh su titoli, sottotitoli o schede

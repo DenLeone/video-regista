@@ -1,6 +1,7 @@
 name: pubblica
 
-# Avviato dal bot Telegram (📤 Pubblica): Instagram come reel di prova e YouTube Shorts,
+# Avviato dal bot Telegram (📤 Pubblica): Instagram come Reel normale (reel di prova solo se scelto
+# apposta nelle Impostazioni) e YouTube Shorts,
 # poi il video passa in 03 · Da pubblicare e il bot riceve i link. Niente render: 2–3 minuti.
 # Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN (già presenti); YT_CLIENT_ID, YT_CLIENT_SECRET,
 # YT_REFRESH_TOKEN per YouTube. La chiave di Instagram la custodisce il bot (IG_TOKEN su Cloudflare).

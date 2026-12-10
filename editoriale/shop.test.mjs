@@ -407,3 +407,14 @@ test('render: PNG 1080×1920, tutto dentro le zone', async (t) => {
     assert.equal(await pg.evaluate(() => document.querySelectorAll('.badge .dato').length), 3);
   } finally { await browser.close(); }
 });
+
+test('blackden-v1 nello Shop: token, Markdown pulito, parole vietate', async () => {
+  const { mdHtml, validaScheda, normalizzaScheda, cssShop, ZONA_SHOP, W, H } = await import('./shop.mjs');
+  assert.equal(mdHtml('Un **gran** *test*'), 'Un <strong>gran</strong> <em>test</em>');
+  assert.ok(!mdHtml('*solo* ** asterischi').includes('*'));
+  const css = cssShop();
+  for (const c of ['#141416', '#F4F1EA', '#F5B041', '#7FA6C9']) assert.ok(css.toUpperCase().includes(c), c);
+  assert.ok(ZONA_SHOP.y0 >= 180 && ZONA_SHOP.y1 <= H - 450 && ZONA_SHOP.x1 <= W - 120);
+  const s = normalizzaScheda({ prodotto: 'X', nome_pulito: 'X', gancio: 'Un prodotto incredibile', verdetto: 'Vale', pro: ['a'], contro: ['b'], specifiche: ['1', '2'] });
+  assert.ok(validaScheda(s).some((e) => e.includes('incredibile')));
+});

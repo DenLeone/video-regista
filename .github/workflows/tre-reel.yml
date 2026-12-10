@@ -12,7 +12,7 @@ on:
       stili:
         description: 'Uno stile per reel, separati da | '
         required: false
-        default: 'Cinematico|Kal|Ultra'
+        default: 'blackden-v1'
       quanti:
         description: 'Quanti reel (1–5)'
         required: false

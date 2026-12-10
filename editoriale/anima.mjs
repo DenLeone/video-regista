@@ -12,7 +12,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { TEMA } from './tema.ts';
-import { htmlSlide, apriBrowser, comeDataUri, variantePieno, largo, paginaDi, totalePagine } from './render.mjs';
+import { htmlSlide, apriBrowser, comeDataUri, variantePieno } from './render.mjs';
 
 const QUI = path.dirname(new URL(import.meta.url).pathname);
 const VENDOR = path.join(QUI, '..', 'motion', 'bdm', 'vendor');
@@ -26,17 +26,17 @@ export const animabile = (s) => s.layout === 'copertina' || (s.layout === 'dato'
 export const QUOTA_VISIVA = 0.7;
 export const QUOTA_MOTION = 0.3;
 export const conFoto = (s) => Boolean(comeDataUri(s.immagine));
-// si conta in pagine: il panorama (due pagine, disco d'oro o foto) è già visivo e non si anima
+// una slide = una pagina 1080×1350 (blackden-v1)
 export function daAnimare(slide) {
   const scelte = new Set(slide.map((s, i) => (animabile(s) ? i : -1)).filter((i) => i >= 0));
-  const serve = Math.ceil(QUOTA_VISIVA * totalePagine(slide) - 1e-9);
-  const visive = () => slide.reduce((t, s, i) => t + (scelte.has(i) || conFoto(s) || largo(s) ? (largo(s) ? 2 : 1) : 0), 0);
-  const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]) && !largo(slide[i]) && slide[i].layout !== 'chiusura')
+  const serve = Math.ceil(QUOTA_VISIVA * slide.length - 1e-9);
+  const visive = () => slide.reduce((t, s, i) => t + (scelte.has(i) || conFoto(s) ? 1 : 0), 0);
+  const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]))
     .sort((a, b) => (slide[b].layout === 'verdetto') - (slide[a].layout === 'verdetto') || b - a);
   for (const i of altre) { if (visive() >= serve) break; scelte.add(i); }
   // Denis 7/12: «un 30% minimo di slide con motion graphics» (quel giorno tutte foto vere → 0 video). Si animano anche
   // le pagine con foto: prima dato e verdetto (foto a tutta pagina su un piano 3D), poi i ritagli (scena dietro la carta)
-  const minimo = Math.ceil(QUOTA_MOTION * totalePagine(slide) - 1e-9);
+  const minimo = Math.ceil(QUOTA_MOTION * slide.length - 1e-9);
   const ordine = ['dato', 'verdetto', 'ritaglio'];
   const conFotoDaAnimare = slide.map((s, i) => i).filter((i) => !scelte.has(i) && conFoto(slide[i]) && ordine.includes(slide[i].layout))
     .sort((a, b) => ordine.indexOf(slide[a].layout) - ordine.indexOf(slide[b].layout) || a - b);
@@ -131,21 +131,6 @@ if (S.tipo === 'dato' && !S.foto) {
     cam.position.set(Math.sin(a) * 34, Math.cos(a) * 16 - 16, D); cam.lookAt(0, 0, -600);
   });
 }
-if ((S.tipo === 'verdetto' && !S.foto) || S.tipo === 'ritaglio') {
-  // pagine di testo: un icosaedro in fil di ferro oro in basso a destra, che oscilla piano (torna uguale a t = T)
-  const v = S.tipo === 'verdetto';
-  const forma = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(v ? 380 : 300, 1)),
-    new THREE.LineBasicMaterial({ color: oro, transparent: true, opacity: v ? .42 : .28, depthWrite: false }));
-  const guscio = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(v ? 560 : 450, 0)),
-    new THREE.LineBasicMaterial({ color: ardesia, transparent: true, opacity: .14, depthWrite: false }));
-  const g = new THREE.Group(); g.add(forma, guscio); g.position.set(v ? 360 : 400, v ? -330 : -470, -380); scena.add(g);
-  passi.push((t) => {
-    const a = TAU * t / T;
-    forma.rotation.set(.35 + Math.cos(a) * .22, Math.sin(a) * .7, Math.sin(a) * .12);
-    guscio.rotation.set(-.2 - Math.sin(a) * .15, -Math.sin(a) * .45, .3);
-    cam.position.set(Math.sin(a) * 30, Math.cos(a) * 14 - 14, D); cam.lookAt(0, 0, -600);
-  });
-}
 passi.push(polvere(S.tipo === 'copertina' ? 220 : S.foto ? 140 : 60, oro, -500, 500, 7));
 passi.push(polvere(70, ardesia, -300, 300, 5));
 
@@ -215,8 +200,8 @@ function codifica(uscita) {
 // scrive dir/video/NN.mp4 per le pagine da animare (daAnimare) e rifà NN.png e jpg/NN.jpg dall'ultimo fotogramma
 // (numero già contato, scia finita: la pagina completa) solo se il video è riuscito; restituisce i nomi dei video
 export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato = null } = {}) {
-  const n = totalePagine(scaletta.slide); // contatore e nomi dei file vanno per pagina (il panorama ne occupa due)
-  const quali = daAnimare(scaletta.slide).map((i) => ({ s: scaletta.slide[i], i, pagina: paginaDi(scaletta.slide, i) }));
+  const n = scaletta.slide.length; // contatore e nomi dei file: una pagina per slide
+  const quali = daAnimare(scaletta.slide).map((i) => ({ s: scaletta.slide[i], i, pagina: i }));
   if (!quali.length) return [];
   if (spawnSync('ffmpeg', ['-version']).status !== 0) { log('animazioni saltate: ffmpeg non c\'è'); return []; }
   fs.mkdirSync(path.join(dir, 'video'), { recursive: true });
