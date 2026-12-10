@@ -20,8 +20,7 @@
   {
     "nome": "KalOrizzontale",
     "tasto": "🩵 Kal Orizzontale",
-    "cosa": "16:9 orizzontale: solo parole chiave bianche crisp (davanti, dietro la testa, di lato) con uscita sfocata, schermo in una finestra in alto a sinistra, B-roll a tutto schermo",
-    "archiviato": true
+    "cosa": "16:9 orizzontale: sottotitoli a blocchi ai lati del viso, in prospettiva, con uscita sfocata; schermo in una finestra in alto a sinistra, B-roll a tutto schermo"
   },
   {
     "nome": "ListaUI",
