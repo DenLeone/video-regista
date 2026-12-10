@@ -25,6 +25,12 @@ import { Racconto } from './racconto/Racconto';
 import { Doc169, type PropsDoc169 } from './doc169/Doc169';
 import { Racconto as PropsRacconto } from './racconto/tipi';
 import { durataTotale, FPS, fpsDi, H, Piano, W } from './piano';
+import { ParametricStyleRenderer, type ParametricStyleRendererProps } from './stili/ParametricStyleRenderer';
+import { DEMO_DURATION_FRAMES, DEMO_FPS, DEMO_TIMELINE } from './stili/demoTimeline';
+import { StylePackSchema } from '../stili/schema.ts';
+import blackdenV1Raw from '../stili/blackden-v1/style.json';
+
+const defaultStylePack = StylePackSchema.parse(blackdenV1Raw);
 
 // Piano di esempio per lo Studio: il render vero riceve --props=work/piano.json
 const esempio: Piano = {
@@ -116,5 +122,15 @@ export const Root: React.FC = () => (
     {/* la stessa, 16:9: per i video orizzontali (Kal Orizzontale) */}
     <Still id="CopertinaOrizzontale" component={Copertina} width={1920} height={1080}
       defaultProps={{ sfondo: 'media/copertina-sfondo.jpg', testo: 'Titolo di prova', evidenzia: ['prova'], grafica: null } as PropsCopertina} />
+    {/* Fase 1 sistema modulare Stili: anteprima parametrica isolata dal Regista legacy */}
+    <Composition
+      id="ParametricStylePreview"
+      component={ParametricStyleRenderer}
+      width={1080}
+      height={1920}
+      fps={DEMO_FPS}
+      durationInFrames={DEMO_DURATION_FRAMES}
+      defaultProps={{ style: defaultStylePack, timeline: DEMO_TIMELINE, showSafeZone: false } as ParametricStyleRendererProps}
+    />
   </>
 );

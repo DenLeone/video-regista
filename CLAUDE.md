@@ -208,3 +208,21 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   si aggiunge ` (2)`, ` (3)`… (mai sovrascrivere). Su Telegram arrivano i PNG come documenti (niente compressione) e
   `caption.txt`, rotta `/editoriale-shop-anteprima`; errori su `/editoriale-shop-avviso`.
 - NIENTE pubblicazione automatica: l'eccezione dell'Editoriale non vale qui, pubblica Denis a mano.
+
+## Sistema modulare Stili (`stili/`, Fase 1)
+- Modulo isolato dal Regista legacy: definisce stili 100% parametrici in JSON validati da Zod, senza toccare `blackden-v1`
+  né le composizioni esistenti.
+- **`stili/fonts.ts`**: catalogo chiuso di 30 Google Fonts reali (5 categorie: `condensed`, `sans`, `serif`, `mono`, `display`),
+  tipo `FontId`, pesi supportati e helper `loadRemotionFonts()` con `delayRender()` / `continueRender()` e verifica
+  `document.fonts` (niente fallback silenzioso su Arial).
+- **`stili/schema.ts`**: `StylePackSchema` (`StylePack`) con blocchi `meta`, `canvas` (safe zone vincolata a `zone.json`),
+  `hookTitle`, `subtitles`, `cards`, `motion`, `sfxProfile`; hex `#RRGGBB`/`#RRGGBBAA`, font e pesi verificati sul catalogo chiuso.
+- **`stili/loader.ts`**: `caricaStile(id)` e `elencaStili()` (esclude automaticamente le fixture con `meta.fixture: true`).
+  Stili inclusi: `stili/blackden-v1/style.json` (allineato a `editoriale/tema.ts` e `zone.json`) e fixture di verifica
+  `stili/test-alt/style.json`.
+- **Motore parametrico Remotion**: `<ParametricStyleRenderer />` (`src/stili/ParametricStyleRenderer.tsx`) registrato come
+  `ParametricStylePreview` (1080×1920, 30 fps, 180 frame = 6 s) con fixture sintetica `src/stili/demoTimeline.ts` (zero
+  dipendenze Drive, zero token hardcoded).
+- **CLI di anteprima rapida**: `npm run stili:preview -- --style=<id> --mode=stills|video --out=<dir>` (`scripts/stili-preview.mjs`):
+  esporta 5 PNG chiave (frame `15`, `45`, `75`, `115`, `155`) via `npx remotion still` o MP4 H.264 da 6 s. Test in `stili/stili.test.mjs`.
+

@@ -1,0 +1,173 @@
+// CLI di render rapido (stills PNG + video MP4 H.264) per il sistema modulare Stili (`stili/`).
+// Pensato per girare veloce su CPU in GitHub Actions (propedeutico alle Fasi 2 e 3).
+//
+// Uso:
+//   node scripts/stili-preview.mjs --style=blackden-v1 --mode=stills --out=/tmp/preview
+//   node scripts/stili-preview.mjs --style=blackden-v1 --mode=video --out=/tmp/preview
+//   node scripts/stili-preview.mjs --style=test-alt --mode=stills --frames=15,115 --out=/tmp/preview
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { caricaStile } from '../stili/loader.ts';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const COMPOSITION_ID = 'ParametricStylePreview';
+
+export const STILL_FRAMES = [
+  { frame: 15, nome: '01-hook' },
+  { frame: 45, nome: '02-parola-attiva' },
+  { frame: 75, nome: '03-punch-in' },
+  { frame: 115, nome: '04-card-prova' },
+  { frame: 155, nome: '05-chiusura' },
+];
+
+export function parseArgs(argv) {
+  const opts = {
+    style: '',
+    mode: 'stills',
+    out: '',
+    frames: null,
+    safeZone: false,
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--safe-zone') {
+      opts.safeZone = true;
+      continue;
+    }
+    const eqIdx = arg.indexOf('=');
+    const key = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
+    const val = eqIdx >= 0 ? arg.slice(eqIdx + 1) : argv[i + 1];
+    if (eqIdx < 0 && key.startsWith('--')) i += 1;
+
+    if (key === '--style') opts.style = String(val || '').trim();
+    else if (key === '--mode') opts.mode = String(val || '').trim().toLowerCase();
+    else if (key === '--out') opts.out = String(val || '').trim();
+    else if (key === '--frames') {
+      const parsed = String(val || '')
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n < 180);
+      if (parsed.length === 0) throw new Error('Valore --frames non valido (attesi interi 0..179 separati da virgola)');
+      opts.frames = parsed.map((frame) => {
+        const known = STILL_FRAMES.find((f) => f.frame === frame);
+        return { frame, nome: known ? known.nome : `frame-${String(frame).padStart(3, '0')}` };
+      });
+    } else if (key === '--help' || key === '-h') {
+      opts.help = true;
+    } else {
+      throw new Error(`Opzione sconosciuta: ${arg}`);
+    }
+  }
+
+  if (!opts.help) {
+    if (!opts.style) throw new Error('Manca --style=<id> (es. --style=blackden-v1)');
+    if (opts.mode !== 'stills' && opts.mode !== 'video') {
+      throw new Error(`--mode deve essere "stills" oppure "video" (ricevuto "${opts.mode}")`);
+    }
+    if (!opts.out) opts.out = path.join(os.tmpdir(), 'stili-preview', opts.style);
+  }
+  return opts;
+}
+
+function browserArgs() {
+  const exec = process.env.REMOTION_BROWSER || process.env.CHROME_EXECUTABLE || '';
+  return exec ? [`--browser-executable=${exec}`] : [];
+}
+
+function runNpxRemotion(args) {
+  execFileSync('npx', ['--no-install', 'remotion', ...args], {
+    cwd: ROOT,
+    stdio: 'inherit',
+  });
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.help) {
+    console.log(
+      'Uso: node scripts/stili-preview.mjs --style=<id> --mode=stills|video --out=<dir> [--frames=15,45,75,115,155] [--safe-zone]',
+    );
+    return;
+  }
+
+  const t0 = Date.now();
+  const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;
+  const style = caricaStile(opts.style);
+
+  const outDir = path.resolve(opts.out);
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stili-preview-work-'));
+  const propsFile = path.join(tmpDir, 'props.json');
+  const bundleDir = path.join(tmpDir, 'bundle');
+
+  try {
+    fs.writeFileSync(
+      propsFile,
+      JSON.stringify({ style, showSafeZone: opts.safeZone }),
+      'utf8',
+    );
+
+    const bArgs = browserArgs();
+
+    const entryPoint = 'src/stili/index.ts';
+
+    if (opts.mode === 'stills') {
+      const targets = opts.frames ?? STILL_FRAMES;
+      console.log(`[stili-preview] bundle Remotion per "${style.meta.id}" (${targets.length} stills)...`);
+      runNpxRemotion(['bundle', entryPoint, `--out-dir=${bundleDir}`, '--log=error']);
+
+      const outputs = [];
+      for (const target of targets) {
+        const outFile = path.join(outDir, `${style.meta.id}-${target.nome}-f${target.frame}.png`);
+        runNpxRemotion([
+          'still',
+          bundleDir,
+          COMPOSITION_ID,
+          outFile,
+          `--frame=${target.frame}`,
+          `--props=${propsFile}`,
+          '--image-format=png',
+          '--log=error',
+          ...bArgs,
+        ]);
+        outputs.push(outFile);
+      }
+      console.log(`[stili-preview] completati ${outputs.length} PNG in ${outDir} (${elapsed()})`);
+    } else {
+      const outFile = path.join(outDir, `${style.meta.id}-preview.mp4`);
+      console.log(`[stili-preview] render MP4 H.264 (6s) per "${style.meta.id}"...`);
+      runNpxRemotion([
+        'render',
+        entryPoint,
+        COMPOSITION_ID,
+        outFile,
+        `--props=${propsFile}`,
+        '--codec=h264',
+        '--pixel-format=yuv420p',
+        '--crf=23',
+        '--log=error',
+        ...bArgs,
+      ]);
+      console.log(`[stili-preview] video salvato in ${outFile} (${elapsed()})`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(ROOT, 'scripts', 'stili-preview.mjs')
+) {
+  try {
+    main();
+  } catch (err) {
+    console.error(`[stili-preview] ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+}
