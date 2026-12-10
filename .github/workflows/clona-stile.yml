@@ -1,7 +1,12 @@
 name: clona-stile
 
-# Fase 3 Clonatore di Stili: loop chiuso AI (Autopsia 30fps + Gemini video/audio + NVIDIA NIM Vision/Code).
-# Gli input si leggono da GITHUB_EVENT_PATH (mai in env: per non esporre URL o istruzioni nei log pubblici).
+# Fase 3 + Fase 4A Clonatore di Stili:
+# Telecomandato 24/7 dal bot Telegram `ultron` (o lanciabile manualmente da Actions).
+# - Bozze stateless sul branch temporaneo `stile-draft/<style_id>` (solo file leggeri, mai MP4 su Git).
+# - Gli input si leggono da GITHUB_EVENT_PATH (mai in env: per non esporre URL o istruzioni nei log pubblici).
+# - MAI passare bot token negli input: si usa solo ${{ secrets.ULTRON_TELEGRAM_BOT_TOKEN }}.
+run-name: "clona-stile · ${{ inputs.action || 'clona' }} · ${{ inputs.style_id || 'stile' }}"
+
 on:
   workflow_dispatch:
     inputs:
@@ -14,13 +19,26 @@ on:
           - clona
           - rifinisci
           - personalizza
+          - salva
+          - scarta
+          - elimina
       style_id:
-        description: 'Slug dello stile (es. creator-test)'
+        description: 'Slug dello stile (es. hormozi-clean)'
         required: true
         default: 'test-clone'
         type: string
       video_url:
-        description: 'URL Reel/TikTok/Shorts (solo per clona; opzionale se usa_fixture_test=true)'
+        description: 'URL Reel/TikTok/Shorts (solo per clona; opzionale se telegram_file_id o usa_fixture_test)'
+        required: false
+        default: ''
+        type: string
+      telegram_file_id:
+        description: 'Telegram file_id del video MP4 (< 20 MB), scaricato in sicurezza via ULTRON_TELEGRAM_BOT_TOKEN'
+        required: false
+        default: ''
+        type: string
+      chat_id:
+        description: 'Chat ID Telegram a cui inviare anteprima, bottoni e conferme'
         required: false
         default: ''
         type: string
@@ -35,13 +53,13 @@ on:
         default: ''
         type: string
       callback_url:
-        description: 'URL callback opzionale per integrazione bot Telegram (Fase 4A)'
+        description: 'URL callback opzionale'
         required: false
         default: ''
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   clona-stile:
@@ -49,13 +67,33 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
 
+      - name: Classifica azione (leggera vs render)
+        id: meta
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const ev = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+            const inputs = ev.inputs || {};
+            const action = String(inputs.action || "clona").trim().toLowerCase();
+            const styleId = String(inputs.style_id || "test-clone")
+              .toLowerCase()
+              .replace(/[^a-z0-9-]+/g, "-")
+              .replace(/^-+|-+$/g, "")
+              .slice(0, 50) || "test-clone";
+            const heavy = ["clona", "rifinisci", "personalizza"].includes(action);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `action=${action}\nstyle_id=${styleId}\nheavy=${heavy}\nartifact_name=clona-stile-${action}-${styleId}\n`);
+          '
+
       - name: Installa FFmpeg e yt-dlp aggiornato
+        if: steps.meta.outputs.heavy == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
@@ -67,18 +105,19 @@ jobs:
       - name: Dipendenze Node
         run: npm ci --ignore-scripts
 
-      - name: Esegui Clonatore di Stili (Fase 3)
+      - name: Esegui azione Clonatore di Stili
         id: run_clona
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           YTDLP_COOKIES_B64: ${{ secrets.YTDLP_COOKIES_B64 }}
+          ULTRON_TELEGRAM_BOT_TOKEN: ${{ secrets.ULTRON_TELEGRAM_BOT_TOKEN }}
         run: |
           node -e '
             const fs = require("node:fs");
             const path = require("node:path");
-            const { execFileSync } = require("node:child_process");
+            const { execFileSync, spawnSync } = require("node:child_process");
 
             const ev = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
             const inputs = ev.inputs || {};
@@ -90,61 +129,255 @@ jobs:
               .slice(0, 50) || "test-clone";
             const useFixture = String(inputs.usa_fixture_test || "false").toLowerCase() === "true";
             const videoUrl = String(inputs.video_url || "").trim();
+            const telegramFileId = String(inputs.telegram_file_id || "").trim();
+            const chatId = String(inputs.chat_id || "").trim();
             const istruzione = String(inputs.istruzione || "").trim();
+
+            const draftBranch = `stile-draft/${styleId}`;
             const outDir = "/tmp/clona-stile-out";
             const artifactDir = "/tmp/clona-stile-artifact";
+            const draftInDir = "/tmp/clona-draft-in";
+            const bridge = path.join("scripts", "clona-stile", "telegram-bridge.mjs");
 
             fs.mkdirSync(outDir, { recursive: true });
             fs.mkdirSync(artifactDir, { recursive: true });
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `artifact_name=clona-stile-${action}-${styleId}\n`);
 
-            if (action === "clona") {
-              let targetInput = videoUrl;
-              if (useFixture) {
-                console.log("[clona-stile] Generazione clip fixture test-alt via stili:preview...");
-                execFileSync("npm", ["--silent", "run", "stili:preview", "--", "--style=test-alt", "--mode=video", "--out=/tmp/fixture-vid"], {
-                  stdio: "inherit",
-                });
-                targetInput = "/tmp/fixture-vid/test-alt-preview.mp4";
-              } else if (!targetInput) {
-                console.error("Per action=clona serve video_url oppure usa_fixture_test=true");
-                process.exit(2);
+            const git = (args, opts = {}) => execFileSync("git", args, { stdio: "pipe", ...opts }).toString("utf8").trim();
+            const notifyText = (text) => {
+              if (!chatId || !process.env.ULTRON_TELEGRAM_BOT_TOKEN) return;
+              execFileSync(process.execPath, ["--experimental-strip-types", bridge, "--cmd=notify-text", `--chat-id=${chatId}`, `--text=${text}`], { stdio: "inherit" });
+            };
+            const notifyError = (code, message) => {
+              if (!chatId || !process.env.ULTRON_TELEGRAM_BOT_TOKEN) return;
+              execFileSync(process.execPath, ["--experimental-strip-types", bridge, "--cmd=notify-error", `--chat-id=${chatId}`, `--style-id=${styleId}`, `--code=${code}`, `--message=${message}`], { stdio: "inherit" });
+            };
+
+            const loadDraftFromBranch = () => {
+              fs.rmSync(draftInDir, { recursive: true, force: true });
+              fs.mkdirSync(draftInDir, { recursive: true });
+              try {
+                git(["fetch", "origin", `${draftBranch}:refs/remotes/origin/${draftBranch}`]);
+              } catch {
+                throw new Error(`Bozza "${draftBranch}" non trovata su GitHub.`);
               }
-              execFileSync(
-                "npm",
-                ["--silent", "run", "stili:clona", "--", "--action=clona", `--input=${targetInput}`, `--id=${styleId}`, `--out=${outDir}`],
-                { stdio: "inherit" },
-              );
-            } else if (action === "rifinisci") {
-              const stylePath = path.join("stili", styleId, "style.json");
-              execFileSync(
-                "npm",
-                ["--silent", "run", "stili:clona", "--", "--action=rifinisci", `--style=${stylePath}`, `--feedback=${istruzione}`, `--out=${outDir}`],
-                { stdio: "inherit" },
-              );
-            } else if (action === "personalizza") {
-              const stylePath = path.join("stili", styleId, "style.json");
-              execFileSync(
-                "npm",
-                ["--silent", "run", "stili:clona", "--", "--action=personalizza", `--style=${stylePath}`, `--istruzione=${istruzione}`, `--out=${outDir}`],
-                { stdio: "inherit" },
-              );
-            } else {
-              console.error(`Azione non valida: ${action}`);
-              process.exit(2);
-            }
+              for (const fname of ["style.json", "override.json", "report.json", "backdrop.png", "meta.json"]) {
+                const res = spawnSync("git", ["show", `origin/${draftBranch}:draft/${fname}`], { maxBuffer: 25 * 1024 * 1024 });
+                if (res.status === 0 && res.stdout?.length) {
+                  fs.writeFileSync(path.join(draftInDir, fname), res.stdout);
+                }
+              }
+              return draftInDir;
+            };
 
-            // Raccoglie i file finali puliti per artifact (style.json, report.json, sbs_best.jpg, preview MP4)
-            for (const fname of ["style.json", "report.json", "sbs_best.jpg", "preview_side_by_side.mp4", "preview_produzione.mp4"]) {
-              const src = path.join(outDir, fname);
-              if (fs.existsSync(src)) fs.copyFileSync(src, path.join(artifactDir, fname));
+            const saveDraftToBranch = (sourceMeta) => {
+              const tmpRepo = "/tmp/clona-draft-repo";
+              fs.rmSync(tmpRepo, { recursive: true, force: true });
+              fs.mkdirSync(path.join(tmpRepo, "draft"), { recursive: true });
+              const filesToCopy = [
+                [path.join(outDir, "style.json"), "style.json"],
+                [path.join(outDir, "override.json"), "override.json"],
+                [path.join(outDir, "report.json"), "report.json"],
+                [path.join(outDir, "backdrop.png"), "backdrop.png"],
+              ];
+              // Preserva override.json / backdrop.png della bozza precedente durante rifinisci/personalizza
+              for (const [src, destName] of filesToCopy) {
+                const fallback = path.join(draftInDir, destName);
+                const chosen = fs.existsSync(src) ? src : (fs.existsSync(fallback) ? fallback : null);
+                if (chosen) fs.copyFileSync(chosen, path.join(tmpRepo, "draft", destName));
+              }
+              fs.writeFileSync(
+                path.join(tmpRepo, "draft", "meta.json"),
+                `${JSON.stringify({ ...sourceMeta, styleId, updatedAt: new Date().toISOString() }, null, 2)}\n`,
+                "utf8",
+              );
+
+              const remoteUrl = git(["remote", "get-url", "origin"]);
+              git(["init", "-b", draftBranch], { cwd: tmpRepo });
+              git(["config", "user.name", "ultron-bot"], { cwd: tmpRepo });
+              git(["config", "user.email", "ultron-bot@users.noreply.github.com"], { cwd: tmpRepo });
+              git(["add", "draft"], { cwd: tmpRepo });
+              git(["commit", "-m", `chore(stili): bozza ${styleId} (${action})`], { cwd: tmpRepo });
+              git(["remote", "add", "origin", remoteUrl], { cwd: tmpRepo });
+              git(["push", "--force", "origin", `HEAD:refs/heads/${draftBranch}`], { cwd: tmpRepo });
+              console.log(`[clona-stile] Bozza leggera salvata su branch ${draftBranch} (senza file MP4).`);
+            };
+
+            const deleteDraftBranch = () => {
+              try {
+                git(["push", "origin", "--delete", draftBranch]);
+              } catch {
+                // branch già eliminato o assente
+              }
+            };
+
+            const downloadTgVideo = (fileId, destMp4) => {
+              execFileSync(
+                process.execPath,
+                ["--experimental-strip-types", bridge, "--cmd=download", `--file-id=${fileId}`, `--out=${destMp4}`],
+                { stdio: "inherit" },
+              );
+              return destMp4;
+            };
+
+            try {
+              // ── Azioni rapide su Git (salva / scarta / elimina) ──
+              if (action === "scarta") {
+                deleteDraftBranch();
+                notifyText(`🗑 Bozza "${styleId}" scartata.`);
+                fs.writeFileSync(path.join(artifactDir, "esito.json"), JSON.stringify({ action, styleId, ok: true }));
+                return;
+              }
+
+              if (action === "elimina") {
+                if (styleId === "blackden-v1" || styleId === "test-alt") {
+                  notifyText(`⛔ Lo stile "${styleId}" è protetto e non può essere eliminato.`);
+                  return;
+                }
+                const targetDir = path.join("stili", styleId);
+                if (!fs.existsSync(targetDir)) {
+                  notifyText(`⚠️ Stile "${styleId}" non trovato in libreria.`);
+                  return;
+                }
+                git(["config", "user.name", "ultron-bot"]);
+                git(["config", "user.email", "ultron-bot@users.noreply.github.com"]);
+                fs.rmSync(targetDir, { recursive: true, force: true });
+                git(["add", "stili"]);
+                git(["commit", "-m", `chore(stili): elimina stile ${styleId}`]);
+                git(["push", "origin", "HEAD:main"]);
+                notifyText(`🗑 Stile "${styleId}" eliminato dalla libreria.`);
+                fs.writeFileSync(path.join(artifactDir, "esito.json"), JSON.stringify({ action, styleId, ok: true }));
+                return;
+              }
+
+              if (action === "salva") {
+                loadDraftFromBranch();
+                const draftStyle = path.join(draftInDir, "style.json");
+                const saveResPath = path.join(outDir, "save_result.json");
+                execFileSync(
+                  process.execPath,
+                  ["--experimental-strip-types", bridge, "--cmd=prepare-save", `--draft-style=${draftStyle}`, "--out-stili-dir=stili", `--result-json=${saveResPath}`],
+                  { stdio: "inherit" },
+                );
+                const saveRes = JSON.parse(fs.readFileSync(saveResPath, "utf8"));
+                git(["config", "user.name", "ultron-bot"]);
+                git(["config", "user.email", "ultron-bot@users.noreply.github.com"]);
+                git(["add", path.join("stili", styleId, "style.json")]);
+                const status = git(["status", "--porcelain"]);
+                if (status) {
+                  git(["commit", "-m", `feat(stili): salva stile ${styleId} in libreria`]);
+                  git(["push", "origin", "HEAD:main"]);
+                }
+                deleteDraftBranch();
+
+                const modLines = Array.isArray(saveRes.modifiche) && saveRes.modifiche.length > 0
+                  ? `\n📐 Adattamenti zone.json:\n- ${saveRes.modifiche.join("\n- ")}`
+                  : "";
+                notifyText(`✅ Stile "${styleId}" salvato in libreria e pronto per i Reel${modLines}`);
+                fs.copyFileSync(path.join("stili", styleId, "style.json"), path.join(artifactDir, "style.json"));
+                fs.copyFileSync(saveResPath, path.join(artifactDir, "save_result.json"));
+                return;
+              }
+
+              // ── Azioni AI / Render (clona / rifinisci / personalizza) ──
+              let sourceMeta = { sourceType: "url", telegramFileId: "", videoUrl: "" };
+
+              if (action === "clona") {
+                let targetInput = videoUrl;
+                if (telegramFileId) {
+                  targetInput = downloadTgVideo(telegramFileId, "/tmp/tg-input.mp4");
+                  sourceMeta = { sourceType: "telegram", telegramFileId, videoUrl: "" };
+                } else if (useFixture) {
+                  console.log("[clona-stile] Generazione clip fixture test-alt via stili:preview...");
+                  execFileSync("npm", ["--silent", "run", "stili:preview", "--", "--style=test-alt", "--mode=video", "--out=/tmp/fixture-vid"], {
+                    stdio: "inherit",
+                  });
+                  targetInput = "/tmp/fixture-vid/test-alt-preview.mp4";
+                  sourceMeta = { sourceType: "fixture", telegramFileId: "", videoUrl: "" };
+                } else if (!targetInput) {
+                  throw new Error("Per action=clona serve telegram_file_id, video_url oppure usa_fixture_test=true");
+                } else {
+                  sourceMeta = { sourceType: "url", telegramFileId: "", videoUrl };
+                }
+
+                const runRes = spawnSync(
+                  "npm",
+                  ["--silent", "run", "stili:clona", "--", "--action=clona", `--input=${targetInput}`, `--id=${styleId}`, `--out=${outDir}`],
+                  { stdio: "inherit" },
+                );
+                if (runRes.status === 2) {
+                  notifyError("ERR_URL_BLOCKED_USE_MP4", "Download URL bloccato dalla piattaforma");
+                  process.exit(2);
+                }
+                if (runRes.status !== 0) {
+                  throw new Error(`Clonazione fallita (exit ${runRes.status})`);
+                }
+              } else if (action === "rifinisci") {
+                loadDraftFromBranch();
+                const draftStyle = path.join(draftInDir, "style.json");
+                const draftOverride = path.join(draftInDir, "override.json");
+                const metaFile = path.join(draftInDir, "meta.json");
+                if (fs.existsSync(metaFile)) sourceMeta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
+
+                let origVideo = "";
+                if (sourceMeta.telegramFileId && process.env.ULTRON_TELEGRAM_BOT_TOKEN) {
+                  origVideo = downloadTgVideo(sourceMeta.telegramFileId, "/tmp/tg-orig.mp4");
+                }
+
+                const cliArgs = [
+                  "--silent", "run", "stili:clona", "--",
+                  "--action=rifinisci",
+                  `--style=${draftStyle}`,
+                  `--feedback=${istruzione}`,
+                  ...(fs.existsSync(draftOverride) ? [`--override=${draftOverride}`] : []),
+                  ...(origVideo ? [`--orig-video=${origVideo}`] : []),
+                  `--out=${outDir}`,
+                ];
+                execFileSync("npm", cliArgs, { stdio: "inherit" });
+              } else if (action === "personalizza") {
+                loadDraftFromBranch();
+                const draftStyle = path.join(draftInDir, "style.json");
+                const metaFile = path.join(draftInDir, "meta.json");
+                if (fs.existsSync(metaFile)) sourceMeta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
+
+                execFileSync(
+                  "npm",
+                  ["--silent", "run", "stili:clona", "--", "--action=personalizza", `--style=${draftStyle}`, `--istruzione=${istruzione}`, `--out=${outDir}`],
+                  { stdio: "inherit" },
+                );
+              } else {
+                throw new Error(`Azione non valida: ${action}`);
+              }
+
+              // 1. Salva bozza stateless su stile-draft/<style_id> (senza MP4)
+              saveDraftToBranch(sourceMeta);
+
+              // 2. Invia risultati + bottoni inline su Telegram (se chat_id presente)
+              if (chatId && process.env.ULTRON_TELEGRAM_BOT_TOKEN) {
+                execFileSync(
+                  process.execPath,
+                  ["--experimental-strip-types", bridge, "--cmd=notify", `--action=${action}`, `--style-id=${styleId}`, `--chat-id=${chatId}`, `--out-dir=${outDir}`],
+                  { stdio: "inherit" },
+                );
+              }
+
+              // 3. Raccoglie i file finali per GitHub Actions Artifact
+              for (const fname of ["style.json", "report.json", "sbs_best.jpg", "preview_side_by_side.mp4", "preview_produzione.mp4"]) {
+                const src = path.join(outDir, fname);
+                if (fs.existsSync(src)) fs.copyFileSync(src, path.join(artifactDir, fname));
+              }
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              notifyError("ERR_WORKFLOW", msg);
+              console.error(`[clona-stile] Errore: ${msg}`);
+              process.exit(1);
             }
           '
 
       - name: Carica artifact stile clonato (7 giorni)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.run_clona.outputs.artifact_name || 'clona-stile' }}
+          name: ${{ steps.meta.outputs.artifact_name || 'clona-stile' }}
           path: /tmp/clona-stile-artifact
           retention-days: 7
-          if-no-files-found: error
+          if-no-files-found: ignore

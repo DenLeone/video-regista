@@ -254,6 +254,12 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
     `adattaAZoneProduzione()` impostando `meta.mode = "produzione"` dentro `zone.json` + preview 6 s su `demoTimeline.ts`).
   - Workflow `.github/workflows/clona-stile.yml` (`workflow_dispatch`, input letti da `GITHUB_EVENT_PATH`, supporta `usa_fixture_test: true`,
     carica `style.json`, `report.json`, `sbs_best.jpg` e preview MP4 per 7 giorni). Test offline con mock HTTP in `scripts/clona-stile/clona.test.mjs`.
+- **Telecomando Telegram 24/7 — Bot `ultron` (Fase 4A)**:
+  - Cloudflare Worker `ultron` in `DenLeone/Den/ultron/` (`wrangler.toml`, `src/index.js`, test `ultron/test/ultron.test.mjs`, deploy via `Den/.github/workflows/ultron.yml`).
+  - Flusso: invio diretto video MP4 `< 20 MB` (consigliato) o URL Reel/TikTok/Shorts con slug opzionale, comandi `/stili` e `/stato`, bottoni inline `🔁 Rifinisci`, `🎨 Personalizza`, `✅ Salva stile`, `🗑 Scarta` (`ForceReply` `#rifinisci:<slug>` / `#personalizza:<slug>` + stato DO `MEMORIA`).
+  - Bozze stateless in `clona-stile.yml` su branch temporaneo `stile-draft/<slug>` (solo `style.json`, `override.json`, `report.json`, `backdrop.png`, `meta.json`; mai MP4 su Git). Ponte Telegram in `scripts/clona-stile/telegram-bridge.mjs` (test `telegram-bridge.test.mjs`). `salva` applica `adattaAZoneProduzione()` → committa `stili/<slug>/style.json` su `main` ed elimina `stile-draft/<slug>`.
+  - **Secret richiesti su Cloudflare Worker `ultron`** (impostati da `Den/.github/workflows/ultron.yml`): `TELEGRAM_BOT_TOKEN` (da `ULTRON_TELEGRAM_TOKEN`), `TELEGRAM_ALLOWED_CHAT_ID` (fallback `ALLOWED_CHAT_ID`), `SETUP_TOKEN` (da `NOTIFY_TOKEN`), `GH_TOKEN_REGISTA` (da `SQUADRA_GH_TOKEN`, permessi `actions:write` + `contents:read` su `video-regista`).
+  - **Secret richiesti su GitHub Actions (`DenLeone/video-regista`)**: `ULTRON_TELEGRAM_BOT_TOKEN` (stesso token BotFather di Ultron, mai passato nei parametri `workflow_dispatch`), `NVIDIA_API_KEY`, `GEMINI_API_KEY` (o `GEMINI_API_KEY_GRATIS`), `YTDLP_COOKIES_B64` (opzionale).
 
 
 
