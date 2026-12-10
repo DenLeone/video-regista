@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, vuolePanorama, orarioLibero } from './genera.mjs';
+import { aggiungiImmagini, captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, orarioLibero } from './genera.mjs';
 import { decidi, scegliCartella, cartelleDelGiorno, pubblicaCarosello } from './pubblica-ig.mjs';
 import { scegliProdotto, leggiNotaShop, cartellaArchivio, fattiOggi } from './shop.mjs';
-import { capoversi, esc, htmlSlide, paginaDi, senzaNumero, testoHtml, titoloHtml, totalePagine, variantePieno } from './render.mjs';
+import { capoversi, esc, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
 const buona = () => ({
@@ -57,7 +57,7 @@ test('scaletta: tutti gli errori che tornano a Gemini', () => {
   s.caption = '';
   const e = validaScaletta(s).join('\n');
   for (const atteso of ['prima slide', 'ultima slide', '71 caratteri', '41 parole', 'numero', 'poster', 'caption']) assert.match(e, new RegExp(atteso));
-  assert.match(validaScaletta({ slide: buona().slide.slice(0, 3), caption: 'x' }).join(), /da 6 a 9 slide, sono 3/);
+  assert.match(validaScaletta({ slide: buona().slide.slice(0, 3), caption: 'x' }).join(), /da 5 a 6 slide, sono 3/);
 });
 
 test('Gemini: 503 riprova lo stesso modello, poi cambia; gli errori tornano nel prompt con le fonti', async () => {
@@ -211,7 +211,7 @@ test('dato: il titolo non ripete la cifra gigante', () => {
 });
 
 test('ritaglio senza foto: pagina piena, grassetti, due capoversi, impaginazione alternata', () => {
-  assert.equal(testoHtml('Il **Colosseo** <b> e ** spaiati'), 'Il <b>Colosseo</b> &lt;b&gt; e  spaiati');
+  assert.equal(testoHtml('Il **Colosseo** <b> e ** spaiati'), 'Il <strong>Colosseo</strong> &lt;b&gt; e  spaiati');
   assert.deepEqual(capoversi('Una frase breve. Poi un\'altra frase un po\' più lunga. E la terza.'), ['Una frase breve.', 'Poi un\'altra frase un po\' più lunga. E la terza.']);
   assert.deepEqual(capoversi('Una sola frase'), ['Una sola frase']);
   const r = { layout: 'ritaglio', kicker: 'Anfiteatro Flavio', data: '80 d.C.', titolo: 'Cento giorni di giochi', testo: 'Tito lo inaugura nell\'**80 d.C.** con cento giorni di giochi. Muoiono **9.000 animali**.' };
@@ -220,8 +220,8 @@ test('ritaglio senza foto: pagina piena, grassetti, due capoversi, impaginazione
   assert.match(b, /class="slide ritaglio pieno pieno-b/);
   assert.match(a, /class="barra"[^>]*>.*80 d\.C\./s);
   assert.equal((a.match(/<p class="testo">/g) || []).length, 2);
-  assert.match(a, /<b>9\.000 animali<\/b>/);
-  assert.match(a, /class="chiusura"/);
+  assert.match(a, /<strong>9\.000 animali<\/strong>/);
+  assert.match(a, /class="rimando"/);
   assert.doesNotMatch(a, /class="carta[ "]|testata/);
   assert.equal((a.match(/>itsblackden</gi) || []).length, 1); // il marchio solo in alto a sinistra
   const scaletta = [{ layout: 'copertina' }, { layout: 'dato' }, r, { layout: 'dato' }, r, { layout: 'ritaglio', immagine: 'data:image/jpeg;base64,AA' }, r];
@@ -238,52 +238,6 @@ test('render: 6 pagine PNG 1080×1350 e i JPG per Instagram', { timeout: 120_000
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350]);
   assert.equal(fs.readdirSync(path.join(dir, 'jpg')).length, 6);
   fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('panorama: due pagine 1080×1350 dalla stessa immagine, contatore e nomi per pagina', { timeout: 120_000 }, async (t) => {
-  const { apriBrowser, renderizza } = await import('./render.mjs');
-  try { const b = await apriBrowser(); await b.close(); } catch { t.skip('niente browser qui'); return; }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'));
-  const sc = normalizzaScaletta(buona(), 'Walkman');
-  sc.slide[0] = { ...sc.slide[0], layout: 'panorama', parola: 'WALKMAN', descrizione: 'La storia del **Walkman** in sei pagine.' };
-  const pagine = await renderizza(sc, dir);
-  assert.equal(pagine.length, 7);
-  for (const f of ['01.png', '02.png']) {
-    const png = fs.readFileSync(path.join(dir, f));
-    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350]);
-  }
-  assert.notDeepEqual(fs.readFileSync(path.join(dir, '01.png')), fs.readFileSync(path.join(dir, '02.png')));
-  assert.equal(fs.readdirSync(path.join(dir, 'jpg')).length, 7);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('panorama: pagine contate giuste, HTML largo col testo nelle due metà, Gemini non lo sceglie', () => {
-  const slide = [{ layout: 'panorama' }, { layout: 'dato' }, { layout: 'ritaglio' }, { layout: 'chiusura' }];
-  assert.equal(totalePagine(slide), 5);
-  assert.deepEqual(slide.map((s, i) => paginaDi(slide, i)), [0, 2, 3, 4]);
-  const h = htmlSlide({ layout: 'panorama', kicker: 'k', titolo: 'Titolo', parola: 'AI', descrizione: 'giù' }, 0, 5);
-  assert.match(h, /<html[^>]*class="largo"/);
-  assert.match(h, /<b>01<\/b>\/05/); assert.match(h, /<b>02<\/b>\/05/);
-  assert.match(h, /contenuto sinistra[\s\S]*Titolo[\s\S]*contenuto destra[\s\S]*giù/);
-  assert.match(htmlSlide(slide[1], 2, 5), /<b>03<\/b>\/05/);
-  const s = { ...buona(), slide: buona().slide.map((x, i) => (i === 0 ? { ...x, layout: 'panorama' } : x)) };
-  assert.match(validaScaletta(s).join(), /layout "panorama" sconosciuto/);
-  const lunga = { ...buona(), slide: [buona().slide[0], ...Array(7).fill(buona().slide[2]), buona().slide[5]] };
-  assert.deepEqual(validaScaletta(lunga), []);
-  assert.match(validaScaletta(lunga, 8).join(), /da 6 a 8 slide, sono 9/);
-});
-
-test('panorama: si/no forzati, sennò i giorni dispari', () => {
-  assert.equal(vuolePanorama('2026-12-08', { PANORAMA: 'si' }), true);
-  assert.equal(vuolePanorama('2026-12-07', { PANORAMA: 'no' }), false);
-  assert.equal(vuolePanorama('2026-12-07', { PANORAMA: 'auto' }), true);
-  assert.equal(vuolePanorama('2026-12-08', {}), false);
-});
-
-test('anima: il panorama non si muove ma conta due pagine visive', () => {
-  const s = [{ layout: 'panorama' }, { layout: 'dato' }, { layout: 'ritaglio' }, { layout: 'ritaglio' }, { layout: 'verdetto' }, { layout: 'chiusura' }];
-  // 7 pagine → servono 5 visive: panorama (2) + dato (1) + verdetto + un ritaglio
-  assert.deepEqual(daAnimare(s), [1, 3, 4]);
 });
 
 // Graph API finta: registra le chiamate, i figli sono «IN_PROGRESS» una volta e poi «FINISHED»
@@ -381,11 +335,10 @@ test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto
 
 test('anima: almeno il 30% delle pagine si muove anche quando tutte hanno la foto vera (7/12: 9 jpg, 0 video)', () => {
   const foto = 'data:image/jpeg;base64,AAAA';
-  const s = [{ layout: 'panorama', immagine: foto }, { layout: 'ritaglio', immagine: foto }, { layout: 'dato', immagine: foto },
-    { layout: 'ritaglio', immagine: foto }, { layout: 'verdetto', immagine: foto }, { layout: 'ritaglio', immagine: foto },
-    { layout: 'ritaglio', immagine: foto }, { layout: 'chiusura' }];
-  // 9 pagine → almeno 3 in movimento: prima il dato, poi il verdetto, poi il primo ritaglio; mai panorama e chiusura
-  assert.deepEqual(daAnimare(s), [1, 2, 4]);
+  const s = [{ layout: 'copertina', immagine: foto }, { layout: 'ritaglio', immagine: foto }, { layout: 'dato', immagine: foto },
+    { layout: 'ritaglio', immagine: foto }, { layout: 'ritaglio', immagine: foto }, { layout: 'verdetto', immagine: foto }];
+  // 6 pagine → almeno 2 in movimento: la copertina e il dato
+  assert.deepEqual(daAnimare(s), [0, 2]);
   const h = htmlAnimata({ layout: 'dato', numero: '275.000', titolo: 'x', immagine: foto }, 2, 9);
   assert.match(h, /"foto":"data:image\/jpeg/);
 });
@@ -431,15 +384,13 @@ test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il g
   }
 });
 
-test('chiusura: pagina fissa con grazie, invito, Instagram; senza marchio in alto e mai animata', () => {
-  const a = htmlSlide({ layout: 'chiusura' }, 9, 10);
-  assert.match(a, /Grazie per aver letto/);
-  assert.match(a, /Seguimi per supportarmi/);
-  assert.match(a, /@itsblackden/);
-  assert.doesNotMatch(a, /class="marchio"/);
-  const slide = [{ layout: 'copertina' }, ...Array(8).fill({ layout: 'verdetto' }), { layout: 'chiusura' }];
-  assert.ok(!daAnimare(slide).includes(9));
-});
+test('blackden-v1: niente pagina di chiusura fissa, il verdetto chiude con la domanda a bivio', () => {
+  const a = htmlSlide({ layout: 'verdetto', titolo: 'Vale i soldi', testo: 'Per chi gira **ogni giorno**.', domanda: 'Lo compreresti o è una *truffa*?' }, 5, 6);
+  assert.doesNotMatch(a, /Grazie per aver letto|Seguimi per supportarmi/);
+  assert.match(a, /<p class="domanda">Lo compreresti o è una <em>truffa<\/em>\?<\/p>/);
+  assert.match(a, /data-stile="blackden-v1"/);
+  assert.doesNotMatch(a.match(/<p class="testo">[\s\S]*?<p class="domanda">[\s\S]*?<\/p>/)[0], /\*/);
+})
 
 test('prompt: c\'è sempre la data di oggi e la regola contro i modelli superati', async () => {
   const { PROMPT } = await import('./genera.mjs');

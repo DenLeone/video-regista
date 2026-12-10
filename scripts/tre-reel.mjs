@@ -5,7 +5,7 @@
 // (Denis: «così mal che vada almeno uno lo uso»). Il risultato arriva sul bot Regista come sempre.
 // Con il copione del 📜 Redattore nella cartella (redazione.json) i suoi «reel da tagliare» fanno da suggerimento.
 //
-// Env: SORGENTE (file o cartella su Drive), STILI (es. «Cinematico|Kal|Ultra»), QUANTI (3), BRIEF (facoltativo),
+// Env: SORGENTE (file o cartella su Drive), STILI (di base «blackden-v1»), QUANTI (3), BRIEF (facoltativo),
 //      GROQ_API_KEY, GEMINI_API_KEY(_GRATIS), GITHUB_TOKEN + GITHUB_REPOSITORY (per lanciare il Regista), PROVA=1 (non lancia)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -82,7 +82,7 @@ export async function main() {
   let sorgente = process.env.SORGENTE || '';
   if (!sorgente) throw new Error('serve SORGENTE');
   const quanti = Math.min(5, Math.max(1, Number(process.env.QUANTI) || 3));
-  const stili = (process.env.STILI || 'Cinematico|Kal|Ultra').split('|').map((s) => s.trim()).filter(Boolean);
+  const stili = (process.env.STILI || 'blackden-v1').split('|').map((s) => s.trim()).filter(Boolean);
   fs.rmSync(WORK, { recursive: true, force: true });
   fs.mkdirSync(WORK, { recursive: true });
   let suggeriti = '', nome;
@@ -106,12 +106,9 @@ export async function main() {
   log(`${sorgente}: ${(durata / 60).toFixed(1)} min`);
   const { frasi } = await trascrivi(src, WORK);
   log(`trascrizione: ${frasi.length} frasi`);
-  // formato (25/11): video orizzontale → clip 16:9 in Kal Orizzontale, stesso stile per tutte; FORMATO=verticale per i reel verticali
-  const sonda = JSON.parse(run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:stream_side_data=rotation', '-of', 'json', src])).streams?.[0] || {};
-  const ruotato = Math.abs(Number(sonda.side_data_list?.find((d) => d.rotation !== undefined)?.rotation || 0)) % 180 === 90;
-  const [w, h] = ruotato ? [sonda.height, sonda.width] : [sonda.width, sonda.height];
+  // formato (10/12, blackden-v1): sempre reel verticali 9:16; FORMATO=orizzontale solo se Denis chiede il 16:9 (Kal Orizzontale)
   const formato = (process.env.FORMATO || 'auto').toLowerCase();
-  const orizzontale = formato === 'orizzontale' || (formato !== 'verticale' && w > h);
+  const orizzontale = formato === 'orizzontale'; // blackden-v1 (10/12): i Reel sono sempre 9:16, il 16:9 solo se chiesto
   if (durata < 60 || frasi.length < 5) throw new Error('video troppo corto per tagliarne dei reel');
   const ai = await chiedi(PROMPT(frasi, durata, quanti, suggeriti, process.env.BRIEF || ''));
   const momenti = pulisciMomenti(ai.reel, frasi, durata, quanti);

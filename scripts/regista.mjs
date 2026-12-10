@@ -1976,7 +1976,10 @@ function validaPiano(p, solo = null) {
 // (le istruzioni di grafica per l'AI, inserite nel prompt al posto di {{GRAFICA}}).
 // Gli altri stili sono "su misura": una cartella su Drive in DIR_STILI con stile.txt e asset/,
 // renderizzata dalla composizione SuMisura (scripts/stile-su-misura.mjs, src/SuMisura.tsx).
-const STILI = JSON.parse(fs.readFileSync(new URL('./stili-base.json', import.meta.url), 'utf8')).map((s) => s.nome);
+const STILI_BASE = JSON.parse(fs.readFileSync(new URL('./stili-base.json', import.meta.url), 'utf8'));
+// blackden-v1 (10/12) è lo stile ufficiale unico: non ha un motore suo, monta col motore indicato in «motore»
+const STILI = STILI_BASE.filter((s) => !s.motore).map((s) => s.nome);
+const ALIAS_STILI = Object.fromEntries(STILI_BASE.filter((s) => s.motore).map((s) => [s.nome.toLowerCase(), s.motore]));
 let stileCorrente = STILI[0];
 let DIAG_ELABORATO = ''; // numeri di controllo dello stile Elaborato, anche in _regista/tempi.json
 let stileSuMisura = null; // { nome, grafica, testoAI, avvisi }
@@ -2032,6 +2035,7 @@ function scegliStile(brief) {
   LOOK_STILE = null;
   if (!richiesto) return { stile: STILI[0] };
   // «Kal Orizzontale» = KalOrizzontale: spazi e maiuscole non contano
+  if (ALIAS_STILI[richiesto.toLowerCase().replace(/\s+/g, '')]) return { stile: ALIAS_STILI[richiesto.toLowerCase().replace(/\s+/g, '')] };
   const trovato = STILI.find((x) => x.toLowerCase() === richiesto.toLowerCase().replace(/\s+/g, ''));
   if (trovato) return { stile: trovato };
   try {

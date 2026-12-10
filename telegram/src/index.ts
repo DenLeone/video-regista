@@ -23,7 +23,6 @@ import { gestisciApp } from './api';
 import { avvisoUtente } from './push';
 import STILI_BASE from '../../scripts/stili-base.json';
 import type { Ops, Segreti } from './ops';
-import { unisciNomi } from './stile-studio';
 import { briefVocale, capisciVocale, riepilogoVocale, trascriviVocale, type Comando } from './vocale';
 import { commentiNuovi, controllaEsplosioni, K_RADAR, kCommento, nascondiCommento, proposte, reportSettimana, rispondiCommento, testoCommento, type CommentoSalvato } from './crescita';
 import type { ChiaveTikTok } from './social';
@@ -151,7 +150,7 @@ const LINEA = '━━━━━━━━━━━━━━━━━━';
 // Denis crea su Drive (cartelle in "12 · Risorse/Stili", elenco mandato dal workflow)
 type Stile = { nome: string; tasto: string; cosa: string };
 // stessi nomi di scripts/regista.mjs: l'elenco sta in scripts/stili-base.json
-// archiviato = il codice resta, ma il tasto non si vede più (Denis, 11/11: solo Cinematico, Kal e Ultra)
+// archiviato = il codice resta, ma il tasto non si vede più (Denis, 10/12: solo blackden-v1)
 const STILI: Stile[] = (STILI_BASE as (Stile & { archiviato?: boolean })[]).filter((s) => !s.archiviato);
 let STILI_DRIVE: string[] = []; // letti dalla memoria a ogni richiesta
 // cartella su Drive e riga "Quando usarlo" di stile.txt (dal workflow), per descrizioni e link
@@ -161,11 +160,9 @@ let STILI_APP: { nome: string; desc?: string }[] = []; // studiati nell'app, chi
 const infoStile = (nome: string) => INFO_STILI.find((x) => x.nome.toLowerCase() === nome.toLowerCase());
 // stili studiati nell'app e archiviati (Denis, 11/11: restano solo Cinematico, Kal e Ultra)
 const APP_ARCHIVIATI = new Set(['techapps', 'cinematic talk', 'strategic creator']);
-const tuttiStili = (): Stile[] => unisciNomi(
-  STILI,
-  STILI_DRIVE.map((n) => ({ nome: n, cosa: infoStile(n)?.desc || 'su misura, da Drive' })),
-  STILI_APP.filter((s) => !APP_ARCHIVIATI.has(s.nome.trim().toLowerCase())),
-);
+// 10/12 (Denis): blackden-v1 è l'unico stile ufficiale: nel bot non si scelgono più gli altri
+// (Cinematico, Kal, Ultra, Ultron, Pulito… restano nel codice del Regista, ma senza tasto)
+const tuttiStili = (): Stile[] => STILI;
 // nome esatto; se il tasto l'ha accorciato (64 byte), l'unico stile che inizia così
 function nomeStile(x?: string) {
   const t = String(x || '').toLowerCase();
@@ -188,7 +185,7 @@ const righeStili = (fai: (x: Stile) => Button): Kb => {
 // prova = come esce il Reel: reel di prova che passa ai follower quando lo decide Denis (manuale)
 // o da solo se va bene con i non follower (auto), oppure Reel normale (no)
 type Imp = { versione: 'stabile' | 'beta'; ai: 'gemini' | 'claude'; modello: 'haiku' | 'sonnet' | 'opus'; gemini: 'flash' | 'pro'; stile: string; prova: 'manuale' | 'auto' | 'no' };
-const IMP_BASE: Imp = { versione: 'stabile', ai: 'gemini', modello: 'sonnet', gemini: 'flash', stile: 'Cinematico', prova: 'manuale' };
+const IMP_BASE: Imp = { versione: 'stabile', ai: 'gemini', modello: 'sonnet', gemini: 'flash', stile: 'blackden-v1', prova: 'manuale' };
 const PROVA: Record<Imp['prova'], { nome: string; api: string }> = {
   manuale: { nome: 'reel di prova · ai follower quando decidi tu', api: 'MANUAL' },
   auto: { nome: 'reel di prova · ai follower da solo se va bene', api: 'SS_PERFORMANCE' },
@@ -674,7 +671,7 @@ const GUIDA: Schermo = {
     'Su my.telegram.org → API development tools crea un\'app e copia <i>api_id</i> e <i>api_hash</i>. Poi su GitHub (DenLeone/video-regista → Settings → Secrets and variables → Actions) aggiungi <code>TG_API_ID</code>, <code>TG_API_HASH</code> e <code>TELEGRAM_BOT_TOKEN</code> (il token del bot da @BotFather).',
     '',
     '<b>Comandi</b> · /menu · /nuovo · /video · /stato · /stili · /impostazioni · /annulla',
-    '<code>/monta Nome | indicazioni</code> avvio rapido (stile predefinito, o <code>Stile: Cinematico</code> nelle indicazioni)',
+    '<code>/monta Nome | indicazioni</code> avvio rapido (stile predefinito, o <code>Stile: blackden-v1</code> nelle indicazioni)',
   ].join('\n'),
   tasti: [[tasto('🆕 Nuovo montaggio', 'nuovo'), tasto('📼 Ultimi video', 'video')], [MENU_TASTO]],
 };
@@ -1414,7 +1411,7 @@ async function onCallback(env: Env, cb: Callback) {
       if (r.status !== 204) { await avviso(); return mostra(env, chat, { testo: `⚠️ Non parte: GitHub ${r.status}\n<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[tasto('◀ Cartelle', 'doc'), MENU_TASTO]] }, msgId); }
       await avviso('Partito');
       return mostra(env, chat, {
-        testo: `✂️ <b>3 reel</b> · ${esc(nome)}\n\n🚀 Partito: trascrivo, scelgo i 3 momenti più forti e li taglio (5–10 minuti). Poi il Regista li monta, uno in Cinematico, uno in Kal e uno in Ultra: ti arrivano qui come ogni montaggio.`,
+        testo: `✂️ <b>3 reel</b> · ${esc(nome)}\n\n🚀 Partito: trascrivo, scelgo i 3 momenti più forti e li taglio (5–10 minuti). Poi il Regista li monta, tutti in blackden-v1: ti arrivano qui come ogni montaggio.`,
         tasti: [[MENU_TASTO]],
       }, msgId);
     }
