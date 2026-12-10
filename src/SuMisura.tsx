@@ -18,6 +18,7 @@ import { InsertiReazione, SchedeInfo } from './Reazione';
 import { Beat } from './Beat';
 import { Mattoni } from './Mattoni';
 import { topInZona, ZONA } from './zone';
+import { parolaAccesa } from './gancio';
 import { Box, fondoSottotitoli, topLontanoDalViso, visoTra } from './viso';
 
 // Stile "su misura": tutta la grafica arriva da Drive (Stili/<nome>/stile.txt, letto da
@@ -241,8 +242,41 @@ const righeFrase = (k: Keyword): Riga[] => {
   ];
 };
 
+// 🎣 gancio in alto a sinistra (10/12, dati Instagram di Denis, Style Guide 3.4 ter): enorme, MAIUSCOLO, bianco grassetto,
+// una parola arancione (es. «LA GOD MODE DI *CLAUDE*»); righe da ~11 lettere, allineate a sinistra, mai sopra la faccia
+const GancioSinistra: React.FC<{ k: Keyword; len: number; g: GraficaStile; viso?: Box | null }> = ({ k, len, g, viso }) => {
+  const fr = useCurrentFrame();
+  const esce = via(fr, len, 6);
+  const parole = k.word.toUpperCase().split(/\s+/).filter(Boolean);
+  const accesa = parolaAccesa(parole);
+  const righe = righeEtichetta(parole.join(' '), 11).map((r) => r.split(' '));
+  let n = 0;
+  const indici = righe.map((r) => r.map(() => n++));
+  const testoRiga = (r: string[]) => r.join(' ').replace(/\*/g, '');
+  const fs = Math.min(...righe.map((r) => dentro(testoRiga(r), g.fontTitoli, Math.min(170, SICURA.larghezza / Math.max(1, testoRiga(r).length * 0.5)))));
+  const alto = righe.length * fs * 0.95 + 20;
+  const top = topLontanoDalViso(viso ?? null, topInZona(k.top ?? 270, alto), alto, ZONA);
+  if (top == null) return null;
+  return (
+    <AbsoluteFill>
+      <div style={{ position: 'absolute', top, left: SICURA.lato, right: SICURA.lato, textAlign: 'left', color: g.coloreTitoli, textShadow: OMBRA,
+        ...stileFont(g.fontTitoli), fontSize: fs, lineHeight: 0.95, letterSpacing: '-0.02em' }}>
+        {righe.map((r, i) => {
+          const v = slancio(fr, i * 3, 10);
+          return (
+            <div key={i} style={{ opacity: Math.min(1, v * 3) * (1 - esce), transform: `translateY(${(1 - v) * 40 - esce * 16}px)` }}>
+              {r.map((w, j) => <span key={j} style={{ color: indici[i][j] === accesa ? g.accento : undefined }}>{(j ? ' ' : '') + w.replace(/\*/g, '')}</span>)}
+            </div>
+          );
+        })}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 const Titolo: React.FC<{ k: Keyword; len: number; g: GraficaStile; viso?: Box | null }> = ({ k, len, g, viso }) => {
   const fr = useCurrentFrame();
+  if (k.gancio && g.gancioSinistra) return <GancioSinistra k={k} len={len} g={g} viso={viso} />;
   // come il Cinematico (30/11): la parola grande per prima, con slancio; etichetta e nota dopo, secondo la loro lunghezza
   const esce = via(fr, len, 6);
   const pezzo = (da: number, corsa: number) => {
@@ -443,7 +477,7 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
   const dopoGancio = gancioStrati && gancioVisto ? parlato.filter((b) => b.at >= gancioVisto.at + gancioVisto.dur - 0.05) : parlato;
   const blocchi = gancioStrati && gancioVisto ? [{ at: 0, fine: dopoGancio[0]?.at ?? gancioVisto.dur, colpo: [], gancio: true, righe: righeFrase(gancioVisto) }, ...dopoGancio] : parlato;
   // senza titoli né strati il gancio sta dove stanno i sottotitoli (che intanto tacciono): la zona dello stile libera dal viso
-  const titoloGancio = gancioVisto && g.apertura !== 'grande' && !gancioStrati ? { ...gancioVisto, top: gancioVisto.top ?? Y[g.posizione] - 110 } : null;
+  const titoloGancio = gancioVisto && g.apertura !== 'grande' && !gancioStrati ? { ...gancioVisto, top: gancioVisto.top ?? (g.gancioSinistra ? undefined : Y[g.posizione] - 110) } : null;
   const grandi = paroleGrandi(piano.parole, forti);
   const dopoApertura = (piano.parole || []).filter((p) => p.at >= fineApertura - 0.01);
   // anche il titolo prodotto (Mattoni, «Titolo prodotto: marca e modello»): mentre c'è, si legge lui (3/12)

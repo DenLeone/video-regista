@@ -198,7 +198,7 @@ Solo nello stile **Kal Orizzontale** (16:9), voluto da Denis dal suo montaggio d
 Analisi dei dati di @itsblackden fatta dall'AI di Instagram. Denis la considera vincolante e **dove contraddice le regole sopra vince lei**. Vale subito per lo stile **Pulito** (video già montati); per gli altri stili è la direzione da seguire, ma si cambiano solo con l'ok di Denis.
 
 - **Sottotitoli** (eccezione alla 3.2): sempre presenti, **parola per parola**, in basso, **MAIUSCOLO**, bianco grassetto. Sono parte del marchio.
-- **Titolo d'apertura**: enorme, in alto a sinistra, bianco grassetto con **una parola chiave arancione `#FF6A13`** (es. «LA GOD MODE DI *CLAUDE*»). È l'unico arancione del video. *(Pulito oggi: gancio centrato con sottolineatura arancione; posizione e parola arancione sono da fare nel codice.)*
+- **Titolo d'apertura**: enorme, in alto a sinistra, bianco grassetto con **una parola chiave arancione `#FF6A13`** (es. «LA GOD MODE DI *CLAUDE*»). È l'unico arancione del video. Negli stili su misura: riga `Titolo apertura: alto a sinistra` in stile.txt (attiva in Pulito); la parola arancione è quella tra `*asterischi*` nella keyword, se no la più lunga.
 - **Riprese all'aperto**: solo titolo d'apertura e sottotitoli, nient'altro.
 - **Durata**: consigli e recensioni 23–57 s; opinioni 80–168 s.
 - **Cosa funziona**: opinioni nette che dividono, temi «god mode». Le recensioni neutre e i caroselli rendono poco: una recensione va chiusa con un verdetto.

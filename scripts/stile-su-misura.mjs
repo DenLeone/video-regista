@@ -141,7 +141,7 @@ const GRAFICA = ['nome', 'apertura', 'font apertura', 'colore apertura', 'sottot
   'colore accento', 'posizione titoli', 'look', 'bianco e nero', 'vignettatura', 'effetti sonori', 'musica', 'volume musica',
   'font corsivo', 'enfasi corsivo', 'scritte dietro di me', 'soggetto in risalto', 'sfondo sfocato', 'inizio', 'chiusura', 'tagli dentro le frasi',
   'entrata parole grandi', 'firma', 'transizioni', 'cornice pellicola', 'inserti', 'b-roll stock', 'colori parole grandi', 'montaggio',
-  'maiuscolo parole grandi', 'righe', 'titolo prodotto', 'etichette tecniche', 'invito a commentare', 'colore su misura', 'voce', 'schermate', 'icone concetto', 'scheda editor', 'parole sul petto', 'entrata parole piccole', 'apertura tessere', 'pagina profilo', 'nome profilo', 'nome visibile', 'numeri profilo', 'parole medie', 'ganci', 'hollywood'];
+  'maiuscolo parole grandi', 'righe', 'titolo prodotto', 'etichette tecniche', 'invito a commentare', 'colore su misura', 'voce', 'schermate', 'icone concetto', 'scheda editor', 'parole sul petto', 'entrata parole piccole', 'apertura tessere', 'pagina profilo', 'nome profilo', 'nome visibile', 'numeri profilo', 'parole medie', 'ganci', 'hollywood', 'titolo apertura'];
 
 /** stile.txt → { grafica, testoAI, musica, campi } */
 export function leggiStile(testo, nomeCartella) {
@@ -262,6 +262,9 @@ export function leggiStile(testo, nomeCartella) {
   else if (/pulit/.test(norm(campi.voce || ''))) g.voce = 'pulita';
   // 🎣 «Ganci: 3» (3/12): Hook Matrix, tre aperture visive dello stesso video (scripts/ganci-matrice.mjs)
   if (/\b(3|tre)\b/.test(norm(campi.ganci || ''))) g.ganci = 3;
+  // «Titolo apertura: alto a sinistra» (10/12, dati Instagram, Style Guide 3.4 ter): il gancio enorme in alto a sinistra,
+  // MAIUSCOLO, con una parola nel colore d'accento
+  if (/sinistr/.test(norm(campi['titolo apertura'] || ''))) g.gancioSinistra = true;
   // 🎬 «Hollywood: sì» (3/12): luce anamorfica sulle grafiche d'apertura e scossa di camera ai cambi d'atto (scripts/hollywood.mjs)
   if (campi.hollywood && si(campi.hollywood)) g.hollywood = true;
   // schermate animate nella fascia alta, sopra la persona (documentario verticale, 16/11)

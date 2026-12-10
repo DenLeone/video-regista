@@ -133,6 +133,7 @@ export type Piano = {
 export type FontStile = { famiglia: string; peso: number; corsivo?: boolean; file?: string };
 export type Posizione = 'alto' | 'centro' | 'basso';
 export type GraficaStile = {
+  gancioSinistra?: boolean; // «Titolo apertura: alto a sinistra» (10/12): gancio MAIUSCOLO in alto a sinistra, una parola nel colore d'accento
   paginaProfilo?: boolean; // «Pagina profilo: sì»
   nomeProfilo?: string;    // «Nome profilo: @nome»
   fotoProfilo?: string;    // la foto profilo di Denis: propic.jpg nella cartella dello stile su Drive (mai nel repo), copiata in stili/corrente
