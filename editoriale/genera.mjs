@@ -210,6 +210,7 @@ function giriGemini(env = process.env) {
   const g = env.GEMINI_API_KEY_GRATIS, p = env.GEMINI_API_KEY;
   return [
     ...(g ? [[g, 'gemini-flash-latest']] : []), ...(p ? [[p, 'gemini-flash-latest']] : []),
+    ...(g ? [[g, 'gemini-3.5-flash-lite']] : []), ...(p ? [[p, 'gemini-3.5-flash-lite']] : []),
     ...(g ? [[g, 'gemini-flash-lite-latest']] : []), ...(p ? [[p, 'gemini-flash-lite-latest']] : []),
   ];
 }
