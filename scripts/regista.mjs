@@ -3896,7 +3896,8 @@ async function main() {
         if (DA_TELEGRAM || DA_R2) segnale('cartella', { cartella: nome, origine: SRC_DIR === OUT_DIR ? '98' : '97', t0: T0 });
         // 🎵 il brano ElevenLabs si genera qui, una volta, e va nella cache del giro prima del «via»
         if (musicaChiesta && musicaElevenLabs(musicaChiesta) && !piano.beat) {
-          const g = await generaMusica({ prompt: promptMusica(regia), durata: piano.clips.reduce((t, c) => t + c.end - c.start, 0) + 3 });
+          // +10 s (10/12): il mix ne usa fino a totale+3 e l'attacco del brano si taglia; con +3 era corto e ripartiva da capo alla fine
+          const g = await generaMusica({ prompt: promptMusica(regia), durata: piano.clips.reduce((t, c) => t + c.end - c.start, 0) + 10 });
           if (g.file) { try { rclone('copyto', g.file, remote(SRC_DIR, nome, CACHE, fileMusicaGiro(promptMusica(regia)))); } catch (e) { log('brano ElevenLabs non salvato per le altre macchine', String(e.message).split('\n')[0]); } }
           log(`musica ElevenLabs per il giro: ${g.file ? (g.da === 'cache' ? 'dalla cache' : 'generata') : `non generata (${g.errore})`}`);
         }
