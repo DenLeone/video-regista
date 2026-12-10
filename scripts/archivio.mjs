@@ -220,6 +220,17 @@ function distanza(a, b) {
 // quanto è lontana la cartella più simile (diagnosi nei log pubblici: solo numeri)
 export const piuVicina = (cercata, cartelle) => Math.min(Infinity, ...cartelle.map((c) => Math.min(distanza(chiave(c.split('/').pop()), chiave(cercata)), distanza(chiave(c), chiave(cercata)))));
 // Nome libero (25/11, Denis: «non può essere bloccante»): se «nome» c'è già (in 02 o in 01), si aggiunge « 2», « 3»…
+// nome del giro quando in 02 c'è già un video con lo stesso nome (10/12, prova Rick): si usa «nome 2».
+// Se la cartella è già in 01 col nome vecchio (montaggio rifatto da 01) va rinominata anche lì: prima il
+// controllo di 01 cercava «nome 2», non lo trovava e il giro si fermava. «nome 2» già in 01 (Riprova) si riusa.
+export function nomeDelGiro({ nome, in01 = [], in02 = [] }) {
+  const basso = (x) => x.map((y) => String(y).toLowerCase());
+  if (!basso(in02).includes(nome.toLowerCase())) return { nome, rinomina: false };
+  const nuovo = nomeLibero(nome, in02);
+  const qui = basso(in01);
+  return { nome: nuovo, rinomina: qui.includes(nome.toLowerCase()) && !qui.includes(nuovo.toLowerCase()) };
+}
+
 export function nomeLibero(nome, occupati) {
   const presi = new Set(occupati.map((x) => String(x).toLowerCase()));
   if (!presi.has(nome.toLowerCase())) return nome;
@@ -310,9 +321,14 @@ if (process.argv[2] === 'collega' && process.argv[1] && path.resolve(process.arg
   if (!sorgente || !nome) esce('servono la cartella di 05 e il nome del video');
   const cartelle = (d) => { try { return JSON.parse(rclone('lsjson', `${R}:${d}`, '--dirs-only')).map((x) => x.Name.toLowerCase()); } catch { return []; } };
   // in 02 c'è già un video con questo nome: non si ferma, si usa «nome 2». Solo 02 conta: col tasto Riprova «nome 2» è già in 01 e il rilancio la riusa
-  if (cartelle(DIR_FATTI).includes(nome.toLowerCase())) {
-    nome = nomeLibero(nome, cartelle(DIR_FATTI));
-    console.log(`in ${DIR_FATTI} c'è già un video con questo nome: uso «${nome}»`);
+  const scelta = nomeDelGiro({ nome, in01: auto ? cartelle(DIR_EDITARE) : [], in02: cartelle(DIR_FATTI) });
+  if (scelta.nome !== nome) {
+    if (scelta.rinomina) {
+      try { rclone('moveto', `${R}:${DIR_EDITARE}/${nome}`, `${R}:${DIR_EDITARE}/${scelta.nome}`); }
+      catch (e) { esce(`in ${DIR_FATTI} c'è già «${nome}» e non riesco a rinominare la cartella di ${DIR_EDITARE} in «${scelta.nome}»`); }
+    }
+    nome = scelta.nome;
+    console.log(`in ${DIR_FATTI} c'è già un video con questo nome: uso «${nome}»${scelta.rinomina ? ` (rinominata anche in ${DIR_EDITARE})` : ''}`);
     if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `cartella_nuova<<REGISTA_NOME_END\n${nome}\nREGISTA_NOME_END\n`);
   }
   // già pronta in 01 (c'è la mappa): rilancio, niente da fare. Senza mappa = giro interrotto, si completa
