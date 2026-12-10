@@ -1,0 +1,35 @@
+{
+  "versione": "3.0.0",
+  "action": "clona",
+  "styleId": "stile-20261210-1742",
+  "bestIteration": 1,
+  "bestScore": 8.8,
+  "earlyStopped": true,
+  "iterations": [
+    {
+      "iter": 1,
+      "score": 8.8,
+      "diffsCount": 2,
+      "summary": "Il clone riproduce fedelmente lo stile tipografico principale e la struttura dei sottotitoli. Tuttavia, il titolo in alto (hookTitle) è presente nel clone mentre nell'originale non compare in quella posizione fissa, e la posizione verticale dei sottotitoli differisce leggermente rispetto all'originale.",
+      "isBest": true,
+      "criticModel": "gemini-fallback:gemini-3.5-flash-lite"
+    }
+  ],
+  "modelsUsed": [
+    "gemini:gemini-flash-latest",
+    "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "gemini-fallback:gemini-3.5-flash-lite"
+  ],
+  "unsupportedFeatures": [
+    "Testo riempito con maschera video interna (texture liquida 3D / ink splash nei caratteri tipografici)",
+    "Sovrimpressioni grafiche HUD mirino / scanline animate a tutto schermo"
+  ],
+  "warnings": [],
+  "files": {
+    "style": "style.json",
+    "sbsBest": "sbs_best.jpg",
+    "previewSideBySide": "preview_side_by_side.mp4",
+    "previewBytes": 475945
+  },
+  "elapsedSec": 656.53
+}

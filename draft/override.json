@@ -1,0 +1,74 @@
+{
+  "timeline": {
+    "durationSec": 6,
+    "hook": {
+      "text": "Most powerful editing pack",
+      "accentWords": [
+        "powerful"
+      ],
+      "startSec": 0,
+      "endSec": 2.5
+    },
+    "punchInAtSec": 2.5,
+    "punchInDurationSec": 1,
+    "words": [
+      {
+        "text": "Most",
+        "startSec": 0.2,
+        "endSec": 0.76
+      },
+      {
+        "text": "powerful",
+        "startSec": 0.76,
+        "endSec": 1.32,
+        "accent": true
+      },
+      {
+        "text": "editing",
+        "startSec": 1.32,
+        "endSec": 1.88
+      },
+      {
+        "text": "pack",
+        "startSec": 1.88,
+        "endSec": 2.44
+      },
+      {
+        "text": "iPhone",
+        "startSec": 2.44,
+        "endSec": 3,
+        "accent": true
+      },
+      {
+        "text": "Four",
+        "startSec": 3,
+        "endSec": 3.56,
+        "accent": true
+      },
+      {
+        "text": "Editors",
+        "startSec": 3.56,
+        "endSec": 4.12
+      },
+      {
+        "text": "10,000+",
+        "startSec": 4.12,
+        "endSec": 4.68,
+        "accent": true
+      },
+      {
+        "text": "professional",
+        "startSec": 4.68,
+        "endSec": 5.24
+      },
+      {
+        "text": "assets",
+        "startSec": 5.24,
+        "endSec": 5.8
+      }
+    ],
+    "card": null
+  },
+  "backgroundImagePath": "backdrop.png",
+  "backgroundBlurPx": 0
+}
