@@ -161,9 +161,73 @@ let STILI_APP: { nome: string; desc?: string }[] = []; // studiati nell'app, chi
 const infoStile = (nome: string) => INFO_STILI.find((x) => x.nome.toLowerCase() === nome.toLowerCase());
 // stili studiati nell'app e archiviati (Denis, 11/11: restano solo Cinematico, Kal e Ultra)
 const APP_ARCHIVIATI = new Set(['techapps', 'cinematic talk', 'strategic creator']);
-// 10/12 (Denis): blackden-v1 è l'unico stile ufficiale: nel bot non si scelgono più gli altri
-// (Cinematico, Kal, Ultra, Ultron, Pulito… restano nel codice del Regista, ma senza tasto)
-const tuttiStili = (): Stile[] => STILI;
+// 10/12 (Denis): blackden-v1 resta sempre il primo stile e predefinito.
+// Fase 4B: se esistono altri stili salvati con `ultron` in `stili/<slug>/style.json` su main (escluse le fixture),
+// vengono aggiunti dinamicamente dopo blackden-v1.
+let STILI_LIBRERIA: Stile[] = [];
+let STILI_LIBRERIA_AT = 0;
+const STILI_LIBRERIA_TTL = 60_000;
+
+export function impostaStiliLibreria(lista: Stile[]) {
+  STILI_LIBRERIA = lista.filter((s) => s.nome && s.nome.toLowerCase() !== 'blackden-v1');
+  STILI_LIBRERIA_AT = Date.now();
+}
+
+function decodificaB64Utf8(b64: string): string {
+  const clean = String(b64 || '').replace(/\s+/g, '');
+  const bin = atob(clean);
+  const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+export async function caricaStiliLibreria(env: Env, forza = false): Promise<Stile[]> {
+  if (!forza && STILI_LIBRERIA_AT > 0 && Date.now() - STILI_LIBRERIA_AT < STILI_LIBRERIA_TTL) {
+    return STILI_LIBRERIA;
+  }
+  if (!env?.GITHUB_TOKEN || !env?.GITHUB_REPO) {
+    STILI_LIBRERIA = [];
+    STILI_LIBRERIA_AT = Date.now();
+    return STILI_LIBRERIA;
+  }
+  try {
+    const r = await gh(env, '/contents/stili?ref=main');
+    if (!r.ok) {
+      STILI_LIBRERIA = [];
+      STILI_LIBRERIA_AT = Date.now();
+      return STILI_LIBRERIA;
+    }
+    const items = (await r.json()) as { name?: string; type?: string }[];
+    const dirs = (Array.isArray(items) ? items : [])
+      .filter((x) => x.type === 'dir' && x.name && x.name.toLowerCase() !== 'blackden-v1')
+      .map((x) => String(x.name));
+    const trovati: Stile[] = [];
+    for (const slug of dirs) {
+      const rf = await gh(env, `/contents/stili/${encodeURIComponent(slug)}/style.json?ref=main`);
+      if (!rf.ok) continue;
+      const jf = (await rf.json()) as { content?: string };
+      if (!jf?.content) continue;
+      const parsed = JSON.parse(decodificaB64Utf8(jf.content)) as {
+        meta?: { id?: string; nome?: string; descrizione?: string; fixture?: boolean };
+        hookTitle?: { fontId?: string };
+      };
+      if (parsed?.meta?.fixture === true) continue;
+      const id = String(parsed?.meta?.id || slug).trim();
+      if (!id || id.toLowerCase() === 'blackden-v1') continue;
+      const cosa = String(
+        parsed?.meta?.descrizione || `Stile parametrico (${parsed?.hookTitle?.fontId || 'custom'})`,
+      ).trim();
+      trovati.push({ nome: id, tasto: `✨ ${id}`, cosa });
+    }
+    trovati.sort((a, b) => a.nome.localeCompare(b.nome));
+    STILI_LIBRERIA = trovati;
+    STILI_LIBRERIA_AT = Date.now();
+  } catch {
+    // in caso di errore di rete resta l'ultimo elenco noto (al minimo blackden-v1)
+  }
+  return STILI_LIBRERIA;
+}
+
+export const tuttiStili = (): Stile[] => [...STILI, ...STILI_LIBRERIA];
 // nome esatto; se il tasto l'ha accorciato (64 byte), l'unico stile che inizia così
 function nomeStile(x?: string) {
   const t = String(x || '').toLowerCase();
@@ -288,8 +352,9 @@ async function avvia(env: Env, i: Inputs, imp: Imp): Promise<string | null> {
   if (i.secondi) base.secondi = String(i.secondi); // idem: senza, partirebbe il render intero
   if (i.r2) base.r2 = i.r2; // girato già su R2: il runner non lo riscarica da Drive
   if (i.stili) base.stili = i.stili; // confronto: 2 o 3 nomi separati da |
-  let r = await dispatch(env, RAMO[imp.versione], { ...base, ai: imp.ai, modello: imp.modello, modello_gemini: imp.gemini });
-  // il workflow della versione stabile non conosce ancora ai/modello: riprovo senza
+  const styleId = stileDelBrief(i.brief) || imp.stile || STILI[0].nome;
+  let r = await dispatch(env, RAMO[imp.versione], { ...base, style_id: styleId, ai: imp.ai, modello: imp.modello, modello_gemini: imp.gemini });
+  // il workflow della versione stabile non conosce ancora ai/modello/style_id: riprovo senza
   if (r.status === 422) {
     const t = await r.text();
     if (!/unexpected inputs/i.test(t)) return `GitHub 422: ${t}`;
@@ -996,19 +1061,26 @@ async function schermoPasso(env: Env, a: Attesa & { tipo: 'nuovo' }): Promise<Sc
       return { testo: `${testata(a)}\n📐 <b>Numero tavola?</b>\nScrivilo (es. <code>TAV. 05</code>) oppure:`, tasti: [[tasto('Automatica', 'w:v:tavola:')], nav(a)] };
     case 'note':
       return { testo: `${testata(a)}\n📝 <b>Indicazioni per la regia?</b>\nCosa dire del prodotto, battute, cosa evitare… scrivilo oppure:`, tasti: [[tasto('Nessuna', 'w:v:note:')], nav(a)] };
-    case 'riepilogo':
+    case 'riepilogo': {
+      const stileAttuale = d.stile || imp.stile;
+      const haAltriStili = tuttiStili().length > 1;
       return {
         testo: `🆕 <b>Nuovo montaggio</b> · pronto\n\n${riassunto(d, imp)}\n\n<i>🚀 per partire, oppure aggiungi un'opzione.</i>`,
         tasti: [
           [tasto('🚀 Avvia montaggio', 'w:avvia')],
           [tasto(d.senzaTagli ? '✂️ Senza tagli ✓' : '✂️ Senza tagli: video intero', 'w:st')],
-          [tasto(d.confronta?.length ? `👁 Confronta · ${d.confronta.length}` : '👁 Confronta 2–3 stili', 'w:con')],
-          [...(d.telegram ? [] : [tasto('📁 Cartella', 'w:mod:cartella')]), tasto('🎨 Stile', 'w:mod:stile'), tasto('💰 Sponsor', 'w:mod:sponsor')],
+          ...(haAltriStili ? [[tasto(d.confronta?.length ? `👁 Confronta · ${d.confronta.length}` : '👁 Confronta 2–3 stili', 'w:con')]] : []),
+          [
+            ...(d.telegram ? [] : [tasto('📁 Cartella', 'w:mod:cartella')]),
+            ...(haAltriStili ? [tasto(`🎨 Stile (${stileAttuale})`, 'w:mod:stile')] : []),
+            tasto('💰 Sponsor', 'w:mod:sponsor'),
+          ],
           [tasto('⏱ Durata', 'w:mod:durata'), tasto('🎭 Tono', 'w:mod:tono'), tasto('🏁 Giudizio', 'w:mod:giudizio')],
           [tasto('🎬 Serie', 'w:mod:serie'), tasto(d.carosello ? '🗂 Carosello domani ✓' : '🗂 Carosello domani', 'w:car')],
           [tasto('📝 Note', 'w:mod:note'), ...(conTavola(d, imp.stile) ? [tasto('📐 Tavola', 'w:mod:tavola')] : []), tasto('✖️ Annulla', 'annulla')],
         ],
       };
+    }
   }
 }
 
@@ -1022,7 +1094,10 @@ function prossimo(a: Attesa & { tipo: 'nuovo' }, appena: Passo, valore: string):
   if (appena === 'sponsor' && valore === 'si') return 'sponsor_testo';
   if (a.modifica) return 'riepilogo';
   const i = ORDINE.indexOf(appena);
-  return i >= 0 ? ORDINE[i + 1] || 'riepilogo' : 'riepilogo';
+  let next: Passo = i >= 0 ? ORDINE[i + 1] || 'riepilogo' : 'riepilogo';
+  // Se in stili/ c'è solo blackden-v1, salta il passo stile senza passaggi superflui
+  if (next === 'stile' && tuttiStili().length <= 1) next = 'serie';
+  return next;
 }
 
 async function rispondiPasso(env: Env, chat: string, a: Attesa & { tipo: 'nuovo' }, valore: string, msgId?: number, scritto = false) {
@@ -1527,7 +1602,8 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
       if (stile) await mem(env).scrivi('impostazioni', { ...(await impostazioni(env)), stile } satisfies Imp);
       await avviso(stile ? `Predefinito: ${stile}` : 'Stile non trovato');
     } else if (azione === 'agg') {
-      await avviso((await richiediElenco(env, chat, true)) ? 'Aggiorno da Drive, ≈1 min' : 'Elenco non disponibile');
+      await caricaStiliLibreria(env, true);
+      await avviso((await richiediElenco(env, chat, true)) ? 'Elenco stili aggiornato' : 'Stili libreria aggiornati');
       await mem(env).scrivi(kAttesa(chat), { tipo: 'schermo', quale: 'stili', msg: msgId } satisfies Attesa);
     } else await avviso();
     return mostra(env, chat, await schermoStili(env), msgId);
@@ -2588,6 +2664,7 @@ export default {
       ctx.waitUntil((async () => {
         try {
           await aggiornaComandi(env);
+          await caricaStiliLibreria(env);
           if (u.message) await onMessage(env, u.message);
           if (u.callback_query) await onCallback(env, u.callback_query);
         } catch (e) { await segnalaErrore(env, chat, e); }

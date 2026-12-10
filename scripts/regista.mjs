@@ -1997,6 +1997,7 @@ const ALIAS_STILI = Object.fromEntries(STILI_BASE.filter((s) => s.motore).map((s
 let stileCorrente = STILI[0];
 let DIAG_ELABORATO = ''; // numeri di controllo dello stile Elaborato, anche in _regista/tempi.json
 let stileSuMisura = null; // { nome, grafica, testoAI, avvisi }
+let stileParametrico = null; // StylePack validato da stili/<slug>/style.json (Fase 4B)
 // ✨ Ultron: «Motion graphic: sì» nello stile o nel brief; motionFatte = quelle messe (per le note)
 export const vuoleMotion = (t) => /motion\s*graphics?\s*:\s*s[iì](?!\p{L})/iu.test(String(t || ''));
 // 7/12 (Denis: «tutti gli stili, quando necessario»): senza «Motion graphic: sì» Ultron lavora «quando serve»; «Motion graphic: no» lo spegne
@@ -2042,8 +2043,9 @@ function scegliStile(brief) {
     try { INSIEME['suoni veri'] = Object.keys(preparaSuoni({ ROOT, WORK, rclone, remote, run, log, seme: String(process.env.CARTELLA || '').trim() })).length; }
     catch (e) { log('suoni veri non preparati, restano i sintetici', String(e.message).split('\n')[0]); }
   }
-  const richiesto = (/stile\s*:\s*([^\n.,;]+)/i.exec(brief || '') || [])[1]?.trim();
+  const richiesto = (/stile\s*:\s*([^\n.,;]+)/i.exec(brief || '') || [])[1]?.trim() || String(process.env.STYLE_ID || '').trim();
   stileSuMisura = null;
+  stileParametrico = null;
   LUT_STILE = null;
   LOOK_12K = false;
   LOOK_STILE = null;
@@ -2052,6 +2054,17 @@ function scegliStile(brief) {
   if (ALIAS_STILI[richiesto.toLowerCase().replace(/\s+/g, '')]) return { stile: ALIAS_STILI[richiesto.toLowerCase().replace(/\s+/g, '')] };
   const trovato = STILI.find((x) => x.toLowerCase() === richiesto.toLowerCase().replace(/\s+/g, ''));
   if (trovato) return { stile: trovato };
+  // Fase 4B: qualsiasi stile valido in `stili/<slug>/style.json` (non fixture) va su `ParametricReel`
+  const slugParam = richiesto.trim().toLowerCase().replace(/\s+/g, '-');
+  const fileParam = slugParam ? path.join(ROOT, 'stili', slugParam, 'style.json') : '';
+  if (fileParam && fs.existsSync(fileParam)) {
+    const rawParam = JSON.parse(fs.readFileSync(fileParam, 'utf8'));
+    if (rawParam?.meta?.fixture === true) {
+      throw new Error(`Lo stile "${slugParam}" è una fixture di test e non può essere usato in produzione.`);
+    }
+    stileParametrico = slugParam;
+    return { stile: 'ParametricReel' };
+  }
   try {
     const cartelle = JSON.parse(rclone('lsjson', remote(DIR_STILI), '--dirs-only')).map((d) => d.Name).filter((d) => !d.startsWith('_'));
     const nome = cartelle.find((d) => normNome(d) === normNome(richiesto));
@@ -4012,6 +4025,19 @@ async function main() {
     if (!PROVA_SECONDI) { try { const { scenaNelPiano } = await import('./scene-mano.mjs'); const a = scenaNelPiano(piano, brief || ''); if (a) log(a); } catch (e) { log('scena fatta a mano saltata:', e.message.slice(0, 120)); } }
     fs.writeFileSync(path.join(WORK, 'piano.json'), JSON.stringify(piano, null, 1));
     validaPiano(piano, solo);
+    let propsRender = path.join(WORK, 'piano.json');
+    let qaMod = null;
+    if (stile === 'ParametricReel' && stileParametrico) {
+      const modAdatta = './stili/adatta-regia.mjs';
+      const modQa = './stili/qa-visivo.mjs';
+      const { adattaRegiaAParametricReel, caricaStileProduzione } = await import(modAdatta);
+      qaMod = await import(modQa);
+      const { style: stylePack, modifiche } = caricaStileProduzione(stileParametrico);
+      const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia });
+      propsRender = path.join(WORK, 'parametric-props.json');
+      fs.writeFileSync(propsRender, JSON.stringify(adapted.props, null, 1));
+      log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''})`);
+    }
     if (process.env.AZIONE === 'kit') { await preparaKit(piano, nome, DEST); return; }
     if (mio) {
       await fase(nome, `🎬 Render su più macchine: ${mio.quanti} pezzi insieme`, 'render');
@@ -4025,7 +4051,7 @@ async function main() {
           catch (e) { log(`foto per la copertina ${i}-${j} non fatta`, e.message.split('\n')[0]); }
         });
       }
-      run(process.execPath, [path.join(ROOT, 'scripts', 'render-pezzi.mjs'), '--pezzo', PACCHETTO, stile, path.join(WORK, 'piano.json'),
+      run(process.execPath, [path.join(ROOT, 'scripts', 'render-pezzi.mjs'), '--pezzo', PACCHETTO, stile, propsRender,
         String(mio.tratto[0]), String(mio.tratto[1]), path.join(DIR_PEZZO, 'v.ts'), path.join(DIR_PEZZO, 'a.aac'), String(os.availableParallelism())], { cwd: ROOT, stdio: 'inherit' });
       // 🙂 il viso misurato qui (solo il mio tratto) torna a chi riunisce: il piano salvato (guarda, controlli) lo deve avere (Gita, 4/12)
       const visoMio = (piano.viso || []).filter(([t]) => t >= mio.tratto[0] / mio.fps && t < (mio.tratto[1] + 1) / mio.fps);
@@ -4054,7 +4080,26 @@ async function main() {
       try { rclone('delete', remote(OUT_DIR, '_giri'), '--min-age', '1d', '--rmdirs'); } catch { /* niente da togliere */ }
     } else {
       await pacchettoPronto;
-      renderizza(outFile, stile);
+      if (stile === 'ParametricReel' && stileParametrico && qaMod) {
+        try {
+          const qa = await qaMod.eseguiQaVisivoPreRender({
+            entryPoint: ingressoRemotion(),
+            composition: 'ParametricReel',
+            propsPath: propsRender,
+            durationSec: durataPiano,
+            fps: piano.fps || 30,
+          });
+          if (!qa.skipped) {
+            log(`QA Visivo 4-still (${qa.model}): ${qa.score}/10 · ${qa.ok ? 'OK' : 'AVVISO'}${qa.issues.length ? ` (${qa.issues.length} note)` : ''}`);
+            if (!qa.ok && qa.issues.length) {
+              piano.note = [`⚠️ QA Visivo ${qa.score}/10: ${qa.issues.slice(0, 2).join('; ')}`, piano.note].filter(Boolean).join(' · ');
+            }
+          }
+        } catch (e) {
+          log('QA Visivo pre-render saltato:', String(e.message).slice(0, 120));
+        }
+      }
+      renderizza(outFile, stile, { props: propsRender });
     }
     // ✨ Ultron (17/11): con «Motion graphic: sì» nello stile (o nel brief) le motion graphic si creano sul parlato
     // del video montato e si sovrappongono sulle parole giuste. Se non riesce, il video resta com'era

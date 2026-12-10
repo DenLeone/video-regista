@@ -26,6 +26,7 @@ import { Doc169, type PropsDoc169 } from './doc169/Doc169';
 import { Racconto as PropsRacconto } from './racconto/tipi';
 import { durataTotale, FPS, fpsDi, H, Piano, W } from './piano';
 import { ParametricStyleRenderer, type ParametricStyleRendererProps } from './stili/ParametricStyleRenderer';
+import { ParametricReelComposition, type ParametricReelProps } from './stili/ParametricReelComposition';
 import { DEMO_DURATION_FRAMES, DEMO_FPS, DEMO_TIMELINE } from './stili/demoTimeline';
 import { StylePackSchema } from '../stili/schema.ts';
 import blackdenV1Raw from '../stili/blackden-v1/style.json';
@@ -131,6 +132,36 @@ export const Root: React.FC = () => (
       fps={DEMO_FPS}
       durationInFrames={DEMO_DURATION_FRAMES}
       defaultProps={{ style: defaultStylePack, timeline: DEMO_TIMELINE, showSafeZone: false } as ParametricStyleRendererProps}
+    />
+    {/* Fase 4B sistema modulare Stili: composizione di produzione Reel su girato reale */}
+    <Composition
+      id="ParametricReel"
+      component={ParametricReelComposition}
+      width={1080}
+      height={1920}
+      fps={30}
+      durationInFrames={240}
+      calculateMetadata={({ props }: { props: ParametricReelProps }) => {
+        const fpsVal = props.fps && props.fps >= 10 && props.fps <= 60 ? props.fps : 30;
+        return {
+          fps: fpsVal,
+          durationInFrames: Math.max(30, Math.round((props.durationSec || 8) * fpsVal)),
+        };
+      }}
+      defaultProps={
+        {
+          style: defaultStylePack,
+          fps: 30,
+          durationSec: 8,
+          clips: [],
+          hook: { text: 'ANTEPRIMA REEL PARAMETRICO', accentWords: ['PARAMETRICO'], startSec: 0, endSec: 2.5 },
+          words: [],
+          cards: [],
+          punchIns: [],
+          sfxEnabled: true,
+          sfxVolumeScale: 1,
+        } as ParametricReelProps
+      }
     />
   </>
 );
