@@ -10,9 +10,13 @@ import {
 import type { EntryAnimation, StylePack } from '../../stili/schema.ts';
 import { DEMO_TIMELINE, type DemoTimeline, type DemoWord } from './demoTimeline.ts';
 import {
+  cardsEnabled,
   collectStyleFontRequests,
   formatShadow,
+  resolveSubtitleTextTransform,
+  resolveSubtitleWordColor,
   resolveVisibleSubtitleWords,
+  subtitleAnimatesPerWord,
 } from './parametricHelpers.ts';
 
 export type ParametricStyleRendererProps = {
@@ -112,7 +116,7 @@ function resolveCameraZoom(style: StylePack, timeline: DemoTimeline, timeSec: nu
   if (timeSec < punchStart) {
     return timeSec < punchStart / 2 ? zA : zB;
   }
-  if (timeSec >= timeline.card.endSec) {
+  if (timeline.card && timeSec >= timeline.card.endSec) {
     return zB;
   }
   return zA;
@@ -176,16 +180,19 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
   );
 
   // Hook title state
+  const hook = timeline.hook;
   const showHook =
     style.hookTitle.enabled &&
-    timeSec >= timeline.hook.startSec &&
-    timeSec < timeline.hook.endSec;
-  const hookLocalFrame = frame - Math.round(timeline.hook.startSec * fps);
+    hook !== null &&
+    timeSec >= hook.startSec &&
+    timeSec < hook.endSec;
+  const hookLocalFrame = frame - Math.round((hook?.startSec ?? 0) * fps);
   const hookAnim = computeEntryAnimation(style.hookTitle.entryAnimation, hookLocalFrame, fps);
 
   const hookWords = useMemo(() => {
-    const tokens = timeline.hook.text.split(/\s+/).filter(Boolean);
-    const accentSet = new Set(timeline.hook.accentWords.map(normalizeToken));
+    if (!hook) return [];
+    const tokens = hook.text.split(/\s+/).filter(Boolean);
+    const accentSet = new Set(hook.accentWords.map(normalizeToken));
     let accented = 0;
     return tokens.map((word) => {
       const wantsAccent = accentSet.has(normalizeToken(word));
@@ -193,7 +200,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
       if (isAccent) accented += 1;
       return { word, isAccent };
     });
-  }, [timeline.hook.text, timeline.hook.accentWords, style.hookTitle.accentMaxWords]);
+  }, [hook, style.hookTitle.accentMaxWords]);
 
   const hookLeft =
     style.hookTitle.align === 'left'
@@ -203,8 +210,9 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
         : style.hookTitle.x - style.hookTitle.maxWidth;
 
   // Proof card state
-  const showCard = timeSec >= timeline.card.startSec && timeSec < timeline.card.endSec;
-  const cardLocalFrame = frame - Math.round(timeline.card.startSec * fps);
+  const card = cardsEnabled(style) ? timeline.card : null;
+  const showCard = card !== null && timeSec >= card.startSec && timeSec < card.endSec;
+  const cardLocalFrame = frame - Math.round((card?.startSec ?? 0) * fps);
   const cardAnim = computeEntryAnimation(style.cards.entryAnimation, cardLocalFrame, fps);
 
   const cardWidth = Math.min(sz.uiRightCutX - sz.xMin - 40, sz.xMax - sz.xMin - 80);
@@ -231,6 +239,12 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
         : 0;
   const subLocalFrame = activeLine ? frame - Math.round(subAnimAnchorSec * fps) : 0;
   const subAnim = computeEntryAnimation(style.subtitles.entryAnimation, subLocalFrame, fps);
+  const perWordAnim = subtitleAnimatesPerWord(displayMode);
+  const subTextTransform = resolveSubtitleTextTransform(style.subtitles);
+  const subLineHeight = style.subtitles.lineHeight ?? 1.15;
+  const subAlign = style.subtitles.align ?? 'center';
+  const subJustify =
+    subAlign === 'left' ? 'flex-start' : subAlign === 'right' ? 'flex-end' : 'center';
 
   const kickerFont = fontFor(style.cards.kickerFontId ?? style.subtitles.fontId);
   const bodyFont = fontFor(style.cards.bodyFontId ?? style.subtitles.fontId);
@@ -404,7 +418,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
       )}
 
       {/* Card di prova */}
-      {showCard && (
+      {showCard && card && (
         <div
           style={{
             position: 'absolute',
@@ -432,7 +446,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
               marginBottom: Math.round(style.cards.paddingPx * 0.35),
             }}
           >
-            {timeline.card.kicker}
+            {card.kicker}
           </div>
           <div
             style={{
@@ -444,7 +458,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
               marginBottom: Math.round(style.cards.paddingPx * 0.4),
             }}
           >
-            {timeline.card.metric}
+            {card.metric}
           </div>
           <div
             style={{
@@ -464,7 +478,7 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
               marginBottom: Math.round(style.cards.paddingPx * 0.25),
             }}
           >
-            {timeline.card.title}
+            {card.title}
           </div>
           <div
             style={{
@@ -475,12 +489,12 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
               color: withAlpha(style.cards.textColor, 0.85),
             }}
           >
-            {timeline.card.body}
+            {card.body}
           </div>
         </div>
       )}
 
-      {/* Sottotitoli sincronizzati (4 displayMode: single-word, highlight-line, progressive-build, active-pill) */}
+      {/* Sottotitoli sincronizzati (single-word, highlight-line, progressive-build, active-pill, kinetic-stack, word-pop) */}
       {visibleSubWords.length > 0 && (
         <div
           style={{
@@ -490,11 +504,15 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
             width: style.subtitles.maxWidth,
             display: 'flex',
             flexWrap: 'wrap',
-            justifyContent: 'center',
+            justifyContent: subJustify,
             alignItems: 'center',
-            gap: `${Math.round(style.subtitles.fontSize * 0.26)}px`,
-            opacity: subAnim.opacity,
-            transform: `translateY(${subAnim.translateY}px) scale(${subAnim.scale})`,
+            columnGap: `${Math.round(style.subtitles.fontSize * 0.26)}px`,
+            // kinetic-stack: righe impilate strette, decide solo lineHeight.
+            rowGap: displayMode === 'kinetic-stack' ? 0 : `${Math.round(style.subtitles.fontSize * 0.26)}px`,
+            opacity: perWordAnim ? 1 : subAnim.opacity,
+            transform: perWordAnim
+              ? undefined
+              : `translateY(${subAnim.translateY}px) scale(${subAnim.scale})`,
           }}
         >
           {visibleSubWords.map((w, idx) => {
@@ -509,9 +527,15 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
               : undefined;
             const wordColor = showPill && !style.subtitles.activeWordBg
               ? style.cards.bgColor
-              : isActive
-                ? style.subtitles.activeWordColor
-                : style.subtitles.color;
+              : resolveSubtitleWordColor(style.subtitles, w, isActive);
+            const wordAnim = perWordAnim
+              ? computeEntryAnimation(
+                  style.subtitles.entryAnimation,
+                  frame - Math.round(w.startSec * fps),
+                  fps,
+                )
+              : null;
+            const activeScale = isActive ? style.subtitles.activeWordScale : 1;
 
             const scaleExtra = isActive ? Math.max(0, style.subtitles.activeWordScale - 1) : 0;
             const scaleMarginX =
@@ -534,9 +558,10 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
                       : style.subtitles.fontWeight,
                   fontStyle: isActive && style.subtitles.accentItalic ? 'italic' : 'normal',
                   letterSpacing: `${style.subtitles.letterSpacing}em`,
-                  textTransform: style.subtitles.uppercase ? 'uppercase' : 'none',
-                  lineHeight: 1.15,
+                  textTransform: subTextTransform,
+                  lineHeight: subLineHeight,
                   color: wordColor,
+                  opacity: wordAnim ? wordAnim.opacity : undefined,
                   backgroundColor: pillBg,
                   padding: showPill
                     ? `${Math.round(style.subtitles.fontSize * 0.08)}px ${Math.round(style.subtitles.fontSize * 0.2)}px`
@@ -544,7 +569,9 @@ export const ParametricStyleRenderer: React.FC<ParametricStyleRendererProps> = (
                   marginLeft: scaleMarginX || undefined,
                   marginRight: scaleMarginX || undefined,
                   borderRadius: showPill ? Math.round(style.subtitles.fontSize * 0.18) : undefined,
-                  transform: isActive ? `scale(${style.subtitles.activeWordScale})` : 'scale(1)',
+                  transform: wordAnim
+                    ? `translateY(${wordAnim.translateY}px) scale(${activeScale * wordAnim.scale})`
+                    : `scale(${activeScale})`,
                   textShadow: subShadow,
                   ...textStrokeStyle(style.subtitles.strokePx, style.subtitles.strokeColor),
                 }}

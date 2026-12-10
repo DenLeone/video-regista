@@ -52,6 +52,8 @@ export const SubtitleDisplayModeSchema = z.enum([
   'highlight-line',
   'progressive-build',
   'active-pill',
+  'kinetic-stack',
+  'word-pop',
 ]);
 export type SubtitleDisplayMode = z.infer<typeof SubtitleDisplayModeSchema>;
 
@@ -182,21 +184,32 @@ export const HookTitleSchema = z
     }
   });
 
+export const SubtitleTextTransformSchema = z.enum(['none', 'uppercase', 'lowercase']);
+export const TextAlignSchema = z.enum(['left', 'center', 'right']);
+
 export const SubtitlesSchema = z
   .object({
     fontId: FontIdSchema,
-    fontSize: z.number().min(24).max(140),
+    fontSize: z.number().min(24).max(220),
     fontWeight: FontWeightSchema,
     accentFontId: FontIdSchema.optional(),
     accentFontWeight: FontWeightSchema.optional(),
     accentItalic: z.boolean().optional(),
     displayMode: SubtitleDisplayModeSchema.default('highlight-line'),
     uppercase: z.boolean(),
+    /** Se presente vince su `uppercase` (none | uppercase | lowercase). */
+    textTransform: SubtitleTextTransformSchema.optional(),
     letterSpacing: z.number().min(-0.15).max(0.4),
+    /** Interlinea delle righe impilate (kinetic-stack: fino a 0.72, anche sovrapposte). Assente = 1.15. */
+    lineHeight: z.number().min(0.6).max(2.0).optional(),
+    /** Allineamento del blocco sottotitoli. Assente = center. */
+    align: TextAlignSchema.optional(),
     y: z.number().min(0).max(1920),
     maxWidth: z.number().min(200).max(1080),
     maxWordsPerLine: z.number().int().min(1).max(8),
     color: HexColorSchema,
+    /** Colore delle parole marcate `accent` nella timeline (es. la parola chiave in azzurro). */
+    accentColor: HexColorSchema.optional(),
     activeWordColor: HexColorSchema,
     activeWordBg: HexColorSchema.optional(),
     activeWordScale: z.number().min(1.0).max(1.25),
@@ -226,6 +239,8 @@ export const SubtitlesSchema = z
 
 export const CardsSchema = z
   .object({
+    /** false = il video non ha card: nessun renderer la disegna. Assente = true (retrocompatibile). */
+    enabled: z.boolean().default(true),
     bgColor: HexColorSchema,
     textColor: HexColorSchema,
     accentColor: HexColorSchema,

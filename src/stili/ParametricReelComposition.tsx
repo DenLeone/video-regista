@@ -22,9 +22,13 @@ import {
 import type { EntryAnimation, StylePack } from '../../stili/schema.ts';
 import { volumeMusica } from '../volumi';
 import {
+  cardsEnabled,
   collectStyleFontRequests,
   formatShadow,
+  resolveSubtitleTextTransform,
+  resolveSubtitleWordColor,
   resolveVisibleSubtitleWords,
+  subtitleAnimatesPerWord,
 } from './parametricHelpers.ts';
 
 export type ReelClip = {
@@ -63,6 +67,8 @@ export type ReelWord = {
   text: string;
   startSec: number;
   endSec: number;
+  /** Parola da colorare con `subtitles.accentColor`. */
+  accent?: boolean;
 };
 
 export type ReelCard = {
@@ -423,8 +429,11 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
 
   // Card attiva nel frame corrente
   const activeCard = useMemo(
-    () => cards.find((c) => timeSec >= c.startSec && timeSec < c.endSec) ?? null,
-    [cards, timeSec],
+    () =>
+      cardsEnabled(style)
+        ? cards.find((c) => timeSec >= c.startSec && timeSec < c.endSec) ?? null
+        : null,
+    [cards, style, timeSec],
   );
   const cardLocalFrame = activeCard ? frame - Math.round(activeCard.startSec * fps) : 0;
   const cardAnim = computeEntryAnimation(style.cards.entryAnimation, cardLocalFrame, fps);
@@ -451,6 +460,8 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
         : 0;
   const subLocalFrame = activeLine ? frame - Math.round(subAnimAnchorSec * fps) : 0;
   const subAnim = computeEntryAnimation(style.subtitles.entryAnimation, subLocalFrame, fps);
+  const perWordAnim = subtitleAnimatesPerWord(displayMode);
+  const subAlign = style.subtitles.align ?? 'center';
 
   const hookShadow = formatShadow(style.hookTitle.shadow);
   const subShadow = formatShadow(style.subtitles.shadow);
@@ -509,7 +520,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
           <Audio src={staticFile('sfx/ui_in.wav')} volume={sfxGain} />
         </Sequence>
       ) : null}
-      {sfxGain > 0 && style.sfxProfile.whooshOnCard
+      {sfxGain > 0 && style.sfxProfile.whooshOnCard && cardsEnabled(style)
         ? cards.map((c, idx) => (
             <Sequence
               key={`sfx-card-${idx}`}
@@ -705,16 +716,20 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
             left: subLeft,
             top: style.subtitles.y,
             width: style.subtitles.maxWidth,
-            textAlign: 'center',
-            opacity: subAnim.opacity,
-            transform: `translateY(${subAnim.translateY}px) scale(${subAnim.scale})`,
+            textAlign: subAlign,
+            opacity: perWordAnim ? 1 : subAnim.opacity,
+            transform: perWordAnim
+              ? undefined
+              : `translateY(${subAnim.translateY}px) scale(${subAnim.scale})`,
             transformOrigin: 'center center',
             display: 'flex',
             flexWrap: 'wrap',
-            justifyContent: 'center',
+            justifyContent:
+              subAlign === 'left' ? 'flex-start' : subAlign === 'right' ? 'flex-end' : 'center',
             alignItems: 'center',
             columnGap: 14,
-            rowGap: 10,
+            // kinetic-stack: righe impilate strette, decide solo lineHeight.
+            rowGap: displayMode === 'kinetic-stack' ? 0 : 10,
           }}
         >
           {visibleSubWords.map((w, idx) => {
@@ -730,6 +745,13 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
               displayMode === 'active-pill' && !style.subtitles.activeWordBg
                 ? style.canvas.backgroundColor
                 : style.subtitles.activeWordColor;
+            const wordAnim = perWordAnim
+              ? computeEntryAnimation(
+                  style.subtitles.entryAnimation,
+                  frame - Math.round(w.startSec * fps),
+                  fps,
+                )
+              : null;
             const extraMarginX =
               scaleBoost > 1 ? Math.round((scaleBoost - 1) * style.subtitles.fontSize * 0.45) : 0;
 
@@ -749,15 +771,21 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
                       : style.subtitles.fontWeight,
                   fontStyle: isActive && style.subtitles.accentItalic ? 'italic' : 'normal',
                   letterSpacing: `${style.subtitles.letterSpacing}em`,
-                  lineHeight: 1.12,
-                  textTransform: style.subtitles.uppercase ? 'uppercase' : 'none',
-                  color: isActive ? activeTextColor : style.subtitles.color,
+                  lineHeight: style.subtitles.lineHeight ?? 1.12,
+                  textTransform: resolveSubtitleTextTransform(style.subtitles),
+                  color:
+                    usePillBg && isActive
+                      ? activeTextColor
+                      : resolveSubtitleWordColor(style.subtitles, w, isActive),
+                  opacity: wordAnim ? wordAnim.opacity : undefined,
                   backgroundColor: usePillBg ? pillColor : 'transparent',
                   padding: usePillBg ? '4px 16px' : '0 2px',
                   borderRadius: usePillBg ? 14 : 0,
                   marginLeft: extraMarginX,
                   marginRight: extraMarginX,
-                  transform: `scale(${scaleBoost})`,
+                  transform: wordAnim
+                    ? `translateY(${wordAnim.translateY}px) scale(${scaleBoost * wordAnim.scale})`
+                    : `scale(${scaleBoost})`,
                   transformOrigin: 'center center',
                   textShadow: subShadow,
                   ...textStrokeStyle(style.subtitles.strokePx, style.subtitles.strokeColor),

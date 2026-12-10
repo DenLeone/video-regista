@@ -190,7 +190,7 @@ test('preparaSalvataggioStile adatta automaticamente da mode: clone a mode: prod
     const cloneStyle = StylePackSchema.parse(
       sanitizzaStylePack(
         {
-          hookTitle: { y: 150, x: 540, maxWidth: 960, align: 'center' },
+          hookTitle: { enabled: true, y: 150, x: 540, maxWidth: 960, align: 'center' },
           subtitles: { y: 1690, maxWidth: 1000 },
         },
         { styleId: 'hormozi-clean', mode: 'clone' },

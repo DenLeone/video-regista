@@ -59,7 +59,7 @@ test('risolviRoutingStile mantiene blackden-v1 sul percorso legacy e instrada st
     const cloneStyle = StylePackSchema.parse(
       sanitizzaStylePack(
         {
-          hookTitle: { fontId: 'montserrat', fontWeight: 900, y: 150, x: 540, maxWidth: 960, align: 'center' },
+          hookTitle: { enabled: true, fontId: 'montserrat', fontWeight: 900, y: 150, x: 540, maxWidth: 960, align: 'center' },
           subtitles: { fontId: 'montserrat', fontWeight: 800, displayMode: 'active-pill', y: 1680, maxWidth: 980 },
         },
         { styleId: 'hormozi-clean', mode: 'clone' },
@@ -95,7 +95,8 @@ test('adattaRegiaAParametricReel converte un Piano reale in props ParametricReel
   const cloneStyle = StylePackSchema.parse(
     sanitizzaStylePack(
       {
-        hookTitle: { y: 120, fontId: 'anton', fontWeight: 400 },
+        hookTitle: { enabled: true, y: 120, fontId: 'anton', fontWeight: 400 },
+        cards: { enabled: true },
         subtitles: { y: 1700, maxWidth: 960, displayMode: 'progressive-build' },
         motion: { jumpCutZooms: [1.0, 1.07], punchInZoom: 1.18, punchInEverySec: 4, filmGrainOpacity: 0.05 },
         sfxProfile: { whooshOnCard: true, popOnHook: true, popOnActiveWord: true, gainDb: -14 },

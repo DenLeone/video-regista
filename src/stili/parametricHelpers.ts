@@ -54,17 +54,17 @@ export function collectStyleFontRequests(style: StylePack): FontLoadRequest[] {
       italic: Boolean(style.subtitles.accentItalic),
     });
   }
-  if (style.cards.kickerFontId) {
+  if (style.cards.enabled !== false && style.cards.kickerFontId) {
     reqs.push({
       fontId: style.cards.kickerFontId,
       weights: [400, 600],
       italic: style.cards.kickerItalic,
     });
   }
-  if (style.cards.bodyFontId) {
+  if (style.cards.enabled !== false && style.cards.bodyFontId) {
     reqs.push({ fontId: style.cards.bodyFontId, weights: [400, 600, 700] });
   }
-  if (style.cards.monoFontId) {
+  if (style.cards.enabled !== false && style.cards.monoFontId) {
     reqs.push({ fontId: style.cards.monoFontId, weights: [400, 700] });
   }
   return reqs;
@@ -82,8 +82,51 @@ export function resolveVisibleSubtitleWords(
     const started = activeLine.filter((w) => timeSec >= w.startSec);
     return started.length > 0 ? [started[started.length - 1]] : [];
   }
-  if (displayMode === 'progressive-build') {
+  if (displayMode === 'progressive-build' || displayMode === 'kinetic-stack') {
+    // kinetic-stack: le parole si accumulano una dopo l'altra e vanno a capo impilate.
     return activeLine.filter((w) => timeSec >= w.startSec);
   }
+  if (displayMode === 'word-pop') {
+    // 1–2 parole grandi: la coppia (a due a due nella riga) che contiene la parola attiva.
+    let idx = activeLine.findIndex((w) => timeSec >= w.startSec && timeSec < w.endSec);
+    if (idx < 0) {
+      for (let i = activeLine.length - 1; i >= 0; i -= 1) {
+        if (timeSec >= activeLine[i].startSec) {
+          idx = i;
+          break;
+        }
+      }
+    }
+    if (idx < 0) return [];
+    const pairStart = idx - (idx % 2);
+    return activeLine.slice(pairStart, pairStart + 2).filter((w) => timeSec >= w.startSec);
+  }
   return [...activeLine];
+}
+
+/** La card si disegna solo se lo stile non la spegne (`cards.enabled: false`). Assente = accesa. */
+export function cardsEnabled(style: StylePack): boolean {
+  return style.cards.enabled !== false;
+}
+
+/** `textTransform` vince su `uppercase` (retrocompatibile: senza textTransform decide uppercase). */
+export function resolveSubtitleTextTransform(
+  subtitles: StylePack['subtitles'],
+): 'none' | 'uppercase' | 'lowercase' {
+  return subtitles.textTransform ?? (subtitles.uppercase ? 'uppercase' : 'none');
+}
+
+/** Nei modi kinetic-stack e word-pop ogni parola entra con la sua animazione (pop parola per parola). */
+export function subtitleAnimatesPerWord(displayMode: StylePack['subtitles']['displayMode']): boolean {
+  return displayMode === 'kinetic-stack' || displayMode === 'word-pop';
+}
+
+/** Colore di una parola: accento della timeline > parola attiva > colore base. */
+export function resolveSubtitleWordColor(
+  subtitles: StylePack['subtitles'],
+  word: { accent?: boolean },
+  isActive: boolean,
+): string {
+  if (word.accent && subtitles.accentColor) return subtitles.accentColor;
+  return isActive ? subtitles.activeWordColor : subtitles.color;
 }
