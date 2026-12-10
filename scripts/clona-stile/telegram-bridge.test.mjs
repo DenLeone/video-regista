@@ -19,6 +19,11 @@ import {
   preparaSalvataggioStile,
   scaricaVideoDaTelegram,
 } from './telegram-bridge.mjs';
+import {
+  ERR_MISSING_ULTRON_TOKEN,
+  normalizzaInputWorkflow,
+  validaConfigWorkflow,
+} from './workflow-runner.mjs';
 
 test('scaricaVideoDaTelegram scarica via getFile, blocca >20MB e non espone mai il token negli errori', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-bridge-dl-'));
@@ -202,4 +207,30 @@ test('preparaSalvataggioStile adatta automaticamente da mode: clone a mode: prod
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('workflow-runner: esce con ERR_MISSING_ULTRON_TOKEN se mancano token con chat_id o telegram_file_id', () => {
+  const inpTg = normalizzaInputWorkflow({
+    action: 'clona',
+    style_id: 'Hormozi Clean!',
+    telegram_file_id: 'FILE_123',
+    chat_id: '111',
+  });
+  assert.equal(inpTg.styleId, 'hormozi-clean');
+  assert.equal(inpTg.heavy, true);
+
+  assert.throws(
+    () => validaConfigWorkflow(inpTg, { ULTRON_TELEGRAM_BOT_TOKEN: '' }),
+    (err) => err?.code === ERR_MISSING_ULTRON_TOKEN,
+  );
+  assert.throws(
+    () => validaConfigWorkflow(normalizzaInputWorkflow({ action: 'salva', style_id: 'x', chat_id: '111' }), {}),
+    (err) => err?.code === ERR_MISSING_ULTRON_TOKEN,
+  );
+
+  // Con token presente passa; con fixture manuale senza chat_id/file_id passa anche senza token
+  assert.equal(validaConfigWorkflow(inpTg, { ULTRON_TELEGRAM_BOT_TOKEN: 'tok' }), true);
+  const inpManual = normalizzaInputWorkflow({ action: 'clona', style_id: 'test-1', usa_fixture_test: 'true' });
+  assert.equal(validaConfigWorkflow(inpManual, {}), true);
+  assert.equal(normalizzaInputWorkflow({ action: 'salva', style_id: 'x' }).heavy, false);
 });
