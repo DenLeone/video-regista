@@ -50,7 +50,7 @@ test('prompt di regia: blackden-v1, 3 serie, mai 16:9', () => {
   assert.ok(!/Card e Infografiche 16:9/i.test(p));
 });
 
-test('P6: Reel normale di base, prova solo se scelta', async () => {
+test('P6: reel di prova di base (Denis 10/12), Reel normale se scelto', async () => {
   const { provaIg } = await import('./pubblica.mjs');
   assert.equal(provaIg(undefined), '');
   assert.equal(provaIg(''), '');
@@ -58,8 +58,8 @@ test('P6: Reel normale di base, prova solo se scelta', async () => {
   assert.equal(provaIg('MANUAL'), 'MANUAL');
   assert.equal(provaIg('SS_PERFORMANCE'), 'SS_PERFORMANCE');
   const bot = fs.readFileSync(new URL('../telegram/src/index.ts', import.meta.url), 'utf8');
-  assert.match(bot, /const IMP_BASE: Imp = \{[^}]*prova: 'no'/);
-  assert.match(bot, /if \(!i\.provaScelta\) i\.prova = 'no'/);
+  assert.match(bot, /const IMP_BASE: Imp = \{[^}]*prova: 'manuale'/);
+  assert.doesNotMatch(bot, /i\.prova = 'no'/);
   // le 3 serie del bot sono quelle di tema.ts
   const { SERIE } = await import('../editoriale/tema.ts');
   const m = /SERIE_REEL = \[([^\]]+)\]/.exec(bot);
