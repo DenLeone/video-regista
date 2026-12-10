@@ -221,7 +221,7 @@ test('chiamaNvidiaNim fallback Gemini ruota modello su 404 e chiave GRATIS -> GE
     if (key === 'key-gratis' && model === 'gemini-flash-latest') {
       return makeResponse(404, '{"error":{"code":404,"message":"model retired"}}');
     }
-    if (key === 'key-gratis' && model === 'gemini-flash-lite-latest') {
+    if (key === 'key-gratis' && (model === 'gemini-3.5-flash-lite' || model === 'gemini-flash-lite-latest')) {
       return makeResponse(503, '{"error":{"code":503,"message":"high demand"}}');
     }
     if (key === 'key-paid' && model === 'gemini-flash-latest') {
@@ -246,6 +246,7 @@ test('chiamaNvidiaNim fallback Gemini ruota modello su 404 e chiave GRATIS -> GE
   assert.equal(res.model, 'gemini-flash-latest');
   assert.deepEqual(res.json, { ok: true, source: 'paid' });
   assert.ok(attempts.includes('key-gratis:gemini-flash-latest'));
+  assert.ok(attempts.includes('key-gratis:gemini-3.5-flash-lite'));
   assert.ok(attempts.includes('key-gratis:gemini-flash-lite-latest'));
   assert.ok(attempts.includes('key-paid:gemini-flash-latest'));
 });

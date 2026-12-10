@@ -11,7 +11,11 @@ export const DEFAULT_NVIDIA_MODEL_CODE = 'moonshotai/kimi-k3.1-pro';
 export const DEFAULT_NVIDIA_MODEL_CODE_FALLBACK = 'minimaxai/minimax-m3.1-flash';
 export const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 export const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-flash-latest';
-export const DEFAULT_GEMINI_FALLBACK_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
+export const DEFAULT_GEMINI_FALLBACK_MODELS = [
+  'gemini-flash-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+];
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

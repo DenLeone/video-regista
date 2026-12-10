@@ -14,6 +14,7 @@ import { estraiJsonDaTesto } from '../lib/nvidia-nim.mjs';
 const DEFAULT_GEMINI_BASE = 'https://generativelanguage.googleapis.com';
 const DEFAULT_GEMINI_MODELS = [
   'gemini-flash-latest',
+  'gemini-3.5-flash-lite',
   'gemini-flash-lite-latest',
 ];
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
