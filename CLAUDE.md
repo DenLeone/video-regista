@@ -225,4 +225,15 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   dipendenze Drive, zero token hardcoded).
 - **CLI di anteprima rapida**: `npm run stili:preview -- --style=<id> --mode=stills|video --out=<dir>` (`scripts/stili-preview.mjs`):
   esporta 5 PNG chiave (frame `15`, `45`, `75`, `115`, `155`) via `npx remotion still` o MP4 H.264 da 6 s. Test in `stili/stili.test.mjs`.
+- **Autopsia deterministica (Fase 2, zero AI)**: `npm run stili:autopsia -- --input=<file_o_url> --out=<dir>` (`scripts/clona-stile/`):
+  - `scarica.mjs`: ingresso `.mp4` locale o URL (Instagram/TikTok/Shorts) via `yt-dlp` (cookie opzionali da `YTDLP_COOKIES_B64`, mai loggati),
+    ispezione `ffprobe`, warning su video non verticali o `< 3 s`, taglio a max `30 s` e normalizzazione `1080×1920`.
+  - `autopsia.mjs`: tagli via `FFmpeg scdet` (`cutsSec`, `avgShotDurationSec`), profilo RMS audio ogni `50 ms` + picchi SFX
+    (`sfxSyncedToCutsRatio`), 5 frame chiave nitidi (`raw/01_hook.png`..`05_chiusura.png`), filmstrip d'entrata 3-frame
+    (`filmstrip_entry.png`: `0ms`, `+60ms`, `+120ms`) e top 8 candidati `#HEX` reali (`candidateHexColors`) salvati in `autopsia.json`.
+  - `griglia.mjs`: griglia righello `100 px` + limiti `zone.json` (`griglia/`), crop 2× delle fasce testo (`crop/`) e
+    `componiSideBySide` `2160×1920` (`ORIGINALE` | `CLONE`, propedeutico alla Fase 3).
+  - Workflow manuale `.github/workflows/clona-autopsia.yml` (`workflow_dispatch`, input letti da `GITHUB_EVENT_PATH`): carica
+    l'output come GitHub Actions Artifact (7 giorni). Test in `scripts/clona-stile/autopsia.test.mjs`.
+
 
