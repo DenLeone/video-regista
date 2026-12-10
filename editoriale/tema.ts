@@ -120,3 +120,63 @@ export function markdownHtml(testo: string): string {
 export function senzaMarkdown(testo: string): string {
   return String(testo ?? '').replace(/\*\*([^*\n]+?)\*\*/g, '$1').replace(/\*([^*\n]+?)\*/g, '$1').replace(/\*+/g, '');
 }
+
+// ── Hashtag e didascalie (Reel e Caroselli) ──
+// vietati gli hashtag generici: portano solo pubblico a caso
+export const HASHTAG_VIETATI = ['viral', 'fyp', 'foryou', 'foryoupage', 'perte', 'perteee', 'content', 'explore', 'instagood', 'reels'] as const;
+
+// «#Sony Walkman», «sony_walkman», «#sony» → «#sonywalkman», «#sony_walkman», «#sony»; via doppioni e generici
+export function pulisciHashtag(lista: unknown): string[] {
+  const arr = Array.isArray(lista) ? lista : String(lista || '').split(/[\s,]+/);
+  const fuori: string[] = [];
+  for (const h of arr) {
+    const t = String(h || '').replace(/^#+/, '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}_]/gu, '');
+    if (t && !(HASHTAG_VIETATI as readonly string[]).includes(t) && !fuori.includes(`#${t}`)) fuori.push(`#${t}`);
+  }
+  return fuori;
+}
+
+// la domanda chiusa: «sì o no?» o «X o Y?» (una sola, con il punto di domanda)
+export const domandaChiusa = (d: string) => {
+  const t = String(d || '').trim();
+  return /\?$/.test(t) && (t.match(/\?/g) || []).length === 1 && /\s(o|oppure)\s/i.test(t);
+};
+
+// la domanda chiusa di un Reel: anche sì/no («Lo compreresti?»), mai aperta («Cosa ne pensate?»)
+const APERTE = /^(che|cosa|come|perch[eé]|quale|quali|quanto|quanti|quanta|quante|chi|dove|quando)(?![\p{L}])/iu;
+export const domandaSiNo = (d: string) => {
+  const t = String(d || '').trim();
+  return domandaChiusa(t) || (/\?$/.test(t) && (t.match(/\?/g) || []).length === 1 && !APERTE.test(t.replace(/^[^\p{L}]+/u, '')));
+};
+
+// La didascalia del carosello «Parte 2» (5 righe, ≤ 600 caratteri): 1. «Ieri il reel, oggi le prove.» + tesi;
+// 2. il numero chiave; 3. la domanda-bivio (uguale alla slide finale); 4. «Fonte: …» (una sola); 5. 5 hashtag.
+export function captionCarosello(c: { tesi?: string; numero?: string; domanda?: string; fonte?: string; hashtag?: string[] }): string {
+  const riga = (s?: string) => senzaMarkdown(String(s || '')).replace(/\s+/g, ' ').trim();
+  const tag = pulisciHashtag(c.hashtag).slice(0, LIMITI.hashtag).join(' ');
+  const righe = [`Ieri il reel, oggi le prove. ${riga(c.tesi)}`.trim(), riga(c.numero), riga(c.domanda), c.fonte ? `Fonte: ${riga(c.fonte).replace(/^fonte:\s*/i, '')}` : '', tag];
+  return righe.filter(Boolean).join('\n');
+}
+
+// Errori della didascalia di un Reel (vuoto = va bene): 200–350 caratteri, ultima riga di testo = UNA domanda
+// chiusa, esattamente 5 hashtag mirati (+ #adv in testa se sponsorizzato), niente parole vietate.
+export function validaCaptionReel(caption: string, opz: { serie?: string; sponsorizzato?: boolean; carosello?: boolean } = {}): string[] {
+  const e: string[] = [];
+  const c = String(caption || '').trim();
+  const tag = c.match(/#[\p{L}\p{N}_]+/gu) || [];
+  const testo = c.replace(/#[\p{L}\p{N}_]+/gu, '').trim();
+  if (c.length < LIMITI.caratteriCaptionReelMin || c.length > LIMITI.caratteriCaptionReelMax)
+    e.push(`didascalia di ${c.length} caratteri (da ${LIMITI.caratteriCaptionReelMin} a ${LIMITI.caratteriCaptionReelMax})`);
+  const mirati = tag.filter((t) => t.toLowerCase() !== '#adv');
+  if (mirati.length !== LIMITI.hashtag) e.push(`servono esattamente ${LIMITI.hashtag} hashtag mirati, sono ${mirati.length}`);
+  const generici = mirati.filter((t) => (HASHTAG_VIETATI as readonly string[]).includes(t.slice(1).toLowerCase()));
+  if (generici.length) e.push(`hashtag generici vietati: ${generici.join(' ')}`);
+  if (opz.sponsorizzato && tag[0]?.toLowerCase() !== '#adv') e.push('sponsorizzato: #adv va per primo');
+  const righe = testo.split('\n').map((r) => r.trim()).filter(Boolean);
+  const ultima = righe.filter((r) => !/le prove nel carosello di domani/i.test(r)).pop() || '';
+  if (!domandaSiNo(ultima.replace(/.*[.!]\s+/, ''))) e.push('l\'ultima riga deve essere UNA domanda chiusa (sì/no o X/Y)');
+  if (opz.carosello && !/le prove nel carosello di domani/i.test(testo)) e.push('manca «le prove nel carosello di domani»');
+  const v = paroleVietate(testo, { serie: opz.serie });
+  if (v.length) e.push(`parole vietate: ${v.join(', ')}`);
+  return e;
+}
