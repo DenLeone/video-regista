@@ -502,6 +502,10 @@ export async function generaBackdropDaFrame(framePng, outBackdropPng) {
 const CLONE_DURATA_SEC = 6.0;
 const PAROLE_INIZIO_SEC = 0.2;
 const PAROLE_FINE_SEC = 5.8;
+// Massimo di parole del clone (l'analisi ora estrae fino a 12 segmenti su 0–6 s).
+const PAROLE_MAX = 24;
+// Sotto questa fine l'estrazione è quasi certamente incompleta: solo allora si allunga (ripiego estremo).
+export const STRETCH_SOTTO_SEC = 2.0;
 const normParola = (w) => String(w || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 // Parole del clone dai sampleSegments veri (con accento sulle parole evidenziate), altrimenti da subtitleWords.
@@ -514,10 +518,10 @@ function distribuisciParole(overrideTesti) {
   const ranges = [];
   if (segs.length > 0) {
     for (const seg of segs) {
-      if (items.length >= 16) break;
+      if (items.length >= PAROLE_MAX) break;
       const accenti = new Set((seg.accentWords || []).map(normParola).filter(Boolean));
       const startIdx = items.length;
-      for (const w of seg.words.slice(0, 16 - items.length)) {
+      for (const w of seg.words.slice(0, PAROLE_MAX - items.length)) {
         items.push({ text: String(w), accent: accenti.has(normParola(w)), mode: seg.segmentMode || null });
       }
       ranges.push({
@@ -542,10 +546,10 @@ function distribuisciParole(overrideTesti) {
   // origInizio: il secondo vero di ogni parola nel riferimento (per il confronto FRAME 1/2/3).
   const origInizio = items.map(() => null);
   if (conTempi) {
-    // Se il testo vero finisce presto (es. 5 parole in 1,6 s), il clone lo allunga in proporzione fino a
-    // PAROLE_FINE_SEC: stesso ritmo, ma niente schermo vuoto per il resto dei 6 s.
+    // Di base tempi veri (il confronto side-by-side resta sincronizzato). Solo se il testo estratto finisce
+    // prima di STRETCH_SOTTO_SEC (estrazione rotta, es. 5 parole in 1,6 s) il clone lo allunga fino a PAROLE_FINE_SEC.
     const fineVera = ranges[ranges.length - 1].endSec;
-    const scala = fineVera < PAROLE_FINE_SEC ? PAROLE_FINE_SEC / fineVera : 1;
+    const scala = fineVera < STRETCH_SOTTO_SEC ? PAROLE_FINE_SEC / fineVera : 1;
     for (const r of ranges) {
       const passo = (r.endSec - r.origSec) / (r.endIdx - r.startIdx);
       for (let i = r.startIdx; i < r.endIdx; i += 1) {
@@ -645,6 +649,12 @@ export function momentiRappresentativi(analysis, { fps = 30 } = {}) {
   }
   return momenti.slice(0, 3).map((m, i) => ({ ...m, label: `FRAME ${i + 1}` }));
 }
+
+// Immagini per il critico VLM: larghezza e qualità ridotte (Telegram usa sempre sbs_best.jpg originale).
+export const VLM_MAX_WIDTH = 720;
+export const VLM_JPEG_QUALITY = 78;
+// Un solo tentativo per modello sul timeout, poi subito il VLM di riserva.
+export const CRITICO_TIMEOUT_MS = 120_000;
 
 async function fileToJpegDataUrl(filePath, maxWidth = 1088, quality = 78) {
   const buf = await sharp(filePath)
@@ -1012,6 +1022,11 @@ export async function clonaStile({
   // 1. Prepara video + Autopsia deterministica 30 fps
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clona-stile-work-'));
   const modelsUsed = [];
+  // Ogni tentativo fallito (sanitizzato: model, status, latencyMs, imageKB, reason) finisce in report.json.
+  const tentativiModelli = [];
+  const raccogliTentativi = (lista, fase) => {
+    for (const t of Array.isArray(lista) ? lista : []) tentativiModelli.push({ fase, ...t });
+  };
   const allUnsupported = new Set();
 
   try {
@@ -1035,6 +1050,7 @@ export async function clonaStile({
           ...(sleep ? { sleep } : {}),
         });
     modelsUsed.push(`gemini:${gemRes.model}`);
+    raccogliTentativi(gemRes.tentativi, 'analisi');
     console.log(`[stili:clona] [2/5] Analisi Gemini ok (${gemRes.model})`);
     const geminiAnalysis = normalizzaAnalisiGemini(gemRes.analysis, autopsia);
     // Analisi completa solo nella cartella di lavoro (non va sul ramo bozza); nel log solo il riepilogo.
@@ -1109,6 +1125,7 @@ export async function clonaStile({
       responseFormatJson: true,
     });
     modelsUsed.push(`${v0Res.provider}:${v0Res.model}`);
+    raccogliTentativi(v0Res.tentativi, 'v0');
     console.log(`[stili:clona] [3/5] StylePack v0 generato (${v0Res.provider}:${v0Res.model})`);
 
     let candidateRaw = sanitizzaStylePack(v0Res.json, {
@@ -1130,6 +1147,7 @@ export async function clonaStile({
         responseFormatJson: true,
       });
       modelsUsed.push(`${repairRes.provider}:${repairRes.model}`);
+      raccogliTentativi(repairRes.tentativi, 'riparazione');
       candidateRaw = sanitizzaStylePack(repairRes.json, {
         styleId: slug,
         mode: 'clone',
@@ -1153,7 +1171,8 @@ export async function clonaStile({
     for (const key of ['hook', 'sub', 'card']) {
       const fInfo = autopsia.filmstrips?.[key];
       const p = fInfo ? path.join(autopsiaDir, fInfo.file) : null;
-      if (p && fs.existsSync(p)) filmstripJpegs.push(await fileToJpegDataUrl(p, 1080, 70));
+      // Copia leggera solo per il critico VLM (meno tile visivi e payload ~3-4x più piccolo).
+      if (p && fs.existsSync(p)) filmstripJpegs.push(await fileToJpegDataUrl(p, VLM_MAX_WIDTH, 70));
     }
 
     let best = null;
@@ -1179,8 +1198,10 @@ export async function clonaStile({
       await costruisciSbsIterazione({ momenti, origFrames, cloneStills, outSbsJpg: sbsPath });
 
       // Agente Critico (NVIDIA Vision)
-      const sbsDataUrl = await fileToJpegDataUrl(sbsPath, 1080, 80);
+      // sbs.jpg resta in alta qualità per Telegram; al VLM va una copia ridotta.
+      const sbsDataUrl = await fileToJpegDataUrl(sbsPath, VLM_MAX_WIDTH, VLM_JPEG_QUALITY);
       const critRes = await callNim({
+        timeoutMs: CRITICO_TIMEOUT_MS,
         role: 'vision',
         systemPrompt: 'Rispondi esclusivamente con JSON strutturato {score, summary, diffs, unsupportedFeatures}.',
         userPrompt: promptCritico({ styleJson: currentStyle, geminiAnalysis }),
@@ -1188,6 +1209,10 @@ export async function clonaStile({
         responseFormatJson: true,
       });
       modelsUsed.push(`${critRes.provider}:${critRes.model}`);
+      raccogliTentativi(critRes.tentativi, `critico-${iter}`);
+      console.log(
+        `[stili:clona] critico: ${JSON.stringify({ model: `${critRes.provider}:${critRes.model}`, latencyMs: critRes.latencyMs ?? null, imageKB: critRes.imageKB ?? null })}`,
+      );
 
       const critique = normalizzaCritica(critRes.json);
       for (const u of critique.unsupportedFeatures) allUnsupported.add(u);
@@ -1211,6 +1236,8 @@ export async function clonaStile({
         summary: critique.summary,
         isBest: improved,
         criticModel: `${critRes.provider}:${critRes.model}`,
+        latencyMs: critRes.latencyMs ?? null,
+        imageKB: critRes.imageKB ?? null,
       });
       console.log(
         `[stili:clona] [4/5] Iterazione ${iter}/${maxIterations}: score ${critique.score}/10 (${critique.diffs.length} diff, ${critRes.provider}:${critRes.model})`,
@@ -1236,6 +1263,7 @@ export async function clonaStile({
           responseFormatJson: true,
         });
         modelsUsed.push(`${patchRes.provider}:${patchRes.model}`);
+        raccogliTentativi(patchRes.tentativi, 'patcher');
 
         const patchedRaw = applicaMergePatch(best.style, isPlainObject(patchRes.json) ? patchRes.json : {});
         const sanitized = sanitizzaStylePack(patchedRaw, {
@@ -1293,6 +1321,7 @@ export async function clonaStile({
       modelsUsed: Array.from(new Set(modelsUsed)),
       unsupportedFeatures: finalStyle.meta.unsupportedFeatures,
       warnings: prep.warnings,
+      tentativiModelli,
       files: {
         style: 'style.json',
         sbsBest: 'sbs_best.jpg',

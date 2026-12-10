@@ -19,9 +19,12 @@ import {
   chiamaNvidiaNim,
   DEFAULT_NVIDIA_MODEL_CODE,
   DEFAULT_NVIDIA_MODEL_CODE_FALLBACK,
+  DEFAULT_NVIDIA_MODEL_VISION,
+  DEFAULT_NVIDIA_MODEL_VISION_FALLBACK,
   estraiJsonDaTesto,
+  motivoSicuro,
 } from '../lib/nvidia-nim.mjs';
-import { analizzaVideoConGemini } from './analizza-gemini.mjs';
+import { analizzaVideoConGemini, inizioBuco, MAX_SEGMENTI, unisciSegmenti } from './analizza-gemini.mjs';
 import { parseCliArgs, salvaStileInLibreria } from './cli.mjs';
 import {
   applicaMergePatch,
@@ -1123,4 +1126,112 @@ test('applicaVincoliGemini scrive le regole e la pila kinetic; sanitizzaStylePac
   const momenti = momentiRappresentativi({ overrideTesti: gemini.overrideTesti });
   assert.equal(momenti[0].tipo, 'sottotitoli');
   assert.ok(Math.abs(momenti[0].origSec - (0.2 + 4 * 0.32 + 0.12)) < 1e-6);
+});
+
+test('motivoSicuro: mai chiavi NVIDIA/Gemini o Bearer nel log, una riga corta', () => {
+  const m = motivoSicuro(new Error('HTTP 401 nvapi-AbC123_xyz key=AIzaSyDUMMYDUMMYDUMMY12345\nAuthorization: Bearer segreto123 ' + 'x'.repeat(300)));
+  assert.ok(!/AbC123|SyDUMMY|segreto123/.test(m));
+  assert.ok(!m.includes('\n'));
+  assert.ok(m.length <= 160);
+});
+
+test('chiamaNvidiaNim visione: timeout = 1 solo tentativo, poi subito il VLM di riserva; tentativo registrato', async () => {
+  const chiamate = [];
+  const mockFetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    chiamate.push(body);
+    if (body.model === DEFAULT_NVIDIA_MODEL_VISION) {
+      // Non risponde mai: aspetta l'abort del timeout.
+      await new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+    }
+    return makeResponse(200, { choices: [{ message: { content: '{"score": 7}' } }] });
+  };
+  const avvisi = [];
+  const warnPrima = console.warn;
+  console.warn = (m) => avvisi.push(String(m));
+  try {
+    const res = await chiamaNvidiaNim({
+      role: 'vision',
+      userPrompt: 'critica',
+      images: ['data:image/jpeg;base64,' + Buffer.alloc(3000).toString('base64')],
+      env: { NVIDIA_API_KEY: 'nvapi-finta' },
+      fetchImpl: mockFetch,
+      sleep: async () => {},
+      timeoutMs: 30,
+      allowGeminiFallback: false,
+    });
+    assert.equal(res.model, DEFAULT_NVIDIA_MODEL_VISION_FALLBACK);
+    assert.deepEqual(chiamate.map((c) => c.model), [DEFAULT_NVIDIA_MODEL_VISION, DEFAULT_NVIDIA_MODEL_VISION_FALLBACK]);
+    assert.equal(res.tentativi.length, 1);
+    const t = res.tentativi[0];
+    assert.equal(t.model, DEFAULT_NVIDIA_MODEL_VISION);
+    assert.equal(t.status, 'timeout');
+    assert.equal(typeof t.latencyMs, 'number');
+    assert.equal(t.imageKB, 3);
+    assert.match(t.reason, /Timeout/);
+    assert.ok(avvisi.some((a) => a.includes('tentativo fallito')), 'il fallback non è silenzioso');
+    assert.ok(!avvisi.join(' ').includes('nvapi-finta'));
+    // Nemotron visivo: tetto al ragionamento e spazio per il JSON (prova 10/12: con 4096 token risposta vuota).
+    assert.equal(chiamate[0].chat_template_kwargs?.reasoning_budget, 2048);
+    assert.ok(chiamate[0].max_tokens >= 8192);
+  } finally {
+    console.warn = warnPrima;
+  }
+});
+
+test('chiamaNvidiaNim: risposta vuota (finish=length) passa al modello dopo senza ritentare', async () => {
+  const modelli = [];
+  const mockFetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    modelli.push(body.model);
+    if (modelli.length === 1) return makeResponse(200, { choices: [{ message: { content: '' }, finish_reason: 'length' }] });
+    return makeResponse(200, { choices: [{ message: { content: '{"ok": 1}' } }] });
+  };
+  const res = await chiamaNvidiaNim({
+    role: 'code', userPrompt: 'x', env: { NVIDIA_API_KEY: 'k' }, fetchImpl: mockFetch, sleep: async () => {}, allowGeminiFallback: false,
+  });
+  assert.deepEqual(modelli, [DEFAULT_NVIDIA_MODEL_CODE, DEFAULT_NVIDIA_MODEL_CODE_FALLBACK]);
+  assert.match(res.tentativi[0].reason, /finish=length/);
+});
+
+test('estrazione 0–6 s: max 12 segmenti; buco dopo 1,6 s con testo a schermo → completamento unito in ordine', () => {
+  assert.equal(MAX_SEGMENTI, 12);
+  const analysis = {
+    overrideTesti: {
+      sampleSegments: [
+        { words: ['This', 'is', 'the'], startSec: 0, endSec: 0.4, segmentMode: 'kinetic-stack' },
+        { words: ['most'], startSec: 0.4, endSec: 1.0, segmentMode: 'kinetic-stack' },
+        { words: ['powerful'], startSec: 1.0, endSec: 1.6, segmentMode: 'kinetic-stack' },
+      ],
+    },
+  };
+  const autopsia = { graphicEntries: [{ region: 'subtitles', timeSec: 0.1 }, { region: 'subtitles', timeSec: 2.4 }] };
+  assert.equal(inizioBuco(analysis, autopsia), 1.6);
+  assert.equal(inizioBuco(analysis, { graphicEntries: [{ region: 'subtitles', timeSec: 0.1 }] }), null, 'niente testo dopo: nessun buco');
+  const unita = unisciSegmenti(analysis, {
+    sampleSegments: [
+      { words: ['vecchio'], startSec: 0.2, endSec: 0.5 },
+      { words: ['phone'], startSec: 1.6, endSec: 2.4 },
+      { words: ['ever', 'made'], startSec: 2.4, endSec: 3.5 },
+    ],
+  }, autopsia);
+  const segs = unita.overrideTesti.sampleSegments;
+  assert.deepEqual(segs.map((s) => s.words.join(' ')), ['This is the', 'most', 'powerful', 'phone', 'ever made']);
+});
+
+test('distribuisciParole: testo estratto fino a 3,5 s resta coi tempi veri (niente stretch); 24 parole al massimo', () => {
+  const ov = {
+    sampleSegments: [
+      { words: ['This', 'is', 'the'], startSec: 0, endSec: 0.4, segmentMode: 'kinetic-stack' },
+      { words: ['most'], startSec: 0.4, endSec: 1.0, segmentMode: 'kinetic-stack' },
+      { words: ['powerful'], startSec: 1.0, endSec: 1.6, segmentMode: 'kinetic-stack' },
+      { words: ['phone', 'ever', 'made'], startSec: 1.6, endSec: 3.5, segmentMode: 'kinetic-stack' },
+    ],
+  };
+  const { words } = costruisciOverrideDaGemini(ov).timeline;
+  assert.equal(words.length, 8);
+  assert.equal(words[0].startSec, 0);
+  assert.equal(words.at(-1).endSec, 3.5, 'sincronia col riferimento: nessun allungamento');
+  const lunghi = { sampleSegments: Array.from({ length: 10 }, (_, i) => ({ words: ['a', 'b', 'c'], startSec: i * 0.55, endSec: i * 0.55 + 0.5 })) };
+  assert.equal(costruisciOverrideDaGemini(lunghi).timeline.words.length, 24);
 });
