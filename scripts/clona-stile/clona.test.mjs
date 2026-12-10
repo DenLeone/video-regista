@@ -306,6 +306,91 @@ test('analizzaVideoConGemini carica il file, esegue 1 chiamata e cancella il fil
   }
 });
 
+test('analizzaVideoConGemini riprova HTTP 503 con backoff e fa fallback da GEMINI_API_KEY_GRATIS a GEMINI_API_KEY', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clona-gem-503-'));
+  try {
+    const fakeMp4 = path.join(tmpDir, 'sample.mp4');
+    fs.writeFileSync(fakeMp4, Buffer.from('000000206674797069736f6d', 'hex'));
+
+    const waits = [];
+    const keysUsed = [];
+    const mockFetch = async (url, opts = {}) => {
+      const method = (opts.method || 'GET').toUpperCase();
+      const key = opts.headers?.['x-goog-api-key'] || '';
+      if (String(url).includes('/upload/v1beta/files')) {
+        return makeResponse(200, {}, { 'x-goog-upload-url': `https://mock.upload/${key}` });
+      }
+      if (String(url).startsWith('https://mock.upload/')) {
+        return makeResponse(200, {
+          file: { name: `files/${key}`, uri: `https://mock.uri/${key}`, state: 'ACTIVE' },
+        });
+      }
+      if (method === 'DELETE') return makeResponse(200, {});
+      if (method === 'POST' && String(url).includes(':generateContent')) {
+        keysUsed.push(key);
+        if (key === 'free-key') {
+          return makeResponse(503, '{"error":{"code":503,"message":"high demand"}}');
+        }
+        return makeResponse(200, {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      overrideTesti: {
+                        hookText: 'FALLBACK PAGATO OK',
+                        hookAccentWord: 'OK',
+                        subtitleWords: ['Fallback', 'su', 'chiave', 'pagata', 'riuscito'],
+                        activeWordIndex: 1,
+                        cardTitle: 'OK',
+                        cardBody: 'Funziona.',
+                      },
+                      anchorSec: { hookSec: 0.5, subSec: 1.5, cardSec: 3.5 },
+                      motionAndFeel: {
+                        displayMode: 'highlight-line',
+                        entryAnimationType: 'pop',
+                        entryDurationMs: 180,
+                        jumpCutZooms: [1.0, 1.08],
+                        punchInZoom: 1.15,
+                        punchInEverySec: 5,
+                        filmGrainOpacity: 0,
+                        sfxProfile: { whooshOnCard: false, popOnHook: true, popOnActiveWord: false, gainDb: -16 },
+                      },
+                      unsupportedFeatures: [],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      throw new Error(`Unexpected mock call: ${method} ${url}`);
+    };
+
+    const res = await analizzaVideoConGemini({
+      videoPath: fakeMp4,
+      autopsia: { video: { durationSec: 10 }, cuts: { cutsSec: [] }, audio: {}, colorsByRegion: {} },
+      env: {
+        GEMINI_API_KEY_GRATIS: 'free-key',
+        GEMINI_API_KEY: 'paid-key',
+        CLONA_GEMINI_MODELS: 'gemini-2.5-flash,gemini-2.5-flash-lite',
+      },
+      fetchImpl: mockFetch,
+      sleep: async (ms) => waits.push(ms),
+      maxRetries: 1,
+      baseDelayMs: 50,
+    });
+
+    assert.ok(waits.includes(50), 'deve attendere backoff su 503');
+    assert.ok(keysUsed.includes('free-key') && keysUsed.includes('paid-key'), 'deve fare fallback da free-key a paid-key');
+    assert.equal(res.analysis.overrideTesti.hookText, 'FALLBACK PAGATO OK');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 // ── 3. Backdrop anti-doppio-testo ──
 
 test('generaBackdropPulito produce 1080x1920 fedele ai margini senza scritte fantasma al centro', async () => {

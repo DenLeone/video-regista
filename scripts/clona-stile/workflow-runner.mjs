@@ -48,6 +48,22 @@ export function validaConfigWorkflow(inputs, env = process.env) {
   return true;
 }
 
+export function estraiMotivoErrore(stderr = '', stdout = '') {
+  const clean = (raw) =>
+    String(raw || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !/^(\{|\}|\]|\[|"status":|"code":|"error":|at\s+)/.test(l) || /^\[[a-z]/i.test(l));
+
+  const lines = [...clean(stderr), ...clean(stdout)];
+  const tagged = lines.find((l) => /\[stili:(?:clona|autopsia)|\[telegram-bridge\]|Errore:|Error:/i.test(l));
+  const msgLine = lines.find((l) => /^"message":/i.test(l));
+  const picked = tagged && msgLine ? `${tagged.replace(/\{\s*$/, '').trim()} (${msgLine.replace(/^"message"\s*:\s*"?|"?\s*,?$/gi, '')})` : tagged || lines[lines.length - 1] || '';
+  return picked
+    .replace(/bot[0-9]+:[A-Za-z0-9_-]+/g, 'bot***')
+    .slice(0, 220);
+}
+
 function leggiInputDaEvento(env = process.env) {
   const evPath = env.GITHUB_EVENT_PATH;
   if (!evPath || !fs.existsSync(evPath)) {
@@ -271,6 +287,24 @@ function runMainAction() {
     }
 
     // ── Azioni AI / Render (clona / rifinisci / personalizza) ──
+    const runNpmCaptured = (args, label) => {
+      const res = spawnSync('npm', args, {
+        cwd: ROOT,
+        encoding: 'utf8',
+        maxBuffer: 25 * 1024 * 1024,
+      });
+      if (res.stdout) process.stdout.write(res.stdout);
+      if (res.stderr) process.stderr.write(res.stderr);
+      if (res.status === 2) {
+        notifyError(chatId, styleId, 'ERR_URL_BLOCKED_USE_MP4', 'Download URL bloccato dalla piattaforma');
+        process.exit(2);
+      }
+      if (res.status !== 0) {
+        const detail = estraiMotivoErrore(res.stderr, res.stdout);
+        throw new Error(detail ? `${label}: ${detail}` : `${label} (exit ${res.status})`);
+      }
+    };
+
     let sourceMeta = { sourceType: 'url', telegramFileId: '', videoUrl: '' };
 
     if (action === 'clona') {
@@ -280,10 +314,9 @@ function runMainAction() {
         sourceMeta = { sourceType: 'telegram', telegramFileId, videoUrl: '' };
       } else if (useFixture) {
         console.log('[clona-stile] Generazione clip fixture test-alt via stili:preview...');
-        execFileSync(
-          'npm',
+        runNpmCaptured(
           ['--silent', 'run', 'stili:preview', '--', '--style=test-alt', '--mode=video', '--out=/tmp/fixture-vid'],
-          { cwd: ROOT, stdio: 'inherit' },
+          'Generazione fixture fallita',
         );
         targetInput = '/tmp/fixture-vid/test-alt-preview.mp4';
         sourceMeta = { sourceType: 'fixture', telegramFileId: '', videoUrl: '' };
@@ -293,18 +326,10 @@ function runMainAction() {
         sourceMeta = { sourceType: 'url', telegramFileId: '', videoUrl };
       }
 
-      const runRes = spawnSync(
-        'npm',
+      runNpmCaptured(
         ['--silent', 'run', 'stili:clona', '--', '--action=clona', `--input=${targetInput}`, `--id=${styleId}`, `--out=${outDir}`],
-        { cwd: ROOT, stdio: 'inherit' },
+        'Clonazione fallita',
       );
-      if (runRes.status === 2) {
-        notifyError(chatId, styleId, 'ERR_URL_BLOCKED_USE_MP4', 'Download URL bloccato dalla piattaforma');
-        process.exit(2);
-      }
-      if (runRes.status !== 0) {
-        throw new Error(`Clonazione fallita (exit ${runRes.status})`);
-      }
     } else if (action === 'rifinisci') {
       loadDraftFromBranch();
       const draftStyle = path.join(draftInDir, 'style.json');
@@ -329,17 +354,16 @@ function runMainAction() {
         ...(origVideo ? [`--orig-video=${origVideo}`] : []),
         `--out=${outDir}`,
       ];
-      execFileSync('npm', cliArgs, { cwd: ROOT, stdio: 'inherit' });
+      runNpmCaptured(cliArgs, 'Rifinitura fallita');
     } else if (action === 'personalizza') {
       loadDraftFromBranch();
       const draftStyle = path.join(draftInDir, 'style.json');
       const metaFile = path.join(draftInDir, 'meta.json');
       if (fs.existsSync(metaFile)) sourceMeta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
 
-      execFileSync(
-        'npm',
+      runNpmCaptured(
         ['--silent', 'run', 'stili:clona', '--', '--action=personalizza', `--style=${draftStyle}`, `--istruzione=${istruzione}`, `--out=${outDir}`],
-        { cwd: ROOT, stdio: 'inherit' },
+        'Personalizzazione fallita',
       );
     } else {
       throw new Error(`Azione non valida: ${action}`);

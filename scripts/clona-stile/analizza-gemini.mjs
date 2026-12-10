@@ -12,7 +12,12 @@ import {
 import { estraiJsonDaTesto } from '../lib/nvidia-nim.mjs';
 
 const DEFAULT_GEMINI_BASE = 'https://generativelanguage.googleapis.com';
-const DEFAULT_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-flash-latest'];
+const DEFAULT_GEMINI_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-flash-latest',
+  'gemini-flash-lite-latest',
+];
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const GeminiAnalysisSchema = z.object({
@@ -247,27 +252,17 @@ async function caricaVideoSuGeminiFileApi(videoPath, { apiKey, baseUrl, fetchImp
   return fileMeta;
 }
 
-export async function analizzaVideoConGemini({
+async function eseguiAnalisiConChiave({
   videoPath,
   autopsia,
-  env = process.env,
-  fetchImpl = globalThis.fetch,
-  sleep = defaultSleep,
+  apiKey,
+  baseUrl,
+  models,
+  fetchImpl,
+  sleep,
+  maxRetries,
+  baseDelayMs,
 }) {
-  const apiKey = String(env.GEMINI_API_KEY_GRATIS || env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) {
-    throw new Error('Manca GEMINI_API_KEY (o GEMINI_API_KEY_GRATIS) per l\'analisi video+audio iniziale');
-  }
-  if (!videoPath || !fs.existsSync(videoPath)) {
-    throw new Error(`Video non trovato per analisi Gemini: ${videoPath}`);
-  }
-
-  const baseUrl = String(env.GEMINI_URL || DEFAULT_GEMINI_BASE).replace(/\/+$/, '').replace(/\/v1beta$/, '');
-  const models = String(env.CLONA_GEMINI_MODELS || DEFAULT_GEMINI_MODELS.join(','))
-    .split(',')
-    .map((m) => m.trim())
-    .filter(Boolean);
-
   const fileMeta = await caricaVideoSuGeminiFileApi(videoPath, {
     apiKey,
     baseUrl,
@@ -280,48 +275,62 @@ export async function analizzaVideoConGemini({
 
   try {
     for (const model of models) {
-      try {
-        const res = await fetchImpl(`${baseUrl}/v1beta/models/${model}:generateContent`, {
-          method: 'POST',
-          headers: {
-            'x-goog-api-key': apiKey,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  { file_data: { mime_type: 'video/mp4', file_uri: fileMeta.uri } },
-                  { text: prompt },
-                ],
-              },
-            ],
-            generationConfig: {
-              temperature: 0.15,
-              maxOutputTokens: 2048,
-              responseMimeType: 'application/json',
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        try {
+          const res = await fetchImpl(`${baseUrl}/v1beta/models/${model}:generateContent`, {
+            method: 'POST',
+            headers: {
+              'x-goog-api-key': apiKey,
+              'Content-Type': 'application/json',
             },
-          }),
-        });
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    { file_data: { mime_type: 'video/mp4', file_uri: fileMeta.uri } },
+                    { text: prompt },
+                  ],
+                },
+              ],
+              generationConfig: {
+                temperature: 0.15,
+                maxOutputTokens: 2048,
+                responseMimeType: 'application/json',
+              },
+            }),
+          });
 
-        const raw = await res.text();
-        if (!res.ok) {
-          lastErr = new Error(`Gemini ${model} HTTP ${res.status}: ${raw.slice(0, 180)}`);
-          continue;
+          const raw = await res.text();
+          if (res.status === 429 || res.status === 503) {
+            lastErr = new Error(`Gemini ${model} HTTP ${res.status}: ${raw.slice(0, 180)}`);
+            if (attempt < maxRetries) {
+              await sleep(baseDelayMs * Math.pow(2, attempt));
+              continue;
+            }
+            break;
+          }
+          if (!res.ok) {
+            lastErr = new Error(`Gemini ${model} HTTP ${res.status}: ${raw.slice(0, 180)}`);
+            break;
+          }
+          const data = JSON.parse(raw);
+          const text = (data?.candidates?.[0]?.content?.parts || [])
+            .map((p) => p.text || '')
+            .join('\n')
+            .trim();
+          const parsedJson = estraiJsonDaTesto(text);
+          return {
+            model,
+            analysis: normalizzaAnalisiGemini(parsedJson, autopsia),
+          };
+        } catch (err) {
+          lastErr = err instanceof Error ? err : new Error(String(err));
+          if (attempt < maxRetries) {
+            await sleep(baseDelayMs * Math.pow(2, attempt));
+            continue;
+          }
         }
-        const data = JSON.parse(raw);
-        const text = (data?.candidates?.[0]?.content?.parts || [])
-          .map((p) => p.text || '')
-          .join('\n')
-          .trim();
-        const parsedJson = estraiJsonDaTesto(text);
-        return {
-          model,
-          analysis: normalizzaAnalisiGemini(parsedJson, autopsia),
-        };
-      } catch (err) {
-        lastErr = err instanceof Error ? err : new Error(String(err));
       }
     }
     throw lastErr || new Error('Analisi Gemini fallita su tutti i modelli');
@@ -337,4 +346,54 @@ export async function analizzaVideoConGemini({
       }
     }
   }
+}
+
+export async function analizzaVideoConGemini({
+  videoPath,
+  autopsia,
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  sleep = defaultSleep,
+  maxRetries = 2,
+  baseDelayMs = 2000,
+}) {
+  const keys = Array.from(
+    new Set(
+      [env.GEMINI_API_KEY_GRATIS, env.GEMINI_API_KEY]
+        .map((k) => String(k || '').trim())
+        .filter(Boolean),
+    ),
+  );
+  if (keys.length === 0) {
+    throw new Error('Manca GEMINI_API_KEY (o GEMINI_API_KEY_GRATIS) per l\'analisi video+audio iniziale');
+  }
+  if (!videoPath || !fs.existsSync(videoPath)) {
+    throw new Error(`Video non trovato per analisi Gemini: ${videoPath}`);
+  }
+
+  const baseUrl = String(env.GEMINI_URL || DEFAULT_GEMINI_BASE).replace(/\/+$/, '').replace(/\/v1beta$/, '');
+  const models = String(env.CLONA_GEMINI_MODELS || DEFAULT_GEMINI_MODELS.join(','))
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+
+  let lastErr = null;
+  for (const apiKey of keys) {
+    try {
+      return await eseguiAnalisiConChiave({
+        videoPath,
+        autopsia,
+        apiKey,
+        baseUrl,
+        models,
+        fetchImpl,
+        sleep,
+        maxRetries,
+        baseDelayMs,
+      });
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastErr || new Error('Analisi Gemini fallita');
 }

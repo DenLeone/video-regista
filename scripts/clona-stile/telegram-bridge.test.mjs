@@ -21,6 +21,7 @@ import {
 } from './telegram-bridge.mjs';
 import {
   ERR_MISSING_ULTRON_TOKEN,
+  estraiMotivoErrore,
   normalizzaInputWorkflow,
   validaConfigWorkflow,
 } from './workflow-runner.mjs';
@@ -233,4 +234,16 @@ test('workflow-runner: esce con ERR_MISSING_ULTRON_TOKEN se mancano token con ch
   const inpManual = normalizzaInputWorkflow({ action: 'clona', style_id: 'test-1', usa_fixture_test: 'true' });
   assert.equal(validaConfigWorkflow(inpManual, {}), true);
   assert.equal(normalizzaInputWorkflow({ action: 'salva', style_id: 'x' }).heavy, false);
+
+  const sampleStderr = [
+    '[stili:clona] Errore: Gemini gemini-flash-latest HTTP 503: {',
+    '  "error": {',
+    '    "code": 503,',
+    '    "message": "This model is currently experiencing high demand.",',
+    '    "status": "UNAVAILABLE"',
+  ].join('\n');
+  const motivo = estraiMotivoErrore(sampleStderr);
+  assert.match(motivo, /Gemini gemini-flash-latest HTTP 503/);
+  assert.match(motivo, /high demand/);
+  assert.equal(estraiMotivoErrore('Errore su https://api.telegram.org/bot12345:SECRET_TOKEN/getFile').includes('SECRET_TOKEN'), false);
 });
