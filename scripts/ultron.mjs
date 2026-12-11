@@ -19,6 +19,9 @@ import { tracciaViso, visoNelTempo, postoFascia, postoOrizzontale, ORIZZONTALE }
 import { pathToFileURL } from 'node:url';
 
 const log = (...a) => console.log('ultron:', ...a);
+// telemetria (11/12, Step 3): secondi spesi in «audio + Groq» e in «Gemini» dell'ultimo giro; regista.mjs li scrive nei tempi. Solo numeri.
+export const tempiUltron = {};
+export const cronometra = async (nome, fn) => { const t = Date.now(); try { return await fn(); } finally { tempiUltron[nome] = +(((tempiUltron[nome] || 0) + (Date.now() - t) / 1000)).toFixed(1); } };
 const DURATE = { numero: 3.2, titolo: 3.8, idea: 3.6 };
 
 function esegui(cmd, args) {
@@ -290,9 +293,9 @@ export async function ultron({ video, uscita, brief = '', spazi = null, scrittor
     const durata = durataDi(video), [w, h] = dimensioni(video);
     const formato = w > h ? 'orizzontale' : 'verticale';
     if (Array.isArray(spazi)) return await riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore, sfxUscita });
-    const { frasi } = await trascrivi(video, dir);
+    const { frasi } = await cronometra('audio+Groq', () => trascrivi(video, dir));
     if (!frasi.length) { log('nessun parlato: niente grafiche'); return null; }
-    const { testo } = await gemini([{ text: PROMPT(frasi, durata, brief, libero, quandoServe) }], 'Rispondi solo con JSON valido.', true);
+    const { testo } = await cronometra('Gemini', () => gemini([{ text: PROMPT(frasi, durata, brief, libero, quandoServe) }], 'Rispondi solo con JSON valido.', true));
     const momenti = pulisciMomenti(JSON.parse(testo.replace(/^```(?:json)?|```$/g, '')).momenti, durata, libero, { quandoServe, occupati });
     log(`${momenti.length} momenti (${momenti.map((m) => m.tipo).join(', ')})`);
     if (!momenti.length) return null;

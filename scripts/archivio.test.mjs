@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, idVero, MAPPA, nomeDelGiro, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
+import { aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, leggiRegistri, idVero, MAPPA, nomeDelGiro, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
 
 // Drive finto: percorso → { size, link } (link = collegamento). Solo i comandi che usa archivio.mjs.
 function driveFinto(file = {}) {
@@ -329,4 +329,68 @@ test('nomeDelGiro: con il video già in 02 la cartella di 01 si rinomina in «no
   assert.deepEqual(nomeDelGiro({ nome: 'Rick', in01: ['Rick', 'Rick 2'], in02: ['Rick'] }), { nome: 'Rick 2', rinomina: false });
   assert.deepEqual(nomeDelGiro({ nome: 'Rick', in01: [], in02: ['Rick'] }), { nome: 'Rick 2', rinomina: false });
   assert.deepEqual(nomeDelGiro({ nome: 'Rick', in01: ['Rick'], in02: [] }), { nome: 'Rick', rinomina: false });
+});
+
+// leggiRegistri: pool a concorrenza limitata (11/12)
+const senzaAttesa = { dormi: async () => {} };
+test('leggiRegistri: mai più di N letture insieme e ordine identico a quello dei percorsi', async () => {
+  const percorsi = Array.from({ length: 20 }, (_, i) => `P${i}/_archivio.json`);
+  let insieme = 0, massimo = 0;
+  const leggi = async (p) => {
+    insieme += 1; massimo = Math.max(massimo, insieme);
+    await new Promise((r) => setTimeout(r, p === 'P0/_archivio.json' ? 30 : 1)); // la prima finisce per ultima
+    insieme -= 1;
+    return JSON.stringify({ [p]: { video: 'v' } });
+  };
+  const r = await leggiRegistri(percorsi, leggi, { concorrenza: 4, ...senzaAttesa });
+  assert.equal(massimo, 4);
+  assert.deepEqual(Object.keys(r.registri), percorsi);
+  assert.deepEqual([r.illeggibili, r.errori, r.riprovati], [0, 0, 0]);
+});
+
+test('leggiRegistri: stesso risultato di una lettura in sequenza, e daMontare resta identico', async () => {
+  const dati = { 'A/_archivio.json': { 'x.mp4': { video: 'v' } }, 'B/_archivio.json': {}, 'C/_archivio.json': { 'y.mp4': { video: 'w' } } };
+  const percorsi = Object.keys(dati);
+  const leggi = async (p) => JSON.stringify(dati[p]);
+  const par = await leggiRegistri(percorsi, leggi, { concorrenza: 8, ...senzaAttesa });
+  const seq = await leggiRegistri(percorsi, leggi, { concorrenza: 1, ...senzaAttesa });
+  assert.equal(JSON.stringify(par.registri), JSON.stringify(seq.registri));
+  assert.deepEqual([...giaMontati(par.registri)].sort(), ['A/x.mp4', 'C/y.mp4']);
+});
+
+test('leggiRegistri: con 0 percorsi non si blocca', async () => {
+  assert.deepEqual(await leggiRegistri([], async () => '{}', senzaAttesa), { registri: {}, illeggibili: 0, errori: 0, riprovati: 0 });
+});
+
+test('leggiRegistri: JSON rotto o file sparito = illeggibile, gli altri restano', async () => {
+  const leggi = async (p) => {
+    if (p === 'B') return 'non json';
+    if (p === 'C') throw Object.assign(new Error('Command failed'), { stderr: 'directory not found' });
+    return '{"a":{"video":"v"}}';
+  };
+  const r = await leggiRegistri(['A', 'B', 'C', 'D'], leggi, senzaAttesa);
+  assert.deepEqual(Object.keys(r.registri), ['A', 'D']);
+  assert.deepEqual([r.illeggibili, r.errori, r.riprovati], [2, 0, 0]);
+});
+
+test('leggiRegistri: rate-limit → riprova con attesa crescente e poi legge', async () => {
+  let chiamate = 0;
+  const attese = [];
+  const leggi = async () => { chiamate += 1; if (chiamate < 3) throw Object.assign(new Error('x'), { stderr: 'googleapi: Error 403: User rate limit exceeded' }); return '{}'; };
+  const r = await leggiRegistri(['A'], leggi, { dormi: async (ms) => { attese.push(ms); } });
+  assert.deepEqual(Object.keys(r.registri), ['A']);
+  assert.deepEqual(attese, [1000, 2000]);
+  assert.equal(r.riprovati, 2);
+  assert.equal(r.errori, 0);
+});
+
+test('leggiRegistri: errore che resta dopo le prove = errori (non silenzioso) e non esce nulla di sensibile', async () => {
+  let chiamate = 0;
+  const leggi = async (p) => { chiamate += 1; if (p === 'B') throw Object.assign(new Error('timeout su Segreto/B'), { stderr: 'HTTP 429 Segreto' }); return '{}'; };
+  const r = await leggiRegistri(['A', 'B'], leggi, senzaAttesa);
+  assert.equal(r.errori, 1);
+  assert.equal(r.riprovati, 2);
+  assert.equal(chiamate, 4); // A una volta, B tre prove
+  assert.deepEqual(Object.keys(r.registri), ['A']);
+  assert.ok(!JSON.stringify(Object.keys(r)).includes('Segreto'));
 });

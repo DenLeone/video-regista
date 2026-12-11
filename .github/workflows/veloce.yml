@@ -82,12 +82,22 @@ jobs:
         with:
           path: ~/.cache/regista-pacchetto
           key: pacchetto-v2-${{ hashFiles('src/**', 'package-lock.json', 'tsconfig.json') }}
+      # Chrome Headless Shell di Remotion (~92 MB): scaricato una volta, poi rimesso da qui dopo npm ci (scripts/chrome-remotion.sh).
+      # La chiave segue package-lock.json: cambia versione di Remotion, cambia cache
+      - &cache_chrome
+        name: Cache Chrome di Remotion
+        if: vars.USA_IMMAGINE != '1'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/regista-chrome
+          key: chrome-remotion-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - &dipendenze
         name: Dipendenze
         timeout-minutes: 16
         run: |
           bash scripts/programma-video.sh fonts-noto-color-emoji libegl1 libgles2
           npm ci || npm install
+          bash scripts/chrome-remotion.sh
           sudo mkdir -p /mnt/regista && sudo chown "$USER" /mnt/regista
       # Drive dopo le dipendenze: la configurazione con il token non è sul disco mentre gira npm ci
       - &cache_rclone
@@ -144,6 +154,7 @@ jobs:
       - *node
       - *cache_strumenti
       - *cache_pacchetto
+      - *cache_chrome
       - *dipendenze
       - *cache_rclone
       - *drive
