@@ -309,7 +309,55 @@ function parolaChiave(parole) {
   return parole.find((w) => /\d/.test(w.text)) || parole.reduce((a, b) => (b.text.length > a.text.length ? b : a));
 }
 
+// Alternanza apertura (11/12, stili ad alta ritenzione come blackden-ritmo-v1): con `captionFlow.allowModeSwitch: true`,
+// apertura `kinetic-stack` e senza titolo la finestra d'apertura va da 2,5 a 6 s; lì le battute normali sono pile verticali e
+// le parole d'impatto (la parola chiave sotto una card soppressa, le parole accentate, i numeri brevi) diventano word-pop
+// centrati, uno alla volta: ogni word-pop è una battuta a sé (groupSubtitleCues), quindi non si sovrappone alla pila.
+// Dopo i 6 s restano le battute dello stile (progressive-build) e il word-pop solo sui punti d'enfasi.
+export const FINESTRA_APERTURA_ESTESA_SEC = 6.0;
+const GAP_POP_APERTURA_SEC = 1.2; // tra due word-pop nell'apertura: in mezzo almeno una pila
+const GAP_POP_DOPO_SEC = 2.5; // dopo l'apertura: i punti d'enfasi non si accavallano
+const NUMERO_BREVE = /^[€$£+~-]?\d/; // un numero inizia con una cifra (48, 1.500, 5G, €30): «mp3» o «p3» no
+const MAX_CARATTERI_NUMERO = 8;
+
+export const commutaModi = (regole) =>
+  regole.captionFlow?.allowModeSwitch === true && regole.openingMechanic === 'kinetic-stack' && !regole.usesHookTitle;
+
+function applicaAlternanza(regole, { words, cards }) {
+  const parole = words.map((w) => ({ ...w }));
+  const popAttivo = regole.emphasisMechanic === 'word-pop';
+  // candidati al word-pop, dal più forte: la parola chiave di ogni card soppressa, le parole accentate, i numeri brevi
+  const candidati = [];
+  if (popAttivo) {
+    if (!regole.usesCards) {
+      for (const c of cards) {
+        const dentro = parole.filter((w) => w.startSec >= c.startSec && w.startSec < c.endSec);
+        if (dentro.length) candidati.push({ w: parolaChiave(dentro), prio: 0 });
+      }
+    }
+    for (const w of parole) {
+      if (w.accent) candidati.push({ w, prio: 1 });
+      else if (NUMERO_BREVE.test(w.text) && String(w.text).length <= MAX_CARATTERI_NUMERO) candidati.push({ w, prio: 2 });
+    }
+  }
+  const scelte = [];
+  const gap = (w) => (w.startSec < FINESTRA_APERTURA_ESTESA_SEC ? GAP_POP_APERTURA_SEC : GAP_POP_DOPO_SEC);
+  for (const c of candidati.sort((x, y) => x.prio - y.prio || x.w.startSec - y.w.startSec)) {
+    if (c.w.mode) continue;
+    if (scelte.some((p) => Math.abs(p.startSec - c.w.startSec) < Math.max(gap(p), gap(c.w)))) continue;
+    c.w.mode = 'word-pop';
+    scelte.push(c.w);
+  }
+  for (const w of parole) if (!w.mode && w.startSec < FINESTRA_APERTURA_ESTESA_SEC) w.mode = 'kinetic-stack';
+  return parole;
+}
+
 export function applicaRegoleRegia(regole, { hook, words, cards }) {
+  // stili con allowModeSwitch + kinetic-stack e senza titolo: apertura 0–6 s con alternanza (sopra); con false o assente
+  // resta tutto com'era (2,5 s, nessuna alternanza)
+  if (commutaModi(regole)) {
+    return { hook: null, words: applicaAlternanza(regole, { words, cards }), cards: regole.usesCards ? cards : [] };
+  }
   const parole = words.map((w) => ({ ...w }));
   const apertura = regole.openingMechanic;
   if (!regole.usesHookTitle && (apertura === 'kinetic-stack' || apertura === 'word-pop')) {

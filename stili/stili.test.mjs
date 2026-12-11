@@ -15,9 +15,11 @@ import { adattaAZoneProduzione, sottotitoliSottoTaglio, StylePackSchema } from '
 import { caricaStile, elencaStili } from './loader.ts';
 import { TEMA } from '../editoriale/tema.ts';
 import { caricaOverride, parseArgs, STILL_FRAMES } from '../scripts/stili-preview.mjs';
+import { risolviRegole } from './regole.ts';
 import {
   cardsEnabled,
   collectStyleFontRequests,
+  hookEnabled,
   formatShadow,
   resolveSubtitleTextTransform,
   resolveSubtitleWordColor,
@@ -404,4 +406,40 @@ test('sottotitoli che scendono sotto y 970: taglio a destra a 920 anche se y è 
 
   // blackden-v1 non cambia
   assert.deepEqual(adattaAZoneProduzione(StylePackSchema.parse(cloneBlackden())).modifiche, []);
+});
+
+// ── blackden-ritmo-v1 (11/12): stile ad alta ritenzione ──
+test('blackden-ritmo-v1: valido, nel catalogo, senza titolo né card, zone di produzione rispettate', () => {
+  const r = caricaStile('blackden-ritmo-v1');
+  assert.ok(elencaStili().some((x) => x.meta.id === 'blackden-ritmo-v1'));
+  assert.equal(r.meta.mode, 'produzione');
+  assert.equal(hookEnabled(r), false);
+  assert.equal(cardsEnabled(r), false);
+  assert.equal(r.motion.filmGrainOpacity, 0);
+  assert.ok(r.subtitles.maxWidth <= 920 - r.canvas.safeZone.xMin, 'sottotitoli entro i tasti');
+  assert.deepEqual(risolviRegole(r).captionFlow, { mode: 'progressive-build', maxWordsPerCue: 3, stackVertical: true, allowModeSwitch: true });
+  // blackden-v1 non cambia
+  assert.equal(hookEnabled(caricaStile('blackden-v1')), true);
+});
+
+test('blackden-ritmo-v1: font montserrat con peso 900 davvero caricabile (catalogo, loader, pacchetto installato)', async (t) => {
+  assert.equal(supportsWeight('montserrat', 900, 'normal'), true);
+  const ritmo = caricaStile('blackden-ritmo-v1');
+  const richieste = collectStyleFontRequests(ritmo);
+  const mont = richieste.filter((r) => r.fontId === 'montserrat');
+  assert.ok(mont.length && mont.some((r) => r.weights?.includes(900)), 'lo stile chiede montserrat 900');
+  // il loader dà al pacchetto @remotion/google-fonts i subset del catalogo: il 900 deve esserci in ognuno (senza rete: solo i metadati)
+  const { createRequire } = await import('node:module');
+  let info;
+  try { info = createRequire(import.meta.url)('@remotion/google-fonts/Montserrat').getInfo(); } catch { t.skip('pacchetto @remotion/google-fonts non installato'); return; }
+  assert.ok(info.fonts.normal['900'], 'peso 900 nel pacchetto');
+  for (const sub of FONT_CATALOG.montserrat.subsets) assert.ok(info.fonts.normal['900'][sub], `900 nel subset ${sub}`);
+  // il caricamento passa davvero da loadFont('normal', { weights: [..'900'..] }) del modulo giusto (loader finto, niente rete)
+  const chiamate = [];
+  const fam = await loadRemotionFonts([{ fontId: 'montserrat', weights: [900] }], {
+    delayRender: () => 1, continueRender: () => {}, cancelRender: (e) => { throw e; },
+    loader: async (id) => { chiamate.push(id); return { loadFont: (stile, o) => { chiamate.push([stile, o.weights.join(',')]); return { fontFamily: 'Montserrat', waitUntilDone: async () => {} }; } }; },
+  });
+  assert.equal(fam.montserrat, 'Montserrat');
+  assert.deepEqual(chiamate, ['montserrat', ['normal', '900']]);
 });
