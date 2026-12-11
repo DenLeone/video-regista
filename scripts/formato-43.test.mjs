@@ -160,9 +160,11 @@ test('4:3: card e moduli non finiscono sul viso (visto nel canvas ritagliato), d
 test('workflow: regista.yml accetta formato_uscita (vuoto di base) e lo porta nel brief di tutte le macchine', () => {
   const y = fs.readFileSync(path.join(ROOT, '.github/workflows/regista.yml'), 'utf8');
   assert.match(y, /formato_uscita:\n\s+description:[^\n]*\n\s+required: false\n\s+default: ''/);
-  const usi = y.match(/BRIEF_EXTRA: \$\{\{ inputs\.formato_uscita != '' && format\('\{0\}\. Formato: \{1\}', inputs\.brief, inputs\.formato_uscita\) \|\| inputs\.brief \}\}/g) || [];
+  const usi = y.match(/BRIEF_EXTRA: "\$\{\{ inputs\.formato_uscita != '' && format\('\{0\}\. Formato: \{1\}', inputs\.brief, inputs\.formato_uscita\) \|\| inputs\.brief \}\}"/g) || [];
   assert.equal(usi.length, 3, 'monta, render e pezzi');
   assert.ok(!/BRIEF_EXTRA: \$\{\{ inputs\.brief \}\}/.test(y), 'nessun BRIEF_EXTRA senza formato');
+  // «Formato: {1}» ha i due punti seguiti da spazio: senza virgolette il YAML non è valido (rotto su main l'11/12)
+  assert.ok(!/^\s+BRIEF_EXTRA: \$\{\{[^\n]*: [^\n]*$/m.test(y), 'BRIEF_EXTRA con «: » deve stare tra virgolette');
   // i valori GitHub hanno un massimo di 25 input per workflow_dispatch
   const inputs = y.slice(y.indexOf('inputs:'), y.indexOf('\nenv:') > 0 ? y.indexOf('\nenv:') : undefined).match(/^ {6}[a-z_]+:$/gm) || [];
   assert.ok(inputs.length <= 25, `${inputs.length} input`);
