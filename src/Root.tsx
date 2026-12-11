@@ -29,6 +29,7 @@ import { ParametricStyleRenderer, type ParametricStyleRendererProps } from './st
 import { ParametricReelComposition, type ParametricReelProps } from './stili/ParametricReelComposition';
 import { DEMO_DURATION_FRAMES, DEMO_FPS, DEMO_TIMELINE } from './stili/demoTimeline';
 import { StylePackSchema } from '../stili/schema.ts';
+import { dimensioni, formatoValido } from '../stili/formato.ts';
 import blackdenV1Raw from '../stili/blackden-v1/style.json';
 
 const defaultStylePack = StylePackSchema.parse(blackdenV1Raw);
@@ -146,6 +147,8 @@ export const Root: React.FC = () => (
         return {
           fps: fpsVal,
           durationInFrames: Math.max(30, Math.round((props.durationSec || 8) * fpsVal)),
+          // 11/12 motore unico: 9:16 o 16:9 dalle props
+          ...dimensioni(formatoValido(props.formato)),
         };
       }}
       defaultProps={

@@ -42,8 +42,8 @@
     "strokeColor": "#141416",
     "shadow": "0 4px 20px rgba(0, 0, 0, 0.55)",
     "entryAnimation": {
-      "type": "none",
-      "durationMs": 0,
+      "type": "settle",
+      "durationMs": 300,
       "overshoot": 0
     }
   },
@@ -100,7 +100,10 @@
     "whooshOnCard": false,
     "popOnHook": true,
     "popOnActiveWord": false,
-    "gainDb": -18
+    "gainDb": -18,
+    "onPunchIn": false,
+    "onModulo": true,
+    "onFullscreen": true
   },
   "rules": {
     "usesHookTitle": true,

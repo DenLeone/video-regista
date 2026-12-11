@@ -15,7 +15,7 @@ function pulito(piano) {
   const p = structuredClone(piano);
   const prima = (x) => x.at < FINE_APERTURA;
   p.keywords = (p.keywords || []).filter((k) => !k.gancio && !prima(k));
-  for (const campo of ['schermate', 'schede', 'icone', 'iconeConcetto', 'etichette', 'documenti', 'mappe', 'grafici']) if (p[campo]) p[campo] = p[campo].filter((x) => !prima(x));
+  for (const campo of ['schermate', 'schede', 'icone', 'iconeConcetto', 'etichette', 'documenti', 'mappe', 'grafici', 'moduli']) if (p[campo]) p[campo] = p[campo].filter((x) => !prima(x));
   if (p.titoloProdotto && prima(p.titoloProdotto)) delete p.titoloProdotto;
   p.enfasi = []; // niente apertura a lettere enormi: l'apertura è la scritta della variante
   let t = 0;

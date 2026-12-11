@@ -1,13 +1,14 @@
 // Motore grafico parametrico Remotion (sistema Stili).
 // Legge ESCLUSIVAMENTE `style: StylePack`, `timeline` (o override) e sfondo opzionale: zero colori, font, dimensioni o animazioni hardcoded.
 import React, { useMemo, useState } from 'react';
-import { AbsoluteFill, Easing, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from 'remotion';
 import {
   fontFamilyCss,
   loadRemotionFonts,
   type FontId,
 } from '../../stili/fonts.ts';
-import { sottotitoliSottoTaglio, type EntryAnimation, type StylePack } from '../../stili/schema.ts';
+import { computeEntryAnimation } from '../motion/entrata';
+import { sottotitoliSottoTaglio, type StylePack } from '../../stili/schema.ts';
 import { DEMO_TIMELINE, type DemoTimeline, type DemoWord } from './demoTimeline.ts';
 import {
   cardsEnabled,
@@ -35,12 +36,6 @@ export type ParametricStyleRendererProps = {
   backgroundBlurPx?: number;
 };
 
-type AnimationState = {
-  opacity: number;
-  translateY: number;
-  scale: number;
-};
-
 function withAlpha(hexColor: string, alpha: number): string {
   const clean = hexColor.replace('#', '');
   const r = parseInt(clean.slice(0, 2), 16);
@@ -48,55 +43,6 @@ function withAlpha(hexColor: string, alpha: number): string {
   const b = parseInt(clean.slice(4, 6), 16);
   const a = Math.max(0, Math.min(1, alpha));
   return `rgba(${r}, ${g}, ${b}, ${a})`;
-}
-
-function computeEntryAnimation(
-  anim: EntryAnimation,
-  localFrame: number,
-  fps: number,
-): AnimationState {
-  if (anim.type === 'none' || anim.durationMs <= 0) {
-    return { opacity: 1, translateY: 0, scale: 1 };
-  }
-  const durationFrames = Math.max(1, (anim.durationMs / 1000) * fps);
-  const clamped = Math.max(0, Math.min(durationFrames, localFrame));
-  const raw = clamped / durationFrames;
-
-  if (anim.type === 'fade') {
-    const p = Easing.out(Easing.quad)(raw);
-    return { opacity: p, translateY: 0, scale: 1 };
-  }
-
-  if (anim.type === 'slide-up') {
-    const p = Easing.bezier(0.16, 1, 0.3, 1)(raw);
-    return {
-      opacity: interpolate(raw, [0, 0.5, 1], [0, 1, 1], { extrapolateRight: 'clamp' }),
-      translateY: (1 - p) * 28,
-      scale: 1,
-    };
-  }
-
-  if (anim.type === 'expo-out') {
-    const p = Easing.out(Easing.exp)(raw);
-    return {
-      opacity: interpolate(raw, [0, 0.4, 1], [0, 1, 1], { extrapolateRight: 'clamp' }),
-      translateY: (1 - p) * 40,
-      scale: 0.94 + p * 0.06,
-    };
-  }
-
-  // anim.type === 'pop'
-  const peak = 1 + anim.overshoot;
-  const scale = interpolate(raw, [0, 0.65, 1], [0.76, peak, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: Easing.out(Easing.cubic),
-  });
-  return {
-    opacity: interpolate(raw, [0, 0.35, 1], [0, 1, 1], { extrapolateRight: 'clamp' }),
-    translateY: (1 - raw) * 12,
-    scale,
-  };
 }
 
 function normalizeToken(token: string): string {

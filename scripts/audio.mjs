@@ -164,7 +164,10 @@ function trovaPause(db, soglia, min) {
 }
 
 const finePeriodo = (testo) => /[.!?…]$/.test(testo);
-export const ATTACCO_ALLINEATO = 0.04, CODA_ALLINEATA = 0.08;
+// 11/12 (motore unico, «niente tagli mozzati senza fiato»): cuscinetto naturale di 120–180 ms intorno alla voce. Prima
+// 0,04/0,08 s con le parole allineate (4/12, tagli stretti) e 0,1/0,2 s senza. Sempre al massimo metà della pausa vicina
+export const ATTACCO_ALLINEATO = 0.12, CODA_ALLINEATA = 0.15;
+export const ATTACCO = 0.12, CODA = 0.18;
 
 // parole: [{w, s, e}] nel tempo dell'audio principale. Restituisce frasi di circa
 // 1,5–5 s con inizio/fine del taglio (dentro le pause, con un respiro) e testo.
@@ -260,14 +263,14 @@ export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin =
   const unite = [];
   for (let j = n; j > 0; j = da[j]) unite.unshift(gruppi.slice(da[j], j));
 
-  // 5) bordi: un respiro dentro la pausa (attacco 0,1 s, coda 0,15 s), mai oltre metà pausa.
+  // 5) bordi: un respiro dentro la pausa (ATTACCO 0,12 s, CODA 0,18 s), mai oltre metà pausa.
   //    Niente strette verso i tempi di Whisper: sbagliano proprio ai bordi e tornerebbero a mozzare le parole.
   return unite.map((gr, k) => {
     const primo = gr[0], ultimo = gr[gr.length - 1];
-    let inizio = Math.max(0, primo.da - Math.min(0.1, (primo.prima.a - primo.prima.da) / 2));
-    // coda 0,2 s: le finali sussurrate di Denis stanno sotto la soglia della voce
-    let fine = Math.min(durata, ultimo.a + Math.min(0.2, (ultimo.dopo.a - ultimo.dopo.da) / 2));
-    // parole allineate: respiro 0,04 s prima (non 0,1) e 0,08 s dopo (non 0,2), contati dal bordo più largo tra la voce
+    let inizio = Math.max(0, primo.da - Math.min(ATTACCO, (primo.prima.a - primo.prima.da) / 2));
+    // coda 0,18 s: le finali sussurrate di Denis stanno sotto la soglia della voce
+    let fine = Math.min(durata, ultimo.a + Math.min(CODA, (ultimo.dopo.a - ultimo.dopo.da) / 2));
+    // parole allineate: respiro 0,12 s prima e 0,15 s dopo, contati dal bordo più largo tra la voce
     // sopra soglia e la parola allineata (le finali sussurrate il modello le sente anche sotto la soglia): mai dentro una
     // parola, mai più largo di prima
     const p0 = gr[0].parole[0], pN = gr.at(-1).parole.at(-1);
