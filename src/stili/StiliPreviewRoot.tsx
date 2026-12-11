@@ -5,6 +5,7 @@ import { ParametricStyleRenderer, type ParametricStyleRendererProps } from './Pa
 import { ParametricReelComposition, type ParametricReelProps } from './ParametricReelComposition';
 import { DEMO_DURATION_FRAMES, DEMO_FPS, DEMO_TIMELINE } from './demoTimeline';
 import { StylePackSchema } from '../../stili/schema.ts';
+import { dimensioni, formatoValido } from '../../stili/formato.ts';
 import blackdenV1Raw from '../../stili/blackden-v1/style.json';
 
 const defaultStylePack = StylePackSchema.parse(blackdenV1Raw);
@@ -38,6 +39,7 @@ export const StiliPreviewRoot: React.FC = () => (
         return {
           fps: fpsVal,
           durationInFrames: Math.max(30, Math.round((props.durationSec || 8) * fpsVal)),
+          ...dimensioni(formatoValido(props.formato)),
         };
       }}
       defaultProps={

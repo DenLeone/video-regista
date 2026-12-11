@@ -1,6 +1,6 @@
 // Test unitari 100% offline per Fase 4B (adatta-regia.mjs + qa-visivo.mjs):
 // - conversione Piano reale -> props ParametricReel con adattamento automatico a zone.json;
-// - routing stile: blackden-v1 su percorso legacy invariato, stili/<slug>/style.json su ParametricReel,
+// - routing stile (11/12 motore unico): blackden-v1 e ogni stili/<slug>/style.json su ParametricReel, legacy solo senza style.json,
 //   fixture e stili inesistenti rifiutati con errore parlante;
 // - QA Visivo pre-render su 4 still con mock NVIDIA Vision + degradazione graziosa senza chiavi.
 import assert from 'node:assert/strict';
@@ -23,16 +23,16 @@ import {
 import { calcolaFrameQa, eseguiQaVisivoPreRender } from './qa-visivo.mjs';
 import { costruisciPianoTest8s, parseRenderTestArgs } from './render-test.mjs';
 
-test('risolviRoutingStile mantiene blackden-v1 sul percorso legacy e instrada stili/<slug> su ParametricReel', () => {
-  // Default / vuoto / blackden-v1 -> percorso legacy invariato
-  const rEmpty = risolviRoutingStile('');
-  assert.equal(rEmpty.mode, 'legacy');
-  assert.equal(rEmpty.composition, 'Cinematico');
-  assert.equal(rEmpty.styleId, 'blackden-v1');
-
-  const rBd = risolviRoutingStile('blackden-v1');
-  assert.equal(rBd.mode, 'legacy');
-  assert.equal(rBd.composition, 'Cinematico');
+test('risolviRoutingStile: blackden-v1 (e vuoto) su ParametricReel prima degli alias legacy, stili/<slug> su ParametricReel', () => {
+  // 11/12 motore unico: vuoto / blackden-v1 / «blackdenv1» -> ParametricReel con lo StylePack di blackden-v1
+  for (const r of [risolviRoutingStile(''), risolviRoutingStile('blackden-v1'), risolviRoutingStile('BlackDen V1'), risolviRoutingStile('blackdenv1')]) {
+    assert.equal(r.mode, 'parametric');
+    assert.equal(r.composition, 'ParametricReel');
+    assert.equal(r.styleId, 'blackden-v1');
+    assert.equal(r.style.meta.mode, 'produzione');
+  }
+  // gli stili legacy senza style.json restano sulle loro composizioni
+  assert.equal(risolviRoutingStile('Kal Orizzontale').composition, 'KalOrizzontale');
 
   // Fixture (test-alt) rifiutata in produzione di default, accettata solo con consentiFixture: true
   assert.throws(

@@ -6,16 +6,16 @@ Denis nel codice o nei log (nei log solo conteggi). Parla con Denis in italiano,
 ## blackden-v1: l'unico stile ufficiale (10/12)
 - **Fonte unica**: costanti in `editoriale/tema.ts` (`TEMA`, `LIMITI`, `SERIE`, `PAROLE_VIETATE`, `markdownHtml`,
   `paroleVietate`, `validaCaptionReel`), regole in `.claude/skills/blackden-motion/references/stile.md` (design) e
-  `regia.md` (Reel). Il bot Regista offre solo blackden-v1 (lo stile predefinito); il codice dei vecchi look del Regista
-  resta solo come motore sotto blackden-v1, non si propone più. Panorama, pagina «Grazie per aver letto», lettere fantasma,
+  `regia.md` (Reel). Il bot Regista offre solo blackden-v1 (lo stile predefinito); dal 11/12 blackden-v1 gira sul motore
+  unico `ParametricReel` (vedi «Motore unico» sotto); il codice dei vecchi look resta per gli alias legacy, non si propone più. Panorama, pagina «Grazie per aver letto», lettere fantasma,
   poliedri e box rossi non esistono più: non rimetterli.
 - **Palette**: sfondo `#141416` con grana 0,09, testo `#F4F1EA`, UN accento `#F5B041` (una sola parola in oro nel titolo,
   mai due), `#7FA6C9` solo su Shop (nei caroselli Editoriale mai: numeri avorio, date oro). Font: Sofia Sans Extra Condensed (titoli MAIUSCOLI), Playfair Display corsivo
   (occhielli), Inter (corpo), JetBrains Mono (numeri). `itsblackden` in alto a sinistra, `01/05` a destra, margine 84 px, ±1,5°.
 - **Testi**: niente asterischi (`markdownHtml` li converte), parole vietate centralizzate (valgono per Reel, caroselli,
   titoli, didascalie e Shop; «pazzesco» solo nella serie GOD MODE).
-- **Reel**: 9:16 (1080×1920), 30 fps, mai 16:9, mai fotogramma 0 bianco; zone come sotto. Hook entro 2,5 s: titolo con
-  una parola in oro dal fotogramma 0 + prima frase PROMESSA/VERDETTO/DOMANDA-BIVIO + prova visiva. Punch-in 1,18× ogni 4–7 s,
+- **Reel**: 9:16 (1080×1920), 30 fps, 16:9 solo con «Formato: 16:9» nel brief (motore unico), mai fotogramma 0 bianco; zone come sotto. Hook entro 2,5 s: titolo con
+  una parola in oro dal fotogramma 0 + prima frase PROMESSA/VERDETTO/DOMANDA-BIVIO + prova visiva. Push-in continuo 100→107% sugli occhi, punch-in 1,18× solo sull'enfasi,
   un cambio visivo ogni 5 s, una sequenza di 5–8 s che si capisce ad audio spento. Serie nel brief (`Serie: GOD MODE` 30–40 s,
   `FERMATELO` 80–135 s, `VALE I SOLDI?` 25–55 s): un solo obiettivo per serie. Didascalia 200–350 caratteri, chiusa da UNA
   domanda sì/no o X/Y, esattamente 5 hashtag (#adv in testa se sponsorizzato); con `Carosello: sì` rimanda «le prove nel
@@ -110,6 +110,40 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   sotto il mento misurato (`piano.mento`, se no `piano.viso`) con 40 px d'aria, nello split-screen il volto scende di 480 px, mai oltre
   y 1530. Vale per le righe piccole degli strati (`BloccoUltra`) e per i sottotitoli dello stile in basso/centro (`Sottotitolo`); le
   parole giganti degli strati restano dove le mette lo stile.
+
+## Motore unico (11/12, branch `feat/motore-unico-motion-v1`, da approvare da Denis)
+- **Routing** (`stileParametricoDi`/`scegliStile` in regista.mjs, `risolviRoutingStile` in adatta-regia.mjs): prima `stili/<slug>/style.json`,
+  poi gli alias legacy. Brief vuoto o «blackden-v1» → `ParametricReel` (non più Cinematico.tsx); la regia resta quella di Cinematico
+  (`motoreRegia`). Le fixture (`meta.fixture`, test-alt, test-kinetic) in produzione diventano blackden-v1 con un avviso, mai un errore.
+- **Molle** (`src/motion/curves.ts`): `SPRING_CRISP` {24, 240, 0.8} per gancio, callout, card e fullscreen (rimbalzo 0,4%);
+  `SPRING_POP` {15, 240, 0.7} solo per word-pop e accenti. Niente transizioni CSS. Gancio di blackden-v1 `settle`: opaco e leggibile
+  dal fotogramma 0 (Style Guide 2.2), si posa di 14 px in CRISP. Entrate in `src/motion/entrata.ts`.
+- **Audio**: «Voce: pulita» accesa di base (`vocePulitaAttiva`; la spengono «Voce: originale/grezza/no», «senza pulizia»); cuscinetto
+  dei tagli 120–180 ms (`ATTACCO`/`CODA` in scripts/audio.mjs); micro-crossfade di 1 fotogramma (33 ms) a somma costante su ogni giunto
+  (`src/motion/audio.ts`); `amix` sempre `normalize=0` (lo prova un test). SFX per evento dal pacchetto vero (`src/motion/sfx.ts`:
+  hook → impatto, callout/card → ui_in, fullscreen → whoosh, punch-in solo con `onPunchIn`), pre-lap di 3 fotogrammi. Dopo il Gate
+  (Denis 11/12, «troppo timidi»): blackden-v1 `gainDb` −15, cioè +3 dB sulla Style Guide 5.5 (gancio −15, il resto −19); sidechain
+  della musica a rapporto 2 (era 3): sotto la voce +2,3 dB (misurato −27,8 → −25,5 LUFS), pause uguali; ducking 4–6 dB.
+- **Moduli 2.5D** (`stili/moduli.ts` schema Zod + `PROMPT_MODULI`, componenti in `src/motion/`): `callout` e `card-prodotto` (micro,
+  sopra la testa in 9:16, accanto in 16:9: `posizionaModuli`; se non ci stanno escono), `capitolo` (1–1,8 s) e `confronto` (2,5–4 s,
+  pro-contro, prima-dopo, barre) a tutto schermo. Anti-spam (`limitaModuli`): un micro ogni 6 s, una scena a tutto schermo ogni 30 s
+  (1 su 30–59 s, 2 su 60 s), mai nei primi 2,5 s né negli ultimi 3; un micro fino a 1 s sotto i 6 s entra più tardi (al massimo
+  +1 s, accorciato se tocca il modulo dopo) invece di uscire; le card dello stile che toccano un modulo escono.
+- **Card dello stile fuori dal viso** (Denis 11/12, «blocco assoluto»: prima stavano fisse a y 460): `posizionaCard` in adatta-regia,
+  come i moduli: 9:16 prima nella fascia alta sopra la testa misurata (60 px d'aria); **Piano B sul petto** (Denis 11/12, testa alta):
+  40 px sotto il mento misurato e 40 px sopra i sottotitoli, appoggiata ai sottotitoli, fuori dalla colonna dei tasti; in tutte e due
+  le fasce perde prima il testo sotto e poi l'occhiello; esce solo se non entra in nessuna delle due (Style Guide 4.3);
+  16:9 accanto alla testa sopra i sottotitoli. Guardia in motore-unico.test.mjs.
+- **Camera** (Denis 11/12, dopo il Gate): `motion.pushInZoom` 1,07 in blackden-v1 = push-in continuo 1,00 → 1,07 su ogni clip parlata
+  (su almeno 3 s); punch-in a scatto solo sull'enfasi (`punchInEnfasi`: parole chiave dopo il gancio e cifre dette, 1,18, max 2 s;
+  punchline 1,14), almeno 4 s tra due, mai sotto una card o un modulo. Niente punch alternato a ogni taglio né quello di ffmpeg dal
+  centro (regista.mjs li toglie per ParametricReel). Zoom ancorato agli occhi (`clip.fuoco` da piano.viso: centro − 0,1 dell'altezza
+  del viso; misurato su tutte le clip parlate), senza misura `50% 35%` (`src/motion/zoom.ts`). «camera fissa» spegne il push-in.
+  La linea del callout solo con una punta data dalla regia (il motore non la inventa).
+- **«Dietro di me»**: `layer: "behind-subject"` + `foregroundMatteSrc` (webm con alfa in public/media, lungo quanto il modulo) →
+  girato → grafica → ritaglio, con lo zoom del girato (`zoomDelClip`); senza ritaglio la grafica va davanti. Nessun modello GPU.
+- **16:9**: «Formato: 16:9» nel brief → 1920×1080 (`stili/formato.ts`, zona `orizzontale` di zone.json: proposta da confermare).
+- Tempi misurati (15 s, 4 CPU, locale): main ~102 s, motore unico ~101 s (9:16 e 16:9). Test: `scripts/motore-unico.test.mjs`.
 
 ## Scene e motion
 - Scene fatte a mano: `motion/scene/*.js` (vedi `scripts/scene-mano.mjs`), motore in `motion/bdm/`.
@@ -263,7 +297,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   - **Secret richiesti su GitHub Actions (`DenLeone/video-regista`)**: `ULTRON_TELEGRAM_BOT_TOKEN` (stesso token BotFather di Ultron, mai passato nei parametri `workflow_dispatch`), `NVIDIA_API_KEY`, `GEMINI_API_KEY` (o `GEMINI_API_KEY_GRATIS`), `YTDLP_COOKIES_B64` (opzionale).
 - **Ponte Produzione Reel & Ciclo Chiuso Completo (Fase 4B)**:
   `ultron (clona/rifinisci/personalizza/salva) → stili/<slug>/style.json → regista-telegram → regista.mjs → ParametricReel`:
-  - `scripts/stili/adatta-regia.mjs`: `risolviRoutingStile` mantiene `blackden-v1` sul percorso legacy collaudato (`Cinematico`, zero regressioni su 3 serie, orario `Europe/Rome` 18:00–19:00, parole vietate e caption) e instrada qualsiasi altro stile valido in `stili/<slug>/style.json` (rifiutando fixture e stili inesistenti) su `ParametricReel`, adattandolo automaticamente a `mode: "produzione"` (`zone.json`); `adattaRegiaAParametricReel` converte il `Piano` reale (clip, audio/musica, word timestamps, hook, card, punch-in, SFX) in props tipizzate.
+  - `scripts/stili/adatta-regia.mjs`: `risolviRoutingStile` (dal 11/12) manda anche `blackden-v1` (e il brief vuoto) su `ParametricReel` prima degli alias legacy (serie, orari `Europe/Rome`, parole vietate e caption restano uguali) e instrada qualsiasi altro stile valido in `stili/<slug>/style.json` (rifiutando fixture e stili inesistenti) su `ParametricReel`, adattandolo automaticamente a `mode: "produzione"` (`zone.json`); `adattaRegiaAParametricReel` converte il `Piano` reale (clip, audio/musica, word timestamps, hook, card, punch-in, SFX) in props tipizzate.
   - `src/stili/ParametricReelComposition.tsx` (registrata come `ParametricReel` in `src/Root.tsx` e `src/stili/StiliPreviewRoot.tsx`): `1080×1920`, durata/fps dinamici, `loadRemotionFonts` con `delayRender`/`continueRender`, applica `motion` (`jumpCutZooms`, `punchInZoom`, `filmGrainOpacity`), `hookTitle`, `subtitles` (4 `displayMode` + font misti + `paintOrder: "stroke fill"`), `cards` e `sfxProfile` (`public/sfx/`, `gainDb`) al girato reale.
   - `scripts/stili/qa-visivo.mjs`: QA Visivo pre-render su 4 still (contact sheet JPEG `< 800 KB` → NVIDIA Vision con fallback Gemini; degradazione graziosa senza chiavi), integrato in `scripts/regista.mjs`.
   - **Tastiera dinamica in `regista-telegram`** (`telegram/src/index.ts`): legge `stili/` su `main` escludendo `meta.fixture === true`; `blackden-v1` resta sempre il primo tasto e predefinito. Se c'è solo `blackden-v1` non mostra passaggi extra; con altri stili salvati mostra `🎨 Stile (<attuale>)` lasciando intatti `🎬 Serie` e `🗂 Carosello domani`, e passa `style_id` a `.github/workflows/regista.yml`.

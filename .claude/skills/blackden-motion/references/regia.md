@@ -59,7 +59,7 @@ Queste regole contano più dei preset. Leggile prima dello storyboard e ricontro
   («Vi scandalizza davvero o no?»); (c) prova visiva (screenshot, numero, oggetto in mano, prima/dopo).
 - **Vietato nei primi 2,5 s**: nome del prodotto, unboxing, saluti, elenchi («12 step»), sguardo in basso sul telefono.
   Il verdetto non va mai alla fine.
-- **Ritmo**: talking head sul volto in almeno metà delle frasi; punch-in 1,18× ogni 4–7 s; un cambio visivo (zoom, card,
+- **Ritmo**: talking head sul volto in almeno metà delle frasi; push-in continuo 100→107% sugli occhi, punch-in 1,18× solo sull'enfasi (almeno 4 s tra due); un cambio visivo (zoom, card,
   box dati) ogni 5 s; card-screenshot di prova entro 5 s, poi una ogni ~20 s (dimostrare, mai decorare).
 - **Audio spento**: in ogni Reel 5–8 s che si capiscono senza audio e senza italiano (gesto + oggetto + card).
 - **Sottotitoli** parola per parola, sempre, in basso, MAIUSCOLO, grassetto bianco.

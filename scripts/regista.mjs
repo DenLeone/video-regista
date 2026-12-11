@@ -50,6 +50,11 @@ import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
 import { costruisciMento } from './persona-misure.mjs';
 import { generaSchermateAI } from './schermate-ai.mjs';
 import { conCarosello, pulisciHashtag, senzaMarkdown, SERIE, serieDalBrief, validaCaptionReel } from '../editoriale/tema.ts';
+import { PROMPT_MODULI } from '../stili/moduli.ts';
+// formato.ts porta con sé stili/schema.ts e fonts.ts (DOM): percorso in una variabile, così il tsc del bot (che importa
+// questo file nei test) non lo segue, come per adatta-regia.mjs più sotto
+const MOD_FORMATO = '../stili/formato.ts';
+const { formatoDalBrief } = await import(MOD_FORMATO);
 import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { guardiaZone } from './guardia-zone.mjs';
@@ -64,7 +69,7 @@ import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalis
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
 import { allineaParole } from './allinea.mjs';
 import { heroFrame } from './hero-frame.mjs';
-import { chiedeVoceBroadcast, chiedeVocePulita, pulisciVoceAsync, volumeFinale } from './voce-pulita.mjs';
+import { chiedeVoceBroadcast, pulisciVoceAsync, vocePulitaAttiva, volumeFinale } from './voce-pulita.mjs';
 import { fileMusicaGiro, generaMusica, musicaDelGiro, trascriviElevenLabs } from './sfx-cloud.mjs';
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
@@ -758,7 +763,7 @@ function troncaPiano(piano, secondi, da = 0) {
     piano.keywords = piano.keywords.filter(dentro).map(sposta).map((k) => (k.at < 0 ? { ...k, dur: +(k.dur + k.at).toFixed(3), at: 0 } : k));
     piano.parole = (piano.parole || []).filter((w) => w.at >= inizio).map(sposta);
     piano.flickers = (piano.flickers || []).filter((f) => f.at >= inizio).map(sposta);
-    for (const campo of ['schermate', 'schede', 'icone', 'mappe', 'grafici']) if (piano[campo]) piano[campo] = piano[campo].filter((x) => x.at >= inizio).map(sposta);
+    for (const campo of ['schermate', 'schede', 'icone', 'mappe', 'grafici', 'moduli']) if (piano[campo]) piano[campo] = piano[campo].filter((x) => x.at >= inizio).map(sposta);
     if (piano.documenti) piano.documenti = piano.documenti.filter((x) => x.at >= inizio).map((d) => ({ ...sposta(d), evidenzia: d.evidenzia.map(sposta) }));
     if (piano.atti) piano.atti = piano.atti.map((x) => +(x - inizio).toFixed(3)).filter((x) => x > 0);
     if (piano.vuoto) piano.vuoto = sposta(piano.vuoto);
@@ -1088,10 +1093,10 @@ function preparaMediaPipe() {
 // 🎙️ «Voce: pulita» (27/11, nel brief o nello stile): prima rumore e rimbombo via (scripts/voce-pulita.mjs), poi l'eventuale podcast
 // 🌫️ Fondo della stanza (3/12): i silenzi veri della voce principale, in loop sotto tutto il montaggio (src/comune.tsx,
 // Ambiente: metà volume mentre si parla, rampe di 0,3 s). Riempie i buchi di due fotogrammi a ogni taglio. Mai più forte di
-// com'era nella stanza (al massimo −34 LUFS). Non con «Voce: pulita»/podcast (il rumore tolto tornerebbe) né con l'audio pronto.
+// com'era nella stanza (al massimo −34 LUFS). Non con la voce pulita (di base dall'11/12)/podcast (il rumore tolto tornerebbe) né con l'audio pronto.
 export const LIVELLO_STANZA = -34;
 function preparaAmbiente(piano) {
-  if (['pulita', 'podcast', 'broadcast'].includes(piano.grafica?.voce) || chiedeVocePulita(BRIEF_PIENO) || chiedeVoceBroadcast(BRIEF_PIENO) || /(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) return;
+  if (['pulita', 'podcast', 'broadcast'].includes(piano.grafica?.voce) || vocePulitaAttiva(BRIEF_PIENO, piano.grafica?.voce) || chiedeVoceBroadcast(BRIEF_PIENO) || /(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) return;
   const conta = new Map();
   for (const c of piano.clips) if (c.audio?.file) conta.set(c.audio.file, (conta.get(c.audio.file) || 0) + 1);
   const file = [...conta].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -1116,7 +1121,8 @@ function preparaAmbiente(piano) {
 
 async function voceStile(piano) {
   const broadcast = piano.grafica?.voce === 'broadcast' || chiedeVoceBroadcast(BRIEF_PIENO);
-  const pulita = broadcast || piano.grafica?.voce === 'pulita' || chiedeVocePulita(BRIEF_PIENO);
+  // 11/12: pulita di base (scripts/voce-pulita.mjs vocePulitaAttiva), salvo «Voce: originale» nel brief o nello stile
+  const pulita = broadcast || piano.grafica?.voce === 'pulita' || vocePulitaAttiva(BRIEF_PIENO, piano.grafica?.voce);
   if (piano.grafica?.voce !== 'podcast' && !pulita) return;
   // video già montato da Denis con l'audio finito («audio pronto», «già montato da me» nel brief, 19/11): la voce non si tocca
   if (/(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) { log('voce già pronta (brief): la voce non si tocca'); return; }
@@ -1169,7 +1175,11 @@ async function misuraViso(piano, solo = null) {
   // Kal Orizzontale (9/12, Denis: blocchi «destra e sinistra, soprattutto in base a dove sono io»): viso su tutto il video,
   // anche sulle clip orizzontali; i sottotitoli a blocchi vanno dal lato libero (src/crisp.ts latiBlocchi)
   const kalO = stileCorrente === 'KalOrizzontale';
-  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
+  // ParametricReel (11/12): viso su tutte le clip parlate, è il punto su cui si ancora lo zoom (adatta-regia, `fuoco`); nel 16:9
+  // si misurano le clip orizzontali (quelle a tutto schermo), nel 9:16 le verticali
+  const param = stileCorrente === 'ParametricReel';
+  const orizz = param && formatoDalBrief(BRIEF_PIENO) === '16:9';
+  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || param || Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
   if ((/^Kal/.test(stileCorrente) && !kalO) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
   try {
     const { tracciaViso } = await import('./viso-zone.mjs');
@@ -1177,7 +1187,7 @@ async function misuraViso(piano, solo = null) {
     let t0 = 0;
     for (const [i, c] of piano.clips.entries()) {
       const dur = c.end - c.start;
-      if (sotto[i] && !c.broll && (c.orient !== 'h' || kalO) && (!solo || solo.has(i))) {
+      if (sotto[i] && !c.broll && (param ? (c.orient === 'h') === orizz : c.orient !== 'h' || kalO) && (!solo || solo.has(i))) {
         const z = c.punch ? 1.18 : 1; // il punch-in del render ingrandisce dal centro
         for (const p of tracciaViso(path.join(MEDIA, c.file), fs.mkdtempSync(path.join(os.tmpdir(), 'viso-'))) || []) {
           if (p.y == null || p.t < c.start || p.t > c.end) continue;
@@ -1598,13 +1608,18 @@ export function sezioneSerie(brief = '') {
   const d = SERIE[s];
   return `\n\n## SERIE: ${s} (scelta da Denis)\nScrivi \`"serie": "${s}"\`. Durata ${d.durata[0]}–${d.durata[1]} s, obiettivo ${d.obiettivo}. Segui la struttura della serie (sezione «Le 3 serie»). Chiusura: ${d.chiusura}.${s === 'FERMATELO' ? ' Scrivi anche `"risposte_commenti"`: 3 risposte pronte per i commenti.' : ''}`;
 }
+// 11/12: gli stili parametrici (ParametricReel) usano la regia di Cinematico, il motore che blackden-v1 aveva sotto
+// (scripts/stili/Cinematico.md, prove visive, B-roll alternati); cambia solo la composizione del render
+export const motoreRegia = (stile) => (stile === 'ParametricReel' ? 'Cinematico' : stile);
 function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   let p = fs.readFileSync(path.join(ROOT, 'scripts', 'prompt-regista.md'), 'utf8')
     .replace('{{GRAFICA}}', stileSuMisura ? promptSuMisura(stileSuMisura.grafica, stileSuMisura.testoAI, { stock: fontiStock().length > 0 && !(analisiCorrente && materialeProprio(analisiCorrente)),
       libreria: analisiCorrente && materialeProprio(analisiCorrente) ? [] : libreriaStock().map((p) => path.parse(p).name) })
-      : fs.readFileSync(path.join(ROOT, 'scripts', 'stili', `${stileCorrente}.md`), 'utf8').trim());
+      : fs.readFileSync(path.join(ROOT, 'scripts', 'stili', `${motoreRegia(stileCorrente)}.md`), 'utf8').trim());
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
-  if (stileConProve(stileCorrente, stileSuMisura)) p += `\n\n${PROMPT_PROVE}`;
+  if (stileConProve(motoreRegia(stileCorrente), stileSuMisura)) p += `\n\n${PROMPT_PROVE}`;
+  // 🧩 motore unico (11/12): le 4 grafiche di ParametricReel (stili/moduli.ts), con le regole anti-spam
+  if (stileCorrente === 'ParametricReel') p += `\n\n${PROMPT_MODULI}`;
   if (vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) p += '\n\n## 3 GANCI (Hook Matrix)\nDenis vuole tre aperture visive dello stesso video: la cifra (il tuo gancio), una prova visiva e una domanda. Scrivi in cima alla regia `"gancio_domanda": "<domanda o contrasto, al massimo 6 parole, con le parole di Denis>"` (es. «Vale davvero 40 €?»). Se puoi, metti almeno una prova visiva (vedi PROVE VISIVE) nel video.';
   p += sezioneSerie(BRIEF_PIENO);
   p += `\n\n## ${REGOLA_ZONE}\nNei video verticali scegli «top» e posizioni dentro queste zone, guardando nei fogli provino dove sta la faccia in quell'inquadratura.`;
@@ -1631,7 +1646,7 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
       ? `Il video dura circa ${Math.round(durata)} s: distribuisci ${cartelli ? 'al massimo' : 'circa'} ${quante} ${cartelli ? 'cartelli' : 'scritte grandi'} su tutta la durata (${cartelli ? 'uno ogni ~45 s' : 'una ogni ~20 s'}), sulle frasi più forti; questo vale più del numero indicato nella sezione Grafica.`
       : 'Questo stile non ha scritte grandi: in `keywords` solo il gancio.';
     const { conBroll } = discorso;
-    p += `\n\n## MODALITÀ DISCORSO (regola di Denis: nella cartella c'è un solo video parlato)\nÈ un discorso di Denis: l'ORDINE resta il suo, ma il testo deve uscire sensato, conciso e lineare (Denis, 10/11: «non posso ripetere tre volte la stessa cosa»). ${SENZA_TAGLI ? '**SENZA TAGLI** (lo chiede Denis nel brief): il video resta INTERO' + (soloSilenzi(BRIEF_PIENO) ? ' (tolte solo le pause tra le frasi: nessuna frase e nessun pezzo di discorso si toglie)' : ', pause comprese') + '. Copia la sequenza qui sotto IDENTICA, tutti gli elementi, senza togliere niente e senza `da_parola`/`fino_a`; le regole qui sotto su cosa togliere NON valgono. Il tuo lavoro è solo la grafica dello stile. ' : ''}Parti da questa sequenza (lo script ha già tolto pause e false partenze evidenti):\n\`\`\`json\n"sequenza": ${JSON.stringify(discorso.sequenza)}\n\`\`\`\nOgni elemento è un pezzo di frase tra due respiri, corto apposta. **MAI togliere un pezzo in mezzo a una frase per accorciare** (Denis, 4/12: «invitati ad Israele, completamente, | vitto e alloggio» è un riassunto con le forbici, la frase esce rotta): una frase si tiene tutta o esce tutta, e un pezzo che finisce con la virgola o senza punto va col suo seguito. Copiala nella regia togliendo SOLO: le false partenze e le ripetizioni complete (lo stesso concetto detto due volte: tieni la versione più chiara, di solito l'ultima), le autocorrezioni («nel receiver, nel ricevitore»: resta solo la parola giusta), le frasi lasciate a metà e poi riprese, le code morte («quindi…», «niente», «boh») e le frasi INTERE che non aggiungono niente. Non riordinare (unica eccezione: il GANCIO, qui sotto), non aggiungere frasi che non sono nell'elenco, ${daAccorciare(discorso.durata, DURATA_BRIEF) ? `non togliere l'aggancio né la chiusura. **DURATA (dal brief): ${DURATA_BRIEF[0]}–${DURATA_BRIEF[1]} s**, il discorso ne dura ${Math.round(discorso.durata)}: dopo ripetizioni e inciampi togli anche le frasi INTERE meno importanti (dettagli secondari, esempi in più, divagazioni) finché ci stai, sempre in ordine e mai un pezzo in mezzo a una frase. Restano cos'è, i dati che contano (prezzo, pregi e difetti principali) e il verdetto, e il filo si deve seguire: un pezzo che finisce appeso («…perché», «…quindi») esce insieme alla sua continuazione o resta con lei.` : 'non togliere informazioni (un dato, un pregio o un difetto detti una volta sola restano), non togliere l\'aggancio né la chiusura; togli al massimo un terzo del discorso.'} Gli inciampi DENTRO un pezzo (stesso respiro, niente pausa) si tolgono con due campi sull'elemento, solo per false partenze, autocorrezioni e code morte, mai per accorciare il discorso: \`"da_parola": "<prime parole da tenere>"\` fa partire il pezzo da lì (toglie una falsa partenza: «anche se anche completely black non è male» → \`"da_parola": "anche completely"\`), \`"fino_a": "<ultime parole da tenere>"\` lo chiude lì (toglie una coda poi ridetta: «in carica nel receiver,» seguito da «nel ricevitore ed è qui» → \`"fino_a": "carica"\`). Scrivi le parole esattamente come nel testo del pezzo. Controlla una per una le coppie di pezzi vicini: se il secondo ridice o corregge il primo (stessa parola in italiano e in inglese, stesso soggetto ripreso, «cioè», «anzi»), uno dei due esce. **GANCIO (regola di Denis): i primi 2 secondi decidono tutto.** Se più avanti c'è un pezzo più forte dell'apertura (il prezzo, un dato che sorprende, il verdetto, una promessa: «a 50€ vi portate a casa un mic semi-professionale»), scrivi in cima alla regia \`"gancio": "<frase>"\` (o più pezzi di fila, nell'ordine in cui vanno detti, se l'apertura giusta è fatta di due frasi: \`"gancio": ["F006","F007","F003"]\`, es. «cos'è» + «dove lo trovi»): lo script li porta in apertura e non li ripete dopo. Se il pezzo comincia con una parola che rimanda a prima («perché», «quindi», «e»…), sull'elemento metti \`"da_parola"\` sulla parte forte («a 50€»). Se il pezzo prima lo introduceva («il prezzo è ultra competitivo perché»), toglilo. Il resto del discorso deve continuare a filare. Se l'apertura di Denis è già la frase più forte, niente \`gancio\`.${vuoleTreGanci(BRIEF_PIENO) ? ' **3 GANCI** (lo chiede Denis): scrivi anche \`"ganci_alternativi": [<gancio 2>, <gancio 3>]\` con due aperture DIVERSE da quella scelta (ognuna una frase o una lista di frasi di fila, stesse regole del gancio): verranno montate due versioni in più del video, una per apertura.' : ''} Scrivi \`testo_montato\` con le frasi rimaste (il gancio per primo) e rileggilo: nessun concetto due volte, nessuna frase monca, il filo si segue. In \`note\` elenca le frasi tolte e perché. Poi la grafica dello stile (sezione Grafica): \`titolo\`, \`soggetto\`, \`copertina\`, \`enfasi\` se lo stile ha l'apertura a lettere enormi (sulle prime parole del discorso), le \`keywords\` con le regole dello stile e, se lo stile ha il bianco e nero nei momenti, \`"bn": true\` su qualche elemento della sequenza${stileSuMisura?.grafica.fumo || stileSuMisura?.grafica.stock ? '; se la sezione Grafica li prevede, puoi aggiungere agli elementi anche `fumo`, `stock` e `inserto` (sempre con la stessa `frase`)' : ''}. ${scritte} ${stileSuMisura?.grafica.cornice === 'reazione' && analisiCorrente?.sorgenti?.some((s) => s.reazione) ? 'Nella cartella ci sono le clip dell\'altro creator a cui Denis risponde (vedi Sorgenti, con cosa dicono e quando): mettile come `"inserto": "<id>", "inserto_da": <secondi>` sulle frasi in cui Denis ne parla, le cita o le commenta, come dice la sezione Grafica; anche le immagini (screenshot, copertina) come `inserto`. Le clip "DA GUARDARE IN SILENZIO" invece vanno con `"guarda": "<id>"` (e `"guarda_da"`) sulla frase subito prima del silenzio in cui Denis la guarda (vedi i silenzi elencati in Sorgenti), una per silenzio. Usale TUTTE almeno una volta. Ignora le regole su durata, scaletta e scelta delle frasi.' : conBroll ? 'Nella cartella ci sono anche dei B-roll di Denis (vedi Sorgenti e fogli provino): mettili sopra la voce aggiungendo all\'elemento `"broll": "<id>", "da": <secondi>` (stessa `frase`), dove mostrano quello che dice in quel momento, ' + (stileCorrente === 'Cinematico' ? 'ALTERNANDO Denis alla scrivania e i B-roll del prodotto in modo coerente (stile Cinematico, 10/11): circa metà del video sui B-roll, pezzi da 2–4 s, sulle frasi che descrivono il prodotto, le sue parti e cosa fa; Denis in volto su aggancio, opinioni, confronti e verdetto; mai due B-roll uguali di fila, riusa la stessa clip solo da un momento diverso ("da")' : 'circa uno ogni 8–12 s') + ', mai sull\'aggancio né sulla chiusura: usali TUTTI almeno una volta (anche le registrazioni dello schermo e le immagini, come `inserto`). Le regole sui B-roll valgono (niente bocca che parla, non riusare lo stesso momento); ignora quelle su durata, scaletta e scelta delle frasi.' : 'Ignora le regole su durata, scaletta, inquadrature e B-roll.'} \`scaletta\` = i 3–6 temi del discorso.`;
+    p += `\n\n## MODALITÀ DISCORSO (regola di Denis: nella cartella c'è un solo video parlato)\nÈ un discorso di Denis: l'ORDINE resta il suo, ma il testo deve uscire sensato, conciso e lineare (Denis, 10/11: «non posso ripetere tre volte la stessa cosa»). ${SENZA_TAGLI ? '**SENZA TAGLI** (lo chiede Denis nel brief): il video resta INTERO' + (soloSilenzi(BRIEF_PIENO) ? ' (tolte solo le pause tra le frasi: nessuna frase e nessun pezzo di discorso si toglie)' : ', pause comprese') + '. Copia la sequenza qui sotto IDENTICA, tutti gli elementi, senza togliere niente e senza `da_parola`/`fino_a`; le regole qui sotto su cosa togliere NON valgono. Il tuo lavoro è solo la grafica dello stile. ' : ''}Parti da questa sequenza (lo script ha già tolto pause e false partenze evidenti):\n\`\`\`json\n"sequenza": ${JSON.stringify(discorso.sequenza)}\n\`\`\`\nOgni elemento è un pezzo di frase tra due respiri, corto apposta. **MAI togliere un pezzo in mezzo a una frase per accorciare** (Denis, 4/12: «invitati ad Israele, completamente, | vitto e alloggio» è un riassunto con le forbici, la frase esce rotta): una frase si tiene tutta o esce tutta, e un pezzo che finisce con la virgola o senza punto va col suo seguito. Copiala nella regia togliendo SOLO: le false partenze e le ripetizioni complete (lo stesso concetto detto due volte: tieni la versione più chiara, di solito l'ultima), le autocorrezioni («nel receiver, nel ricevitore»: resta solo la parola giusta), le frasi lasciate a metà e poi riprese, le code morte («quindi…», «niente», «boh») e le frasi INTERE che non aggiungono niente. Non riordinare (unica eccezione: il GANCIO, qui sotto), non aggiungere frasi che non sono nell'elenco, ${daAccorciare(discorso.durata, DURATA_BRIEF) ? `non togliere l'aggancio né la chiusura. **DURATA (dal brief): ${DURATA_BRIEF[0]}–${DURATA_BRIEF[1]} s**, il discorso ne dura ${Math.round(discorso.durata)}: dopo ripetizioni e inciampi togli anche le frasi INTERE meno importanti (dettagli secondari, esempi in più, divagazioni) finché ci stai, sempre in ordine e mai un pezzo in mezzo a una frase. Restano cos'è, i dati che contano (prezzo, pregi e difetti principali) e il verdetto, e il filo si deve seguire: un pezzo che finisce appeso («…perché», «…quindi») esce insieme alla sua continuazione o resta con lei.` : 'non togliere informazioni (un dato, un pregio o un difetto detti una volta sola restano), non togliere l\'aggancio né la chiusura; togli al massimo un terzo del discorso.'} Gli inciampi DENTRO un pezzo (stesso respiro, niente pausa) si tolgono con due campi sull'elemento, solo per false partenze, autocorrezioni e code morte, mai per accorciare il discorso: \`"da_parola": "<prime parole da tenere>"\` fa partire il pezzo da lì (toglie una falsa partenza: «anche se anche completely black non è male» → \`"da_parola": "anche completely"\`), \`"fino_a": "<ultime parole da tenere>"\` lo chiude lì (toglie una coda poi ridetta: «in carica nel receiver,» seguito da «nel ricevitore ed è qui» → \`"fino_a": "carica"\`). Scrivi le parole esattamente come nel testo del pezzo. Controlla una per una le coppie di pezzi vicini: se il secondo ridice o corregge il primo (stessa parola in italiano e in inglese, stesso soggetto ripreso, «cioè», «anzi»), uno dei due esce. **GANCIO (regola di Denis): i primi 2 secondi decidono tutto.** Se più avanti c'è un pezzo più forte dell'apertura (il prezzo, un dato che sorprende, il verdetto, una promessa: «a 50€ vi portate a casa un mic semi-professionale»), scrivi in cima alla regia \`"gancio": "<frase>"\` (o più pezzi di fila, nell'ordine in cui vanno detti, se l'apertura giusta è fatta di due frasi: \`"gancio": ["F006","F007","F003"]\`, es. «cos'è» + «dove lo trovi»): lo script li porta in apertura e non li ripete dopo. Se il pezzo comincia con una parola che rimanda a prima («perché», «quindi», «e»…), sull'elemento metti \`"da_parola"\` sulla parte forte («a 50€»). Se il pezzo prima lo introduceva («il prezzo è ultra competitivo perché»), toglilo. Il resto del discorso deve continuare a filare. Se l'apertura di Denis è già la frase più forte, niente \`gancio\`.${vuoleTreGanci(BRIEF_PIENO) ? ' **3 GANCI** (lo chiede Denis): scrivi anche \`"ganci_alternativi": [<gancio 2>, <gancio 3>]\` con due aperture DIVERSE da quella scelta (ognuna una frase o una lista di frasi di fila, stesse regole del gancio): verranno montate due versioni in più del video, una per apertura.' : ''} Scrivi \`testo_montato\` con le frasi rimaste (il gancio per primo) e rileggilo: nessun concetto due volte, nessuna frase monca, il filo si segue. In \`note\` elenca le frasi tolte e perché. Poi la grafica dello stile (sezione Grafica): \`titolo\`, \`soggetto\`, \`copertina\`, \`enfasi\` se lo stile ha l'apertura a lettere enormi (sulle prime parole del discorso), le \`keywords\` con le regole dello stile e, se lo stile ha il bianco e nero nei momenti, \`"bn": true\` su qualche elemento della sequenza${stileSuMisura?.grafica.fumo || stileSuMisura?.grafica.stock ? '; se la sezione Grafica li prevede, puoi aggiungere agli elementi anche `fumo`, `stock` e `inserto` (sempre con la stessa `frase`)' : ''}. ${scritte} ${stileSuMisura?.grafica.cornice === 'reazione' && analisiCorrente?.sorgenti?.some((s) => s.reazione) ? 'Nella cartella ci sono le clip dell\'altro creator a cui Denis risponde (vedi Sorgenti, con cosa dicono e quando): mettile come `"inserto": "<id>", "inserto_da": <secondi>` sulle frasi in cui Denis ne parla, le cita o le commenta, come dice la sezione Grafica; anche le immagini (screenshot, copertina) come `inserto`. Le clip "DA GUARDARE IN SILENZIO" invece vanno con `"guarda": "<id>"` (e `"guarda_da"`) sulla frase subito prima del silenzio in cui Denis la guarda (vedi i silenzi elencati in Sorgenti), una per silenzio. Usale TUTTE almeno una volta. Ignora le regole su durata, scaletta e scelta delle frasi.' : conBroll ? 'Nella cartella ci sono anche dei B-roll di Denis (vedi Sorgenti e fogli provino): mettili sopra la voce aggiungendo all\'elemento `"broll": "<id>", "da": <secondi>` (stessa `frase`), dove mostrano quello che dice in quel momento, ' + (motoreRegia(stileCorrente) === 'Cinematico' ? 'ALTERNANDO Denis alla scrivania e i B-roll del prodotto in modo coerente (stile Cinematico, 10/11): circa metà del video sui B-roll, pezzi da 2–4 s, sulle frasi che descrivono il prodotto, le sue parti e cosa fa; Denis in volto su aggancio, opinioni, confronti e verdetto; mai due B-roll uguali di fila, riusa la stessa clip solo da un momento diverso ("da")' : 'circa uno ogni 8–12 s') + ', mai sull\'aggancio né sulla chiusura: usali TUTTI almeno una volta (anche le registrazioni dello schermo e le immagini, come `inserto`). Le regole sui B-roll valgono (niente bocca che parla, non riusare lo stesso momento); ignora quelle su durata, scaletta e scelta delle frasi.' : 'Ignora le regole su durata, scaletta, inquadrature e B-roll.'} \`scaletta\` = i 3–6 temi del discorso.`;
   }
   if (musicaElevenLabs(richiestaMusica(BRIEF_PIENO))) {
     p += `\n\n## Musica (generata su misura)\nLa musica di questo video si genera con ElevenLabs. Scrivi in cima alla regia \`"musica_prompt"\`: una descrizione IN INGLESE (max 400 caratteri) di un brano strumentale di sottofondo adatto al tema e al tono di QUESTO video: genere, mood, BPM, strumenti principali, energia costante e semplice sotto la voce. Niente voce né cori, niente nomi di artisti o canzoni. Es. "Minimal warm lo-fi hip hop, 85 BPM, soft Rhodes piano, mellow bass, light vinyl crackle, calm and focused, instrumental, no vocals, steady background for a spoken product review".`;
@@ -2037,6 +2052,17 @@ const NITIDEZZA_12K = 0.5;
 const normNome = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 // suoni veri dal pack di Denis (scripts/suoni-veri.mjs), una volta per giro, prima dello stile
 let suoniPronti = false;
+// lo stile ufficiale (CLAUDE.md, 10/12): vale anche quando il brief e il bot non dicono lo stile
+export const STILE_PREDEFINITO = 'blackden-v1';
+// slug dello stile parametrico (stili/<slug>/style.json) per lo stile chiesto; { slug: null } = non è parametrico.
+// Una fixture dei test non va mai in produzione: si usa lo stile predefinito, con l'avviso
+export function stileParametricoDi(richiesto, dir = path.join(ROOT, 'stili')) {
+  const slug = String(richiesto || '').trim().toLowerCase().replace(/\s+/g, '-') || STILE_PREDEFINITO;
+  let raw;
+  try { raw = JSON.parse(fs.readFileSync(path.join(dir, slug, 'style.json'), 'utf8')); } catch { return { slug: null }; }
+  if (raw?.meta?.fixture === true) return { slug: STILE_PREDEFINITO, avviso: `lo stile "${slug}" è una prova dei test: ho usato ${STILE_PREDEFINITO}` };
+  return { slug };
+}
 function scegliStile(brief) {
   if (!suoniPronti) {
     suoniPronti = true;
@@ -2049,22 +2075,14 @@ function scegliStile(brief) {
   LUT_STILE = null;
   LOOK_12K = false;
   LOOK_STILE = null;
-  if (!richiesto) return { stile: STILI[0] };
+  // 11/12 motore unico: PRIMA `stili/<slug>/style.json` (blackden-v1 compreso) → `ParametricReel`, solo dopo gli alias
+  // legacy (blackden-v1 non finisce più su Cinematico). Le fixture di test (meta.fixture) non si usano mai: avviso e blackden-v1
+  const parametrico = stileParametricoDi(richiesto);
+  if (parametrico.slug) { stileParametrico = parametrico.slug; return { stile: 'ParametricReel', avviso: parametrico.avviso }; }
   // «Kal Orizzontale» = KalOrizzontale: spazi e maiuscole non contano
   if (ALIAS_STILI[richiesto.toLowerCase().replace(/\s+/g, '')]) return { stile: ALIAS_STILI[richiesto.toLowerCase().replace(/\s+/g, '')] };
   const trovato = STILI.find((x) => x.toLowerCase() === richiesto.toLowerCase().replace(/\s+/g, ''));
   if (trovato) return { stile: trovato };
-  // Fase 4B: qualsiasi stile valido in `stili/<slug>/style.json` (non fixture) va su `ParametricReel`
-  const slugParam = richiesto.trim().toLowerCase().replace(/\s+/g, '-');
-  const fileParam = slugParam ? path.join(ROOT, 'stili', slugParam, 'style.json') : '';
-  if (fileParam && fs.existsSync(fileParam)) {
-    const rawParam = JSON.parse(fs.readFileSync(fileParam, 'utf8'));
-    if (rawParam?.meta?.fixture === true) {
-      throw new Error(`Lo stile "${slugParam}" è una fixture di test e non può essere usato in produzione.`);
-    }
-    stileParametrico = slugParam;
-    return { stile: 'ParametricReel' };
-  }
   try {
     const cartelle = JSON.parse(rclone('lsjson', remote(DIR_STILI), '--dirs-only')).map((d) => d.Name).filter((d) => !d.startsWith('_'));
     const nome = cartelle.find((d) => normNome(d) === normNome(richiesto));
@@ -2402,7 +2420,7 @@ function copertina(piano, regia, analisi, out) {
     const testo = String(cop.testo || piano.titolo || '').trim().slice(0, 60);
     const props = { sfondo: 'media/copertina-sfondo.jpg', testo, evidenzia: [].concat(cop.evidenzia || []).map(String).slice(0, 3), grafica: piano.grafica || null };
     fs.writeFileSync(path.join(WORK, 'copertina.json'), JSON.stringify(props));
-    run('npx', ['remotion', 'still', ingressoRemotion(), stileCorrente === 'KalOrizzontale' ? 'CopertinaOrizzontale' : 'Copertina', out, `--props=${path.join(WORK, 'copertina.json')}`, '--image-format=jpeg', '--jpeg-quality=92',
+    run('npx', ['remotion', 'still', ingressoRemotion(), stileCorrente === 'KalOrizzontale' || (stileCorrente === 'ParametricReel' && formatoDalBrief(BRIEF_PIENO) === '16:9') ? 'CopertinaOrizzontale' : 'Copertina', out, `--props=${path.join(WORK, 'copertina.json')}`, '--image-format=jpeg', '--jpeg-quality=92',
       ...(process.env.REMOTION_BROWSER ? [`--browser-executable=${process.env.REMOTION_BROWSER}`] : [])], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' });
     log(`copertina: "${testo}" su un fotogramma di ${path.basename(migliore.jpg)} (sfocatura ${migliore.b.toFixed(2)})`);
     return out;
@@ -3910,6 +3928,9 @@ async function main() {
     const nomeStile = stileSuMisura?.nome || stile;
     // Kal: inquadratura fissa come nei riferimenti, niente zoom alternato sui tagli
     if (stile === 'Kal' || stile === 'KalOrizzontale') for (const c of piano.clips) c.punch = false;
+    // ParametricReel (11/12, Denis): niente punch alternato a ogni taglio (né quello fatto qui con ffmpeg, dal centro):
+    // lo zoom lo fa il motore, ancorato agli occhi (adatta-regia: push-in continuo, punch-in solo sull'enfasi)
+    if (stile === 'ParametricReel') for (const c of piano.clips) c.punch = false;
     if (stile === 'KalOrizzontale' && giaMontato(BRIEF_PIENO)) piano.lampo = false;
     // 🎬 «Hollywood: sì» (brief o stile): luce anamorfica e Camera Impact (scripts/hollywood.mjs)
     if (vuoleHollywood(BRIEF_PIENO, stileSuMisura?.grafica)) piano.hollywood = true;
@@ -4034,10 +4055,10 @@ async function main() {
       const { adattaRegiaAParametricReel, caricaStileProduzione } = await import(modAdatta);
       qaMod = await import(modQa);
       const { style: stylePack, modifiche } = caricaStileProduzione(stileParametrico);
-      const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia });
+      const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia, formato: formatoDalBrief(BRIEF_PIENO || brief) });
       propsRender = path.join(WORK, 'parametric-props.json');
       fs.writeFileSync(propsRender, JSON.stringify(adapted.props, null, 1));
-      log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
+      log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${adapted.cardScartate?.length ? ` (${adapted.cardScartate.length} fuori dal viso: scartate)` : ''}, ${adapted.props.moduli.length} moduli${adapted.moduliScartati.length ? ` (${adapted.moduliScartati.length} scartati)` : ''}, ${adapted.props.formato}${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
     }
     if (process.env.AZIONE === 'kit') { await preparaKit(piano, nome, DEST); return; }
     if (mio) {
@@ -4166,7 +4187,7 @@ async function main() {
     const note = [
       `${CORREZIONE ? `Correzione (“${CORREZIONE}”)` : 'Montato automaticamente'} il ${new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome' })} in ${trascorso()}`,
       `Durata: ${durata} s · ${stile === 'Blueprint' ? piano.tavola : `stile ${nomeStile}`} · ${piano.clips.length} tagli da ${camereUsate} sorgenti · voce: ${voci || 'audio delle clip'}`,
-      volume ? `Volume: ${volume.lufs} LUFS · picco ${volume.picco} dBTP${volume.lufs < -18 ? ' (basso: con «Voce: pulita» nel brief la voce si livella)' : ''}` : '',
+      volume ? `Volume: ${volume.lufs} LUFS · picco ${volume.picco} dBTP${volume.lufs < -18 ? ' (basso: con «Voce: originale» nel brief la voce non si livella)' : ''}` : '',
       `Parole chiave: ${piano.keywords.map((k) => `${k.word} @${k.at.toFixed(1)}s`).join(', ') || '—'}`,
       motionFatte ? `Motion graphic (Ultron): ${motionFatte.map((m) => `${m.tipo} @${m.at.toFixed(1)}s`).join(', ')}` : '',
       piano.testo ? `Testo: ${piano.testo}` : '',

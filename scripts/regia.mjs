@@ -491,6 +491,18 @@ export function risolviRegia(regia, analisi) {
   }
   keywords = keywords.filter((k, i) => i === 0 || k.at > keywords[i - 1].at);
 
+  // 🧩 moduli del motore unico (11/12, stili/moduli.ts): agganciati alla frase (o alle parole dette) come le keywords. Validazione,
+  // durate per tipo e anti-spam li fa limitaModuli (scripts/stili/adatta-regia.mjs) sul piano finito
+  const moduli = [];
+  for (const m of Array.isArray(regia.moduli) ? regia.moduli : []) {
+    const base = m?.frase ? inizioFrase(m.frase) : m?.elemento != null ? inizioElemento(m.elemento) : null;
+    if (base == null || !m?.tipo) { avvisi.push(`modulo ${m?.tipo || '?'}: ${m?.frase ? `frase ${m.frase} non usata nel montaggio` : 'senza frase'}, tolto`); continue; }
+    const dette = m.dette ? trovaDette(String(m.dette), parole, base) : null;
+    const at = q(Math.max(0, Math.min(totale - 1, dette ? dette.at - ANTICIPO_ENTRATA : base + (Number(m.ritardo) || 0))));
+    const { frase, elemento, ritardo, dette: _dette, dur, ...resto } = m;
+    moduli.push({ ...resto, at, dur: q(Math.min(totale - at, Number(dur) || 2.5)) });
+  }
+
   // schede informative (stile reazione, Blackden 29/10): riquadri di vetro scuro scritti dall'AI con
   // quello che Denis spiega (leggi, dati, contesto), ancorati alla frase in cui ne parla
   const COLORI_SCHEDA = { rosso: '#FF4D4D', blu: '#4DA3FF', verde: '#3DDC84', giallo: '#FFC83D', viola: '#B57BFF' };
@@ -624,6 +636,7 @@ export function risolviRegia(regia, analisi) {
       ...(paginaProfilo.length ? { paginaProfilo } : {}),
       ...(schede.length ? { schede } : {}),
       ...(schermate.length ? { schermate } : {}),
+      ...(moduli.length ? { moduli } : {}),
       ...(titoloProdotto ? { titoloProdotto } : {}),
       ...(etichette.length ? { etichette } : {}),
       ...(atti.length ? { atti } : {}), ...(vuoto ? { vuoto } : {}), ...(prove.documenti.length ? { documenti: prove.documenti } : {}),

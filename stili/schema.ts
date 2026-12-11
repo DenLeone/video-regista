@@ -58,7 +58,9 @@ export const SubtitleDisplayModeSchema = z.enum([
 ]);
 export type SubtitleDisplayMode = z.infer<typeof SubtitleDisplayModeSchema>;
 
-export const EntryAnimationTypeSchema = z.enum(['none', 'pop', 'slide-up', 'fade', 'expo-out']);
+// 'settle' (11/12): leggibile e opaco dal fotogramma 0, si posa in SPRING_CRISP (14 px e 1,5%): il gancio di blackden-v1
+// resta «già leggibile, senza animazione d'entrata» (Style Guide 2.2) ma non è una scritta morta
+export const EntryAnimationTypeSchema = z.enum(['none', 'pop', 'slide-up', 'fade', 'expo-out', 'settle']);
 
 export const EntryAnimationSchema = z
   .object({
@@ -265,6 +267,9 @@ export const MotionSchema = z
     jumpCutZooms: z.tuple([z.number().min(1.0).max(1.35), z.number().min(1.0).max(1.35)]),
     punchInZoom: z.number().min(1.0).max(1.5),
     punchInEverySec: z.number().min(1).max(30),
+    // 11/12 (Denis, dopo il Gate): avanzamento continuo 1,00 → pushInZoom su ogni clip parlata al posto dello zoom alternato
+    // a ogni taglio; con pushInZoom il punch-in resta solo sull'enfasi (parole chiave, punchline) e non c'è la cadenza fissa
+    pushInZoom: z.number().min(1.0).max(1.15).optional(),
     filmGrainOpacity: z.number().min(0).max(0.25),
   })
   .strict();
@@ -275,6 +280,11 @@ export const SfxProfileSchema = z
     popOnHook: z.boolean(),
     popOnActiveWord: z.boolean(),
     gainDb: z.number().min(-40).max(6),
+    // 11/12 motore unico (src/motion/sfx.ts): un soffio sui punch-in (spento: Style Guide 5.5, niente suono a ogni taglio),
+    // un click sui moduli callout/card-prodotto, un soffio sulle scene a tutto schermo
+    onPunchIn: z.boolean().default(false),
+    onModulo: z.boolean().default(true),
+    onFullscreen: z.boolean().default(true),
   })
   .strict();
 

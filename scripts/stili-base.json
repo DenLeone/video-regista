@@ -2,7 +2,7 @@
   {
     "nome": "blackden-v1",
     "tasto": "⚫ blackden-v1",
-    "cosa": "stile ufficiale unico: hook in 2,5 s, titolo con una parola oro, prove a schermo, sottotitoli parola per parola (motore di montaggio: Cinematico)",
+    "cosa": "stile ufficiale unico: hook in 2,5 s, titolo con una parola oro, prove a schermo, sottotitoli parola per parola (motore unico ParametricReel, regia di Cinematico)",
     "motore": "Cinematico"
   },
   {

@@ -1,5 +1,6 @@
-// 🎙️ Voce pulita (27/11): rumore e rimbombo tolti dalla traccia della voce di ogni pezzo (media/*.voce.wav), SOLO se
-// chiesto: «Voce: pulita» nel brief o nello stile. Spenta di default: i montaggi di sempre non cambiano.
+// 🎙️ Voce pulita (27/11): rumore e rimbombo tolti dalla traccia della voce di ogni pezzo (media/*.voce.wav), poi −14 LUFS.
+// 11/12 (motore unico): ACCESA di base in ogni montaggio; la spegne solo il brief («Voce: originale», «Voce: no», «senza
+// pulizia») o lo stile (voce «originale»). «Audio pronto» / «già montato da me» la lasciano stare come sempre (regista.mjs).
 // Prima scelta DeepFilterNet (Rikorose/DeepFilterNet, MIT/Apache, versione ufficiale v0.5.6 con il modello DFN3 dentro:
 // gira sulla CPU più veloce del tempo reale). Se il programma non si scarica o non va, il filtro di ffmpeg (afftdn), più
 // leggero: il rumore scende di qualche dB e la voce resta com'è. Mai un errore: nel peggio la voce resta quella di prima.
@@ -20,6 +21,10 @@ export const FILTRO_FFMPEG = 'highpass=f=70,afftdn=nr=12:nf=-50:tn=1';
 export const LIVELLO_VOCE = 'loudnorm=I=-14:TP=-1.5:LRA=20';
 export const URL_AUDIO_ISOLATION = 'https://api.elevenlabs.io/v1/audio-isolation';
 export const chiedeVocePulita = (testo = '') => /\bvoce\s*:?\s*(pulit|studio)/i.test(String(testo));
+// spenta solo se lo dice il brief: «Voce: originale/grezza/naturale/no», «voce non pulita», «senza pulizia (della voce)»
+export const rifiutaVocePulita = (testo = '') => /\bvoce\s*:\s*(originale|grezza|naturale|no(?!\p{L}))|\bvoce\s+non\s+pulita|\bsenza\s+pulizia/iu.test(String(testo));
+/** voce pulita in questo montaggio? Di base sì (11/12); no se il brief la rifiuta o lo stile dice voce «originale». */
+export const vocePulitaAttiva = (testo = '', voceStile = '') => voceStile !== 'originale' && !rifiutaVocePulita(testo);
 // 📻 «Voce: broadcast» (3/12, nel brief o nello stile; spenta di default): dopo la pulizia la voce da radio. Taglio sotto 80 Hz,
 // corpo +2 dB a 130 Hz, rimbombo −2,5 dB a 300 Hz, presenza +2,5 dB a 4,5 kHz, de-esser morbido, compressione 3:1, poi −14 LUFS
 // sulla voce mono (= −14 LUFS nel video, come la voce pulita: Style Guide 5.4, allineata il 4/12; prima −16 e 75 Hz) e picco −1,5 dB. Nessun filtro qui ritarda o allunga: la durata resta quella di prima al millisecondo (-t sulla durata vera)

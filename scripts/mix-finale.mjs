@@ -20,7 +20,9 @@ export const SOTTO_VOCE = 0.4;
 export const LIVELLO_MUSICA = 0.175;                  // 7/12: −6 dB rispetto a prima (0,35)
 export const TAGLIO = { min: 0.8, base: 1.2, max: 1.5 };
 // 7/12 (Denis): più reattivo, la musica si toglie dalla prima sillaba (5 ms) e risale in modo naturale (250 ms)
-export const SIDECHAIN = { attacco: 5, rilascio: 250, soglia: 0.05, rapporto: 3, ginocchio: 4 };
+// 11/12 (Denis dopo il Gate: «musica troppo timida»): rapporto 3 → 2, sotto la voce la musica resta 2,3 dB più alta (misurato:
+// −27,8 → −25,5 LUFS con un brano a −18 e la voce a −14, dentro la Style Guide 5.3 −26/−30); nelle pause non cambia nulla
+export const SIDECHAIN = { attacco: 5, rilascio: 250, soglia: 0.05, rapporto: 2, ginocchio: 4 };
 export const TRUE_PEAK = -1;
 export const LUFS = -14, TOLLERANZA_LU = 1;
 // 10/12 (Denis: «non si sente»): la musica segue la voce. I livelli sopra sono tarati su una voce a −23 LUFS nel render

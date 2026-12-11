@@ -5,9 +5,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AbsoluteFill,
   Audio,
-  Easing,
   Img,
-  interpolate,
   OffthreadVideo,
   Sequence,
   staticFile,
@@ -19,9 +17,21 @@ import {
   loadRemotionFonts,
   type FontId,
 } from '../../stili/fonts.ts';
-import { sottotitoliSottoTaglio, type EntryAnimation, type StylePack } from '../../stili/schema.ts';
+import { computeEntryAnimation } from '../motion/entrata';
+import { sottotitoliSottoTaglio, type StylePack } from '../../stili/schema.ts';
 import { measureText } from '@remotion/layout-utils';
 import { volumeMusica } from '../volumi';
+import { ZONA } from '../zone';
+import { adattaFormato, boxCard, dimensioni, formatoValido, type Formato } from '../../stili/formato.ts';
+import { layerEffettivo, type Modulo } from '../../stili/moduli.ts';
+import { finestraAudio } from '../motion/audio';
+import { eventiSfx } from '../motion/sfx';
+import { origineZoom, zoomDelClip } from '../motion/zoom';
+import { CalloutDato } from '../motion/CalloutDato';
+import { CardProdotto25D } from '../motion/CardProdotto25D';
+import { StaccoCapitolo } from '../motion/StaccoCapitolo';
+import { ConfrontoGrafico } from '../motion/ConfrontoGrafico';
+import type { TemaGrafiche } from '../motion/tema';
 import {
   cardsEnabled,
   collectStyleFontRequests,
@@ -53,6 +63,8 @@ export type ReelClip = {
   broll: boolean;
   volume: number;
   jl: { inizio: number; fine: number } | null;
+  /** 11/12: punto degli occhi (frazioni x, y della clip) su cui si ancora lo zoom; senza, FUOCO_DI_BASE. */
+  fuoco?: [number, number];
   inserto?: {
     file: string;
     tipo: 'video' | 'immagine';
@@ -88,16 +100,25 @@ export type ReelCard = {
   metric: string;
   title: string;
   body: string;
+  /** 11/12: posto fuori dal viso (adatta-regia posizionaCard); senza, il riquadro di boxCard. */
+  left?: number;
+  top?: number;
 };
 
 export type ReelPunchIn = {
   startSec: number;
   endSec: number;
+  /** zoom di questo punch-in (la punchline 1,14); senza, style.motion.punchInZoom. */
+  zoom?: number;
 };
 
 export type ParametricReelProps = {
   style: StylePack;
   fps?: number;
+  /** 11/12 motore unico: 9:16 (1080×1920, di base) o 16:9 (1920×1080, stili/formato.ts). */
+  formato?: Formato;
+  /** grafiche 2.5D scelte dalla regia, già filtrate (anti-spam) e posizionate fuori dal viso (adatta-regia). */
+  moduli?: Modulo[];
   durationSec: number;
   clips: ReelClip[];
   ambiente?: { file: string } | null;
@@ -116,58 +137,6 @@ export type ParametricReelProps = {
   sfxVolumeScale?: number;
 };
 
-type AnimationState = {
-  opacity: number;
-  translateY: number;
-  scale: number;
-};
-
-function computeEntryAnimation(
-  anim: EntryAnimation,
-  localFrame: number,
-  fps: number,
-): AnimationState {
-  if (anim.type === 'none' || anim.durationMs <= 0) {
-    return { opacity: 1, translateY: 0, scale: 1 };
-  }
-  const durationFrames = Math.max(1, (anim.durationMs / 1000) * fps);
-  const clamped = Math.max(0, Math.min(durationFrames, localFrame));
-  const raw = clamped / durationFrames;
-
-  if (anim.type === 'fade') {
-    const p = Easing.out(Easing.quad)(raw);
-    return { opacity: p, translateY: 0, scale: 1 };
-  }
-  if (anim.type === 'slide-up') {
-    const p = Easing.bezier(0.16, 1, 0.3, 1)(raw);
-    return {
-      opacity: interpolate(raw, [0, 0.5, 1], [0, 1, 1], { extrapolateRight: 'clamp' }),
-      translateY: (1 - p) * 28,
-      scale: 1,
-    };
-  }
-  if (anim.type === 'expo-out') {
-    const p = Easing.out(Easing.exp)(raw);
-    return {
-      opacity: interpolate(raw, [0, 0.4, 1], [0, 1, 1], { extrapolateRight: 'clamp' }),
-      translateY: (1 - p) * 40,
-      scale: 0.94 + p * 0.06,
-    };
-  }
-  // pop
-  const peak = 1 + anim.overshoot;
-  const scale = interpolate(raw, [0, 0.65, 1], [0.76, peak, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: Easing.out(Easing.cubic),
-  });
-  return {
-    opacity: interpolate(raw, [0, 0.35, 1], [0, 1, 1], { extrapolateRight: 'clamp' }),
-    translateY: (1 - raw) * 12,
-    scale,
-  };
-}
-
 function textStrokeStyle(strokePx: number, strokeColor: string): React.CSSProperties {
   if (strokePx <= 0) return {};
   return {
@@ -180,13 +149,35 @@ function normalizeToken(token: string): string {
   return token.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
 }
 
-function dbToLinear(db: number): number {
-  return Math.max(0, Math.min(1, Math.pow(10, db / 20)));
-}
+// Ritaglio della persona (webm con alfa, lungo quanto il modulo) sopra una grafica «dietro di me», con lo stesso zoom del girato
+const RitaglioPersona: React.FC<{ src: string; startSec: number; clips: ReelClip[]; stylePack: StylePack; punchIns: ReelPunchIn[] }> = ({ src, startSec, clips, stylePack, punchIns }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const t = startSec + frame / fps;
+  const i = clips.findIndex((c) => t >= c.fromSec && t < c.fromSec + c.durSec);
+  const zoom = i >= 0 ? zoomDelClip(clips[i], i, t, stylePack, punchIns) : 1;
+  return (
+    <OffthreadVideo src={staticFile(`media/${src}`)} transparent muted
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})`, transformOrigin: origineZoom(clips[i]) }} />
+  );
+};
 
-function fadeEdge(lenFrames: number, baseVol = 1): (fr: number) => number {
-  return (fr: number) =>
-    baseVol * Math.max(0, Math.min(1, (fr + 1) / 2, (lenFrames - fr) / 2));
+// Audio di una clip (la voce a parte o il suono della clip stessa) in un livello suo: la finestra di src/motion/audio.ts
+// suona un fotogramma oltre il taglio, sfumata, sopra l'entrata sfumata della clip dopo (micro-crossfade), o segue il J/L-cut
+function ClipAudio({ clip, fps }: { clip: ReelClip; fps: number }) {
+  if (clip.muto) return null;
+  const len = Math.max(1, Math.round(clip.durSec * fps));
+  const w = finestraAudio(len, fps, clip.jl);
+  const fonte = clip.audio ? clip.audio : { file: clip.file, start: clip.start };
+  const inizioFonte = Math.round(fonte.start * fps) + w.da;
+  const inizioVideo = Math.round(clip.fromSec * fps) + w.da;
+  const taglio = Math.max(0, -inizioFonte, -inizioVideo);
+  const base = clip.audio ? 1 : clip.volume ?? 1;
+  return (
+    <Sequence from={inizioVideo + taglio} durationInFrames={Math.max(1, w.durata - taglio)} layout="none">
+      <Audio src={staticFile(`media/${fonte.file}`)} startFrom={inizioFonte + taglio} volume={(fr) => base * w.volume(fr + taglio)} />
+    </Sequence>
+  );
 }
 
 const ClipLayer: React.FC<{
@@ -202,27 +193,18 @@ const ClipLayer: React.FC<{
   const startFrom = Math.round(clip.start * fps);
   const endAt = startFrom + lenFrames;
 
-  const [zA, zB] = stylePack.motion.jumpCutZooms;
-  const inPunchWindow =
-    !clip.broll &&
-    (clip.punch ||
-      punchIns.some((p) => globalSec >= p.startSec && globalSec < p.endSec));
-  const zoom = clip.broll
-    ? 1.0
-    : inPunchWindow
-      ? stylePack.motion.punchInZoom
-      : clipIndex % 2 === 0
-        ? zA
-        : zB;
+  const zoom = zoomDelClip(clip, clipIndex, globalSec, stylePack, punchIns);
 
   const src = staticFile(`media/${clip.file}`);
-  const muteVideo = Boolean(clip.audio || clip.muto);
-  const volFn = fadeEdge(lenFrames, clip.volume ?? 1);
   const bg = stylePack.canvas.backgroundColor;
+  // l'audio di ogni clip sta in un livello a parte (ClipAudio: micro-crossfade sui giunti), il video è sempre muto.
+  // Contenuta sopra una copia sfocata quando l'orientamento della clip non è quello del formato
+  const orizzontale = stylePack.canvas.width > stylePack.canvas.height;
+  const contenuta = (clip.orient === 'h') !== orizzontale;
 
   return (
     <AbsoluteFill style={{ backgroundColor: bg, overflow: 'hidden' }}>
-      {clip.orient === 'h' ? (
+      {contenuta ? (
         <>
           <OffthreadVideo
             src={src}
@@ -242,13 +224,12 @@ const ClipLayer: React.FC<{
               src={src}
               startFrom={startFrom}
               endAt={endAt}
-              muted={muteVideo}
-              volume={volFn}
+              muted
               style={{
-                width: '100%',
+                ...(orizzontale ? { height: '100%' } : { width: '100%' }),
                 objectFit: 'contain',
                 transform: `scale(${zoom})`,
-                transformOrigin: '50% 42%',
+                transformOrigin: origineZoom(clip),
               }}
             />
           </AbsoluteFill>
@@ -258,26 +239,16 @@ const ClipLayer: React.FC<{
           src={src}
           startFrom={startFrom}
           endAt={endAt}
-          muted={muteVideo}
-          volume={volFn}
+          muted
           style={{
             width: '100%',
             height: '100%',
             objectFit: 'cover',
             transform: `scale(${zoom})`,
-            transformOrigin: '50% 42%',
+            transformOrigin: origineZoom(clip),
           }}
         />
       )}
-
-      {clip.audio && !clip.muto ? (
-        <Audio
-          src={staticFile(`media/${clip.audio.file}`)}
-          startFrom={Math.round(clip.audio.start * fps)}
-          endAt={Math.round(clip.audio.start * fps) + lenFrames}
-          volume={fadeEdge(lenFrames, 1)}
-        />
-      ) : null}
 
       {clip.inserto ? (
         <InsertoOverlay inserto={clip.inserto} stylePack={stylePack} fps={fps} />
@@ -336,7 +307,9 @@ const InsertoOverlay: React.FC<{
 };
 
 export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
-  style,
+  style: styleIn,
+  formato: formatoIn = '9:16',
+  moduli = [],
   durationSec = 8,
   clips = [],
   ambiente = null,
@@ -349,8 +322,11 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   sfxVolumeScale = 1,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, width, height } = useVideoConfig();
   const timeSec = frame / fps;
+  // 9:16 = lo stile così com'è; 16:9 = posizioni ricavate dalla zona orizzontale di zone.json (stili/formato.ts)
+  const formato = formatoValido(formatoIn);
+  const style = useMemo(() => adattaFormato(styleIn, formato, ZONA.orizzontale), [styleIn, formato]);
 
   // Precarica in modo sincrono tutti i Google Fonts dello stile (delayRender/continueRender: mai fallback su Arial)
   const [loadedFamilies, setLoadedFamilies] = useState<Partial<Record<FontId, string>>>({});
@@ -455,9 +431,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   const cardLocalFrame = activeCard ? frame - Math.round(activeCard.startSec * fps) : 0;
   const cardAnim = computeEntryAnimation(style.cards.entryAnimation, cardLocalFrame, fps);
 
-  const cardWidth = Math.min(sz.uiRightCutX - sz.xMin - 40, sz.xMax - sz.xMin - 80);
-  const cardLeft = sz.xMin + Math.round((sz.uiRightCutX - sz.xMin - cardWidth) / 2);
-  const cardTop = Math.max(sz.yMin + 60, Math.min(style.subtitles.y - 520, sz.yMin + 220));
+  const { left: cardLeft, top: cardTop, width: cardWidth } = boxCard(style, formato);
 
   // Posizionamento sottotitoli in safe zone (`zone.json`)
   const subLeftBound = sz.xMin;
@@ -489,8 +463,72 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   const monoFont = fontFor(style.cards.monoFontId ?? style.hookTitle.fontId);
   const cardKickerColor = style.cards.secondaryAccentColor ?? style.cards.accentColor;
 
-  // SFX volume dal profilo dello stile (`gainDb`)
-  const sfxGain = sfxEnabled ? dbToLinear(style.sfxProfile.gainDb) * sfxVolumeScale : 0;
+  // 🔊 SFX per evento dal pacchetto vero (src/motion/sfx.ts), col pre-lap di 3 fotogrammi; livelli della Style Guide 5.5
+  const colpiSfx = useMemo(
+    () =>
+      sfxEnabled
+        ? eventiSfx({
+            profilo: style.sfxProfile,
+            fps,
+            hook: hook && hookEnabled(style) ? hook : null,
+            punchIns,
+            parolePop: subtitleLines.filter((l) => cueDisplayMode(l, styleMode) === 'word-pop').map((l) => l[0]),
+            cards: cardsEnabled(style) ? cards : [],
+            moduli,
+            scala: sfxVolumeScale,
+          })
+        : [],
+    [sfxEnabled, style, fps, hook, punchIns, subtitleLines, styleMode, cards, moduli, sfxVolumeScale],
+  );
+
+  // 🧩 grafiche 2.5D (src/motion): colori e font dallo stile
+  const tema: TemaGrafiche = {
+    sfondo: style.cards.bgColor,
+    testo: style.cards.textColor,
+    accento: style.cards.accentColor,
+    numeri: style.cards.secondaryAccentColor ?? style.cards.accentColor,
+    negativo: '#E74C3C',
+    fontTitolo: fontFor(style.hookTitle.fontId),
+    fontOcchiello: kickerFont,
+    fontCorpo: bodyFont,
+    fontMono: monoFont,
+    raggio: style.cards.borderRadius,
+    ombra: cardShadow ?? 'none',
+  };
+  const renderModulo = (m: Modulo, idx: number) => {
+    const da = Math.round(m.startSec * fps);
+    const durata = Math.max(1, Math.round((m.endSec - m.startSec) * fps));
+    let grafica: React.ReactNode = null;
+    if (m.tipo === 'callout') {
+      const x = m.x ?? sz.xMin + 40;
+      const y = m.y ?? sz.yMin + 40;
+      grafica = (
+        <CalloutDato valore={m.valore} etichetta={m.etichetta} x={x} y={y} puntaX={m.puntaX} puntaY={m.puntaY} durata={durata} tema={tema} />
+      );
+    } else if (m.tipo === 'card-prodotto') {
+      grafica = (
+        <CardProdotto25D titolo={m.titolo} sottotitolo={m.sottotitolo} prezzo={m.prezzo} immagine={m.immagine} x={m.x ?? cardLeft} y={m.y ?? sz.yMin + 20} durata={durata} tema={tema} />
+      );
+    } else if (m.tipo === 'capitolo') {
+      grafica = <StaccoCapitolo titolo={m.titolo} numero={m.numero} occhiello={m.occhiello} formato={formato} zona={sz} tema={tema} />;
+    } else {
+      grafica = (
+        <ConfrontoGrafico variante={m.variante} titolo={m.titolo} sinistra={m.sinistra} destra={m.destra} unita={m.unita} formato={formato} zona={sz} tema={tema} />
+      );
+    }
+    // «Dietro di me» (Step 2): girato → grafica → ritaglio della persona; senza ritaglio la grafica sta davanti
+    const dietro = layerEffettivo(m) === 'behind-subject';
+    return (
+      <Sequence key={`modulo-${idx}`} from={da} durationInFrames={durata}>
+        {grafica}
+        {dietro && m.foregroundMatteSrc ? (
+          <RitaglioPersona src={m.foregroundMatteSrc} startSec={m.startSec} clips={clips} stylePack={style} punchIns={punchIns} />
+        ) : null}
+      </Sequence>
+    );
+  };
+  const moduliDietro = moduli.filter((m) => layerEffettivo(m) === 'behind-subject');
+  const moduliDavanti = moduli.filter((m) => layerEffettivo(m) !== 'behind-subject');
 
   return (
     <AbsoluteFill style={{ backgroundColor: bg, overflow: 'hidden' }}>
@@ -500,15 +538,18 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
           const fromFrame = Math.round(clip.fromSec * fps);
           const durFrames = Math.max(1, Math.round(clip.durSec * fps));
           return (
-            <Sequence key={`clip-${idx}-${clip.file}`} from={fromFrame} durationInFrames={durFrames}>
-              <ClipLayer
-                clip={clip}
-                clipIndex={idx}
-                fps={fps}
-                stylePack={style}
-                punchIns={punchIns}
-              />
-            </Sequence>
+            <React.Fragment key={`clip-${idx}-${clip.file}`}>
+              <Sequence from={fromFrame} durationInFrames={durFrames}>
+                <ClipLayer
+                  clip={clip}
+                  clipIndex={idx}
+                  fps={fps}
+                  stylePack={style}
+                  punchIns={punchIns}
+                />
+              </Sequence>
+              <ClipAudio clip={clip} fps={fps} />
+            </React.Fragment>
           );
         })
       ) : (
@@ -531,34 +572,15 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
         />
       ) : null}
 
-      {/* 3. SFX dal profilo dello stile (public/sfx/) */}
-      {sfxGain > 0 && style.sfxProfile.popOnHook && hook && hookEnabled(style) ? (
-        <Sequence from={Math.max(0, Math.round(hook.startSec * fps))} durationInFrames={Math.round(fps * 0.8)}>
-          <Audio src={staticFile('sfx/ui_in.wav')} volume={sfxGain} />
+      {/* 3. SFX per evento (pre-lap: il suono parte 3 fotogrammi prima dello scatto della grafica) */}
+      {colpiSfx.map((c, idx) => (
+        <Sequence key={`sfx-${idx}`} from={c.frame} durationInFrames={Math.round(fps * 1.2)} layout="none">
+          <Audio src={staticFile(`sfx/${c.ruolo}.wav`)} volume={c.volume} />
         </Sequence>
-      ) : null}
-      {sfxGain > 0 && style.sfxProfile.whooshOnCard && cardsEnabled(style)
-        ? cards.map((c, idx) => (
-            <Sequence
-              key={`sfx-card-${idx}`}
-              from={Math.max(0, Math.round(c.startSec * fps))}
-              durationInFrames={Math.round(fps * 1.0)}
-            >
-              <Audio src={staticFile('sfx/whoosh.wav')} volume={sfxGain} />
-            </Sequence>
-          ))
-        : null}
-      {sfxGain > 0 && style.sfxProfile.popOnActiveWord
-        ? subtitleLines.slice(0, 20).map((line, idx) => (
-            <Sequence
-              key={`sfx-sub-${idx}`}
-              from={Math.max(0, Math.round(line[0].startSec * fps))}
-              durationInFrames={Math.round(fps * 0.4)}
-            >
-              <Audio src={staticFile('sfx/colpo.wav')} volume={sfxGain * 0.45} />
-            </Sequence>
-          ))
-        : null}
+      ))}
+
+      {/* 3b. Moduli «dietro di me»: sopra il girato, sotto il ritaglio della persona */}
+      {moduliDietro.map(renderModulo)}
 
       {/* 4. Grana pellicola (`motion.filmGrainOpacity`) */}
       {style.motion.filmGrainOpacity > 0 ? (
@@ -569,7 +591,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
             mixBlendMode: 'overlay',
           }}
         >
-          <svg width="1080" height="1920" xmlns="http://www.w3.org/2000/svg">
+          <svg width={width} height={height} xmlns="http://www.w3.org/2000/svg">
             <filter id={`reel-grain-${frame % 6}`}>
               <feTurbulence
                 type="fractalNoise"
@@ -578,7 +600,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
                 seed={(frame % 6) + 1}
               />
             </filter>
-            <rect width="1080" height="1920" filter={`url(#reel-grain-${frame % 6})`} />
+            <rect width={width} height={height} filter={`url(#reel-grain-${frame % 6})`} />
           </svg>
         </AbsoluteFill>
       ) : null}
@@ -651,8 +673,8 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
         <div
           style={{
             position: 'absolute',
-            left: cardLeft,
-            top: cardTop,
+            left: activeCard.left ?? cardLeft,
+            top: activeCard.top ?? cardTop,
             width: cardWidth,
             backgroundColor: style.cards.bgColor,
             color: style.cards.textColor,
@@ -724,6 +746,9 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
           ) : null}
         </div>
       ) : null}
+
+      {/* 6b. Moduli davanti (callout, card 2.5D, scene a tutto schermo): uno alla volta, filtrati in adatta-regia */}
+      {moduliDavanti.map(renderModulo)}
 
       {/* 7. Sottotitoli parola per parola (4 displayMode + font misto + stroke pulito) */}
       {stacked && activeLine && visibleSubWords.length > 0 ? (

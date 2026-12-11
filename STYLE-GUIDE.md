@@ -79,7 +79,7 @@ Il riferimento è il linguaggio di **Vox, Johnny Harris e del giornalismo visivo
 
   In alternativa: prova visiva a tutto schermo per 1–1,5 s, poi taglio sul mezzobusto.
 - **Voce a gamba tesa:** la prima parola parte entro **0,1 s**. Niente respiri, "allora", "ciao ragazzi".
-- **Micro-zoom continuo** sul mezzobusto: **100% → 106%** lineare per tutta la durata dell'hook.
+- **Micro-zoom continuo** sul mezzobusto: **100% → 107%** lineare (il push-in di base, vedi [2.6](#26-valori-di-zoom-e-taglio)), ancorato agli occhi.
 - **Zero pause morte:** ogni silenzio sopra i 120 ms va tagliato.
 
 ### 2.3 Contesto (3–15 secondi)
@@ -87,12 +87,12 @@ Il riferimento è il linguaggio di **Vox, Johnny Harris e del giornalismo visivo
 - **Cambio visivo ogni 3–4 secondi.** Vale come cambio:
   - un taglio di inquadratura;
   - un B-roll o un inserto;
-  - un punch-in sul viso (**1,18×**, blackden-v1) sullo stesso girato, ogni 4–7 s;
+  - un punch-in sul viso (**1,18×**, blackden-v1) **solo sull'enfasi** (parola forte, cifra detta), al massimo uno ogni 4 s e mai mentre è a schermo una card o una grafica;
   - una grafica che entra.
 - **J-Cut** (l'audio della scena successiva entra prima del video): da usare per anticipare la prova visiva. Il B-roll compare **4–6 frame prima** della frase che lo nomina.
 - **L-Cut** (l'audio prosegue sul video successivo): da usare per uscire dal mezzobusto sul B-roll a metà frase.
 - **Micro-silenzi:** vanno tolti tra le frasi (soglia 120–150 ms). Le pause **intenzionali** prima di un dato forte restano, al massimo 300 ms.
-- **Mai** due jump-cut consecutivi con lo stesso valore di zoom: alternare **100% ↔ 108%**.
+- **Niente zoom alternato a ogni taglio** (Denis 11/12, dopo il Gate della PR #63): la base è il push-in continuo **100% → 107%** su ogni clip parlata, che riparte da 100% al taglio; lo scatto (punch-in) si tiene solo per l'enfasi e la punchline.
 
 ### 2.4 Corpo
 
@@ -112,11 +112,13 @@ Il riferimento è il linguaggio di **Vox, Johnny Harris e del giornalismo visivo
 
 | Situazione | Valore | Tipo |
 |---|---|---|
-| Hook, mezzobusto | 100% → 106% | Keyframe lineare continuo |
-| Jump-cut nel corpo | 100% ↔ 108% | Taglio secco |
-| Enfasi su una frase forte | 110% | Taglio secco |
-| Punchline in camera | 112–115% | Taglio secco |
+| Mezzobusto che parla (hook compreso) | 100% → 107% | Push-in lineare continuo per tutta la frase (su almeno 3 s), riparte da 100% al taglio |
+| Jump-cut nel corpo | Nessun salto di zoom | Taglio secco, lo zoom lo dà il push-in |
+| Enfasi su una parola forte o una cifra detta | 118% (blackden-v1) | Scatto secco, al massimo 2 s; almeno 4 s tra due; mai sotto una card o una grafica |
+| Punchline in camera | 112–115% (114%) | Taglio secco |
 | B-roll e foto statiche | 100% → 105% | Keyframe lineare continuo |
+
+> 🎯 Ogni zoom (push-in e punch-in) si ancora **agli occhi**: il punto di scala è sugli occhi misurati, così la testa non salta in verticale quando cambia lo zoom; senza viso misurato, `50% 35%` del quadro. Nel codice: `src/motion/zoom.ts`, `punchInEnfasi` in `scripts/stili/adatta-regia.mjs`.
 
 > ⚠️ Con il girato 4K su timeline 1080×1920 lo zoom fino al 115% non perde definizione. Oltre il 115%, il girato in 1080p va ricampionato.
 
@@ -287,6 +289,7 @@ Analisi dei dati di @itsblackden fatta dall'AI di Instagram. Denis la considera 
 
 - Inserti nello **split-screen**: metà superiore (y 240–960), il mezzobusto resta sotto.
 - Schede, immagini e schermate mentre parlo in camera: **solo nella fascia alta (y 240–520), sopra la testa** con almeno 60 px d'aria; mai sul viso, di lato o sul busto (Denis, 4/12). Se non ci stanno, vanno **a tutto schermo** come inserto staccato, intere e sopra i sottotitoli.
+- **Card dati di blackden-v1 (motore unico), Piano B sul petto** (Denis 11/12, la testa nel verticale spesso è alta): prima scelta la fascia alta sopra la testa come sopra; se lì non c'è spazio la card va **sul petto**, almeno 40 px sotto il mento misurato e 40 px sopra i sottotitoli, appoggiata ai sottotitoli e fuori dalla colonna dei tasti (sotto y 970 mai oltre x 920). In tutte e due le fasce, se non ci sta, perde prima il testo sotto e poi l'occhiello; esce solo se non entra in nessuna delle due. Mai sul viso. Nel codice: `posizionaCard` in `scripts/stili/adatta-regia.mjs`.
 - **Una scheda e un titolo mai insieme**: se arriva un titolo, la scheda aspetta o esce.
 
 ### 4.4 Movimento
@@ -344,12 +347,14 @@ Il suono deve sottolineare, **mai** annunciare ogni elemento.
 
 | Evento | SFX | Livello |
 |---|---|---|
-| Gancio al fotogramma 0 | Impatto basso, corto | **−18 dB** |
-| Dato o cifra che entra | Click / tick secco | **−22 dB** |
-| Ritaglio di giornale che entra | Fruscio di carta | **−22 dB** |
-| Grafico che si disegna | Tick leggero sul dato finale | **−22 dB** |
+| Gancio al fotogramma 0 | Impatto basso, corto | **−15 dB** |
+| Dato o cifra che entra | Click / tick secco | **−19 dB** |
+| Ritaglio di giornale che entra | Fruscio di carta | **−19 dB** |
+| Grafico che si disegna | Tick leggero sul dato finale | **−19 dB** |
 | Titoli generici, schede, sottotitoli | **Nessun suono** | — |
-| Transizioni | Al massimo un soffio ogni 4 s | **−22 dB** |
+| Transizioni | Al massimo un soffio ogni 4 s | **−19 dB** |
+
+> Livelli alzati di 3 dB da Denis l'11/12 (prima −18 / −22: «troppo timidi»). Nel codice: `sfxProfile.gainDb` −15 di blackden-v1 (−18 = i vecchi valori).
 
 > Regola: se togli l'SFX e il video non perde niente, l'SFX non serviva.
 
@@ -388,7 +393,7 @@ Il suono deve sottolineare, **mai** annunciare ogni elemento.
 **Hook (0–3 s)**
 - [ ] Il fotogramma 0 ha la prova visiva e la scritta gancio già leggibile
 - [ ] La voce parte entro 0,1 s, senza saluti né "allora"
-- [ ] Micro-zoom 100% → 106% attivo sul mezzobusto
+- [ ] Push-in 100% → 107% attivo sul mezzobusto, ancorato agli occhi
 - [ ] Nessuna pausa morta nei primi 3 secondi
 
 **Ritmo**
@@ -396,7 +401,7 @@ Il suono deve sottolineare, **mai** annunciare ogni elemento.
 - [ ] Micro-silenzi tra le frasi rimossi (soglia 120–150 ms)
 - [ ] J-Cut sui B-roll: l'immagine entra sulla parola che la nomina
 - [ ] Nessuna inquadratura ferma per più di 6 s
-- [ ] Jump-cut alternati (100% ↔ 108%), mai due uguali di fila
+- [ ] Niente zoom alternato a ogni taglio: punch-in 118% solo su parole forti, almeno 4 s tra due, mai sotto una card
 - [ ] Punchline con jump-cut 112–115% sullo sguardo in camera
 
 **Testi**
@@ -431,7 +436,7 @@ Il suono deve sottolineare, **mai** annunciare ogni elemento.
 - [ ] Voce a −14 LUFS, true peak ≤ −1 dBTP
 - [ ] Musica tra −26 e −30 dB (ElevenLabs +3 dB), con ducking
 - [ ] Hard-cut della musica 1–2 s prima della fine
-- [ ] SFX solo su gancio, cifre e inserti documentali (−18 / −22 dB)
+- [ ] SFX solo su gancio, cifre e inserti documentali (−15 / −19 dB)
 - [ ] Nessun whoosh su titoli, sottotitoli o schede
 
 **Consegna**
