@@ -12,7 +12,7 @@
     "stili:render-test": "node scripts/stili/render-test.mjs",
     "stili:autopsia": "node scripts/clona-stile/cli.mjs",
     "stili:clona": "node scripts/clona-stile/cli.mjs",
-    "app:check": "npx --yes -p typescript@5.9.3 tsc -p telegram/tsconfig.json --noEmit && node --experimental-strip-types --import ./telegram/test/register.mjs --test telegram/test/*.test.ts",
+    "app:check": "bash scripts/bot-check.sh",
     "test": "node --experimental-strip-types --test scripts/*.test.mjs scripts/clona-stile/*.test.mjs scripts/stili/*.test.mjs editoriale/*.test.mjs stili/*.test.mjs",
     "controlli": "npx --yes -p typescript@5.9.3 tsc -p tsconfig.json --noEmit && for f in scripts/*.mjs scripts/lib/*.mjs scripts/clona-stile/*.mjs scripts/stili/*.mjs editoriale/*.mjs stili/*.mjs; do [ -e \"$f\" ] || continue; node --experimental-strip-types --check \"$f\" || exit 1; done && npm run -s test && npm run -s app:check"
   },
