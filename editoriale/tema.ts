@@ -41,6 +41,9 @@ export const TEMA = {
 export const LAYOUT = ['copertina', 'dato', 'ritaglio', 'verdetto'] as const;
 export type Layout = (typeof LAYOUT)[number];
 
+// Area sicura delle pagine 1080×1350 (guardrail di render.mjs): il testo non esce mai da qui. Non è zone.json (quello è il 9:16).
+export const AREA_SICURA = { x0: TEMA.margine, x1: TEMA.larghezza - TEMA.margine, y0: 120, y1: TEMA.altezza - 90 } as const;
+
 export const LIMITI = {
   slideMin: 5,
   slideMax: 6,
@@ -112,9 +115,21 @@ export function paroleVietate(testo: string, opz: { serie?: string } = {}): stri
 export function markdownHtml(testo: string): string {
   const esc = String(testo ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   return esc
-    .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*\*([^*\n]+?)\*\*/g, (_m, dentro: string) => evidenziaPulita(dentro))
     .replace(/(^|[^*\w])\*([^*\n]+?)\*(?=[^*\w]|$)/g, '$1<em>$2</em>')
     .replace(/\*+/g, '');
+}
+
+// Il rettangolo oro non ingloba la punteggiatura: «**9.000 animali.**» → «<strong>9.000 animali</strong>.»
+// (anche le virgolette di apertura restano fuori; i punti dentro un numero, come «9.000», restano dentro). Il testo qui è già escapato.
+const APERTURA = /^(?:[«“„(\[\s]|&quot;)+/u;
+const CHIUSURA = /(?:&quot;|(?<!&#?\w+);|[.,:!?»”…)\]\s])+$/u;
+export function evidenziaPulita(dentro: string): string {
+  const prima = (dentro.match(APERTURA) || [''])[0];
+  const resto = dentro.slice(prima.length);
+  const dopo = (resto.match(CHIUSURA) || [''])[0];
+  const nucleo = resto.slice(0, resto.length - dopo.length);
+  return nucleo ? `${prima}<strong>${nucleo}</strong>${dopo}` : dentro;
 }
 
 // Lo stesso testo senza Markdown né asterischi (didascalie e testo piano)

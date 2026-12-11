@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { TEMA, markdownHtml } from './tema.ts';
+import { TEMA, AREA_SICURA, markdownHtml } from './tema.ts';
+import { preparaFoto } from './foto.mjs';
 
 const QUI = path.dirname(new URL(import.meta.url).pathname);
 const ROOT = path.resolve(QUI, '..');
@@ -18,7 +19,8 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 
 // titolo con le parole chiave in oro (confronto senza maiuscole; il maiuscolo lo fa il CSS)
 export function titoloHtml(titolo, evidenzia = []) {
-  const parole = [...new Set((evidenzia || []).map((p) => String(p).trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
+  // la punteggiatura ai bordi di una parola in oro resta fuori: «casa.» evidenzia «casa», mai il punto
+  const parole = [...new Set((evidenzia || []).map((p) => String(p).trim().replace(/^[«“„"'(\[\s]+|[.,;:!?»”"…)\]\s]+$/gu, '')).filter(Boolean))].sort((a, b) => b.length - a.length);
   if (!parole.length) return esc(titolo);
   const re = new RegExp(`(${parole.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'giu');
   return String(titolo).split(re).map((pezzo, k) => (k % 2 ? `<span class="oro">${esc(pezzo)}</span>` : esc(pezzo))).join('');
@@ -81,22 +83,44 @@ function css() {
 // grana analogica: rumore SVG, sopra a tutto in «overlay»
 export const GRANA = `<svg class="grana" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>`;
 
-// il titolo si rimpicciolisce finché il blocco non entra; poi la pagina dice «pronta»
+// Il titolo si rimpicciolisce a passi finché non entra e nessuna parola va a capo a metà (mai «L'INTRATTENIMENT» / «O»);
+// poi la guardia controlla la pagina: parole spezzate, testo fuori dall'area sicura, overflow verticale → window.__problemi.
 const ADATTA = `<script>
 (async () => {
   await document.fonts.ready;
   await Promise.all([...document.images].map((im) => im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })));
+  const SICURA = ${JSON.stringify(AREA_SICURA)};
   // misura i riquadri dei figli (scrollHeight conta anche i glifi oltre l'interlinea .9 e sbaglia)
   const entra = (box) => {
     const b = box.getBoundingClientRect();
     return [...box.children].every((c) => { const r = c.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
   };
+  // parole il cui testo occupa più righe = spezzate a metà
+  const spezzate = (el) => {
+    const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let nodo; (nodo = w.nextNode());) {
+      const re = /\\S+/g;
+      for (let m; (m = re.exec(nodo.data));) {
+        const r = document.createRange(); r.setStart(nodo, m.index); r.setEnd(nodo, m.index + m[0].length);
+        const q = [...r.getClientRects()];
+        if (q.some((x) => Math.abs(x.top - q[0].top) > x.height * 0.5)) out.push(m[0]);
+      }
+    }
+    return out;
+  };
+  const largo = (el) => el.scrollWidth > el.clientWidth + 1;
+  const riquadro = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+  const fuoriX = (el) => { const r = riquadro(el); return r.width > 0 && (r.left < SICURA.x0 - 2 || r.right > SICURA.x1 + 2); };
   for (const box of document.querySelectorAll('.contenuto')) {
     for (const el of box.querySelectorAll('.titolo, .numero')) {
       const v = el.classList.contains('numero') ? '--fn' : '--fs';
       let fs = parseFloat(getComputedStyle(el).fontSize);
-      while (fs > 44 && (el.scrollWidth > el.clientWidth + 1 || !entra(box))) { fs *= 0.95; el.style.setProperty(v, fs + 'px'); }
+      while (fs > 44 && (largo(el) || spezzate(el).length || !entra(box))) { fs *= 0.95; el.style.setProperty(v, fs + 'px'); }
     }
+  }
+  for (const el of document.querySelectorAll('.barra .data')) { // la data sulla barra del tempo: mai fuori dai margini
+    let fs = parseFloat(getComputedStyle(el).fontSize);
+    while (fs > 20 && fuoriX(el)) { fs *= 0.95; el.style.fontSize = fs + 'px'; }
   }
   // ritaglio con fondo bianco (mappe, documenti): bordi quasi tutti bianchi → un filo più scura, si stacca dalla cornice
   for (const im of document.querySelectorAll('.ritaglio .carta img')) {
@@ -113,6 +137,17 @@ const ADATTA = `<script>
       if (bianchi / bordo > .6) im.classList.add('chiara');
     } catch {}
   }
+  // guardia: dopo il fit niente deve essere rotto (la parola decorativa di sfondo e le righe fisse sono escluse)
+  const problemi = [];
+  for (const el of document.querySelectorAll('.contenuto .titolo, .contenuto .kicker, .contenuto .testo, .contenuto .domanda, .contenuto .numero, .contenuto .data')) {
+    const nome = el.className.split(' ')[0];
+    for (const w of spezzate(el)) problemi.push('parola spezzata in .' + nome + ': ' + w);
+    if (!el.classList.contains('data') && largo(el)) problemi.push('overflow orizzontale in .' + nome);
+    const r = riquadro(el);
+    if (r.width > 0 && (r.left < SICURA.x0 - 2 || r.right > SICURA.x1 + 2 || r.top < SICURA.y0 - 2 || r.bottom > SICURA.y1 + 2)) problemi.push('testo fuori area sicura in .' + nome);
+  }
+  for (const box of document.querySelectorAll('.contenuto')) if (!entra(box)) problemi.push('overflow verticale in .contenuto');
+  window.__problemi = problemi;
   window.__pronto = true;
 })();
 </script>`;
@@ -120,14 +155,26 @@ const ADATTA = `<script>
 const xBarra = (i, n) => (n > 1 ? 14 + (72 * i) / (n - 1) : 50); // il punto avanza lungo la barra slide dopo slide
 const barraHtml = (etichetta, i, n) => `<div class="barra" style="--x:${xBarra(i, n).toFixed(1)}%"><div class="linea"></div><div class="punto"></div><div class="data">${esc(etichetta)}</div></div>`;
 
+// Le date non sono quantità: «16 dicembre», «dicembre 2024», «lunedì 3», «12/10/2024», «1979», «80 d.C.» non contano mai
+const MESI = 'gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre|gen|feb|mar|apr|mag|giu|lug|ago|set|sett|ott|nov|dic';
+const GIORNI = 'lunedì|lunedi|martedì|martedi|mercoledì|mercoledi|giovedì|giovedi|venerdì|venerdi|sabato|domenica';
+export function èData(testo) {
+  const t = String(testo || '').trim().toLowerCase();
+  if (new RegExp(`(^|[^\\p{L}])(${MESI}|${GIORNI})(?![\\p{L}])`, 'u').test(t)) return true; // c'è un mese o un giorno della settimana
+  if (/\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}/.test(t) || /^\d{1,2}[/]\d{1,2}$/.test(t)) return true; // 12/10/2024, 3/12
+  if (/(^|\s)(a\.?\s?c\.?|d\.?\s?c\.?|a\.?\s?e\.?v\.?|e\.?\s?v\.?)(\s|$)/.test(t)) return true; // 80 d.C., 44 a.C.
+  return /^(nel\s+|del\s+|dal\s+|anno\s+)?(1[0-9]{3}|20[0-9]{2})$/.test(t); // un anno da solo: «1979», «nel 2010»
+}
+
 // «275.000», «5 milioni», «1,2 miliardi», «38%»: il numero iniziale (per contare e disegnare) e il resto; null se
-// non è una quantità (es. «N64»)
+// non è una quantità (es. «N64», una data)
 export function numeroDaContare(testo) {
+  if (èData(testo)) return null;
   const m = String(testo || '').match(/^(\D{0,2}?)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(.*)$/s);
   if (!m) return null;
   const intero = Number(m[2].replace(/\./g, ''));
   const decimali = m[3] ? m[3].length : 0;
-  return { prima: m[1], valore: intero + (decimali ? Number(`0.${m[3]}`) : 0), decimali, punti: m[2].includes('.'), dopo: m[4] };
+  return { prima: m[1], valore: intero + (decimali ? Number(`0.${m[3]}`) : 0), decimali, punti: m[2].includes('.'), dopo: m[4], testo: String(testo).trim() };
 }
 
 // la grafica della pagina «dato» (PR #41 anti-slop: ogni grafica dimostra qualcosa dai numeri veri):
@@ -158,7 +205,11 @@ function graficaHtml(g) {
 // dato e verdetto con foto (anti-slop: mai il numero o il titolo sopra un volto): fascia foto in bicromia in alto, testo sotto su fondo pulito
 const bandaFoto = (img) => `<div class="banda"><img class="foto" src="${img}" alt=""><div class="tono"></div></div>`;
 
-function corpo(slide, i, n, variante = 0) {
+// Il deck visto tutto insieme: serve a regole che una slide da sola non può sapere (la linea del tempo solo con ≥2 date vere).
+export const contestoDeck = (slide) => ({ date: (slide || []).filter((s) => String(s?.data || '').trim()).length });
+const DECK_LIBERO = { date: 2 }; // htmlSlide da solo (test, anteprime): niente regole di deck
+
+function corpo(slide, i, n, variante = 0, deck = DECK_LIBERO) {
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
   const titoloVero = slide.layout === 'dato' ? senzaNumero(slide.titolo, slide.numero) : slide.titolo;
   const titolo = `<h1 class="titolo">${titoloHtml(titoloVero, slide.evidenzia)}</h1>`;
@@ -174,20 +225,18 @@ function corpo(slide, i, n, variante = 0) {
     case 'dato': {
       const g = grafica(slide);
       // con la foto lo spazio è metà: la data va accanto al kicker, la linea del tempo resta alle pagine senza foto
-      const barra = slide.data && !img ? barraHtml(slide.data, i, n) : '';
+      const barra = slide.data && !img && deck.date >= 2 ? barraHtml(slide.data, i, n) : ''; // mai un pallino isolato
       const sopra = img && slide.data ? `<div class="kicker"><span class="quando">${esc(slide.data)}</span>${slide.kicker ? ` · ${esc(slide.kicker)}` : ''}</div>` : kicker;
       return { classe: `dato${img ? ' con-foto' : ''}`, html: `${img ? bandaFoto(img) : ''}<div class="contenuto">${barra}${sopra}${numero}${graficaHtml(g)}${titolo}${testo}</div>` };
     }
     case 'ritaglio': {
       if (!img) { // nessuna foto vera: pagina di articolo piena, impaginazione alternata (A/B) tra una e l'altra
-        const etichetta = slide.data || slide.kicker || '';
-        const sopra = etichetta ? barraHtml(etichetta, i, n) : '';
-        const occhiello = slide.data && slide.kicker ? kicker : '';
+        const sopra = slide.data && deck.date >= 2 ? barraHtml(slide.data, i, n) : '';
+        const occhiello = kicker;
         const par = capoversi(slide.testo).map((p) => `<p class="testo">${testoHtml(p)}</p>`).join('');
-        const rimando = '<div class="rimando"><span class="riga"></span><span class="freccia">→</span></div>';
-        return { classe: `ritaglio pieno ${variante % 2 ? 'pieno-b' : 'pieno-a'}`, html: `<div class="contenuto">${sopra}${occhiello}${titolo}<div class="paragrafi">${par}</div>${rimando}</div>` };
+        return { classe: `ritaglio pieno ${variante % 2 ? 'pieno-b' : 'pieno-a'}`, html: `<div class="contenuto">${sopra}${occhiello}${titolo}<div class="paragrafi">${par}</div></div>` };
       }
-      // foto dritta editoriale + etichetta da rivista (filetto d'oro, soggetto, fonte in ardesia)
+      // foto dritta editoriale + etichetta da rivista (filetto d'oro, soggetto, fonte in avorio)
       const fonte = slide.credito ? `<span class="fonte">${esc(slide.credito)}</span>` : '';
       const etichetta = slide.kicker || fonte ? `<figcaption class="etichetta"><span class="filo"></span>${slide.kicker ? `<span class="voce">${esc(slide.kicker)}</span>` : ''}${fonte}</figcaption>` : '';
       return { classe: 'ritaglio', html: `<div class="contenuto"><figure class="carta"><div class="scatto"><img src="${img}" alt=""></div>${etichetta}</figure>${titolo}${testo}</div>` };
@@ -203,11 +252,13 @@ function corpo(slide, i, n, variante = 0) {
 export const variantePieno = (slide, i) => slide.slice(0, i).filter((s) => s.layout === 'ritaglio' && !comeDataUri(s.immagine)).length;
 
 // i = indice della pagina (da 0), n = pagine totali: una slide = una pagina 1080×1350
-export function htmlSlide(slide, i, n, variante = 0) {
-  const { classe, html } = corpo(slide, i, n, variante);
+export function htmlSlide(slide, i, n, variante = 0, deck = DECK_LIBERO) {
+  const { classe, html } = corpo(slide, i, n, variante, deck);
   const crediti = slide.credito && !(slide.layout === 'ritaglio' && comeDataUri(slide.immagine)) ? `<div class="crediti">FOTO · ${esc(slide.credito)}</div>` : '';
   const marchio = `<div class="marchio">${esc(TEMA.marchio)}</div>`;
-  const righe = `${marchio}<div class="contatore"><b>${due(i + 1)}</b>/${due(n)}</div>`;
+  // indicatore di scorrimento: su tutte le slide tranne l'ultima, mai su una sola
+  const rimando = i < n - 1 ? '<div class="rimando"><span class="riga"></span><span class="freccia">→</span></div>' : '';
+  const righe = `${marchio}<div class="contatore"><b>${due(i + 1)}</b>/${due(n)}</div>${rimando}`;
   return `<!doctype html><html lang="it" data-stile="${TEMA.nome}"><head><meta charset="utf-8"><style>${css()}</style></head><body>
 <div class="slide ${classe}"><div class="carta-fondo"></div>${html}
 ${righe}${crediti}
@@ -240,7 +291,7 @@ export async function apriBrowser({ args = [] } = {}) {
 }
 
 // scrive dir/01.png … e dir/jpg/01.jpg …; restituisce i nomi dei PNG
-export async function renderizza(scaletta, dir) {
+export async function renderizza(scaletta, dir, { log = null } = {}) {
   fs.mkdirSync(path.join(dir, 'jpg'), { recursive: true });
   const browser = await apriBrowser();
   const fatti = [];
@@ -248,9 +299,16 @@ export async function renderizza(scaletta, dir) {
     const W = TEMA.larghezza, H = TEMA.altezza;
     const pagina = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
     const n = scaletta.slide.length;
+    // foto: stesso trattamento su tutto il deck e recupero delle scure (slide.immagine viene riscritta: vale anche per le animazioni)
+    const trattate = await preparaFoto(scaletta, pagina);
+    if (log && trattate.foto) log(`foto: ${trattate.foto}${trattate.grigio ? ', deck misto → tutte in bianco e nero' : ''}${trattate.recuperate.length ? `, recuperate le scure: pagine ${trattate.recuperate.map((k) => k + 1).join(', ')}` : ''}`);
+    const deck = contestoDeck(scaletta.slide);
     for (const [i, s] of scaletta.slide.entries()) {
-      await pagina.setContent(htmlSlide(s, i, n, variantePieno(scaletta.slide, i)), { waitUntil: 'load' });
+      await pagina.setContent(htmlSlide(s, i, n, variantePieno(scaletta.slide, i), deck), { waitUntil: 'load' });
       await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
+      // guardrail pre-export: dopo il fit automatico la pagina non deve avere parole spezzate, testo fuori area o overflow
+      const problemi = await pagina.evaluate(() => window.__problemi || []);
+      if (problemi.length) throw new Error(`pagina ${due(i + 1)} da non esportare: ${[...new Set(problemi)].join('; ')}`);
       const nome = `${due(i + 1)}.png`;
       await pagina.screenshot({ path: path.join(dir, nome), type: 'png' });
       await pagina.screenshot({ path: path.join(dir, 'jpg', `${due(i + 1)}.jpg`), type: 'jpeg', quality: 92 });

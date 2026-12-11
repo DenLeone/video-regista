@@ -9,9 +9,11 @@ caroselli Editoriale ed Editoriale Shop. Se l'utente dà indicazioni diverse per
 | Sfondo carta scura | `#141416` | con grana pellicola `0.09` |
 | Testo | `#F4F1EA` | avorio, tutto il testo |
 | Accento primario | `#F5B041` | oro: UNA sola parola chiave per titolo, evidenziazioni |
-| Accento secondario | `#7FA6C9` | azzurro ardesia: solo date e numeri |
+| Accento secondario | `#7FA6C9` | azzurro ardesia: **solo Editoriale Shop** (`shop.mjs`). Caroselli Editoriale e Reel: mai (11/12) |
 
 Niente altri colori: niente box rossi, niente gradienti decorativi.
+
+**Caroselli Editoriale (11/12, decisione di Denis):** solo nero/grafite `#141416` + avorio/bianco `#F4F1EA` + oro `#F5B041`. Numeri grandi in avorio, date e punto della linea del tempo in oro, linee e griglie in avorio trasparente. L'azzurro ardesia resta in `TEMA.colori.ardesia` solo perché lo usa Shop: non rimetterlo in `stile.css`, in `render.mjs` né nelle scene di `anima.mjs` (c'è un test che lo controlla).
 
 ## Tipografia e identità
 - **Titoli**: `Sofia Sans Extra Condensed`, tutto MAIUSCOLO, **una sola** parola in `#F5B041` (mai due).
@@ -51,11 +53,11 @@ Niente altri colori: niente box rossi, niente gradienti decorativi.
 ## Tipografia
 - Titolo: Sofia Sans Extra Condensed 800–900, 120–180 px in verticale 1080×1920. Massimo 2 righe, una parola oro.
 - Sottotitolo / kicker: Playfair Display corsivo 30–44 px.
-- Corpo minimo leggibile su telefono: 36 px (Inter). Numeri in JetBrains Mono, colore ardesia.
+- Corpo minimo leggibile su telefono: 36 px (Inter). Numeri in JetBrains Mono, avorio (ardesia solo su Shop).
 - Sempre file locali (`editoriale/fonts`, `motion/fonts`).
 
 ## Colore
-- Palette blackden-v1 (sopra): base `#141416`, testo `#F4F1EA`, accento unico `#F5B041`, numeri `#7FA6C9`.
+- Palette blackden-v1 (sopra): base `#141416`, testo `#F4F1EA`, accento unico `#F5B041`, numeri avorio (`#7FA6C9` solo su Shop).
 - Accento solo su 1–2 elementi per scena: la parola chiave del titolo, una linea.
 - Contrasto testo/sfondo almeno 4,5:1.
 
