@@ -548,7 +548,7 @@ jobs:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          BRIEF_EXTRA: ${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}
+          BRIEF_EXTRA: "${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}"
           STYLE_ID: ${{ inputs.style_id }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           ORIGINE: ${{ inputs.origine }}
@@ -849,7 +849,7 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          BRIEF_EXTRA: ${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}
+          BRIEF_EXTRA: "${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}"
           STYLE_ID: ${{ inputs.style_id }}
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
@@ -961,7 +961,7 @@ jobs:
           CARTELLA: ${{ needs.monta.outputs.pezzi_cartella }}
           ORIGINE: ${{ needs.monta.outputs.pezzi_origine }}
           REGISTA_T0: ${{ needs.monta.outputs.pezzi_t0 }}
-          BRIEF_EXTRA: ${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}
+          BRIEF_EXTRA: "${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}"
           STYLE_ID: ${{ inputs.style_id }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           AZIONE: render
