@@ -15,7 +15,7 @@ Denis nel codice o nei log (nei log solo conteggi). Parla con Denis in italiano,
 - **Testi**: niente asterischi (`markdownHtml` li converte), parole vietate centralizzate (valgono per Reel, caroselli,
   titoli, didascalie e Shop; «pazzesco» solo nella serie GOD MODE).
 - **Reel**: 9:16 (1080×1920), 30 fps, 16:9 solo con «Formato: 16:9» nel brief (motore unico), mai fotogramma 0 bianco; zone come sotto. Hook entro 2,5 s: titolo con
-  una parola in oro dal fotogramma 0 + prima frase PROMESSA/VERDETTO/DOMANDA-BIVIO + prova visiva. Punch-in 1,18× ogni 4–7 s,
+  una parola in oro dal fotogramma 0 + prima frase PROMESSA/VERDETTO/DOMANDA-BIVIO + prova visiva. Push-in continuo 100→107% sugli occhi, punch-in 1,18× solo sull'enfasi,
   un cambio visivo ogni 5 s, una sequenza di 5–8 s che si capisce ad audio spento. Serie nel brief (`Serie: GOD MODE` 30–40 s,
   `FERMATELO` 80–135 s, `VALE I SOLDI?` 25–55 s): un solo obiettivo per serie. Didascalia 200–350 caratteri, chiusa da UNA
   domanda sì/no o X/Y, esattamente 5 hashtag (#adv in testa se sponsorizzato); con `Carosello: sì` rimanda «le prove nel
