@@ -490,7 +490,7 @@ jobs:
             bash scripts/programma-video.sh fonts-noto-color-emoji libegl1 libgles2
             if wait "$npm_pid"; then tail -n 3 "$RUNNER_TEMP/npm-ci.log"
             else tail -n 20 "$RUNNER_TEMP/npm-ci.log"; echo "::warning::npm ci non riuscito: provo npm install"; npm install; fi
-            echo "dipendenze pronte in $(( SECONDS - t0 )) s
+            echo "dipendenze pronte in $(( SECONDS - t0 )) s"
             # Telethon (MTProto) per scaricare i file grandi mandati al bot; cryptg lo rende molto più veloce
             if [ -n "$TELEGRAM" ] && [ "$TELEGRAM" != "[]" ]; then pip install --quiet telethon cryptg; fi
           fi
