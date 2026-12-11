@@ -121,11 +121,22 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Audio**: «Voce: pulita» accesa di base (`vocePulitaAttiva`; la spengono «Voce: originale/grezza/no», «senza pulizia»); cuscinetto
   dei tagli 120–180 ms (`ATTACCO`/`CODA` in scripts/audio.mjs); micro-crossfade di 1 fotogramma (33 ms) a somma costante su ogni giunto
   (`src/motion/audio.ts`); `amix` sempre `normalize=0` (lo prova un test). SFX per evento dal pacchetto vero (`src/motion/sfx.ts`:
-  hook → impatto −18 dB, callout/card → ui_in −22, fullscreen → whoosh −22, punch-in solo con `onPunchIn`), pre-lap di 3 fotogrammi.
+  hook → impatto, callout/card → ui_in, fullscreen → whoosh, punch-in solo con `onPunchIn`), pre-lap di 3 fotogrammi. Dopo il Gate
+  (Denis 11/12, «troppo timidi»): blackden-v1 `gainDb` −15, cioè +3 dB sulla Style Guide 5.5 (gancio −15, il resto −19); sidechain
+  della musica a rapporto 2 (era 3): sotto la voce +2,3 dB (misurato −27,8 → −25,5 LUFS), pause uguali; ducking 4–6 dB.
 - **Moduli 2.5D** (`stili/moduli.ts` schema Zod + `PROMPT_MODULI`, componenti in `src/motion/`): `callout` e `card-prodotto` (micro,
   sopra la testa in 9:16, accanto in 16:9: `posizionaModuli`; se non ci stanno escono), `capitolo` (1–1,8 s) e `confronto` (2,5–4 s,
   pro-contro, prima-dopo, barre) a tutto schermo. Anti-spam (`limitaModuli`): un micro ogni 6 s, una scena a tutto schermo ogni 30 s
-  (1 su 30–59 s, 2 su 60 s), mai nei primi 2,5 s né negli ultimi 3; le card dello stile che toccano un modulo escono.
+  (1 su 30–59 s, 2 su 60 s), mai nei primi 2,5 s né negli ultimi 3; un micro fino a 1 s sotto i 6 s entra più tardi (al massimo
+  +1 s, accorciato se tocca il modulo dopo) invece di uscire; le card dello stile che toccano un modulo escono.
+- **Card dello stile fuori dal viso** (Denis 11/12, «blocco assoluto»: prima stavano fisse a y 460): `posizionaCard` in adatta-regia,
+  come i moduli: 9:16 solo nella fascia alta sopra la testa misurata (60 px d'aria), se non ci sta perde il testo sotto, poi esce;
+  16:9 accanto alla testa sopra i sottotitoli. Guardia in motore-unico.test.mjs.
+- **Camera** (Denis 11/12, dopo il Gate): `motion.pushInZoom` 1,07 in blackden-v1 = push-in continuo 1,00 → 1,07 su ogni clip parlata
+  (su almeno 3 s); punch-in a scatto solo sull'enfasi (`punchInEnfasi`: parole chiave dopo il gancio e cifre dette, 1,18, max 2 s;
+  punchline 1,14), almeno 4 s tra due, mai sotto una card o un modulo. Niente punch alternato a ogni taglio né quello di ffmpeg dal
+  centro (regista.mjs li toglie per ParametricReel). Zoom ancorato agli occhi (`clip.fuoco` da piano.viso: centro − 0,1 dell'altezza
+  del viso; misurato su tutte le clip parlate), senza misura `50% 35%` (`src/motion/zoom.ts`). «camera fissa» spegne il push-in.
   La linea del callout solo con una punta data dalla regia (il motore non la inventa).
 - **«Dietro di me»**: `layer: "behind-subject"` + `foregroundMatteSrc` (webm con alfa in public/media, lungo quanto il modulo) →
   girato → grafica → ritaglio, con lo zoom del girato (`zoomDelClip`); senza ritaglio la grafica va davanti. Nessun modello GPU.

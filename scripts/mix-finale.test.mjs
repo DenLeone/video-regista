@@ -85,8 +85,9 @@ for (const [nome, a] of [['voce pulita o broadcast a −14 LUFS nel video', 0.21
     assert.ok(Math.abs(integrata(video) - LUFS) <= TOLLERANZA_LU + 0.2, `mix a ${integrata(video)} LUFS`);
     const piena = 0.3 * 0.8;
     const parla = dB(livello(video, 200, 1.5, 2.5) / piena) - g;
-    assert.ok(parla <= -4 && parla >= -14, `sotto la voce ${parla.toFixed(1)} dB (prima −8 a gradini)`);
-    if (a === 0.216) assert.ok(parla <= -6 && parla >= -8.5, `ducking a −14 LUFS di voce: ${parla.toFixed(1)} dB (richiesta 6–8 dB)`);
+    assert.ok(parla <= -2.5 && parla >= -14, `sotto la voce ${parla.toFixed(1)} dB (prima −8 a gradini)`);
+    // 11/12 (Denis, «musica troppo timida»): rapporto 2, il ducking scende da 6–8 a 4–6 dB (+2,3 dB di musica sotto la voce)
+    if (a === 0.216) assert.ok(parla <= -4 && parla >= -6, `ducking a −14 LUFS di voce: ${parla.toFixed(1)} dB (richiesta 4–6 dB)`);
     const alzata = dB(livello(video, 200, 3.8, 4.3) / 0.3) - g; // alzata: ×2, ma mai oltre 1 → 0,3
     assert.ok(Math.abs(alzata) < 1.5, `alzata nella pausa ${alzata.toFixed(1)} dB da 0,3`);
     assert.ok(livello(video, 200, VUOTO_AT - VUOTO + 0.03, VUOTO_AT) < 0.003, 'vuoto: musica a zero prima della frase finale');

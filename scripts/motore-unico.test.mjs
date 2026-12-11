@@ -9,7 +9,7 @@ import Z from '../zone.json' with { type: 'json' };
 import { motoreRegia, STILE_PREDEFINITO, stileParametricoDi } from './regista.mjs';
 import { risolviRegia } from './regia.mjs';
 import { rifiutaVocePulita, vocePulitaAttiva } from './voce-pulita.mjs';
-import { adattaRegiaAParametricReel, caricaStileProduzione, posizionaModuli } from './stili/adatta-regia.mjs';
+import { adattaRegiaAParametricReel, altezzaCard, caricaStileProduzione, posizionaCard, posizionaModuli } from './stili/adatta-regia.mjs';
 import { visoNelTempo } from './viso-zone.mjs';
 import { elencaStili } from '../stili/loader.ts';
 import { layerEffettivo, LIMITI_MODULI, limitaModuli, maxFullscreen, MISURE_MODULI, ModuloSchema, PROMPT_MODULI } from '../stili/moduli.ts';
@@ -18,6 +18,7 @@ import { crisp, pop, SPRING_CRISP, SPRING_POP } from '../src/motion/curves.ts';
 import { computeEntryAnimation } from '../src/motion/entrata.ts';
 import { eventiSfx, GAP_SOFFIO_SEC, inizioSuono, PRELAP_FRAMES, SFX_EVENTO } from '../src/motion/sfx.ts';
 import { CROSSFADE_GIUNTO, finestraAudio } from '../src/motion/audio.ts';
+import { FUOCO_DI_BASE, origineZoom, zoomDelClip } from '../src/motion/zoom.ts';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const blackden = () => caricaStileProduzione('blackden-v1').style;
@@ -125,8 +126,9 @@ test('SFX: un ruolo del pacchetto per evento, pre-lap di 3 fotogrammi, livelli d
   assert.deepEqual(colpi.map((c) => c.evento), ['hook', 'callout', 'fullscreen-in', 'card']); // il soffio a 14 s è a meno di 4 s dal 12
   assert.equal(GAP_SOFFIO_SEC, 4);
   const db = (v) => Math.round(20 * Math.log10(v));
-  assert.equal(db(colpi[0].volume), -18);
-  assert.equal(db(colpi[1].volume), -22);
+  // 11/12 (Denis dopo il Gate: «SFX troppo timidi»): blackden-v1 gainDb −15, +3 dB sulla Style Guide 5.5 (−18 / −22)
+  assert.equal(db(colpi[0].volume), -15);
+  assert.equal(db(colpi[1].volume), -19);
   for (const c of colpi) assert.equal(c.impattoFrame - c.frame, c.impattoFrame === 0 ? 0 : PRELAP_FRAMES);
 });
 
@@ -160,6 +162,15 @@ test('moduli anti-spam: un micro-overlay ogni 6 s, 1–2 scene a tutto schermo s
   ], 30);
   assert.deepEqual(moduli.map((m) => `${m.tipo}@${m.startSec}`), ['callout@4', 'callout@10.5', 'capitolo@13']);
   assert.equal(scartati.length, 6);
+  // 11/12 (Denis dopo il Gate): poco sotto i 6 s (fino a 1 s) il micro entra più tardi, accorciato se tocca il modulo dopo;
+  // il caso vero del 9:16: card a 11,6 s (5,52 s dopo il callout) prima usciva
+  const card = (at, dur) => ({ tipo: 'card-prodotto', startSec: at, endSec: at + dur, titolo: 'Libro' });
+  const sp = limitaModuli([callout(6.08), card(11.6, 3), capitolo(14.96)], 20);
+  assert.deepEqual(sp.moduli.map((m) => `${m.tipo}@${m.startSec}-${m.endSec}`), ['callout@6.08-8.08', 'card-prodotto@12.08-14.76', 'capitolo@14.96-16.46']);
+  assert.equal(sp.scartati.length, 0);
+  // oltre 1 s sotto il minimo esce ancora; e non si accorcia sotto la durata minima del tipo
+  assert.equal(limitaModuli([callout(4), callout(8.9)], 30).moduli.length, 1);
+  assert.equal(limitaModuli([callout(4), card(9.5, 3), capitolo(11.8)], 30).moduli.map((m) => m.tipo).join(), 'callout,capitolo');
   // durate portate nei limiti del tipo
   const { moduli: d } = limitaModuli([{ ...capitolo(5), endSec: 12 }, { ...confronto(10), endSec: 10.5 }], 60);
   assert.deepEqual(d.map((m) => +(m.endSec - m.startSec).toFixed(2)), [LIMITI_MODULI.durata.capitolo[1], LIMITI_MODULI.durata.confronto[0]]);
@@ -242,4 +253,79 @@ test('formato: 9:16 è lo stile così com\'è, 16:9 dentro la zona orizzontale d
   assert.ok(c.left >= z.x0 && c.left + c.width <= z.x1);
   // in 9:16 la card dello stile resta dove stava (nessuna regressione)
   assert.deepEqual(boxCard(s, '9:16'), { left: 80, top: 460, width: 820 });
+});
+
+// ---------- 7. camera (11/12, Denis dopo il Gate) ----------
+test('camera: push-in continuo 1,00 → 1,07 sulle clip parlate, punch-in solo sull\'enfasi, zoom ancorato agli occhi', () => {
+  const stile = blackden();
+  assert.equal(stile.motion.pushInZoom, 1.07);
+  // 4 clip parlate della stessa ripresa (prima: zoom alternato a ogni taglio), «250» detto a 5 s, una parola chiave a 7 s
+  // (diventa una card: lì niente punch-in, una cosa alla volta) e la punchline
+  const clips = [[0, 4], [4, 5], [9, 3], [12, 4]].map(([a, d], i) => ({ file: `seg_${i}.mp4`, start: 0, end: d, punch: i % 2 === 1, orient: 'v' }));
+  const viso = [[1, 0.5, 0.45, 0.2], [2, 0.52, 0.45, 0.2], [3, 0.5, 0.44, 0.2]];
+  const { props } = adattaRegiaAParametricReel({ piano: { fps: 30, clips, parole: [{ w: 'duecento', at: 1 }, { w: '250', at: 5 }], keywords: [{ word: 'quaranta', at: 7, dur: 1 }, { word: 'gancio', at: 0.2, gancio: true }], viso }, style: stile });
+  // niente punch alternato dalla regia, niente cadenza: la cifra (5 → max 2 s, fino alla card) e la punchline a 1,14
+  assert.equal(props.cards.length, 1);
+  assert.deepEqual(props.punchIns, [{ startSec: 5, endSec: 7, zoom: 1.18 }, { startSec: 13, endSec: 16, zoom: 1.14 }]);
+  const z = (i, t) => zoomDelClip(props.clips[i], i, t, props.style, props.punchIns); // il punch alternato della regia non conta
+  assert.equal(z(0, 0), 1);
+  assert.ok(Math.abs(z(0, 2) - 1.035) < 1e-9, 'a metà della clip da 4 s');
+  assert.ok(Math.abs(z(0, 3.99) - 1.07) < 0.001);
+  assert.equal(z(1, 4), 1, 'si riparte da 1,00 al taglio');
+  assert.equal(z(1, 5.5), 1.18, 'parola forte: punch-in');
+  assert.ok(z(1, 7.5) < 1.07, 'sotto la card niente punch-in');
+  assert.equal(z(2, 10), 1 + 0.07 / 3, 'clip corta: l\'avanzamento va lento come su 3 s');
+  assert.equal(z(3, 15), 1.14, 'punchline');
+  assert.equal(zoomDelClip({ ...props.clips[0], broll: true }, 0, 2, props.style, props.punchIns), 1, 'B-roll fermo');
+  // occhi = centro del viso − 0,1 dell'altezza, mediana dei punti della clip; senza misura 50% 35%
+  assert.deepEqual(props.clips[0].fuoco, [0.5, 0.43]);
+  assert.equal(origineZoom(props.clips[0]), '50.0% 43.0%');
+  assert.equal(props.clips[1].fuoco, undefined);
+  assert.equal(origineZoom(props.clips[1]), FUOCO_DI_BASE);
+  assert.equal(FUOCO_DI_BASE, '50% 35%');
+  // «camera fissa» nel brief: niente avanzamento
+  const fissa = adattaRegiaAParametricReel({ piano: { fps: 30, clips, parole: [], microPush: false }, style: stile }).props;
+  assert.equal(zoomDelClip(fissa.clips[0], 0, 3.9, fissa.style, fissa.punchIns), 1);
+});
+
+// ---------- 8. card dello stile fuori dal viso (11/12, Denis: «una grafica sopra il viso è un blocco assoluto») ----------
+test('card dello stile: mai sul viso, dentro zone.json e sopra i sottotitoli, in 9:16 e 16:9 (guardia)', () => {
+  const stile = blackden();
+  const Z916 = Z, ZONA_O = Z.orizzontale;
+  const card = (at, extra = {}) => ({ startSec: at, endSec: at + 2.5, kicker: 'Prova visiva', metric: '250', title: 'rimedi nel libro', body: '', ...extra });
+  const lunga = card(0, { metric: '', title: 'Un libro di pozioni con tutte le ricette', body: 'Le robe che trovate in erboristeria per farvi i rimedi in casa, una per ogni malanno.' });
+  let tenute = 0;
+  for (const formato of ['9:16', '16:9']) {
+    const ZZ = formato === '16:9' ? ZONA_O : Z916;
+    const st = adattaFormato(stile, formato, ZONA_O);
+    const { width } = boxCard(st, formato);
+    // visi in tante posizioni: centrato, alto (testa quasi nella fascia alta), basso, di lato, grande
+    for (const [x, y, sz] of [[0.5, 0.42, 0.12], [0.5, 0.3, 0.16], [0.5, 0.55, 0.12], [0.3, 0.45, 0.14], [0.7, 0.4, 0.2], [0.5, 0.354, 0.167]]) {
+      const viso = Array.from({ length: 12 }, (_, i) => [i / 2, x, y, sz]);
+      const { cards } = posizionaCard([card(1), { ...lunga, startSec: 3.5, endSec: 5.5 }], viso, formato, stile);
+      const b = visoNelTempo(viso.map(([t, vx, vy, vs]) => ({ t, x: vx, y: vy, s: vs })), 0, 6, ZZ.w, ZZ.h);
+      for (const c of cards) {
+        tenute++;
+        const h = altezzaCard(c, width, st);
+        const box = { x0: c.left, x1: c.left + width, y0: c.top, y1: c.top + h };
+        const tocca = box.x0 < b.dx && box.x1 > b.sx && box.y0 < b.basso && box.y1 > b.alto;
+        assert.ok(!tocca, `${formato} viso ${x},${y},${sz}: card ${JSON.stringify(box)} sul viso ${JSON.stringify(b)}`);
+        assert.ok(box.x0 >= ZZ.sicura.x0 && box.x1 <= ZZ.sicura.x1 && box.y0 >= ZZ.sicura.y0, `${formato}: fuori dalla zona sicura`);
+        assert.ok(box.y1 <= st.subtitles.y - 60, `${formato}: sui sottotitoli`);
+        if (formato === '9:16') {
+          assert.ok(box.y1 <= Z916.fasciaAlta.y1, '9:16: solo nella fascia alta');
+          assert.ok(box.x1 <= Z916.tasti.x0 || box.y1 <= Z916.tasti.y0, '9:16: sui tasti di Instagram');
+        }
+      }
+    }
+  }
+  assert.ok(tenute >= 6, `card tenute ${tenute}: la guardia deve provare anche dei casi veri`);
+  // il caso visto in locale: testa alta (viso a y 0,354): prima la card a y 460 copriva la faccia, ora esce
+  const alta = posizionaCard([card(1)], Array.from({ length: 6 }, (_, i) => [i, 0.5, 0.354, 0.167]), '9:16', stile);
+  assert.equal(alta.cards.length, 0);
+  assert.equal(alta.scartate.length, 1);
+  // testo lungo che non ci sta: resta il titolo, il testo sotto si toglie
+  const senza = posizionaCard([lunga], Array.from({ length: 6 }, (_, i) => [i, 0.5, 0.5, 0.12]), '9:16', stile).cards;
+  assert.equal(senza.length, 1);
+  assert.equal(senza[0].body, '');
 });

@@ -94,13 +94,14 @@
     "jumpCutZooms": [1.0, 1.08],
     "punchInZoom": 1.18,
     "punchInEverySec": 5,
+    "pushInZoom": 1.07,
     "filmGrainOpacity": 0.09
   },
   "sfxProfile": {
     "whooshOnCard": false,
     "popOnHook": true,
     "popOnActiveWord": false,
-    "gainDb": -18,
+    "gainDb": -15,
     "onPunchIn": false,
     "onModulo": true,
     "onFullscreen": true

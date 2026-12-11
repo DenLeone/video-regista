@@ -26,6 +26,7 @@ import { adattaFormato, boxCard, dimensioni, formatoValido, type Formato } from 
 import { layerEffettivo, type Modulo } from '../../stili/moduli.ts';
 import { finestraAudio } from '../motion/audio';
 import { eventiSfx } from '../motion/sfx';
+import { origineZoom, zoomDelClip } from '../motion/zoom';
 import { CalloutDato } from '../motion/CalloutDato';
 import { CardProdotto25D } from '../motion/CardProdotto25D';
 import { StaccoCapitolo } from '../motion/StaccoCapitolo';
@@ -62,6 +63,8 @@ export type ReelClip = {
   broll: boolean;
   volume: number;
   jl: { inizio: number; fine: number } | null;
+  /** 11/12: punto degli occhi (frazioni x, y della clip) su cui si ancora lo zoom; senza, FUOCO_DI_BASE. */
+  fuoco?: [number, number];
   inserto?: {
     file: string;
     tipo: 'video' | 'immagine';
@@ -97,11 +100,16 @@ export type ReelCard = {
   metric: string;
   title: string;
   body: string;
+  /** 11/12: posto fuori dal viso (adatta-regia posizionaCard); senza, il riquadro di boxCard. */
+  left?: number;
+  top?: number;
 };
 
 export type ReelPunchIn = {
   startSec: number;
   endSec: number;
+  /** zoom di questo punch-in (la punchline 1,14); senza, style.motion.punchInZoom. */
+  zoom?: number;
 };
 
 export type ParametricReelProps = {
@@ -141,15 +149,6 @@ function normalizeToken(token: string): string {
   return token.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
 }
 
-// Zoom del girato in un istante (jumpCutZooms alternati, punchInZoom nei punch-in, B-roll fermo): lo usano la clip e il
-// ritaglio della persona dei moduli «dietro di me», che deve combaciare col girato zoomato
-export function zoomDelClip(clip: ReelClip, clipIndex: number, globalSec: number, stylePack: StylePack, punchIns: ReelPunchIn[]): number {
-  if (clip.broll) return 1;
-  const [zA, zB] = stylePack.motion.jumpCutZooms;
-  if (clip.punch || punchIns.some((p) => globalSec >= p.startSec && globalSec < p.endSec)) return stylePack.motion.punchInZoom;
-  return clipIndex % 2 === 0 ? zA : zB;
-}
-
 // Ritaglio della persona (webm con alfa, lungo quanto il modulo) sopra una grafica «dietro di me», con lo stesso zoom del girato
 const RitaglioPersona: React.FC<{ src: string; startSec: number; clips: ReelClip[]; stylePack: StylePack; punchIns: ReelPunchIn[] }> = ({ src, startSec, clips, stylePack, punchIns }) => {
   const frame = useCurrentFrame();
@@ -159,7 +158,7 @@ const RitaglioPersona: React.FC<{ src: string; startSec: number; clips: ReelClip
   const zoom = i >= 0 ? zoomDelClip(clips[i], i, t, stylePack, punchIns) : 1;
   return (
     <OffthreadVideo src={staticFile(`media/${src}`)} transparent muted
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})`, transformOrigin: '50% 42%' }} />
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})`, transformOrigin: origineZoom(clips[i]) }} />
   );
 };
 
@@ -230,7 +229,7 @@ const ClipLayer: React.FC<{
                 ...(orizzontale ? { height: '100%' } : { width: '100%' }),
                 objectFit: 'contain',
                 transform: `scale(${zoom})`,
-                transformOrigin: '50% 42%',
+                transformOrigin: origineZoom(clip),
               }}
             />
           </AbsoluteFill>
@@ -246,7 +245,7 @@ const ClipLayer: React.FC<{
             height: '100%',
             objectFit: 'cover',
             transform: `scale(${zoom})`,
-            transformOrigin: '50% 42%',
+            transformOrigin: origineZoom(clip),
           }}
         />
       )}
@@ -674,8 +673,8 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
         <div
           style={{
             position: 'absolute',
-            left: cardLeft,
-            top: cardTop,
+            left: activeCard.left ?? cardLeft,
+            top: activeCard.top ?? cardTop,
             width: cardWidth,
             backgroundColor: style.cards.bgColor,
             color: style.cards.textColor,

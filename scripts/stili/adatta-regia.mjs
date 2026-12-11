@@ -10,7 +10,7 @@ import { caricaStile, elencaStili, STILI_DIR } from '../../stili/loader.ts';
 import { adattaAZoneProduzione, StylePackSchema } from '../../stili/schema.ts';
 import { risolviRegole } from '../../stili/regole.ts';
 import { eMicro, limitaModuli, MISURE_MODULI } from '../../stili/moduli.ts';
-import { formatoDalBrief, formatoValido } from '../../stili/formato.ts';
+import { adattaFormato, boxCard, formatoDalBrief, formatoValido } from '../../stili/formato.ts';
 import { ZONA } from '../zone.mjs';
 import { visoNelTempo } from '../viso-zone.mjs';
 
@@ -240,7 +240,39 @@ function estraiCard(piano, durationSec, hookEndSec) {
   return clean;
 }
 
-function estraiPunchIns(clipsTimeline, style, durationSec) {
+// 11/12 (Denis, dopo il Gate): con style.motion.pushInZoom il punch-in è solo enfasi mirata. Parole forti (le parole chiave
+// della regia dopo il gancio e le cifre dette, piano.parole) a punchInZoom, dal loro inizio alla fine della clip (max 2 s); la punchline (ultima clip parlata) a
+// 112–115% (Style Guide 2.5/2.6). Almeno 4 s tra due punch-in (Style Guide 2.3: ogni 4–7 s), la punchline vince; mai mentre
+// è a schermo una card o un modulo (`occupati`, Style Guide 1.2: una cosa alla volta).
+const ZOOM_PUNCHLINE = 1.14;
+const GAP_PUNCH_SEC = 4;
+export function punchInEnfasi(clipsTimeline, style, durationSec, keywords = [], occupati = [], parole = []) {
+  const clipA = (t) => clipsTimeline.find((c) => t >= c.fromSec && t < c.fromSec + c.durSec);
+  const scelti = [];
+  const ultima = [...clipsTimeline].reverse().find((c) => !c.broll && !c.inserto);
+  if (ultima && ultima.durSec >= 0.8 && ultima.fromSec >= FINESTRA_APERTURA_SEC) {
+    const fine = ultima.fromSec + ultima.durSec;
+    scelti.push({ startSec: Number(Math.max(ultima.fromSec, fine - 3).toFixed(3)), endSec: Number(fine.toFixed(3)), zoom: Math.min(style.motion.punchInZoom, ZOOM_PUNCHLINE) });
+  }
+  const forti = (Array.isArray(keywords) ? keywords : [])
+    .filter((k) => !k?.gancio && Number.isFinite(Number(k?.at)) && Number(k.at) >= FINESTRA_APERTURA_SEC && Number(k.at) < durationSec)
+    .map((k) => Number(k.at))
+    .concat((Array.isArray(parole) ? parole : []).filter((p) => /\d/.test(String(p?.w ?? p?.text ?? '')) && Number(p.at) >= FINESTRA_APERTURA_SEC).map((p) => Number(p.at)))
+    .sort((a, b) => a - b);
+  for (const at of forti) {
+    const c = clipA(at);
+    if (!c || c.broll || c.inserto) continue;
+    const fine = Math.min(c.fromSec + c.durSec, at + 2);
+    if (fine - at < 0.6) continue;
+    if (occupati.some((o) => o.startSec < fine && o.endSec > at)) continue;
+    if (scelti.some((p) => Math.abs(p.startSec - at) < GAP_PUNCH_SEC)) continue;
+    scelti.push({ startSec: Number(at.toFixed(3)), endSec: Number(fine.toFixed(3)), zoom: style.motion.punchInZoom });
+  }
+  return scelti.sort((a, b) => a.startSec - b.startSec);
+}
+
+function estraiPunchIns(clipsTimeline, style, durationSec, keywords, occupati, parole) {
+  if (style.motion.pushInZoom != null) return style.motion.punchInZoom > 1.01 ? punchInEnfasi(clipsTimeline, style, durationSec, keywords, occupati, parole) : [];
   const punchIns = [];
   // 1. Clip già marcate punch: true dalla regia
   for (const c of clipsTimeline) {
@@ -351,6 +383,55 @@ export function posizionaModuli(moduli, viso, formato = '9:16') {
   return { moduli: out, scartati };
 }
 
+// Altezza di una card dello stile (stessi corpi del riquadro in ParametricReelComposition: occhiello 30, cifra 68, titolo 44,
+// testo 30), con le righe stimate per eccesso e 24 px per la rotazione e l'entrata
+export function altezzaCard(c, width, style) {
+  const dentro = width - 2 * style.cards.paddingPx;
+  const righe = (testo, px, em) => Math.max(1, Math.ceil((testo.length * px * em) / dentro));
+  return Math.ceil(2 * style.cards.paddingPx + 2 * style.cards.borderPx + 24
+    + (c.kicker ? 30 * 1.25 + 10 : 0)
+    + (c.metric ? 68 * 1.02 + 12 : 0)
+    + (c.title ? righe(c.title, 44, 0.5) * 44 * 1.08 : 0)
+    + (c.body ? 10 + righe(c.body, 30, 0.56) * 30 * 1.32 : 0));
+}
+
+/**
+ * 11/12 (Denis: «una grafica sopra il viso è un blocco assoluto»): le card dello stile col principio dei moduli 2.5D.
+ * - 9:16: solo nella fascia alta di zone.json (y 240–520) e sopra la testa misurata con 60 px d'aria; se non ci sta perde il
+ *   testo sotto il titolo, se non basta esce;
+ * - 16:9: accanto alla testa, dal lato con più spazio, sopra i sottotitoli; se non c'è spazio esce.
+ * Ogni card tiene `left`/`top` suoi. Restituisce { cards, scartate }.
+ */
+export function posizionaCard(cards, viso, formato, style) {
+  const punti = (viso || []).map(([t, x, y, s]) => ({ t, x, y, s }));
+  const stile = adattaFormato(style, formato, ZONA.orizzontale);
+  const { left, top, width } = boxCard(stile, formato);
+  const out = [];
+  const scartate = [];
+  for (const c of cards) {
+    const dur = c.endSec - c.startSec;
+    let card = c;
+    let h = altezzaCard(card, width, stile);
+    if (formato === '16:9') {
+      const Z = ZONA.orizzontale, s = Z.sicura;
+      const b = visoNelTempo(punti, c.startSec, dur, Z.w, Z.h) || TESTA['16:9'];
+      const spazioSx = b.sx - s.x0, spazioDx = s.x1 - b.dx;
+      const fondo = stile.subtitles.y - ARIA;
+      if (Math.max(spazioSx, spazioDx) < width + ARIA || top + h > fondo) { scartate.push(`card a ${c.startSec}s: niente spazio accanto alla testa`); continue; }
+      const x = spazioDx >= spazioSx ? Math.min(s.x1 - width, b.dx + ARIA) : Math.max(s.x0, b.sx - ARIA - width);
+      out.push({ ...card, left: Math.round(x), top });
+      continue;
+    }
+    const s = ZONA.sicura;
+    const b = visoNelTempo(punti, c.startSec, dur, ZONA.w, ZONA.h) || TESTA['9:16'];
+    const fondo = Math.min(ZONA.fasciaAlta.y1, b.alto - ARIA);
+    if (s.y0 + 10 + h > fondo && card.body) { card = { ...card, body: '' }; h = altezzaCard(card, width, stile); }
+    if (s.y0 + 10 + h > fondo) { scartate.push(`card a ${c.startSec}s: sopra la testa non ci sta`); continue; }
+    out.push({ ...card, left, top: Math.round(Math.max(s.y0 + 10, Math.min(s.y0 + 40, fondo - h))) });
+  }
+  return { cards: out, scartate };
+}
+
 /** Moduli del piano (piano.moduli: at/dur dalla regia) → validati, filtrati, posizionati; card dello stile che li toccano escono. */
 export function moduliDelPiano(piano, durationSec, formato) {
   const grezzi = (Array.isArray(piano?.moduli) ? piano.moduli : []).map(({ at, dur, ...m }) => ({ ...m, startSec: Number(at), endSec: Number(at) + Number(dur || 0) }));
@@ -370,6 +451,8 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
       : { style: parsedStyle, modifiche: [] };
 
   const validatedStyle = StylePackSchema.parse(prodStyle);
+  // 🎥 «camera fissa» nel brief (piano.microPush = false): niente avanzamento continuo
+  if (piano.microPush === false && validatedStyle.motion.pushInZoom != null) validatedStyle.motion.pushInZoom = 1;
   const fps = piano.fps && piano.fps >= 10 && piano.fps <= 60 ? piano.fps : validatedStyle.canvas.fps || 30;
 
   let cursor = 0;
@@ -403,6 +486,15 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   const regole = risolviRegole(validatedStyle);
   const hookGrezzo = regole.usesHookTitle ? estraiHook(piano, regia) : null;
   const formato = formatoValido(formatoIn);
+  // 11/12: push-in e punch-in si ancorano agli occhi misurati (piano.viso [t, x, y, s]: centro del viso − 0,1 della sua
+  // altezza), così la testa non salta in verticale quando cambia la scala; senza misura il motore usa 50% 35%
+  const mediana = (a) => a.sort((p, q) => p - q)[Math.floor(a.length / 2)];
+  const entro = (v, lo, hi) => Number(Math.min(hi, Math.max(lo, v)).toFixed(3));
+  for (const c of clips) {
+    if (c.broll || (c.orient === 'h') !== (formato === '16:9')) continue;
+    const v = (Array.isArray(piano.viso) ? piano.viso : []).filter(([t, , y]) => y != null && t >= c.fromSec && t <= c.fromSec + c.durSec);
+    if (v.length) c.fuoco = [entro(mediana(v.map((p) => p[1])), 0.2, 0.8), entro(mediana(v.map(([, , y, sz]) => y - 0.1 * sz)), 0.2, 0.6)];
+  }
   const { moduli, scartati: moduliScartati } = moduliDelPiano(piano, durationSec, formato);
   const { hook, words, cards: tutteCard } = applicaRegoleRegia(regole, {
     hook: hookGrezzo,
@@ -410,8 +502,9 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
     cards: estraiCard(piano, durationSec, hookGrezzo?.endSec ?? 2.5),
   });
   // una cosa alla volta (Style Guide 1.2): le card dello stile che cadono su un modulo escono
-  const cards = tutteCard.filter((c) => !moduli.some((m) => c.startSec < m.endSec + 0.2 && c.endSec > m.startSec - 0.2));
-  const punchIns = estraiPunchIns(clips, validatedStyle, durationSec);
+  const { cards, scartate: cardScartate } = posizionaCard(
+    tutteCard.filter((c) => !moduli.some((m) => c.startSec < m.endSec + 0.2 && c.endSec > m.startSec - 0.2)), piano.viso, formato, validatedStyle);
+  const punchIns = estraiPunchIns(clips, validatedStyle, durationSec, piano.keywords, [...cards, ...moduli], piano.parole);
 
   const sfxEnabled = piano.sfx !== false;
   const sfxVolumeScale =
@@ -447,5 +540,6 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
     safeZoneModifiche,
     regole,
     moduliScartati,
+    cardScartate,
   };
 }

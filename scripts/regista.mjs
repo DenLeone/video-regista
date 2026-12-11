@@ -1175,7 +1175,11 @@ async function misuraViso(piano, solo = null) {
   // Kal Orizzontale (9/12, Denis: blocchi «destra e sinistra, soprattutto in base a dove sono io»): viso su tutto il video,
   // anche sulle clip orizzontali; i sottotitoli a blocchi vanno dal lato libero (src/crisp.ts latiBlocchi)
   const kalO = stileCorrente === 'KalOrizzontale';
-  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
+  // ParametricReel (11/12): viso su tutte le clip parlate, è il punto su cui si ancora lo zoom (adatta-regia, `fuoco`); nel 16:9
+  // si misurano le clip orizzontali (quelle a tutto schermo), nel 9:16 le verticali
+  const param = stileCorrente === 'ParametricReel';
+  const orizz = param && formatoDalBrief(BRIEF_PIENO) === '16:9';
+  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || param || Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
   if ((/^Kal/.test(stileCorrente) && !kalO) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
   try {
     const { tracciaViso } = await import('./viso-zone.mjs');
@@ -1183,7 +1187,7 @@ async function misuraViso(piano, solo = null) {
     let t0 = 0;
     for (const [i, c] of piano.clips.entries()) {
       const dur = c.end - c.start;
-      if (sotto[i] && !c.broll && (c.orient !== 'h' || kalO) && (!solo || solo.has(i))) {
+      if (sotto[i] && !c.broll && (param ? (c.orient === 'h') === orizz : c.orient !== 'h' || kalO) && (!solo || solo.has(i))) {
         const z = c.punch ? 1.18 : 1; // il punch-in del render ingrandisce dal centro
         for (const p of tracciaViso(path.join(MEDIA, c.file), fs.mkdtempSync(path.join(os.tmpdir(), 'viso-'))) || []) {
           if (p.y == null || p.t < c.start || p.t > c.end) continue;
@@ -3924,6 +3928,9 @@ async function main() {
     const nomeStile = stileSuMisura?.nome || stile;
     // Kal: inquadratura fissa come nei riferimenti, niente zoom alternato sui tagli
     if (stile === 'Kal' || stile === 'KalOrizzontale') for (const c of piano.clips) c.punch = false;
+    // ParametricReel (11/12, Denis): niente punch alternato a ogni taglio (né quello fatto qui con ffmpeg, dal centro):
+    // lo zoom lo fa il motore, ancorato agli occhi (adatta-regia: push-in continuo, punch-in solo sull'enfasi)
+    if (stile === 'ParametricReel') for (const c of piano.clips) c.punch = false;
     if (stile === 'KalOrizzontale' && giaMontato(BRIEF_PIENO)) piano.lampo = false;
     // 🎬 «Hollywood: sì» (brief o stile): luce anamorfica e Camera Impact (scripts/hollywood.mjs)
     if (vuoleHollywood(BRIEF_PIENO, stileSuMisura?.grafica)) piano.hollywood = true;
@@ -4051,7 +4058,7 @@ async function main() {
       const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia, formato: formatoDalBrief(BRIEF_PIENO || brief) });
       propsRender = path.join(WORK, 'parametric-props.json');
       fs.writeFileSync(propsRender, JSON.stringify(adapted.props, null, 1));
-      log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card, ${adapted.props.moduli.length} moduli${adapted.moduliScartati.length ? ` (${adapted.moduliScartati.length} scartati)` : ''}, ${adapted.props.formato}${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
+      log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${adapted.cardScartate?.length ? ` (${adapted.cardScartate.length} fuori dal viso: scartate)` : ''}, ${adapted.props.moduli.length} moduli${adapted.moduliScartati.length ? ` (${adapted.moduliScartati.length} scartati)` : ''}, ${adapted.props.formato}${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
     }
     if (process.env.AZIONE === 'kit') { await preparaKit(piano, nome, DEST); return; }
     if (mio) {

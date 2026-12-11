@@ -1,7 +1,7 @@
 // 🧩 Moduli grafici del motore unico (11/12): 4 grafiche 2.5D di ParametricReel, scelte dalla regia (`regia.moduli`).
 // - micro-overlay sul soggetto: `callout` (CalloutDato) e `card-prodotto` (CardProdotto25D);
 // - scene a tutto schermo: `capitolo` (StaccoCapitolo, 1–1,8 s) e `confronto` (ConfrontoGrafico, 2,5–4 s).
-// Anti-spam (Style Guide 1.2 «una cosa alla volta»): al massimo un micro-overlay ogni 6 s, 1–2 scene a tutto schermo su
+// Anti-spam (Style Guide 1.2 «una cosa alla volta»): al massimo un micro-overlay ogni 6 s (fino a 1 s sotto entra spostato), 1–2 scene a tutto schermo su
 // 30–60 s (una ogni 30 s), mai nel gancio (primi 2,5 s) né sulla punchline (ultimi 3 s), mai due moduli insieme.
 // `layer: "behind-subject"` + `foregroundMatteSrc` (Step 2, «Dietro di me»): la grafica va tra il girato e il ritaglio della
 // persona; senza ritaglio torna davanti (`front`). Modulo puro (zod e basta): lo usano adatta-regia, regista.mjs e i test.
@@ -10,6 +10,8 @@ import { z } from 'zod';
 export const LIMITI_MODULI = {
   /** secondi minimi tra l'inizio di due micro-overlay (callout, card-prodotto). */
   gapMicroSec: 6,
+  /** 11/12 (Denis dopo il Gate): un micro poco sotto il minimo (es. 5,5 s) entra fino a 1 s dopo invece di uscire. */
+  spostaMicroSec: 1,
   /** una scena a tutto schermo ogni N secondi di video (30 s → 1, 60 s → 2), almeno una. */
   secPerFullscreen: 30,
   /** niente moduli nel gancio (titolo dal fotogramma 0) né sulla punchline (solo volto e sottotitolo). */
@@ -128,13 +130,24 @@ export function limitaModuli(grezzi: unknown[], durataSec: number): { moduli: Mo
   const tenuti: Modulo[] = [];
   let ultimoMicro = -Infinity;
   let fullscreen = 0;
-  for (const m of validi) {
+  for (const [i, m] of validi.entries()) {
     if (m.startSec < LIMITI_MODULI.ganciSec) { scartati.push(`${m.tipo} a ${m.startSec}s: nel gancio`); continue; }
     if (m.endSec > fine) { scartati.push(`${m.tipo} a ${m.startSec}s: sulla punchline`); continue; }
     const prima = tenuti[tenuti.length - 1];
     if (prima && m.startSec < prima.endSec + 0.2) { scartati.push(`${m.tipo} a ${m.startSec}s: sopra un altro modulo`); continue; }
     if (eMicro(m)) {
-      if (m.startSec - ultimoMicro < LIMITI_MODULI.gapMicroSec) { scartati.push(`${m.tipo} a ${m.startSec}s: troppo vicino al precedente`); continue; }
+      const manca = ultimoMicro + LIMITI_MODULI.gapMicroSec - m.startSec;
+      if (manca > LIMITI_MODULI.spostaMicroSec + 1e-9) { scartati.push(`${m.tipo} a ${m.startSec}s: troppo vicino al precedente`); continue; }
+      if (manca > 0) {
+        // poco sotto il minimo: entra più tardi (al massimo 1 s) e, se serve, si accorcia (mai sotto la sua durata minima)
+        // per non toccare la punchline né il modulo dopo
+        const dopo = validi[i + 1];
+        const startSec = +(m.startSec + manca).toFixed(3);
+        const endSec = +Math.min(m.endSec + manca, fine, dopo ? dopo.startSec - 0.2 : Infinity).toFixed(3);
+        const spostato = { ...m, startSec, endSec };
+        if (endSec - startSec < LIMITI_MODULI.durata[m.tipo][0] - 1e-9) { scartati.push(`${m.tipo} a ${m.startSec}s: troppo vicino al precedente`); continue; }
+        Object.assign(m, spostato);
+      }
       ultimoMicro = m.startSec;
     } else if (++fullscreen > maxFullscreen(durataSec)) { scartati.push(`${m.tipo} a ${m.startSec}s: troppe scene a tutto schermo`); continue; }
     tenuti.push(m);

@@ -267,6 +267,9 @@ export const MotionSchema = z
     jumpCutZooms: z.tuple([z.number().min(1.0).max(1.35), z.number().min(1.0).max(1.35)]),
     punchInZoom: z.number().min(1.0).max(1.5),
     punchInEverySec: z.number().min(1).max(30),
+    // 11/12 (Denis, dopo il Gate): avanzamento continuo 1,00 → pushInZoom su ogni clip parlata al posto dello zoom alternato
+    // a ogni taglio; con pushInZoom il punch-in resta solo sull'enfasi (parole chiave, punchline) e non c'è la cadenza fissa
+    pushInZoom: z.number().min(1.0).max(1.15).optional(),
     filmGrainOpacity: z.number().min(0).max(0.25),
   })
   .strict();
