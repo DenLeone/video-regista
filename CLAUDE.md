@@ -152,8 +152,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Niente attese AI silenziose**: ogni chiamata di regia, rilettura, lettura, didascalie e giudice finisce in `[ai] {json}` nel
   registro (modello, esito ok/timeout/errore/budget/saltata, `attesa_s`, motivo, `poi`) e nella riga `tempi:` tra «(AI: …)».
   La tappa render si divide in «(dentro: QA visivo, Remotion, motion graphic, mix finale)». Test: `scripts/gemini-failfast.test.mjs`.
-- **QA visivo**: i 4 still con un solo Chromium (`renderStillsInsieme`, PNG identici; se non riesce torna ai 4 `npx remotion still`
-  e lo scrive). Ultron vuoto scrive «nessuna motion graphic».
+- **QA visivo** (solo un avviso): i 4 still con un solo Chromium (`renderStillsInsieme`, PNG identici; se non riesce torna ai 4
+  `npx remotion still` e lo scrive); parte AI con 40 s a chiamata, un retry sui 503 e budget 75 s (`QA_*`, `conBudget`; nel giro
+  48802238897 un Gemini fermo 90 s l'aveva portato a 2:06). Test `scripts/stili/qa-budget.test.mjs`. Ultron vuoto scrive «nessuna motion graphic».
+- **Workflow**: `scripts/workflow-bash.test.mjs` passa `bash -n` su ogni `run:` (una virgoletta non chiusa aveva fermato «Dipendenze» in 0 s).
 - **regista.yml**: l'elenco per il bot (05 · Archivio + stile.txt, ~2 min) gira in sottofondo quando c'è un montaggio; lo step
   «Elenco per il bot (in sottofondo)» dopo «Monta» aspetta (max 180 s) e scrive solo numeri. `npm ci` insieme a strumenti e apt;
   «Conserva piano e note» con un solo rclone.

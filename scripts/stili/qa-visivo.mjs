@@ -65,6 +65,27 @@ export async function renderStillsInsieme({ entryPoint, composition, propsPath, 
     await puppeteerInstance.close({ silent: true }).catch(() => {});
   }
 }
+// 11/12 (Step 2): il QA è un avviso, non deve tenere il giro. Nel giro 48802238897 è costato 2:06 (NVIDIA in 503 con 3 retry
+// a modello, poi gemini-flash-latest fermo 90 s, poi un Lite in pochi secondi). Ora: 40 s a chiamata (Nemotron ~35 s), un solo
+// retry sui 503, e un budget di 75 s per tutta la parte AI; finito il budget le chiamate falliscono subito e il QA si salta, scritto.
+export const QA_TIMEOUT_MS = 40_000;
+export const QA_RETRY_503 = 1;
+export const QA_BUDGET_MS = 75_000;
+export function conBudget(budgetMs, fetchImpl = globalThis.fetch, ora = Date.now) {
+  const fine = ora() + budgetMs;
+  const fetchB = (url, opt = {}) => {
+    const resta = fine - ora();
+    if (resta <= 0) {
+      const e = new Error(`budget QA visivo di ${Math.round(budgetMs / 1000)} s finito`);
+      e.timeout = true;
+      return Promise.reject(e);
+    }
+    const limite = AbortSignal.timeout(resta);
+    return fetchImpl(url, { ...opt, signal: opt.signal ? AbortSignal.any([opt.signal, limite]) : limite });
+  };
+  const sleepB = (ms) => new Promise((ok) => setTimeout(ok, Math.max(0, Math.min(ms, fine - ora()))));
+  return { fetchImpl: fetchB, sleep: sleepB };
+}
 const ePacchetto = (entryPoint) => { try { return fs.existsSync(path.join(entryPoint, 'index.html')); } catch { return false; } };
 
 export async function eseguiQaVisivoPreRender({
@@ -158,6 +179,9 @@ export async function eseguiQaVisivoPreRender({
       ].join('\n'),
       images: [dataUrl],
       responseFormatJson: true,
+      timeoutMs: QA_TIMEOUT_MS,
+      maxRetries: QA_RETRY_503,
+      ...conBudget(QA_BUDGET_MS, deps.fetch ?? globalThis.fetch),
     });
 
     const j = res.json && typeof res.json === 'object' ? res.json : {};
