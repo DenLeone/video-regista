@@ -4194,14 +4194,14 @@ async function main() {
     if (!PROVA_SECONDI && !(quandoServe && rifiutaMotion(testoMotion))) {
       await fase(nome, quandoServe ? '✨ Motion graphic dove servono' : '✨ Motion graphic sul parlato', 'render');
       try {
-        const { ultron } = await import('./ultron.mjs');
+        const { ultron, tempiUltron } = await import('./ultron.mjs');
         // Ultron 2: con le schermate sopra la testa le motion graphic sono già nel render; restano gli spazi «animazione»
         const spazi = !quandoServe && stileSuMisura?.grafica?.schermate === 'sopra' ? (piano.schermate || []).filter((x) => x.tipo === 'animazione') : null;
         // il gancio del render (30/11) sta in alto come le grafiche: Ultron parte dopo
         const g0 = (piano.keywords || []).find((k) => k.gancio);
         // «quando serve»: mai sopra le grafiche dello stile (parola grande, icone, schede)
         const occupati = quandoServe ? [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || [])].map((k) => [k.at, k.at + (k.dur || 3)]) : [];
-        const fatte = await misura('motion graphic', () => ultron({ video: outFile, brief: briefPerAI(brief || ''), spazi, libero: g0 ? +(g0.at + g0.dur + 0.3).toFixed(2) : 0, quandoServe, occupati, sfxUscita: sfxGrafiche }));
+        const fatte = await misura('motion graphic', () => ultron({ video: outFile, brief: briefPerAI(brief || ''), spazi, libero: g0 ? +(g0.at + g0.dur + 0.3).toFixed(2) : 0, quandoServe, occupati, sfxUscita: sfxGrafiche }).finally(() => { for (const [k, v] of Object.entries(tempiUltron)) DENTRO[`ultron ${k}`] = v; }));
         if (!fatte?.length) log('Ultron: nessuna motion graphic in questo video');
         if (fatte?.length) { motionFatte = fatte; log(`Ultron: ${fatte.length} motion graphic (${fatte.map((m) => m.tipo).join(', ')})`); }
       } catch (e) { log('Ultron saltato, il video resta senza motion graphic:', e.message.slice(0, 200)); }
