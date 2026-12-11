@@ -147,8 +147,12 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 
 ## Velocità del giro e CI del bot (11/12, Step 2, branch `perf/step2-velocita-pipeline-ci`, da approvare da Denis)
 - **Gemini fail-fast** (`chiamaGemini`): un timeout (90 s) non si riprova sullo stesso modello, si passa subito al dopo; il retry
-  resta solo per gli errori di rete veloci. Budget della fase regia `TETTO_REGIA_MS` 5 min (era 8); la rilettura ha un solo
-  tentativo e parte solo con almeno `RILETTURA_MIN_MS` (60 s) di budget, se no «saltata» con il motivo. Ordine e modelli invariati.
+  resta solo per gli errori di rete veloci. Budget della fase regia `TETTO_REGIA_MS` 5 min (era 8). Ordine e modelli invariati
+  (Denis 11/12: 3.8 Flash risponde 4 volte su 5, in 79–83 s).
+- **Rilettura della regia SPENTA di base (Denis 11/12)**: in 6 giri su 6 non ha mai tolto un difetto (4 timeout, 2 risposte con gli
+  stessi difetti) e costava 60–185 s a video. Nessuna chiamata AI: riga `[ai]` con esito `spenta` e i difetti tenuti. La riaccende
+  solo la variabile di repo `REGISTA_RILETTURA=1` (`riletturaAccesa`); accesa ha un solo tentativo e parte solo con almeno
+  `RILETTURA_MIN_MS` (60 s) di budget, se no «saltata» con il motivo.
 - **Niente attese AI silenziose**: ogni chiamata di regia, rilettura, lettura, didascalie e giudice finisce in `[ai] {json}` nel
   registro (modello, esito ok/timeout/errore/budget/saltata, `attesa_s`, motivo, `poi`) e nella riga `tempi:` tra «(AI: …)».
   La tappa render si divide in «(dentro: QA visivo, Remotion, motion graphic, mix finale)». Test: `scripts/gemini-failfast.test.mjs`.
@@ -157,7 +161,8 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   48802238897 un Gemini fermo 90 s l'aveva portato a 2:06). Test `scripts/stili/qa-budget.test.mjs`. Ultron vuoto scrive «nessuna motion graphic».
 - **Workflow**: `scripts/workflow-bash.test.mjs` passa `bash -n` su ogni `run:` (una virgoletta non chiusa aveva fermato «Dipendenze» in 0 s).
 - **regista.yml**: l'elenco per il bot (05 · Archivio + stile.txt, ~2 min) gira in sottofondo quando c'è un montaggio; lo step
-  «Elenco per il bot (in sottofondo)» dopo «Monta» aspetta (max 180 s) e scrive solo numeri. `npm ci` insieme a strumenti e apt;
+  «Elenco per il bot (in sottofondo)» dopo «Monta» aspetta la fine vera del processo (`tail --pid`, mai troncato), nel log solo
+  numeri (uscita, righe di errore) e il registro intero su Drive (`12 · Risorse/_registri/elenco-bot-<giro>.txt`). `npm ci` insieme a strumenti e apt;
   «Conserva piano e note» con un solo rclone.
 - **Check `bot`** (`scripts/bot-check.sh`): tipi + test di telegram/ su una copia pulita senza node_modules; gira sulle PR e su
   main per `telegram/**`, `scripts/**`, `stili/**`, `src/piano.ts`, `editoriale/tema.ts`, `zone.json`, `package.json`; la

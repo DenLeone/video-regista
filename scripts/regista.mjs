@@ -1776,6 +1776,8 @@ export const GEMINI_TENTATIVI = 2;
 export const TETTO_REGIA_MS = 5 * 60 * 1000;
 // la rilettura parte solo se nel budget restano almeno 60 s, e ha un solo tentativo
 export const RILETTURA_MIN_MS = 60_000;
+// spenta di base (Denis 11/12): si riaccende solo con REGISTA_RILETTURA=1
+export const riletturaAccesa = (env = process.env) => env.REGISTA_RILETTURA === '1';
 // Ogni attesa di un'AI (riuscita, timeout, errore, saltata) finisce qui e nel riepilogo tempi: niente fallback silenziosi.
 // Solo modello, esito, secondi e motivo tecnico: niente testi (il log è pubblico).
 export const ATTESE_AI = [];
@@ -1902,7 +1904,11 @@ async function regiaConGemini(prompt, fogli, valida, chiave = process.env.GEMINI
         let risultato = valida(regia);
         // discorso: la sequenza è fissa (la decide lo script), una rilettura sprecherebbe una richiesta
         const problemi = discorso ? [] : difetti(risultato);
-        if (problemi.length) {
+        if (problemi.length && !riletturaAccesa()) {
+          // Denis 11/12 (Step 2): in 6 giri su 6 la rilettura non ha mai tolto un difetto (4 timeout, 2 risposte con gli
+          // stessi difetti) e costava 60–185 s. Spenta di base, nessuna chiamata AI; REGISTA_RILETTURA=1 la riaccende
+          segnaAttesaAI({ fase: 'rilettura', modello, esito: 'spenta', motivo: `spenta di base (REGISTA_RILETTURA=1 la riaccende), difetti tenuti: ${problemi.length}` });
+        } else if (problemi.length) {
           log(`Gemini: rilettura della regia (${problemi.join(' | ')})`);
           await fase(job.nome, `✍️ Rileggo la regia: ${problemi.length} punt${problemi.length === 1 ? 'o' : 'i'} da sistemare nel racconto`, 'regia');
           // senza i fogli: la rilettura è solo sul testo, e con le immagini andava in timeout

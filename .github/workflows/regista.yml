@@ -383,6 +383,7 @@ jobs:
           if [ -n "$trovato" ] && [ "${ferma:-}" != "manca" ]; then
             # stdin/stdout/stderr staccati dallo step: se no GitHub aspetterebbe la fine prima di passare a «Dipendenze»
             ( set +e; manda_elenco > "$RUNNER_TEMP/elenco-bot.txt" 2>&1; echo "uscita $?" >> "$RUNNER_TEMP/elenco-bot.txt"; touch "$RUNNER_TEMP/elenco-bot.fatto" ) < /dev/null > /dev/null 2>&1 &
+            echo "$!" > "$RUNNER_TEMP/elenco-bot.pid"
             echo "elenco_sottofondo=1" >> "$GITHUB_OUTPUT"
             echo "elenco per il bot: in sottofondo (il riepilogo arriva dopo «Monta»)"
           else
@@ -514,6 +515,8 @@ jobs:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           # scelte dal bot, altrimenti Settings → Secrets and variables → Actions → Variables (facoltative)
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
+          # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
+          REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
@@ -658,21 +661,36 @@ jobs:
           printf '{}' > /tmp/fine.json
           rclone copyto /tmp/fine.json "gdrive:$DIR_FATTI/_giri/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/fine.json" || true
 
-      # debug su Drive, non come allegato del giro: gli allegati di un repo pubblico li scarica chiunque
-      # (16/11: dentro c'erano trascrizione e fogli provino del girato)
-      # 11/12 (Step 2): l'elenco per il bot partito in sottofondo da «C'è qualcosa da fare?». Di solito è finito da un pezzo;
-      # se no si aspetta al massimo 3 minuti. Nel log solo il riepilogo coi numeri, mai i nomi
+      # 11/12 (Step 2): l'elenco per il bot partito in sottofondo da «C'è qualcosa da fare?». Prima della fine del job si aspetta
+      # che il processo finisca davvero (tail --pid: niente tetto, a parte timeout-minutes), così non viene mai troncato. Nel log
+      # pubblico solo il riepilogo coi numeri e quante righe di errore; il registro intero (errori compresi) va su Drive.
       - name: Elenco per il bot (in sottofondo)
         if: always() && steps.check.outputs.elenco_sottofondo == '1'
+        timeout-minutes: 10
         run: |
           t0=$SECONDS
-          until [ -f "$RUNNER_TEMP/elenco-bot.fatto" ] || [ $(( SECONDS - t0 )) -ge 180 ]; do sleep 2; done
-          if [ -f "$RUNNER_TEMP/elenco-bot.fatto" ]; then
-            grep -E '^(elenco bot:|uscita )' "$RUNNER_TEMP/elenco-bot.txt" || echo "::warning::elenco bot: finito senza riepilogo"
-          else
-            echo "::warning::elenco bot: non finito dopo altri 180 s di attesa (il bot tiene l'elenco di prima)"
+          pid=$(cat "$RUNNER_TEMP/elenco-bot.pid" 2>/dev/null || true)
+          if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            echo "elenco bot: ancora in corso, aspetto la fine"
+            tail --pid="$pid" -f /dev/null
+          fi
+          echo "elenco bot: attesa a fine job $(( SECONDS - t0 )) s"
+          if [ ! -f "$RUNNER_TEMP/elenco-bot.fatto" ]; then
+            echo "::warning::elenco bot: il processo è finito senza chiudere (interrotto): il bot tiene l'elenco di prima"
+          fi
+          grep -E '^(elenco bot:|uscita )' "$RUNNER_TEMP/elenco-bot.txt" 2>/dev/null || echo "::warning::elenco bot: nessun riepilogo"
+          uscita=$(sed -n 's/^uscita //p' "$RUNNER_TEMP/elenco-bot.txt" 2>/dev/null | tail -n1)
+          altre=$(grep -cvE '^(elenco bot:|uscita )' "$RUNNER_TEMP/elenco-bot.txt" 2>/dev/null || true)
+          echo "elenco bot: righe di errore ${altre:-0}"
+          [ "${uscita:-x}" = 0 ] || echo "::warning::elenco bot: uscita ${uscita:-sconosciuta}"
+          if [ -f "$RUNNER_TEMP/elenco-bot.txt" ]; then
+            dove="12 · Risorse/_registri/elenco-bot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
+            rclone copyto "$RUNNER_TEMP/elenco-bot.txt" "gdrive:$dove" > /dev/null 2>&1 \
+              && echo "registro dell'elenco su Drive: $dove" || echo "::warning::registro dell'elenco non salvato su Drive"
           fi
 
+      # debug su Drive, non come allegato del giro: gli allegati di un repo pubblico li scarica chiunque
+      # (16/11: dentro c'erano trascrizione e fogli provino del girato)
       - name: Conserva piano e note (debug, su Drive)
         if: always() && steps.check.outputs.cartella != ''
         run: |
@@ -796,6 +814,8 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
+          # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
+          REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
@@ -892,6 +912,8 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
+          # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
+          REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}

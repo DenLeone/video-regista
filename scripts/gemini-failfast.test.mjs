@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import {
   ATTESE_AI, GEMINI_TIMEOUT_MS, RILETTURA_MIN_MS, TETTO_REGIA_MS, WORK, azzeraQuoteGiorno, chiamaGemini, chiediRegia, esitoDaMotivo, rigaAttese,
+  riletturaAccesa,
 } from './regista.mjs';
 
 const scaduto = () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
@@ -23,7 +24,7 @@ function conAmbiente(fn) {
     ATTESE_AI.length = 0;
     try {
       Object.assign(env, { GEMINI_API_KEY: 'prova', PATH: '/percorso-che-non-esiste' });
-      for (const k of ['REGISTA_AI', 'NOTIFY_URL', 'GEMINI_API_KEY_GRATIS', 'CLAUDE_CODE_OAUTH_TOKEN']) delete env[k];
+      for (const k of ['REGISTA_AI', 'NOTIFY_URL', 'GEMINI_API_KEY_GRATIS', 'CLAUDE_CODE_OAUTH_TOKEN', 'REGISTA_RILETTURA']) delete env[k];
       await fn();
     } finally {
       globalThis.fetch = salva.fetch;
@@ -64,7 +65,35 @@ test('errore di rete veloce (non timeout): resta un secondo tentativo', conAmbie
   assert.ok(esito.risposta);
 }));
 
-test('regia: primario in timeout → subito il secondo; rilettura scaduta → un tentativo, regia del primo giro, tutto nel log', conAmbiente(async () => {
+// Denis 11/12: la rilettura è spenta di base (0 interventi utili su 6 giri, 60–185 s a video): nessuna chiamata AI,
+// ma una riga [ai] che dice che è spenta e quanti difetti restano
+test('rilettura spenta di base: nessuna chiamata AI, scritta nel log e nella riga tempi', conAmbiente(async () => {
+  assert.equal(riletturaAccesa({}), false);
+  assert.equal(riletturaAccesa({ REGISTA_RILETTURA: '1' }), true);
+  process.env.GEMINI_MODELLI = 'gemini-3.8-flash';
+  const chiamate = [];
+  const regia = { titolo: 'Prova', sequenza: [{ frase: 'Ciao a tutti.' }] };
+  globalThis.fetch = async (u, init) => {
+    if (String(u).includes(':countTokens')) return Response.json({ totalTokens: 10 });
+    chiamate.push(JSON.parse(init.body).contents.length > 1 ? 'rilettura' : 'regia');
+    return risposta(regia);
+  };
+  const log = [];
+  const primaLog = console.log;
+  console.log = (...a) => { log.push(a.join(' ')); };
+  try {
+    const r = await chiediRegia('materiale finto', [], null, () => ({ avvisi: ['F004 lasciata a metà: continua in F005'] }));
+    assert.deepEqual(r.regia, regia);
+  } finally { console.log = primaLog; }
+  assert.deepEqual(chiamate, ['regia'], 'una sola chiamata: la regia');
+  assert.deepEqual(ATTESE_AI.map((e) => [e.fase, e.esito]), [['regia', 'ok'], ['rilettura', 'spenta']]);
+  assert.match(ATTESE_AI[1].motivo, /spenta di base \(REGISTA_RILETTURA=1 la riaccende\), difetti tenuti: 1/);
+  assert.ok(log.some((l) => /\[ai\] \{"fase":"rilettura".*"esito":"spenta"/.test(l)));
+  assert.match(rigaAttese(), /rilettura 3\.8 Flash spenta 0 s/);
+}));
+
+test('regia: primario in timeout → subito il secondo; rilettura (riaccesa) scaduta → un tentativo, regia del primo giro, tutto nel log', conAmbiente(async () => {
+  process.env.REGISTA_RILETTURA = '1';
   process.env.GEMINI_MODELLI = 'gemini-3.8-flash,gemini-3.7-flash';
   const chiamate = [];
   const regia = { titolo: 'Prova', sequenza: [{ frase: 'Ciao a tutti.' }] };
@@ -101,7 +130,8 @@ test('regia: primario in timeout → subito il secondo; rilettura scaduta → un
   assert.match(rigaAttese(), /^regia 3\.8 Flash timeout 0 s → 3\.7 Flash, regia 3\.7 Flash ok 0 s, rilettura 3\.7 Flash timeout 0 s$/);
 }));
 
-test('rilettura senza margine nel budget: saltata e scritta, mai in silenzio', conAmbiente(async () => {
+test('rilettura (riaccesa) senza margine nel budget: saltata e scritta, mai in silenzio', conAmbiente(async () => {
+  process.env.REGISTA_RILETTURA = '1';
   process.env.GEMINI_MODELLI = 'gemini-3.8-flash';
   const regia = { titolo: 'Prova', sequenza: [{ frase: 'Ciao a tutti.' }] };
   const veroNow = Date.now;
