@@ -10,6 +10,11 @@ import path from 'node:path';
 import test from 'node:test';
 import sharp from 'sharp';
 import { StylePackSchema } from '../../stili/schema.ts';
+import { caricaStile } from '../../stili/loader.ts';
+import { risolviRegole } from '../../stili/regole.ts';
+import { adattaFormato } from '../../stili/formato.ts';
+import { cueDisplayMode, cueIsStacked, groupSubtitleCues, stackBox, stackLineHeight } from '../../src/stili/parametricHelpers.ts';
+import { ZONA } from '../zone.mjs';
 import { sanitizzaStylePack } from '../clona-stile/clona.mjs';
 import { MAX_JPEG_BYTES } from '../clona-stile/griglia.mjs';
 import {
@@ -242,4 +247,108 @@ test('applicaRegoleRegia: senza card l\'enfasi diventa color-accent o word-pop',
   );
   assert.equal(conTutto.hook, hook);
   assert.equal(conTutto.cards.length, 1);
+});
+
+// ── alternanza dell'apertura (allowModeSwitch, 11/12): blackden-ritmo-v1 ──
+const RITMO = {
+  usesHookTitle: false, usesCards: false, openingMechanic: 'kinetic-stack', emphasisMechanic: 'word-pop',
+  captionFlow: { mode: 'progressive-build', maxWordsPerCue: 3, stackVertical: true, allowModeSwitch: true },
+};
+// una parola ogni 0,4 s per 12 s; cifre a 2,0 s («48») e a 8,0 s («1.500»), una parola accentata a 4,0 s, una card a 3,2–5 s
+const parolePiano = () => Array.from({ length: 30 }, (_, i) => ({
+  text: i === 5 ? '48' : i === 20 ? '1.500' : `p${i}`, startSec: i * 0.4, endSec: i * 0.4 + 0.35, ...(i === 10 ? { accent: true } : {}),
+}));
+const schede = [{ startSec: 3.2, endSec: 5.0, title: 'x' }];
+const regoleStile = (id) => risolviRegole(caricaStile(id));
+
+test('alternanza: allowModeSwitch false o assente = comportamento di prima (2,5 s, nessuna alternanza)', async () => {
+  const { applicaRegoleRegia } = await import('./adatta-regia.mjs');
+  const confronto = (regole) => applicaRegoleRegia(regole, { hook: null, words: parolePiano(), cards: schede }).words;
+  for (const captionFlow of [{ ...RITMO.captionFlow, allowModeSwitch: false }, { ...RITMO.captionFlow, allowModeSwitch: undefined }, undefined]) {
+    const w = confronto({ ...RITMO, captionFlow });
+    assert.ok(w.filter((x) => x.startSec < 2.5).every((x) => x.mode === 'kinetic-stack'), 'fino a 2,5 s pila');
+    assert.ok(w.filter((x) => x.startSec >= 2.5 && x.mode === 'kinetic-stack').length === 0, 'oltre 2,5 s niente pila');
+    assert.equal(w.filter((x) => x.mode === 'word-pop').length, 1, 'un solo pop: la parola chiave sotto la card');
+    assert.ok(w.filter((x) => x.mode === 'word-pop')[0].startSec >= 3.2);
+  }
+  // blackden-v1: nessuna modifica (titolo + card, allowModeSwitch false)
+  const v1 = applicaRegoleRegia(regoleStile('blackden-v1'), { hook: { startSec: 0, endSec: 2 }, words: parolePiano(), cards: schede });
+  assert.ok(v1.words.every((w) => !w.mode));
+  assert.equal(v1.cards.length, 1);
+});
+
+test('alternanza: con allowModeSwitch la finestra è 0–6 s con pile e word-pop alternati, poi progressive-build', async () => {
+  const { applicaRegoleRegia, commutaModi, FINESTRA_APERTURA_ESTESA_SEC } = await import('./adatta-regia.mjs');
+  assert.equal(FINESTRA_APERTURA_ESTESA_SEC, 6);
+  assert.ok(commutaModi(RITMO) && !commutaModi({ ...RITMO, usesHookTitle: true }) && !commutaModi({ ...RITMO, openingMechanic: 'word-pop' }));
+  const out = applicaRegoleRegia(RITMO, { hook: { startSec: 0, endSec: 2 }, words: parolePiano(), cards: schede });
+  assert.equal(out.hook, null);
+  assert.deepEqual(out.cards, []);
+  const nella = out.words.filter((w) => w.startSec < 6);
+  assert.ok(nella.every((w) => w.mode === 'kinetic-stack' || w.mode === 'word-pop'), 'ogni parola dell\'apertura ha un modo');
+  assert.ok(nella.some((w) => w.mode === 'kinetic-stack') && nella.some((w) => w.mode === 'word-pop'), 'alternanza vera');
+  // i pop: la cifra «48» (2,0 s), la parola chiave della card (3,2–5 s) e l'accento (4,0 s); mai due pop a meno di 1,2 s
+  const pop = nella.filter((w) => w.mode === 'word-pop');
+  assert.ok(pop.some((w) => w.text === '48'));
+  assert.ok(pop.some((w) => w.startSec >= 3.2 && w.startSec < 5));
+  for (let i = 1; i < pop.length; i++) assert.ok(pop[i].startSec - pop[i - 1].startSec >= 1.2 - 1e-9, 'pop distanziati');
+  // dopo i 6 s niente pile: restano le battute dello stile; il pop solo sui punti d'enfasi (cifra «1.500» a 8,0 s)
+  const dopo = out.words.filter((w) => w.startSec >= 6);
+  assert.ok(dopo.every((w) => w.mode !== 'kinetic-stack'));
+  assert.deepEqual(dopo.filter((w) => w.mode === 'word-pop').map((w) => w.text), ['1.500']);
+  assert.ok(out.words.filter((w) => w.text !== '1.500' && w.startSec >= 6).every((w) => !w.mode));
+  assert.equal(parolePiano()[20].mode, undefined, 'non tocca le parole in ingresso');
+});
+
+test('alternanza: battute senza sovrapposizioni (word-pop da solo, pile in orizzontale solo dopo i 6 s, max 3 parole)', async () => {
+  const { applicaRegoleRegia } = await import('./adatta-regia.mjs');
+  const stile = caricaStile('blackden-ritmo-v1');
+  const { words } = applicaRegoleRegia(risolviRegole(stile), { hook: null, words: parolePiano(), cards: schede });
+  const battute = groupSubtitleCues(words, stile);
+  for (const b of battute) {
+    const modi = new Set(b.map((w) => w.mode ?? 'normale'));
+    assert.equal(modi.size, 1, 'una battuta, un solo modo');
+    if (b[0].mode === 'word-pop') assert.equal(b.length, 1);
+    assert.ok(b.length <= 3, 'al massimo 3 parole');
+    assert.equal(cueIsStacked(b, stile), b[0].mode === 'word-pop' || b[0].mode === 'kinetic-stack');
+  }
+  assert.ok(battute.filter((b) => b[0].startSec < 6).some((b) => b[0].mode === 'kinetic-stack'));
+  assert.ok(battute.filter((b) => b[0].startSec >= 6 && !b[0].mode).every((b) => !cueIsStacked(b, stile)), 'progressive-build in orizzontale');
+  // le battute si susseguono senza accavallarsi nel tempo
+  for (let i = 1; i < battute.length; i++) assert.ok(battute[i][0].startSec >= battute[i - 1].at(-1).startSec);
+});
+
+test('alternanza: popOnActiveWord suona solo sui word-pop, mai sulle battute normali', async () => {
+  const { applicaRegoleRegia } = await import('./adatta-regia.mjs');
+  const { eventiSfx } = await import('../../src/motion/sfx.ts');
+  const stile = caricaStile('blackden-ritmo-v1');
+  const { words } = applicaRegoleRegia(risolviRegole(stile), { hook: null, words: parolePiano(), cards: schede });
+  const battute = groupSubtitleCues(words, stile);
+  const parolePop = battute.filter((b) => cueDisplayMode(b, 'progressive-build') === 'word-pop').map((b) => b[0]);
+  assert.ok(parolePop.length >= 3);
+  const colpi = eventiSfx({ profilo: stile.sfxProfile, fps: 30, hook: null, parolePop, cards: [], moduli: [] });
+  const pops = colpi.filter((c) => c.evento === 'word-pop');
+  assert.ok(pops.length >= 1);
+  const tempiPop = parolePop.map((w) => Math.round(w.startSec * 30));
+  for (const c of pops) assert.ok(tempiPop.includes(c.impattoFrame), 'ogni suono cade su un word-pop');
+  const tempiNormali = battute.filter((b) => !b[0].mode || b[0].mode === 'kinetic-stack').flatMap((b) => b.map((w) => Math.round(w.startSec * 30)));
+  assert.ok(pops.every((c) => !tempiNormali.includes(c.impattoFrame)), 'nessun suono sulle pile o sul progressive-build');
+});
+
+test('alternanza: pile e word-pop dentro le zone di zone.json, in 9:16 e in 16:9', () => {
+  const stile = caricaStile('blackden-ritmo-v1');
+  for (const formato of ['9:16', '16:9']) {
+    const st = adattaFormato(stile, formato, ZONA.orizzontale);
+    const sz = st.canvas.safeZone;
+    const zona = formato === '9:16' ? ZONA.sicura : ZONA.orizzontale.sicura;
+    assert.ok(sz.xMin >= zona.x0 && sz.xMax <= zona.x1 && sz.yMin >= zona.y0 && sz.yMax <= zona.y1, `zona ${formato} ≤ zone.json`);
+    const popSize = Math.round(st.subtitles.fontSize * Math.max(1.2, st.subtitles.activeWordScale));
+    for (const [righe, size] of [[1, popSize], [1, st.subtitles.fontSize], [2, st.subtitles.fontSize], [3, st.subtitles.fontSize]]) {
+      const b = stackBox(st, righe, size);
+      const alto = righe * size * stackLineHeight(st);
+      assert.ok(b.left >= sz.xMin && b.left + b.width <= sz.xMax, `${formato}: ${righe} righe a ${size}px dentro in larghezza`);
+      assert.ok(b.top >= sz.yMin - 1 && b.top + alto <= sz.yMax + 1, `${formato}: ${righe} righe a ${size}px dentro in altezza`);
+      if (b.top + alto > sz.uiRightCutY) assert.ok(b.left + b.width <= sz.uiRightCutX, `${formato}: oltre i tasti`);
+    }
+  }
 });

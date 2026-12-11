@@ -15,14 +15,10 @@ import { adattaAZoneProduzione, sottotitoliSottoTaglio, StylePackSchema } from '
 import { caricaStile, elencaStili } from './loader.ts';
 import { TEMA } from '../editoriale/tema.ts';
 import { caricaOverride, parseArgs, STILL_FRAMES } from '../scripts/stili-preview.mjs';
-import { applicaRegoleRegia } from '../scripts/stili/adatta-regia.mjs';
 import { risolviRegole } from './regole.ts';
 import {
   cardsEnabled,
   collectStyleFontRequests,
-  cueDisplayMode,
-  cueIsStacked,
-  groupSubtitleCues,
   hookEnabled,
   formatShadow,
   resolveSubtitleTextTransform,
@@ -426,20 +422,24 @@ test('blackden-ritmo-v1: valido, nel catalogo, senza titolo né card, zone di pr
   assert.equal(hookEnabled(caricaStile('blackden-v1')), true);
 });
 
-test('blackden-ritmo-v1: apertura in kinetic-stack nei primi 2,5 s, parola chiave sotto la card in word-pop, poi battute da 3', () => {
-  const r = caricaStile('blackden-ritmo-v1');
-  const words = Array.from({ length: 12 }, (_, i) => ({ text: i === 5 ? '48' : `p${i}`, startSec: i * 0.4, endSec: i * 0.4 + 0.35 }));
-  const card = { startSec: 3.0, endSec: 4.6, titolo: 'x' };
-  const out = applicaRegoleRegia(risolviRegole(r), { hook: { startSec: 0, endSec: 2 }, words, cards: [card] });
-  assert.equal(out.hook, null);
-  assert.deepEqual(out.cards, []);
-  assert.deepEqual(out.words.filter((w) => w.startSec < 2.5).map((w) => w.mode), Array(7).fill('kinetic-stack'));
-  const pop = out.words.filter((w) => w.mode === 'word-pop');
-  assert.equal(pop.length, 1, 'una sola parola chiave in pop');
-  const cues = groupSubtitleCues(out.words, r);
-  assert.equal(cueDisplayMode(cues[0], risolviRegole(r).captionFlow.mode), 'kinetic-stack');
-  assert.ok(cueIsStacked(cues[0], r), 'apertura impilata in verticale');
-  const dopo = cues.filter((c) => !c[0].mode);
-  assert.ok(dopo.length && dopo.every((c) => c.length <= 3), 'dopo l\'apertura battute da 3 parole');
-  assert.ok(!cueIsStacked(dopo[0], r), 'progressive-build resta in orizzontale');
+test('blackden-ritmo-v1: font montserrat con peso 900 davvero caricabile (catalogo, loader, pacchetto installato)', async (t) => {
+  assert.equal(supportsWeight('montserrat', 900, 'normal'), true);
+  const ritmo = caricaStile('blackden-ritmo-v1');
+  const richieste = collectStyleFontRequests(ritmo);
+  const mont = richieste.filter((r) => r.fontId === 'montserrat');
+  assert.ok(mont.length && mont.some((r) => r.weights?.includes(900)), 'lo stile chiede montserrat 900');
+  // il loader dà al pacchetto @remotion/google-fonts i subset del catalogo: il 900 deve esserci in ognuno (senza rete: solo i metadati)
+  const { createRequire } = await import('node:module');
+  let info;
+  try { info = createRequire(import.meta.url)('@remotion/google-fonts/Montserrat').getInfo(); } catch { t.skip('pacchetto @remotion/google-fonts non installato'); return; }
+  assert.ok(info.fonts.normal['900'], 'peso 900 nel pacchetto');
+  for (const sub of FONT_CATALOG.montserrat.subsets) assert.ok(info.fonts.normal['900'][sub], `900 nel subset ${sub}`);
+  // il caricamento passa davvero da loadFont('normal', { weights: [..'900'..] }) del modulo giusto (loader finto, niente rete)
+  const chiamate = [];
+  const fam = await loadRemotionFonts([{ fontId: 'montserrat', weights: [900] }], {
+    delayRender: () => 1, continueRender: () => {}, cancelRender: (e) => { throw e; },
+    loader: async (id) => { chiamate.push(id); return { loadFont: (stile, o) => { chiamate.push([stile, o.weights.join(',')]); return { fontFamily: 'Montserrat', waitUntilDone: async () => {} }; } }; },
+  });
+  assert.equal(fam.montserrat, 'Montserrat');
+  assert.deepEqual(chiamate, ['montserrat', ['normal', '900']]);
 });
