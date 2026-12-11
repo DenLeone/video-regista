@@ -291,11 +291,18 @@ if (process.argv[2] === 'da-montare' && process.argv[1] && path.resolve(process.
   try {
     const elenco = JSON.parse(String(execFileSync('rclone', ['lsjson', `${R}:${DIR_ARCHIVIO}`, '-R', '--files-only', '--max-depth', '4'], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 })));
     const registri = {};
+    let illeggibili = 0;
     for (const f of elenco.filter((x) => x.Name === REGISTRO)) {
-      try { registri[f.Path] = JSON.parse(String(execFileSync('rclone', ['cat', `${R}:${DIR_ARCHIVIO}/${f.Path}`], { stdio: ['ignore', 'pipe', 'ignore'] }))); } catch { /* registro illeggibile: come senza */ }
+      try { registri[f.Path] = JSON.parse(String(execFileSync('rclone', ['cat', `${R}:${DIR_ARCHIVIO}/${f.Path}`], { stdio: ['ignore', 'pipe', 'ignore'] }))); } catch { illeggibili += 1; /* registro illeggibile: come senza */ }
     }
+    // 11/12: niente salti silenziosi; su stderr solo numeri (regista.yml li scrive nel riepilogo dell'elenco)
+    if (illeggibili) console.error(`registri illeggibili: ${illeggibili}`);
     for (const n of daMontare(elenco, isMedia, giaMontati(registri))) console.log(n);
-  } catch { /* 05 non letto: il bot mostra solo 01 */ }
+  } catch (e) {
+    // 05 non letto: il bot mostra solo 01, e chi lancia lo sa dall'uscita 1
+    console.error(`05 non letto: ${e.code || e.status || 'errore'}`);
+    process.exitCode = 1;
+  }
 }
 
 // Riga di comando (regista.yml, passo «Dall'archivio»): node scripts/archivio.mjs collega [--auto] <sorgente in 05> <nome in 01>

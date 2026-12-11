@@ -145,6 +145,23 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **16:9**: «Formato: 16:9» nel brief → 1920×1080 (`stili/formato.ts`, zona `orizzontale` di zone.json: proposta da confermare).
 - Tempi misurati (15 s, 4 CPU, locale): main ~102 s, motore unico ~101 s (9:16 e 16:9). Test: `scripts/motore-unico.test.mjs`.
 
+## Velocità del giro e CI del bot (11/12, Step 2, branch `perf/step2-velocita-pipeline-ci`, da approvare da Denis)
+- **Gemini fail-fast** (`chiamaGemini`): un timeout (90 s) non si riprova sullo stesso modello, si passa subito al dopo; il retry
+  resta solo per gli errori di rete veloci. Budget della fase regia `TETTO_REGIA_MS` 5 min (era 8); la rilettura ha un solo
+  tentativo e parte solo con almeno `RILETTURA_MIN_MS` (60 s) di budget, se no «saltata» con il motivo. Ordine e modelli invariati.
+- **Niente attese AI silenziose**: ogni chiamata di regia, rilettura, lettura, didascalie e giudice finisce in `[ai] {json}` nel
+  registro (modello, esito ok/timeout/errore/budget/saltata, `attesa_s`, motivo, `poi`) e nella riga `tempi:` tra «(AI: …)».
+  La tappa render si divide in «(dentro: QA visivo, Remotion, motion graphic, mix finale)». Test: `scripts/gemini-failfast.test.mjs`.
+- **QA visivo**: i 4 still con un solo Chromium (`renderStillsInsieme`, PNG identici; se non riesce torna ai 4 `npx remotion still`
+  e lo scrive). Ultron vuoto scrive «nessuna motion graphic».
+- **regista.yml**: l'elenco per il bot (05 · Archivio + stile.txt, ~2 min) gira in sottofondo quando c'è un montaggio; lo step
+  «Elenco per il bot (in sottofondo)» dopo «Monta» aspetta (max 180 s) e scrive solo numeri. `npm ci` insieme a strumenti e apt;
+  «Conserva piano e note» con un solo rclone.
+- **Check `bot`** (`scripts/bot-check.sh`): tipi + test di telegram/ su una copia pulita senza node_modules; gira sulle PR e su
+  main per `telegram/**`, `scripts/**`, `stili/**`, `src/piano.ts`, `editoriale/tema.ts`, `zone.json`, `package.json`; la
+  pubblicazione su Cloudflare solo fuori dalle PR e solo se cambia un file del Worker. `npm run app:check` usa lo stesso script.
+  Guardia sul grafo degli import: `scripts/bot-ci.test.mjs` (se il bot importa un file fuori da quei percorsi, fallisce).
+
 ## Scene e motion
 - Scene fatte a mano: `motion/scene/*.js` (vedi `scripts/scene-mano.mjs`), motore in `motion/bdm/`.
 - **Tutte le motion graphic in 3D con three.js (Denis 6/12, «three.js tutta la vita»)**: per ogni stile con «Motion graphic: sì».

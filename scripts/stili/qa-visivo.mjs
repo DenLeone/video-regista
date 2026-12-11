@@ -46,6 +46,27 @@ function renderStillRemotion({ entryPoint, composition, propsPath, frame, outPng
   return outPng;
 }
 
+// 11/12 (Step 2): con il pacchetto già pronto i 4 still si fanno con UN solo Chromium (openBrowser + selectComposition una
+// volta). Prima erano 4 `npx remotion still`, ognuno col suo avvio di Node, Chromium e composizione: 19,2 s contro 9,7 s
+// in locale, PNG identici byte per byte. Se non riesce si torna ai 4 still separati, e lo si scrive nel log.
+export async function renderStillsInsieme({ entryPoint, composition, propsPath, targets }) {
+  const { openBrowser, renderStill, selectComposition } = await import('@remotion/renderer');
+  const inputProps = JSON.parse(fs.readFileSync(propsPath, 'utf8'));
+  const browserExecutable = process.env.REMOTION_BROWSER || process.env.CHROME_EXECUTABLE || null;
+  const chromeMode = process.env.REMOTION_CHROME_MODE || undefined;
+  const puppeteerInstance = await openBrowser('chrome', { browserExecutable, ...(chromeMode ? { chromeMode } : {}) });
+  try {
+    const comp = await selectComposition({ serveUrl: entryPoint, id: composition, inputProps, puppeteerInstance, browserExecutable, logLevel: 'error', ...(chromeMode ? { chromeMode } : {}) });
+    for (const t of targets) {
+      await renderStill({ composition: comp, serveUrl: entryPoint, inputProps, frame: t.frame, output: t.outPng, puppeteerInstance, browserExecutable,
+        imageFormat: 'png', overwrite: true, logLevel: 'error', ...(chromeMode ? { chromeMode } : {}) });
+    }
+  } finally {
+    await puppeteerInstance.close({ silent: true }).catch(() => {});
+  }
+}
+const ePacchetto = (entryPoint) => { try { return fs.existsSync(path.join(entryPoint, 'index.html')); } catch { return false; } };
+
 export async function eseguiQaVisivoPreRender({
   entryPoint = 'src/stili/index.ts',
   composition = 'ParametricReel',
@@ -61,15 +82,23 @@ export async function eseguiQaVisivoPreRender({
   fs.mkdirSync(workDir, { recursive: true });
 
   try {
-    const targets = calcolaFrameQa(durationSec, fps);
+    const targets = calcolaFrameQa(durationSec, fps).map((t, i) => ({ ...t, outPng: path.join(workDir, `qa_0${i + 1}_f${t.frame}.png`) }));
     const renderFn = deps.renderStill ?? renderStillRemotion;
+    const insieme = deps.renderStills ?? (!deps.renderStill && ePacchetto(entryPoint) ? renderStillsInsieme : null);
+    const log = deps.log ?? ((...a) => console.log('[regista]', ...a));
     const pngPaths = [];
     const labels = [];
+    let fatti = false;
+    if (insieme) {
+      try { await insieme({ entryPoint, composition, propsPath, targets }); fatti = true; } catch (e) {
+        log(`QA Visivo: still con un solo browser non riusciti (${String(e.message).split('\n')[0].slice(0, 120)}), uso 4 still separati`);
+      }
+    }
 
     for (let i = 0; i < targets.length; i += 1) {
       const t = targets[i];
-      const outPng = path.join(workDir, `qa_0${i + 1}_f${t.frame}.png`);
-      await renderFn({ entryPoint, composition, propsPath, frame: t.frame, outPng });
+      const outPng = t.outPng;
+      if (!fatti) await renderFn({ entryPoint, composition, propsPath, frame: t.frame, outPng });
       if (fs.existsSync(outPng)) {
         pngPaths.push(outPng);
         labels.push(`${t.label} (f${t.frame})`);
