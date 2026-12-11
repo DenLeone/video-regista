@@ -453,6 +453,8 @@ Il suono deve sottolineare, **mai** annunciare ogni elemento.
 | Nero grafica | `#0E0F12` | Fondo dei grafici |
 | Grigio fonte | `#FFFFFF` al 70% | Etichette, fonti, date |
 
+> **Caroselli Editoriale (11/12):** solo nero/grafite `#141416`, bianco/avorio `#F4F1EA` e oro `#F5B041`. L'azzurro ardesia `#7FA6C9` esiste solo per Editoriale Shop: mai su caroselli e Reel.
+
 ### 7.2 Curve di animazione
 
 | Uso | Curva (bezier) | Durata |

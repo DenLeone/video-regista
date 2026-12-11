@@ -19,6 +19,7 @@ const VENDOR = path.join(QUI, '..', 'motion', 'bdm', 'vendor');
 const due = (n) => String(n).padStart(2, '0');
 export const DURATA = 6; // secondi
 export const FPS = 30;
+export const CONTO = { inizio: 0.15, durata: 0.45 }; // il conto finisce a 0,6 s: il numero intermedio non resta fermo
 export const PARTENZA_CONTO = 0.75; // il conto parte dal 75% del valore, mai da 0: il fotogramma 0.0s è già leggibile (e non mente troppo sulla miniatura)
 // un «dato» con la foto vera dietro (7/12) resta fermo: la scena three.js coprirebbe la foto
 export const animabile = (s) => s.layout === 'copertina' || (s.layout === 'dato' && !conFoto(s));
@@ -154,7 +155,7 @@ const fmt = (v) => { const n = S.numero; const s = v.toLocaleString('it-IT', { m
 const PARTENZA = S.partenza; // il conto va da PARTENZA × valore al valore, mai da 0
 function html(t) {
   if (num && S.numero) { // alla fine il testo è quello della slide, parola per parola
-    const k = curva(Math.min(1, Math.max(0, (t - .15) / 1.6))), v = S.numero.valore * (PARTENZA + (1 - PARTENZA) * k);
+    const k = curva(Math.min(1, Math.max(0, (t - S.conto.inizio) / S.conto.durata))), v = S.numero.valore * (PARTENZA + (1 - PARTENZA) * k);
     num.textContent = k >= 1 ? S.numero.testo : fmt(S.numero.decimali ? v : Math.round(v));
   }
   if (punto && S.xPrima != null) { const k = curva(Math.min(1, Math.max(0, (t - .2) / 1.2))); punto.style.setProperty('--x', (S.xPrima + (S.x - S.xPrima) * k).toFixed(2) + '%'); }
@@ -176,7 +177,7 @@ export function htmlAnimata(slide, i, n, variante = 0, deck = undefined) {
   const x = n > 1 ? 14 + (72 * i) / (n - 1) : 50;
   const xPrima = n > 1 && i > 0 ? 14 + (72 * (i - 1)) / (n - 1) : null;
   const foto = ['copertina', 'dato', 'verdetto'].includes(slide.layout) ? (ferma.match(/<img class="foto" src="([^"]+)"/) || [])[1] || null : null;
-  const dati = { tipo: slide.layout, durata: DURATA, oro: TEMA.colori.oro, neutro: TEMA.colori.testo, partenza: PARTENZA_CONTO, foto, x, xPrima: slide.layout === 'dato' && slide.data ? xPrima : null,
+  const dati = { tipo: slide.layout, durata: DURATA, oro: TEMA.colori.oro, neutro: TEMA.colori.testo, partenza: PARTENZA_CONTO, conto: CONTO, foto, x, xPrima: slide.layout === 'dato' && slide.data ? xPrima : null,
     numero: slide.layout === 'dato' ? numeroDaContare(slide.numero) : null };
   return ferma
     .replace('</style>', `${LAMPO_CSS}</style><script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>`)

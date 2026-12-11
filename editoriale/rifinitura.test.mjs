@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { markdownHtml, AREA_SICURA } from './tema.ts';
 import { contestoDeck, htmlSlide, titoloHtml } from './render.mjs';
-import { numeroDaContare, èData, PARTENZA_CONTO, controllaPrimoFotogramma } from './anima.mjs';
+import { numeroDaContare, èData, PARTENZA_CONTO, CONTO, controllaPrimoFotogramma } from './anima.mjs';
 import { decidiTrattamento, statistiche, GAIN_MAX, CONTRASTO_MAX } from './foto.mjs';
 
 const QUI = path.dirname(new URL(import.meta.url).pathname);
@@ -68,6 +68,7 @@ test('2 · conto: le date non contano mai, le metriche vere sì', () => {
 
 test('2 · frame 0.0s: il conto parte da un valore leggibile, mai da 0', () => {
   assert.ok(PARTENZA_CONTO >= 0.5 && PARTENZA_CONTO < 1);
+  assert.ok(CONTO.inizio + CONTO.durata <= 0.6 + 1e-9, 'il conto arriva al valore finale entro 0,6 s');
 });
 
 test('2 · frame 0.0s: titolo vuoto, cifra a zero o pagina nera fermano il video', async () => {

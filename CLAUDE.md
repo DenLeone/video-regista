@@ -10,7 +10,7 @@ Denis nel codice o nei log (nei log solo conteggi). Parla con Denis in italiano,
   resta solo come motore sotto blackden-v1, non si propone più. Panorama, pagina «Grazie per aver letto», lettere fantasma,
   poliedri e box rossi non esistono più: non rimetterli.
 - **Palette**: sfondo `#141416` con grana 0,09, testo `#F4F1EA`, UN accento `#F5B041` (una sola parola in oro nel titolo,
-  mai due), `#7FA6C9` solo per date e numeri. Font: Sofia Sans Extra Condensed (titoli MAIUSCOLI), Playfair Display corsivo
+  mai due), `#7FA6C9` solo su Shop (nei caroselli Editoriale mai: numeri avorio, date oro). Font: Sofia Sans Extra Condensed (titoli MAIUSCOLI), Playfair Display corsivo
   (occhielli), Inter (corpo), JetBrains Mono (numeri). `itsblackden` in alto a sinistra, `01/05` a destra, margine 84 px, ±1,5°.
 - **Testi**: niente asterischi (`markdownHtml` li converte), parole vietate centralizzate (valgono per Reel, caroselli,
   titoli, didascalie e Shop; «pazzesco» solo nella serie GOD MODE).
