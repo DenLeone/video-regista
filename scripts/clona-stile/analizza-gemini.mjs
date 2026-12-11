@@ -11,7 +11,7 @@ import {
   SubtitleDisplayModeSchema,
 } from '../../stili/schema.ts';
 import { EMPHASIS_MECHANICS, OPENING_MECHANICS } from '../../stili/regole.ts';
-import { estraiJsonDaTesto } from '../lib/nvidia-nim.mjs';
+import { estraiJsonDaTesto, registraTentativo } from '../lib/nvidia-nim.mjs';
 
 const DEFAULT_GEMINI_BASE = 'https://generativelanguage.googleapis.com';
 const DEFAULT_GEMINI_MODELS = [
@@ -30,6 +30,8 @@ export const FINESTRA_SEGMENTI_SEC = 6.0;
 // Il testo che compare nei primi 2 s: se è il parlato animato, non è un titolo.
 const APERTURA_SEC = 2.0;
 export const SEGMENT_MODES = ['kinetic-stack', 'word-pop'];
+// Quanti gruppi di testo al massimo nei 6 s (prima erano 5 e il modello si fermava a 1,6 s).
+export const MAX_SEGMENTI = 12;
 
 const SampleSegmentSchema = z.object({
   words: z.array(z.string().trim().min(1).max(32)).min(1).max(16),
@@ -51,8 +53,8 @@ export const GeminiAnalysisSchema = z.object({
     hasCard: z.boolean(),
     cardTitle: z.string().trim().min(1).max(90).nullable(),
     cardBody: z.string().trim().min(1).max(220).nullable(),
-    /** 3–5 segmenti veri dei sottotitoli, con le parole evidenziate (colore d'accento). */
-    sampleSegments: z.array(SampleSegmentSchema).max(5).default([]),
+    /** TUTTI i gruppi di testo veri tra 0 e 6 s, in ordine, con le parole evidenziate (colore d'accento). */
+    sampleSegments: z.array(SampleSegmentSchema).max(MAX_SEGMENTI).default([]),
   }),
   /** Le meccaniche di regia viste nel video (diventano style.rules del clone). */
   meccaniche: z.object({
@@ -205,7 +207,7 @@ export function normalizzaAnalisiGemini(raw, autopsia = {}) {
     })
     // Solo la finestra 0–6 s del clone.
     .filter((seg) => seg.words.length > 0 && (seg.startSec === null || seg.startSec < FINESTRA_SEGMENTI_SEC))
-    .slice(0, 5);
+    .slice(0, MAX_SEGMENTI);
 
   const rawWords = pulisciParole(ov.subtitleWords, 16);
   const dalleFrasi = sampleSegments.flatMap((seg) => seg.words).slice(0, 16);
@@ -376,7 +378,7 @@ export function costruisciPromptGemini(autopsia) {
     '- Se il video NON ha card, riquadri o inserti grafici con dati, hasCard=false e cardTitle=null e cardBody=null.',
     '- Non inventare mai titoli o card per riempire i campi.',
     '- layoutType: "kinetic-stack" se le parole si accumulano impilate su più righe strette; "word-pop" se compaiono 1–2 parole grandi alla volta; "editoriale-card" se il video è fatto di card/riquadri; altrimenti "sottotitoli-classici".',
-    '- sampleSegments: 3–5 gruppi di parole VERI come appaiono a schermo insieme, SOLO tra 0.0 e 6.0 secondi, con il testo esatto, startSec ed endSec veri, segmentMode ("kinetic-stack" se impilate, "word-pop" se una parola grande sola) e le parole colorate diversamente in accentWords.',
+    '- sampleSegments: TUTTI i gruppi di parole VERI come appaiono a schermo insieme tra 0.0 e 6.0 secondi, in ordine di tempo, SENZA saltarne nessuno fino a 6.0 s (di solito 4–12 gruppi; se il testo continua fino a 6 s, l\'ultimo gruppo deve arrivare vicino a 6.0). Per ognuno: testo esatto, startSec ed endSec veri, segmentMode ("kinetic-stack" se impilate, "word-pop" se una parola grande sola) e le parole colorate diversamente in accentWords.',
     '- textPositionYPercent: dove sta il centro del testo dei sottotitoli, 0 = in alto, 100 = in basso.',
     '- Colori in esadecimale #RRGGBB.',
     '',
@@ -493,6 +495,40 @@ async function caricaVideoSuGeminiFileApi(videoPath, { apiKey, baseUrl, fetchImp
   return fileMeta;
 }
 
+// Il primo secondo in cui l'autopsia vede comparire una grafica dopo l'ultimo gruppo estratto (entro 6 s):
+// vuol dire che il modello si è fermato prima della fine del testo. null = copertura completa.
+export function inizioBuco(analysis, autopsia) {
+  const segs = analysis?.overrideTesti?.sampleSegments || [];
+  const fine = segs.reduce((m, seg) => (typeof seg.endSec === 'number' ? Math.max(m, seg.endSec) : m), 0);
+  if (segs.length === 0 || fine >= FINESTRA_SEGMENTI_SEC - 0.4) return null;
+  const dopo = (autopsia?.graphicEntries || [])
+    .map((e) => e.timeSec)
+    .filter((t) => typeof t === 'number' && t > fine + 0.3 && t < FINESTRA_SEGMENTI_SEC - 0.2)
+    .sort((a, b) => a - b);
+  return dopo.length > 0 ? Number(fine.toFixed(2)) : null;
+}
+
+export function costruisciPromptCompletamento(daSec) {
+  return [
+    'Guarda il video allegato. Ti serve SOLO il testo a schermo (sottotitoli e scritte animate).',
+    `Elenca TUTTI i gruppi di parole che compaiono tra ${daSec.toFixed(1)} e ${FINESTRA_SEGMENTI_SEC.toFixed(1)} secondi, in ordine, senza saltarne nessuno.`,
+    'Per ognuno: testo esatto (words), startSec ed endSec veri, segmentMode ("kinetic-stack" se impilate, "word-pop" se una parola grande sola) e le parole colorate diversamente in accentWords.',
+    'Restituisci SOLO JSON: { "sampleSegments": [ { "words": ["..."], "accentWords": [], "startSec": 0, "endSec": 0, "segmentMode": "kinetic-stack" } ] }',
+  ].join('\n');
+}
+
+// Unisce i gruppi del completamento dopo quelli già estratti (solo quelli che iniziano dopo la fine vera).
+export function unisciSegmenti(analysis, extraRaw, autopsia) {
+  const segs = analysis.overrideTesti.sampleSegments;
+  const fine = segs.reduce((m, seg) => (typeof seg.endSec === 'number' ? Math.max(m, seg.endSec) : m), 0);
+  const extra = normalizzaAnalisiGemini({ overrideTesti: { sampleSegments: extraRaw?.sampleSegments || [] } }, autopsia)
+    .overrideTesti.sampleSegments.filter((seg) => seg.startSec !== null && seg.startSec >= fine - 0.05);
+  const tutti = [...segs, ...extra].slice(0, MAX_SEGMENTI);
+  return normalizzaAnalisiGemini({ ...analysis, overrideTesti: { ...analysis.overrideTesti, sampleSegments: tutti } }, autopsia);
+}
+
+const ANALISI_TIMEOUT_MS = 150_000;
+
 async function eseguiAnalisiConChiave({
   videoPath,
   autopsia,
@@ -503,6 +539,8 @@ async function eseguiAnalisiConChiave({
   sleep,
   maxRetries,
   baseDelayMs,
+  tentativi,
+  etichettaChiave,
 }) {
   const fileMeta = await caricaVideoSuGeminiFileApi(videoPath, {
     apiKey,
@@ -511,6 +549,57 @@ async function eseguiAnalisiConChiave({
     sleep,
   });
 
+  const chiama = async (model, prompt) => {
+    const t0 = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error(`Timeout dopo ${ANALISI_TIMEOUT_MS}ms`)), ANALISI_TIMEOUT_MS);
+    try {
+      const res = await fetchImpl(`${baseUrl}/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: {
+          'x-goog-api-key': apiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { file_data: { mime_type: 'video/mp4', file_uri: fileMeta.uri } },
+                { text: prompt },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.15,
+            maxOutputTokens: 8192,
+            responseMimeType: 'application/json',
+          },
+        }),
+        signal: controller.signal,
+      });
+      const raw = await res.text();
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status}: ${raw.slice(0, 160)}`);
+        err.status = res.status;
+        throw err;
+      }
+      const data = JSON.parse(raw);
+      const text = (data?.candidates?.[0]?.content?.parts || [])
+        .map((p) => p.text || '')
+        .join('\n')
+        .trim();
+      if (!text) throw new Error(`risposta vuota (finish=${data?.candidates?.[0]?.finishReason ?? 'n.d.'})`);
+      return estraiJsonDaTesto(text);
+    } catch (err) {
+      const e = err instanceof Error ? err : new Error(String(err));
+      e.latencyMs = Date.now() - t0;
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   const prompt = costruisciPromptGemini(autopsia);
   let lastErr = null;
 
@@ -518,59 +607,28 @@ async function eseguiAnalisiConChiave({
     for (const model of models) {
       for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
         try {
-          const res = await fetchImpl(`${baseUrl}/v1beta/models/${model}:generateContent`, {
-            method: 'POST',
-            headers: {
-              'x-goog-api-key': apiKey,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    { file_data: { mime_type: 'video/mp4', file_uri: fileMeta.uri } },
-                    { text: prompt },
-                  ],
-                },
-              ],
-              generationConfig: {
-                temperature: 0.15,
-                maxOutputTokens: 4096,
-                responseMimeType: 'application/json',
-              },
-            }),
-          });
-
-          const raw = await res.text();
-          if (res.status === 429 || res.status === 503) {
-            lastErr = new Error(`Gemini ${model} HTTP ${res.status}: ${raw.slice(0, 180)}`);
-            if (attempt < maxRetries) {
-              await sleep(baseDelayMs * Math.pow(2, attempt));
-              continue;
+          let analysis = normalizzaAnalisiGemini(await chiama(model, prompt), autopsia);
+          const daSec = inizioBuco(analysis, autopsia);
+          if (daSec !== null) {
+            console.warn(`[analisi] testo dopo ${daSec}s non estratto: chiedo i gruppi fino a ${FINESTRA_SEGMENTI_SEC}s`);
+            try {
+              analysis = unisciSegmenti(analysis, await chiama(model, costruisciPromptCompletamento(daSec)), autopsia);
+            } catch (err) {
+              const voce = registraTentativo(tentativi, { model, chiave: etichettaChiave, fase: 'completamento', err });
+              console.warn(`[analisi] completamento fallito: ${JSON.stringify(voce)}`);
             }
-            break;
           }
-          if (!res.ok) {
-            lastErr = new Error(`Gemini ${model} HTTP ${res.status}: ${raw.slice(0, 180)}`);
-            break;
-          }
-          const data = JSON.parse(raw);
-          const text = (data?.candidates?.[0]?.content?.parts || [])
-            .map((p) => p.text || '')
-            .join('\n')
-            .trim();
-          const parsedJson = estraiJsonDaTesto(text);
-          return {
-            model,
-            analysis: normalizzaAnalisiGemini(parsedJson, autopsia),
-          };
+          return { model, analysis };
         } catch (err) {
           lastErr = err instanceof Error ? err : new Error(String(err));
-          if (attempt < maxRetries) {
+          const voce = registraTentativo(tentativi, { model, chiave: etichettaChiave, fase: 'analisi', err: lastErr });
+          console.warn(`[analisi] tentativo fallito: ${JSON.stringify(voce)}`);
+          // Solo 429/503 meritano un altro tentativo sullo stesso modello; timeout e altri errori passano al prossimo.
+          if ((lastErr.status === 429 || lastErr.status === 503) && attempt < maxRetries) {
             await sleep(baseDelayMs * Math.pow(2, attempt));
             continue;
           }
+          break;
         }
       }
     }
@@ -619,9 +677,12 @@ export async function analizzaVideoConGemini({
     .filter(Boolean);
 
   let lastErr = null;
-  for (const apiKey of keys) {
+  const tentativi = [];
+  for (const [idx, apiKey] of keys.entries()) {
     try {
-      return await eseguiAnalisiConChiave({
+      const res = await eseguiAnalisiConChiave({
+        tentativi,
+        etichettaChiave: `chiave ${idx + 1}/${keys.length}`,
         videoPath,
         autopsia,
         apiKey,
@@ -632,9 +693,15 @@ export async function analizzaVideoConGemini({
         maxRetries,
         baseDelayMs,
       });
+      return { ...res, tentativi };
     } catch (err) {
       lastErr = err instanceof Error ? err : new Error(String(err));
+      if (!tentativi.some((t) => t.chiave === `chiave ${idx + 1}/${keys.length}`)) {
+        const voce = registraTentativo(tentativi, { model: 'file-api', chiave: `chiave ${idx + 1}/${keys.length}`, fase: 'caricamento', err: lastErr });
+        console.warn(`[analisi] tentativo fallito: ${JSON.stringify(voce)}`);
+      }
     }
   }
+  if (lastErr) lastErr.tentativi = tentativi;
   throw lastErr || new Error('Analisi Gemini fallita');
 }

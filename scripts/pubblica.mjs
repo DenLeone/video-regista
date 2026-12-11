@@ -8,7 +8,7 @@
 // squadra: avviato dal 📤 Pubblicatore di Den Squadra: l'esito si scrive anche su Drive in
 //   02 · Fatti/<nome>/_squadra/pubblicato.json (la Squadra lo legge da lì; il bot Regista lo ignora: nonce non suo)
 // copertina: ms del fotogramma di copertina; copertinaId: la copertina fatta dal regista (jpg su Drive), se c'è vince lei
-//   prova: vuoto = Reel normale (di base dal 10/12); solo se scelto apposta: 'MANUAL' (passa ai follower quando lo decide
+//   prova (dal bot, di base 'MANUAL' dal 10/12 sera): 'MANUAL' (passa ai follower quando lo decide
 //   Denis dall'app) | 'SS_PERFORMANCE'
 //   (Instagram lo passa da solo se va bene con i non follower) | '' (Reel normale)
 // Instagram: chiave custodita (e rinnovata) dal bot, chiesta a /ig-token. Il video lo scarica

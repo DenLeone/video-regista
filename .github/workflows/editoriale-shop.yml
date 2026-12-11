@@ -17,7 +17,7 @@ on:
         required: false
         default: ''
       auto:
-        description: 'Fabbrica: numero del giro del giorno, oppure «ordina» per smistare solo gli screenshot sfusi (vuoto con la chiave)'
+        description: 'Fabbrica: numero del giro del giorno, «ordina» per smistare solo gli screenshot sfusi, «rifai:<ID cartella>» per rifare un prodotto (vuoto con la chiave)'
         required: false
         default: ''
       risposta:

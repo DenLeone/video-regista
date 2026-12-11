@@ -23,6 +23,11 @@ export const TAGLIO = { min: 0.8, base: 1.2, max: 1.5 };
 export const SIDECHAIN = { attacco: 5, rilascio: 250, soglia: 0.05, rapporto: 3, ginocchio: 4 };
 export const TRUE_PEAK = -1;
 export const LUFS = -14, TOLLERANZA_LU = 1;
+// 10/12 (Denis: «non si sente»): la musica segue la voce. I livelli sopra sono tarati su una voce a −23 LUFS nel render
+// (musica ~10 dB sotto); con una voce più forte (−15) finiva 22 dB sotto. Si alza/abbassa di quanto la voce si scosta da lì,
+// ×1,4 perché con una voce più forte anche il sidechain schiaccia di più (misurato: con ×1 restava 13,8 dB sotto invece di 10,4)
+export const VOCE_RIF = -23;
+export const MUSICA_SEGUE = { pendenza: 1.4, min: 0.5, max: 4 };
 
 const n = (x) => +Number(x).toFixed(3);
 
@@ -111,10 +116,24 @@ function normalizza(video, run, log) {
   }
 }
 
+// volume della musica spostato quanto la voce misurata si scosta da VOCE_RIF (fattore tra 0,5 e 4)
+export function volumeSullaVoce(volume, voceLufs) {
+  if (!Number.isFinite(voceLufs)) return volume;
+  const f = Math.min(MUSICA_SEGUE.max, Math.max(MUSICA_SEGUE.min, 10 ** (MUSICA_SEGUE.pendenza * (voceLufs - VOCE_RIF) / 20)));
+  return n(volume * f);
+}
+
 /** Mixa sul posto. deps: run(cmd, args), log. Ritorna 'sidechain', 'ripiego', 'limiter' o null (video lasciato com'era) */
 export function mixFinale(video, { musica = null, sfx = null, totale = 0, vuoto, run, log }) {
   const tmp = video.replace(/(\.mp4)?$/i, '.mix.mp4');
   if (sfx && !fs.existsSync(sfx)) sfx = null;
+  // musica sotto la voce (non quando c'è solo musica): misura la voce del render e sposta il volume di conseguenza
+  if (musica?.parlato?.length) {
+    const voce = misuraLoudness(video);
+    const volume = volumeSullaVoce(musica.volume, voce ? +voce.input_i : NaN);
+    if (voce) log(`mix finale: voce a ${(+voce.input_i).toFixed(1)} LUFS, musica ${musica.volume} → ${volume}`);
+    musica = { ...musica, volume };
+  }
   for (const ripiego of musica || sfx ? [false, true] : [false]) {
     try {
       run('ffmpeg', argomentiMix(video, tmp, { musica, sfx, totale, vuoto, ripiego }));

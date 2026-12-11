@@ -20,7 +20,7 @@ Denis nel codice o nei log (nei log solo conteggi). Parla con Denis in italiano,
   `FERMATELO` 80–135 s, `VALE I SOLDI?` 25–55 s): un solo obiettivo per serie. Didascalia 200–350 caratteri, chiusa da UNA
   domanda sì/no o X/Y, esattamente 5 hashtag (#adv in testa se sponsorizzato); con `Carosello: sì` rimanda «le prove nel
   carosello di domani».
-- **Pubblicazione**: Reel normale di base; il reel di prova (trial) solo se Denis lo sceglie in ⚙️ Impostazioni
+- **Pubblicazione**: reel di prova (trial, «decido io») di base (Denis 10/12); Reel normale solo se Denis lo sceglie in ⚙️ Impostazioni
   (`provaIg` in `scripts/pubblica.mjs`). Orari sempre `Europe/Rome`: Reel 18:00–19:00 (4–5 a settimana, avviso nel bot,
   `telegram/src/orari.ts`); carosello «Parte 2» 13:30, 17:30 o 20:30 il giorno dopo il Reel, max 1 a settimana.
 

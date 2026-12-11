@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as volumi from '../src/volumi.ts';
-import { ALZATA, INGRESSO, USCITA, argomentiMix, curvaMusica, fineMusica, LIVELLO_MUSICA, LUFS, TAGLIO, mixFinale, RAMPA, SIDECHAIN, SOTTO_VOCE, TOLLERANZA_LU, TRUE_PEAK, VUOTO } from './mix-finale.mjs';
+import { ALZATA, INGRESSO, USCITA, argomentiMix, curvaMusica, fineMusica, LIVELLO_MUSICA, LUFS, TAGLIO, mixFinale, RAMPA, SIDECHAIN, SOTTO_VOCE, TOLLERANZA_LU, TRUE_PEAK, VOCE_RIF, volumeSullaVoce, VUOTO } from './mix-finale.mjs';
 
 const conFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mix-finale-'));
@@ -110,10 +110,11 @@ test('limiter: voce troppo forte → true peak ≤ −1 dBTP; senza musica solo 
 test('ripiego: se il sidechain non va, musica fissa a −8 dB (mai un video senza la musica chiesta)', { skip: !conFfmpeg && 'senza ffmpeg' }, () => {
   ff(['-f', 'lavfi', '-i', `aevalsrc='0.3*sin(2*PI*200*t)|0.3*sin(2*PI*200*t)':s=48000:d=${TOT + 5}`, MUSICA]);
   const video = videoFinto('ripiego.mp4', 0.216);
+  const volume = Math.min(1, volumeSullaVoce(MUS.volume, integrata(video))); // 10/12: la musica segue la voce
   let prima = true;
   const rotto = (cmd, args) => { if (prima && args.join(' ').includes('sidechaincompress')) { prima = false; throw new Error('filtro mancante'); } return run(cmd, args); };
   assert.equal(mixFinale(video, { musica: MUS, totale: TOT, vuoto: VUOTO_AT, run: rotto, log: () => {} }), 'ripiego');
-  assert.ok(Math.abs(dB(livello(video, 200, 1.5, 2.5) / (0.3 * 0.8 * SOTTO_VOCE))) < 1);
+  assert.ok(Math.abs(dB(livello(video, 200, 1.5, 2.5) / (0.3 * volume * SOTTO_VOCE))) < 1);
   assert.ok(!argomentiMix('a', 'b', { musica: MUS, totale: TOT, ripiego: true }).join(' ').includes('sidechaincompress'));
 });
 
@@ -146,4 +147,13 @@ test('loudnorm: un mix troppo basso arriva a −14 LUFS (±1 LU) con true peak �
   const dette = [];
   mixFinale(giusto, { totale: TOT, run, log: (r) => dette.push(r) });
   assert.ok(!dette.some((r) => /loudnorm/.test(r)), 'già a −14: niente seconda passata');
+});
+
+test('la musica segue la voce (10/12): stessa distanza con voce piano o forte, fattore tra 0,5 e 4', () => {
+  assert.equal(volumeSullaVoce(0.247, VOCE_RIF), 0.247);
+  // voce a −15 (+8 dB): musica +11 dB (il sidechain ne toglie di più), misurato ~10–11 dB sotto la voce come a −23
+  assert.equal(volumeSullaVoce(0.247, VOCE_RIF + 8), +(0.247 * 10 ** (1.4 * 8 / 20)).toFixed(3));
+  assert.equal(volumeSullaVoce(0.2, VOCE_RIF - 20), 0.1);   // voce bassissima: al massimo −6 dB
+  assert.equal(volumeSullaVoce(0.2, VOCE_RIF + 30), 0.8);   // voce fortissima: al massimo ×4
+  assert.equal(volumeSullaVoce(0.247, NaN), 0.247);          // misura non riuscita: come prima
 });
