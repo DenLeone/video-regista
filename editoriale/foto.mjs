@@ -1,0 +1,74 @@
+// 📰 Editoriale: trattamento unico delle foto di un carosello (prima di render e animazioni).
+//   · stesso aspetto su tutte le slide: se nel deck ci sono foto a colori E foto virate (seppia) o in bianco e nero,
+//     tutte diventano bianco e nero, mai un mix casuale;
+//   · foto scure (scena notturna impastata): recupero leggero e a tetto di esposizione e contrasto.
+// Le foto sono pixel veri (non CSS) perché le pagine animate le disegnano in WebGL: il filtro CSS non le raggiungerebbe.
+// Le decisioni sono funzioni pure (testate); solo analizza/applica girano nel browser.
+import { comeDataUri } from './render.mjs';
+
+export const LUM_MIN = 0.3; // sotto questa luminanza media (0–1) la foto è «impastata»: si recupera fino a qui
+export const GAIN_MAX = 1.6; // tetto dell'esposizione (mai bruciare)
+export const CONTRASTO_MAX = 1.15; // tetto del contrasto
+export const LATO_MAX = 2000; // lato lungo massimo della foto rimandata alla pagina
+
+// Statistiche da pixel RGBA (campione piccolo): luminanza media, saturazione media e «tipo» della foto.
+export function statistiche(rgba) {
+  let lum = 0, sat = 0, n = 0, croma = 0, sepia = 0;
+  for (let k = 0; k + 3 < rgba.length; k += 4) {
+    if (rgba[k + 3] < 8) continue;
+    const r = rgba[k] / 255, g = rgba[k + 1] / 255, b = rgba[k + 2] / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    lum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    sat += mx ? d / mx : 0;
+    n++;
+    if (d > 0.04 && mx > 0.08) { // pixel con un colore riconoscibile: il tono sta tra l'arancio e il giallo? (virata seppia)
+      croma++;
+      let h = d === 0 ? 0 : mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      h = (h * 60 + 360) % 360;
+      if (h >= 15 && h <= 55) sepia++;
+    }
+  }
+  if (!n) return { lum: 0.5, sat: 0, tipo: 'colore' };
+  const lumM = lum / n, satM = sat / n;
+  const tipo = satM < 0.06 ? 'grigia' : satM < 0.5 && croma > 0 && sepia / croma >= 0.75 ? 'virata' : 'colore';
+  return { lum: lumM, sat: satM, tipo };
+}
+
+// Cosa fare di ogni foto, in base a tutte le foto del deck.
+export function decidiTrattamento(stat) {
+  const tipi = new Set(stat.map((s) => s.tipo));
+  const mix = tipi.has('colore') && (tipi.has('virata') || tipi.has('grigia')); // colori insieme a seppia/b-n
+  return stat.map((s) => {
+    const gain = s.lum < LUM_MIN ? Math.min(GAIN_MAX, LUM_MIN / Math.max(s.lum, 0.02)) : 1;
+    const contrasto = s.lum < LUM_MIN ? Math.min(CONTRASTO_MAX, 1 + (LUM_MIN - s.lum)) : 1;
+    return { grigio: mix, gain: +gain.toFixed(3), contrasto: +contrasto.toFixed(3), recuperata: gain > 1 };
+  });
+}
+
+const ANALIZZA = async (uri) => {
+  const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = uri; });
+  const c = document.createElement('canvas'); c.width = c.height = 48;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 48, 48);
+  return Array.from(g.getImageData(0, 0, 48, 48).data);
+};
+const APPLICA = async ([uri, t, lato]) => {
+  const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = uri; });
+  const k = Math.min(1, lato / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const g = c.getContext('2d');
+  g.filter = `${t.grigio ? 'grayscale(1) ' : ''}brightness(${t.gain}) contrast(${t.contrasto})`;
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.92);
+};
+
+// Sostituisce slide.immagine (in place) con la foto trattata; restituisce un riassunto per il log/PR.
+// `pagina` = una pagina Playwright qualsiasi (si usa solo il canvas).
+export async function preparaFoto(scaletta, pagina) {
+  const con = scaletta.slide.map((s, i) => ({ s, i, uri: comeDataUri(s.immagine) })).filter((x) => x.uri);
+  if (!con.length) return { foto: 0, grigio: false, recuperate: [] };
+  const stat = [];
+  for (const x of con) stat.push(statistiche(await pagina.evaluate(ANALIZZA, x.uri)));
+  const tratt = decidiTrattamento(stat);
+  for (const [k, x] of con.entries()) x.s.immagine = await pagina.evaluate(APPLICA, [x.uri, tratt[k], LATO_MAX]);
+  return { foto: con.length, grigio: tratt[0].grigio, tipi: stat.map((s) => s.tipo), recuperate: con.filter((_, k) => tratt[k].recuperata).map((x) => x.i) };
+}
