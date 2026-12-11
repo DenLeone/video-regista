@@ -338,36 +338,56 @@ jobs:
           if [ -n "$trovato" ]; then echo "Da montare: $trovato"
           elif [ "${ferma:-}" = "manca" ]; then echo "cartella assente: mi fermo prima di apt"
           else echo "Niente da fare"; fi
-          # il bot tiene l'elenco delle cartelle per i tasti di "Nuovo montaggio" e degli stili su Drive
-          # (cartelle in Stili, tranne quelle che iniziano con "_" come il modello): nome, cartella e
-          # la riga "Quando usarlo" di stile.txt, che il bot mostra come descrizione
-          STILI_DIR="gdrive:$DIR_STILI"
-          stili_info=$(rclone lsjson "$STILI_DIR" --dirs-only 2>/dev/null | jq -c '[.[] | select(.Name | startswith("_") | not) | {nome: .Name, id: .ID}]') || stili_info='[]'
-          [ -n "$stili_info" ] || stili_info='[]'
-          rclone copy "$STILI_DIR" "$RUNNER_TEMP/stili" --include '/*/stile.txt' 2>/dev/null || true
-          for f in "$RUNNER_TEMP"/stili/*/stile.txt; do
-            [ -f "$f" ] || continue
-            d=$(grep -aim1 '^quando usarlo' "$f" | sed 's/^[^:]*:[[:space:]]*//; s/\r$//; s/[[:space:]]*$//' || true)
-            case "$d" in ''|'('*) continue ;; esac
-            stili_info=$(jq -c --arg s "$(basename "$(dirname "$f")")" --arg d "$d" 'map(if .nome == $s then . + {desc: $d} else . end)' <<< "$stili_info")
-          done
-          mapfile -t stili < <(jq -r '.[].nome' <<< "$stili_info")
-          # 📦 (23/11) dopo quelle di 01, le cartelle di 05 con girato da montare: scelta dal bot, il passo «Dall'archivio»
-          # mette i collegamenti in 01. Solo al bot, mai nel log (repo pubblico)
-          tutte=("${cartelle[@]}")
-          if [ -n "$NOTIFY_URL" ]; then
-            declare -A in01=()
-            for d in "${cartelle[@]}"; do in01["${d,,}"]=1; done
-            while IFS= read -r d; do
-              [ -n "$d" ] && [ -z "${in01[${d,,}]:-}" ] && tutte+=("$d")
-            done < <(node scripts/archivio.mjs da-montare 2>/dev/null || true)
-          fi
-          if [ -n "$NOTIFY_URL" ]; then
-            jq -n --args '{tipo:"cartelle", cartelle:$ARGS.positional}' -- "${tutte[@]}" \
-              | jq --args '. + {vai:$ARGS.positional}' -- "${liberi[@]}" \
-              | jq --args '. + {stili:$ARGS.positional}' -- "${stili[@]}" \
-              | jq --argjson info "$stili_info" --argjson yt "${YT_PRONTO:-false}" '. + {stili_info:$info, yt:$yt}' \
-              | curl -s -X POST "$NOTIFY_URL" -H 'content-type: application/json' -H "x-regista-token: $NOTIFY_TOKEN" -d @- > /dev/null || true
+          # il bot tiene l'elenco delle cartelle per i tasti di "Nuovo montaggio" e degli stili su Drive.
+          # 11/12 (Step 2): costava ~2 minuti (05 · Archivio letto tutto + stile.txt) prima di ogni montaggio, che non lo
+          # usa. Se c'è da montare va in sottofondo (lo step dopo «Monta» aspetta e scrive quanto è durato e com'è andato);
+          # senza montaggio, o con la cartella assente, resta qui. Nel log solo numeri.
+          manda_elenco() {
+            local t0=$SECONDS a05=no inviato=no
+            # il bot tiene l'elenco delle cartelle per i tasti di "Nuovo montaggio" e degli stili su Drive
+            # (cartelle in Stili, tranne quelle che iniziano con "_" come il modello): nome, cartella e
+            # la riga "Quando usarlo" di stile.txt, che il bot mostra come descrizione
+            STILI_DIR="gdrive:$DIR_STILI"
+            stili_info=$(rclone lsjson "$STILI_DIR" --dirs-only 2>/dev/null | jq -c '[.[] | select(.Name | startswith("_") | not) | {nome: .Name, id: .ID}]') || stili_info='[]'
+            [ -n "$stili_info" ] || stili_info='[]'
+            rclone copy "$STILI_DIR" "$RUNNER_TEMP/stili" --include '/*/stile.txt' 2>/dev/null || true
+            for f in "$RUNNER_TEMP"/stili/*/stile.txt; do
+              [ -f "$f" ] || continue
+              d=$(grep -aim1 '^quando usarlo' "$f" | sed 's/^[^:]*:[[:space:]]*//; s/\r$//; s/[[:space:]]*$//' || true)
+              case "$d" in ''|'('*) continue ;; esac
+              stili_info=$(jq -c --arg s "$(basename "$(dirname "$f")")" --arg d "$d" 'map(if .nome == $s then . + {desc: $d} else . end)' <<< "$stili_info")
+            done
+            mapfile -t stili < <(jq -r '.[].nome' <<< "$stili_info")
+            # 📦 (23/11) dopo quelle di 01, le cartelle di 05 con girato da montare: scelta dal bot, il passo «Dall'archivio»
+            # mette i collegamenti in 01. Solo al bot, mai nel log (repo pubblico)
+            tutte=("${cartelle[@]}")
+            if [ -n "$NOTIFY_URL" ]; then
+              declare -A in01=()
+              for d in "${cartelle[@]}"; do in01["${d,,}"]=1; done
+              while IFS= read -r d; do
+                [ -n "$d" ] && [ -z "${in01[${d,,}]:-}" ] && tutte+=("$d")
+              done < <(node scripts/archivio.mjs da-montare 2>>"$RUNNER_TEMP/elenco-05.err"; echo "$?" > "$RUNNER_TEMP/elenco-05.uscita")
+              [ "$(cat "$RUNNER_TEMP/elenco-05.uscita" 2>/dev/null)" = 0 ] && a05=letto || a05="NON letto (uscita $(cat "$RUNNER_TEMP/elenco-05.uscita" 2>/dev/null))"
+            fi
+            if [ -n "$NOTIFY_URL" ]; then
+              jq -n --args '{tipo:"cartelle", cartelle:$ARGS.positional}' -- "${tutte[@]}" \
+                | jq --args '. + {vai:$ARGS.positional}' -- "${liberi[@]}" \
+                | jq --args '. + {stili:$ARGS.positional}' -- "${stili[@]}" \
+                | jq --argjson info "$stili_info" --argjson yt "${YT_PRONTO:-false}" '. + {stili_info:$info, yt:$yt}' \
+                | curl -s -o /dev/null -w '%{http_code}' -X POST "$NOTIFY_URL" -H 'content-type: application/json' -H "x-regista-token: $NOTIFY_TOKEN" -d @- > "$RUNNER_TEMP/elenco-http" || true
+              inviato="HTTP $(cat "$RUNNER_TEMP/elenco-http" 2>/dev/null || echo '?')"
+            fi
+            # solo numeri (repo pubblico)
+            echo "elenco bot: $(( SECONDS - t0 )) s · cartelle 01: ${#cartelle[@]} · in più da 05: $(( ${#tutte[@]} - ${#cartelle[@]} )) (05 $a05$(grep -ho 'registri illeggibili: [0-9]*' "$RUNNER_TEMP/elenco-05.err" 2>/dev/null | sed 's/^/, /')) · stili: ${#stili[@]} · inviato al bot: $inviato"
+          }
+          if [ -n "$trovato" ] && [ "${ferma:-}" != "manca" ]; then
+            # stdin/stdout/stderr staccati dallo step: se no GitHub aspetterebbe la fine prima di passare a «Dipendenze»
+            ( set +e; manda_elenco > "$RUNNER_TEMP/elenco-bot.txt" 2>&1; echo "uscita $?" >> "$RUNNER_TEMP/elenco-bot.txt"; touch "$RUNNER_TEMP/elenco-bot.fatto" ) < /dev/null > /dev/null 2>&1 &
+            echo "$!" > "$RUNNER_TEMP/elenco-bot.pid"
+            echo "elenco_sottofondo=1" >> "$GITHUB_OUTPUT"
+            echo "elenco per il bot: in sottofondo (il riepilogo arriva dopo «Monta»)"
+          else
+            manda_elenco
           fi
           # cartella chiesta e assente: l'elenco dei tasti è già partito, ora l'errore. Niente apt.
           if [ "${ferma:-}" = "manca" ]; then
@@ -465,8 +485,13 @@ jobs:
           else
             # Prima il ffmpeg in cache (GitHub). Apt solo se quel ffmpeg non parte, e per emoji/libegl
             # se dpkg non li ha già. Un apt fermo su quei pacchetti non ferma il montaggio.
+            # 11/12 (Step 2): npm ci gira insieme a strumenti e apt (sono indipendenti: ~7 s risparmiati sui ~30)
+            t0=$SECONDS
+            ( npm ci > "$RUNNER_TEMP/npm-ci.log" 2>&1 ) & npm_pid=$!
             bash scripts/programma-video.sh fonts-noto-color-emoji libegl1 libgles2
-            npm ci || npm install
+            if wait "$npm_pid"; then tail -n 3 "$RUNNER_TEMP/npm-ci.log"
+            else tail -n 20 "$RUNNER_TEMP/npm-ci.log"; echo "::warning::npm ci non riuscito: provo npm install"; npm install; fi
+            echo "dipendenze pronte in $(( SECONDS - t0 )) s"
             # Telethon (MTProto) per scaricare i file grandi mandati al bot; cryptg lo rende molto più veloce
             if [ -n "$TELEGRAM" ] && [ "$TELEGRAM" != "[]" ]; then pip install --quiet telethon cryptg; fi
           fi
@@ -490,6 +515,8 @@ jobs:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           # scelte dal bot, altrimenti Settings → Secrets and variables → Actions → Variables (facoltative)
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
+          # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
+          REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
@@ -634,17 +661,48 @@ jobs:
           printf '{}' > /tmp/fine.json
           rclone copyto /tmp/fine.json "gdrive:$DIR_FATTI/_giri/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/fine.json" || true
 
+      # 11/12 (Step 2): l'elenco per il bot partito in sottofondo da «C'è qualcosa da fare?». Prima della fine del job si aspetta
+      # che il processo finisca davvero (tail --pid: niente tetto, a parte timeout-minutes), così non viene mai troncato. Nel log
+      # pubblico solo il riepilogo coi numeri e quante righe di errore; il registro intero (errori compresi) va su Drive.
+      - name: Elenco per il bot (in sottofondo)
+        if: always() && steps.check.outputs.elenco_sottofondo == '1'
+        timeout-minutes: 10
+        run: |
+          t0=$SECONDS
+          pid=$(cat "$RUNNER_TEMP/elenco-bot.pid" 2>/dev/null || true)
+          if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            echo "elenco bot: ancora in corso, aspetto la fine"
+            tail --pid="$pid" -f /dev/null
+          fi
+          echo "elenco bot: attesa a fine job $(( SECONDS - t0 )) s"
+          if [ ! -f "$RUNNER_TEMP/elenco-bot.fatto" ]; then
+            echo "::warning::elenco bot: il processo è finito senza chiudere (interrotto): il bot tiene l'elenco di prima"
+          fi
+          grep -E '^(elenco bot:|uscita )' "$RUNNER_TEMP/elenco-bot.txt" 2>/dev/null || echo "::warning::elenco bot: nessun riepilogo"
+          uscita=$(sed -n 's/^uscita //p' "$RUNNER_TEMP/elenco-bot.txt" 2>/dev/null | tail -n1)
+          altre=$(grep -cvE '^(elenco bot:|uscita )' "$RUNNER_TEMP/elenco-bot.txt" 2>/dev/null || true)
+          echo "elenco bot: righe di errore ${altre:-0}"
+          [ "${uscita:-x}" = 0 ] || echo "::warning::elenco bot: uscita ${uscita:-sconosciuta}"
+          if [ -f "$RUNNER_TEMP/elenco-bot.txt" ]; then
+            dove="12 · Risorse/_registri/elenco-bot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
+            rclone copyto "$RUNNER_TEMP/elenco-bot.txt" "gdrive:$dove" > /dev/null 2>&1 \
+              && echo "registro dell'elenco su Drive: $dove" || echo "::warning::registro dell'elenco non salvato su Drive"
+          fi
+
       # debug su Drive, non come allegato del giro: gli allegati di un repo pubblico li scarica chiunque
       # (16/11: dentro c'erano trascrizione e fogli provino del girato)
       - name: Conserva piano e note (debug, su Drive)
         if: always() && steps.check.outputs.cartella != ''
         run: |
           dove="12 · Risorse/_registri/regista-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          for f in work/regia.json work/piano.json work/materiale.json work/materiale.md work/NOTE.txt work/ERRORE.txt; do
-            [ -f "$f" ] && rclone copyto "$f" "gdrive:$dove/$(basename "$f")" > /dev/null 2>&1 || true
-          done
-          [ -d work/fogli ] && rclone copy work/fogli "gdrive:$dove/fogli" --include '*.jpg' > /dev/null 2>&1 || true
-          echo "debug su Drive: $dove"
+          # 11/12 (Step 2): un solo rclone per tutti i file (prima uno per file: 35–38 s, ora un avvio solo)
+          t0=$SECONDS
+          if [ -d work ] && rclone copy work "gdrive:$dove" --include '/regia.json' --include '/piano.json' --include '/materiale.json' \
+               --include '/materiale.md' --include '/NOTE.txt' --include '/ERRORE.txt' --include '/fogli/*.jpg' --transfers 8 > /dev/null 2>&1; then
+            echo "debug su Drive: $dove ($(( SECONDS - t0 )) s)"
+          else
+            echo "::warning::debug non copiato su Drive ($(( SECONDS - t0 )) s)"
+          fi
 
   # ---------- montaggio su più macchine (10/11) ----------
   # «monta» ha scritto e salvato la regia: ogni «pezzo» taglia, ritaglia e renderizza il suo tratto e lo
@@ -756,6 +814,8 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
+          # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
+          REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
@@ -852,6 +912,8 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
+          # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
+          REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}

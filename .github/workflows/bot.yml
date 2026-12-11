@@ -5,32 +5,69 @@ name: bot
 # oppure a mano dal tab Actions (anche da un altro ramo).
 # Serve una volta sola: secret CLOUDFLARE_API_TOKEN (modello "Edit Cloudflare Workers");
 # l'account è in telegram/wrangler.toml. Senza secret il job finisce con un avviso, non fallisce.
+# 11/12 (Step 2): il check (tipi + test di telegram/ su copia pulita senza node_modules, scripts/bot-check.sh) gira
+# anche sulle PR e su main per ogni file che il bot importa, anche di passaggio (regista.mjs e i suoi moduli:
+# dopo la #63 il bot era caduto su main perché nessuno l'aveva provato). Sulle PR niente Cloudflare.
+# I percorsi li controlla scripts/bot-ci.test.mjs contro il vero grafo degli import: se il bot importa un file
+# nuovo fuori da questi percorsi il test fallisce.
 on:
   push:
     branches: [main]
-    paths: ['telegram/**', 'scripts/stili-base.json', '.github/workflows/bot.yml']
+    paths: ['telegram/**', 'scripts/**', 'stili/**', 'src/piano.ts', 'editoriale/tema.ts', 'zone.json', 'package.json', '.github/workflows/bot.yml']
+  pull_request:
+    paths: ['telegram/**', 'scripts/**', 'stili/**', 'src/piano.ts', 'editoriale/tema.ts', 'zone.json', 'package.json', '.github/workflows/bot.yml']
   workflow_dispatch:
 
 concurrency:
-  group: bot
-  cancel-in-progress: false
+  # le PR non aspettano (e non fermano) la pubblicazione di main
+  group: ${{ github.event_name == 'pull_request' && format('bot-pr-{0}', github.ref) || 'bot' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  pubblica:
+  controlla:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Tipi e test dell'app
-        # Questo job non installa ffmpeg. Il test dei tagli si salta se manca libx264;
+      - name: Tipi e test dell'app (copia pulita, senza node_modules)
+        # Questo job non installa ffmpeg né npm. Il test dei tagli si salta se manca libx264;
         # lo esegue banco.yml, dove ffmpeg c'è.
-        run: |
-          npx --yes -p typescript@5.9.3 tsc -p telegram/tsconfig.json --noEmit
-          node --experimental-strip-types --import ./telegram/test/register.mjs --test telegram/test/*.test.ts
+        run: bash scripts/bot-check.sh
 
+  pubblica:
+    needs: controlla
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      # su main si ripubblica solo se è cambiato qualcosa che finisce nel Worker (telegram/ e i file che importa);
+      # una modifica a regista.mjs fa solo il check. A mano (workflow_dispatch) si pubblica sempre.
+      - name: Serve pubblicare?
+        id: serve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIMA: ${{ github.event.before }}
+          EVENTO: ${{ github.event_name }}
+        run: |
+          if [ "$EVENTO" != "push" ] || [ -z "$PRIMA" ] || [ "$PRIMA" = "0000000000000000000000000000000000000000" ]; then
+            echo "si=1" >> "$GITHUB_OUTPUT"; echo "pubblico: avvio $EVENTO"; exit 0
+          fi
+          if ! cambiati=$(gh api "repos/$GITHUB_REPOSITORY/compare/$PRIMA...$GITHUB_SHA" --paginate --jq '.files[].filename'); then
+            echo "si=1" >> "$GITHUB_OUTPUT"; echo "::warning::confronto non letto: pubblico comunque"; exit 0
+          fi
+          if grep -qE '^(telegram/|scripts/(stili-base\.json|regole-stile\.json|stile-app\.mjs|stile-su-misura\.mjs|icone-concetto\.mjs)$|src/piano\.ts$|\.github/workflows/bot\.yml$)' <<< "$cambiati"; then
+            echo "si=1" >> "$GITHUB_OUTPUT"; echo "pubblico: cambiati file del Worker"
+          else
+            echo "si=0" >> "$GITHUB_OUTPUT"; echo "niente da pubblicare: cambiati solo file che il bot usa nei test (check fatto)"
+          fi
+      - uses: actions/setup-node@v5
+        if: steps.serve.outputs.si == '1'
+        with:
+          node-version: 22
       - name: Pubblica su Cloudflare
+        if: steps.serve.outputs.si == '1'
         working-directory: telegram
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
