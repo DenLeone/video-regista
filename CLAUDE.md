@@ -188,6 +188,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   (solo `workflow_dispatch`, input `chiave` letto dall'evento, concorrenza `editoriale-shop`, `id-token: write`).
 - Si parte SOLO dal tasto «🛍 Genera Editoriale Shop» del bot Squadra (Den, `bot/src/shop.js`): `/shop` con foto o album
   (didascalia `/shop <link Drive> [nota]`) oppure `/shop` e poi screenshot, link e note. Sessione `shop:<chat>`, 15 minuti.
+- Guardia pre-export (11/12, come l'Editoriale): i titoli si rimpiccioliscono a passi finché nessuna parola va a capo a metà (`FUNZIONI_GUARDIA` di `render.mjs`, stesse funzioni); poi parole spezzate, testo più largo del blocco e testo fuori dalle zone TikTok **bloccano** la pagina («pagina N da non esportare: …», solo classi e numeri, mai testi). Foto di scena scure o piatte: recupero leggero a tetto (`preparaImmagini` di `foto.mjs`, `uniforma: false`); mai bianco e nero o seppia sui prodotti.
 - Il giro chiede al bot (tesserino OIDC) `/editoriale-shop-dati` e `/editoriale-shop-foto`; Gemini Vision legge gli
   screenshot → scheda JSON (nome esatto, prezzo, prezzo barrato, sconto, stelle, recensioni, specifiche, almeno un contro
   concreto; tono oggettivo; 3 tentativi con gli errori nel prompt).
