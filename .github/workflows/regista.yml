@@ -469,6 +469,15 @@ jobs:
           key: lut-v1-${{ github.run_id }}
           restore-keys: lut-v1-
 
+      # Chrome Headless Shell di Remotion (~92 MB): scaricato una volta, poi rimesso da qui dopo npm ci (scripts/chrome-remotion.sh).
+      # La chiave segue package-lock.json: cambia versione di Remotion, cambia cache
+      - name: Cache Chrome di Remotion
+        if: vars.USA_IMMAGINE != '1' && steps.check.outputs.cartella != '' && inputs.azione != 'regia' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/regista-chrome
+          key: chrome-remotion-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
       - name: Dipendenze
         id: dipendenze
         # la prova della sola regia non tocca video: niente ffmpeg né Remotion
@@ -492,6 +501,7 @@ jobs:
             if wait "$npm_pid"; then tail -n 3 "$RUNNER_TEMP/npm-ci.log"
             else tail -n 20 "$RUNNER_TEMP/npm-ci.log"; echo "::warning::npm ci non riuscito: provo npm install"; npm install; fi
             echo "dipendenze pronte in $(( SECONDS - t0 )) s"
+            bash scripts/chrome-remotion.sh
             # Telethon (MTProto) per scaricare i file grandi mandati al bot; cryptg lo rende molto più veloce
             if [ -n "$TELEGRAM" ] && [ "$TELEGRAM" != "[]" ]; then pip install --quiet telethon cryptg; fi
           fi
@@ -741,6 +751,14 @@ jobs:
         with:
           path: ~/.cache/regista-pacchetto
           key: pacchetto-v2-${{ hashFiles('src/**', 'package-lock.json', 'tsconfig.json') }}
+      # Chrome Headless Shell di Remotion (~92 MB): scaricato una volta, poi rimesso da qui dopo npm ci (scripts/chrome-remotion.sh).
+      # La chiave segue package-lock.json: cambia versione di Remotion, cambia cache
+      - name: Cache Chrome di Remotion
+        if: vars.USA_IMMAGINE != '1'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/regista-chrome
+          key: chrome-remotion-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Dipendenze
         timeout-minutes: 16
         env:
@@ -751,6 +769,7 @@ jobs:
           else
             bash scripts/programma-video.sh fonts-noto-color-emoji libegl1 libgles2
             npm ci || npm install
+            bash scripts/chrome-remotion.sh
           fi
           sudo mkdir -p /mnt/regista && sudo chown "$USER" /mnt/regista
       - name: Cache rclone
@@ -870,6 +889,14 @@ jobs:
           path: .cache/sfx
           key: sfx-v1-${{ github.run_id }}-riunisce
           restore-keys: sfx-v1-
+      # Chrome Headless Shell di Remotion (~92 MB): scaricato una volta, poi rimesso da qui dopo npm ci (scripts/chrome-remotion.sh).
+      # La chiave segue package-lock.json: cambia versione di Remotion, cambia cache
+      - name: Cache Chrome di Remotion
+        if: vars.USA_IMMAGINE != '1'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/regista-chrome
+          key: chrome-remotion-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Dipendenze
         timeout-minutes: 16
         env:
@@ -880,6 +907,7 @@ jobs:
           else
             bash scripts/programma-video.sh fonts-noto-color-emoji libegl1 libgles2
             npm ci || npm install
+            bash scripts/chrome-remotion.sh
           fi
           sudo mkdir -p /mnt/regista && sudo chown "$USER" /mnt/regista
       - name: Cache rclone

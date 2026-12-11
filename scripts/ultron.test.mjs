@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pulisciMomenti, filtroSovrapposizioni, PROMPT } from './ultron.mjs';
+import { cronometra, tempiUltron, pulisciMomenti, filtroSovrapposizioni, PROMPT } from './ultron.mjs';
 import { vuoleMotion, rifiutaMotion } from './regista.mjs';
 
 test('ultron: momenti dentro il video, distanziati, un solo «idea», numeri solo con cifre', () => {
@@ -160,4 +160,12 @@ test('ultron SFX: ingresso sul fotogramma esatto, ritardo dell\'SFX uguale all\'
   const a = filtroSuoni([{ at, volume: 0.158 }, { at: 7 }], 1);
   assert.match(a, /\[1:a\]aresample=48000,adelay=2433:all=1,volume=0\.158\[s0\]/);
   assert.match(a, /\[2:a\].*adelay=7000:all=1,volume=0\.32\[s1\]/);
+});
+
+test('ultron: cronometra somma i secondi per nome, anche se la funzione fallisce, e non registra testi', async () => {
+  for (const k of Object.keys(tempiUltron)) delete tempiUltron[k];
+  await cronometra('audio+Groq', async () => 'testo segreto');
+  await assert.rejects(cronometra('Gemini', async () => { throw new Error('x'); }));
+  assert.deepEqual(Object.keys(tempiUltron).sort(), ['Gemini', 'audio+Groq']);
+  assert.ok(Object.values(tempiUltron).every((v) => typeof v === 'number'));
 });

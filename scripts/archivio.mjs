@@ -192,6 +192,37 @@ export function ordinaArchivio({ rclone, R, dir, nome, analisi, log = () => {} }
   return esito;
 }
 
+// Legge i registri _archivio.json con un pool a concorrenza limitata (3 prove con attesa crescente se Drive limita le richieste).
+// leggi(percorso) → testo, oppure lancia un errore con .stderr/.code. Il risultato ha sempre l'ordine dei percorsi dati (deterministico).
+// Un registro che non è JSON valido o non esiste più conta come «illeggibile» (come senza registro); un errore di rete o di quota che
+// resta dopo le prove finisce in `errori` e chi chiama deve fermarsi (niente elenco parziale). Solo numeri: niente nomi né messaggi.
+export const CONCORRENZA_REGISTRI = 6;
+const LIMITE_RICHIESTE = /rate.?limit|\b429\b|quota|too many requests|\b403\b.*(limit|quota)/i;
+const MANCANTE = /not found|directory not found|object not found|\b404\b/i;
+export async function leggiRegistri(percorsi, leggi, { concorrenza = CONCORRENZA_REGISTRI, prove = 3, attesaMs = 1000, dormi = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const registri = new Array(percorsi.length).fill(null);
+  const esito = { illeggibili: 0, errori: 0, riprovati: 0 };
+  let prossimo = 0;
+  async function uno(i) {
+    for (let prova = 1; ; prova++) {
+      let testo;
+      try { testo = await leggi(percorsi[i]); } catch (e) {
+        const msg = `${e?.stderr || ''} ${e?.message || ''}`;
+        if (MANCANTE.test(msg) && !LIMITE_RICHIESTE.test(msg)) { esito.illeggibili += 1; return; }
+        if (prova < prove) { esito.riprovati += 1; await dormi(attesaMs * 2 ** (prova - 1)); continue; }
+        esito.errori += 1; return;
+      }
+      try { registri[i] = JSON.parse(testo); } catch { esito.illeggibili += 1; }
+      return;
+    }
+  }
+  const lavoratore = async () => { while (prossimo < percorsi.length) await uno(prossimo++); };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concorrenza, percorsi.length)) }, lavoratore));
+  const out = {};
+  percorsi.forEach((p, i) => { if (registri[i] !== null) out[p] = registri[i]; });
+  return { registri: out, ...esito };
+}
+
 // Cartelle di 05 con girato ancora da montare (file fuori da B-roll/, Parlato/, dalle cartelle «_» e non registrati
 // come già montati), dalla più recente: per i tasti del bot, accanto a quelle di 01. elenco = lsjson -R --files-only di 05.
 export function daMontare(elenco, isMedia, montati = new Set()) {
@@ -284,19 +315,20 @@ export function scaricaBrollProdotto({ rclone, R, nome, dest, isMedia, dir, ids 
 
 // Riga di comando (regista.yml, elenco del bot): node scripts/archivio.mjs da-montare → una cartella per riga
 if (process.argv[2] === 'da-montare' && process.argv[1] && path.resolve(process.argv[1]) === (await import('node:url')).fileURLToPath(import.meta.url)) {
-  const { execFileSync } = await import('node:child_process');
+  const { execFile, execFileSync } = await import('node:child_process');
   const { AUDIO_EXT, IMAGE_EXT, VIDEO_EXT } = await import('./sorgenti.mjs');
   const R = process.env.REGISTA_REMOTE || 'gdrive';
   const isMedia = (f) => VIDEO_EXT.concat(IMAGE_EXT, AUDIO_EXT).includes(path.extname(f.Name).toLowerCase());
   try {
     const elenco = JSON.parse(String(execFileSync('rclone', ['lsjson', `${R}:${DIR_ARCHIVIO}`, '-R', '--files-only', '--max-depth', '4'], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 })));
-    const registri = {};
-    let illeggibili = 0;
-    for (const f of elenco.filter((x) => x.Name === REGISTRO)) {
-      try { registri[f.Path] = JSON.parse(String(execFileSync('rclone', ['cat', `${R}:${DIR_ARCHIVIO}/${f.Path}`], { stdio: ['ignore', 'pipe', 'ignore'] }))); } catch { illeggibili += 1; /* registro illeggibile: come senza */ }
-    }
+    const execFileAsync = (await import('node:util')).promisify(execFile);
+    const percorsi = elenco.filter((x) => x.Name === REGISTRO).map((f) => f.Path);
+    const { registri, illeggibili, errori, riprovati } = await leggiRegistri(percorsi, async (p) => (await execFileAsync('rclone', ['cat', `${R}:${DIR_ARCHIVIO}/${p}`], { maxBuffer: 1 << 26 })).stdout);
     // 11/12: niente salti silenziosi; su stderr solo numeri (regista.yml li scrive nel riepilogo dell'elenco)
+    if (riprovati) console.error(`registri riprovati: ${riprovati}`);
     if (illeggibili) console.error(`registri illeggibili: ${illeggibili}`);
+    // un registro non letto per rete/quota darebbe cartelle già montate come «da montare»: meglio nessun elenco (uscita 1)
+    if (errori) throw Object.assign(new Error('registri non letti'), { code: `${errori} registri non letti` });
     for (const n of daMontare(elenco, isMedia, giaMontati(registri))) console.log(n);
   } catch (e) {
     // 05 non letto: il bot mostra solo 01, e chi lancia lo sa dall'uscita 1
