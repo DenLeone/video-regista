@@ -50,11 +50,15 @@ import { filtroRitaglioVolto, tracciaVolto, vuoleVerticale } from './volto.mjs';
 import { costruisciMento } from './persona-misure.mjs';
 import { generaSchermateAI } from './schermate-ai.mjs';
 import { conCarosello, pulisciHashtag, senzaMarkdown, SERIE, serieDalBrief, validaCaptionReel } from '../editoriale/tema.ts';
-import { PROMPT_MODULI } from '../stili/moduli.ts';
-// formato.ts porta con sé stili/schema.ts e fonts.ts (DOM): percorso in una variabile, così il tsc del bot (che importa
-// questo file nei test) non lo segue, come per adatta-regia.mjs più sotto
-const MOD_FORMATO = '../stili/formato.ts';
-const { formatoDalBrief } = await import(MOD_FORMATO);
+// moduli.ts e formato.ts (motore unico) portano con sé zod, stili/schema.ts e fonts.ts (DOM): si caricano solo in main(),
+// con il percorso in una variabile, così i test del bot (che importano questo file senza installare le dipendenze del
+// repo) e il loro tsc non li toccano, come per adatta-regia.mjs più sotto
+const MOD_MODULI = '../stili/moduli.ts', MOD_FORMATO = '../stili/formato.ts';
+let PROMPT_MODULI, formatoDalBrief;
+async function caricaMotoreUnico() {
+  ({ PROMPT_MODULI } = await import(MOD_MODULI));
+  ({ formatoDalBrief } = await import(MOD_FORMATO));
+}
 import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { guardiaZone } from './guardia-zone.mjs';
@@ -3546,6 +3550,7 @@ async function confrontaStili(nome, analisi, testoMateriale, fogliUsati) {
 }
 
 async function main() {
+  await caricaMotoreUnico();
   if (process.env.AZIONE === 'esempi') {
     return analizzaEsempi().catch(async (e) => {
       log(e.stack || e.message);
