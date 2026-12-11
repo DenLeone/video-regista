@@ -1,0 +1,123 @@
+{
+  "timeline": {
+    "durationSec": 6,
+    "hook": null,
+    "punchInAtSec": 2.5,
+    "punchInDurationSec": 1,
+    "words": [
+      {
+        "text": "Having",
+        "startSec": 0,
+        "endSec": 0.667,
+        "mode": "word-pop"
+      },
+      {
+        "text": "a",
+        "startSec": 0.667,
+        "endSec": 1.333,
+        "mode": "word-pop"
+      },
+      {
+        "text": "conversation",
+        "startSec": 1.333,
+        "endSec": 2,
+        "accent": true,
+        "mode": "word-pop"
+      },
+      {
+        "text": "He",
+        "startSec": 2.2,
+        "endSec": 2.6,
+        "mode": "word-pop"
+      },
+      {
+        "text": "said",
+        "startSec": 2.6,
+        "endSec": 3,
+        "mode": "word-pop"
+      },
+      {
+        "text": "you",
+        "startSec": 3,
+        "endSec": 3.25,
+        "mode": "word-pop"
+      },
+      {
+        "text": "know",
+        "startSec": 3.25,
+        "endSec": 3.5,
+        "mode": "word-pop"
+      },
+      {
+        "text": "you've",
+        "startSec": 3.5,
+        "endSec": 3.75,
+        "mode": "word-pop"
+      },
+      {
+        "text": "got",
+        "startSec": 3.75,
+        "endSec": 4,
+        "mode": "word-pop"
+      },
+      {
+        "text": "an",
+        "startSec": 4,
+        "endSec": 4.2,
+        "mode": "word-pop"
+      },
+      {
+        "text": "option",
+        "startSec": 4.2,
+        "endSec": 4.4,
+        "mode": "word-pop"
+      },
+      {
+        "text": "to",
+        "startSec": 4.4,
+        "endSec": 4.6,
+        "mode": "word-pop"
+      },
+      {
+        "text": "hire",
+        "startSec": 4.6,
+        "endSec": 4.95,
+        "mode": "word-pop"
+      },
+      {
+        "text": "someone",
+        "startSec": 4.95,
+        "endSec": 5.3,
+        "mode": "word-pop"
+      },
+      {
+        "text": "for",
+        "startSec": 5.3,
+        "endSec": 5.533,
+        "mode": "word-pop"
+      },
+      {
+        "text": "a",
+        "startSec": 5.533,
+        "endSec": 5.767,
+        "mode": "word-pop"
+      },
+      {
+        "text": "company.",
+        "startSec": 5.767,
+        "endSec": 6,
+        "mode": "word-pop"
+      }
+    ],
+    "card": {
+      "kicker": "",
+      "metric": "",
+      "title": "ROURKE HEATH",
+      "body": "Founder & CEO, GenHQ",
+      "startSec": 3.5,
+      "endSec": 4.9
+    }
+  },
+  "backgroundImagePath": "backdrop.png",
+  "backgroundBlurPx": 0
+}

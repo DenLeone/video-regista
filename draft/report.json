@@ -1,0 +1,191 @@
+{
+  "versione": "3.0.0",
+  "action": "clona",
+  "styleId": "stile-20261211-2002",
+  "bestIteration": 1,
+  "bestScore": 6.8,
+  "earlyStopped": false,
+  "iterations": [
+    {
+      "iter": 1,
+      "score": 6.8,
+      "diffsCount": 4,
+      "summary": "Il clone posiziona erroneamente i sottotitoli in basso (y=1280) anziché al centro verticale (y=1300-1400), usa colori errati per le parole accentate (#FE4D12 anziché bianco con accento rosso) e manca del titolo superiore e della card informativa presente nell'originale.",
+      "isBest": true,
+      "criticModel": "gemini-fallback:gemini-3.5-flash-lite",
+      "latencyMs": 3580,
+      "imageKB": 164
+    },
+    {
+      "iter": 2,
+      "score": 5.2,
+      "diffsCount": 3,
+      "summary": "Discrepanze su posizionamento verticale dei sottotitoli, colore d'accento mancante e layout della card.",
+      "isBest": false,
+      "criticModel": "gemini-fallback:gemini-flash-latest",
+      "latencyMs": 66242,
+      "imageKB": 164
+    },
+    {
+      "iter": 3,
+      "score": 5.4,
+      "diffsCount": 3,
+      "summary": "Mancano l'accento cromatico rosso sui sottotitoli e il corretto allineamento verticale. Il lower third nel clone usa un box opaco errato invece di grafica trasparente con accento verticale.",
+      "isBest": false,
+      "criticModel": "gemini-fallback:gemini-flash-latest",
+      "latencyMs": 27153,
+      "imageKB": 164
+    }
+  ],
+  "modelsUsed": [
+    "gemini:gemini-flash-latest",
+    "gemini-fallback:gemini-3.5-flash-lite",
+    "nvidia:minimaxai/minimax-m3.1-flash",
+    "gemini-fallback:gemini-flash-latest"
+  ],
+  "unsupportedFeatures": [
+    "Animazione testo glitch / decrittazione caratteri",
+    "Card e icone vettoriali con glow agganciate nello spazio 3D scenico",
+    "Effetto glow avanzato sui testi attivi",
+    "Card con stili di bordo personalizzati e layout dinamico",
+    "Animazione testo glitch e decrittazione",
+    "Card lower-third con barra verticale d'accento laterale",
+    "Animazione testo glitch e decrittazione caratteri",
+    "Font serif corsivo combinato inline per parole d'accento"
+  ],
+  "warnings": [],
+  "tentativiModelli": [
+    {
+      "fase": "v0",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "status": 503,
+      "latencyMs": 1546,
+      "imageKB": 505,
+      "reason": "NVIDIA NIM HTTP 503 su nvidia/nemotron-3.5-super-vl-120b-a12b"
+    },
+    {
+      "fase": "v0",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "status": 503,
+      "latencyMs": 359,
+      "imageKB": 505,
+      "reason": "NVIDIA NIM HTTP 503 su nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    },
+    {
+      "fase": "v0",
+      "model": "gemini:gemini-flash-latest",
+      "status": 429,
+      "latencyMs": 192,
+      "imageKB": 505,
+      "reason": "Gemini fallback gemini-flash-latest HTTP 429: { \"error\": { \"code\": 429, \"message\": \"You exceeded your current quota, please check your plan and billing details.",
+      "chiave": "1/2"
+    },
+    {
+      "fase": "v0",
+      "model": "gemini:gemini-flash-latest",
+      "status": "timeout",
+      "latencyMs": 90004,
+      "imageKB": 505,
+      "reason": "Timeout dopo 90000ms",
+      "chiave": "1/2"
+    },
+    {
+      "fase": "critico-1",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "status": 503,
+      "latencyMs": 613,
+      "imageKB": 164,
+      "reason": "NVIDIA NIM HTTP 503 su nvidia/nemotron-3.5-super-vl-120b-a12b"
+    },
+    {
+      "fase": "critico-1",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "status": 503,
+      "latencyMs": 310,
+      "imageKB": 164,
+      "reason": "NVIDIA NIM HTTP 503 su nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    },
+    {
+      "fase": "critico-1",
+      "model": "gemini:gemini-flash-latest",
+      "status": 503,
+      "latencyMs": 1870,
+      "imageKB": 164,
+      "reason": "Gemini fallback gemini-flash-latest HTTP 503: { \"error\": { \"code\": 503, \"message\": \"This model is currently experiencing high demand. Spikes in demand are usual",
+      "chiave": "1/2"
+    },
+    {
+      "fase": "critico-1",
+      "model": "gemini:gemini-flash-latest",
+      "status": 503,
+      "latencyMs": 4852,
+      "imageKB": 164,
+      "reason": "Gemini fallback gemini-flash-latest HTTP 503: { \"error\": { \"code\": 503, \"message\": \"This model is currently experiencing high demand. Spikes in demand are usual",
+      "chiave": "1/2"
+    },
+    {
+      "fase": "critico-1",
+      "model": "gemini:gemini-flash-latest",
+      "status": 429,
+      "latencyMs": 137,
+      "imageKB": 164,
+      "reason": "Gemini fallback gemini-flash-latest HTTP 429: { \"error\": { \"code\": 429, \"message\": \"You exceeded your current quota, please check your plan and billing details.",
+      "chiave": "1/2"
+    },
+    {
+      "fase": "patcher",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "status": "timeout",
+      "latencyMs": 90000,
+      "imageKB": 0,
+      "reason": "Timeout dopo 90000ms"
+    },
+    {
+      "fase": "critico-2",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "status": 503,
+      "latencyMs": 778,
+      "imageKB": 164,
+      "reason": "NVIDIA NIM HTTP 503 su nvidia/nemotron-3.5-super-vl-120b-a12b"
+    },
+    {
+      "fase": "critico-2",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "status": 503,
+      "latencyMs": 271,
+      "imageKB": 164,
+      "reason": "NVIDIA NIM HTTP 503 su nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    },
+    {
+      "fase": "patcher",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "status": "timeout",
+      "latencyMs": 90000,
+      "imageKB": 0,
+      "reason": "Timeout dopo 90000ms"
+    },
+    {
+      "fase": "critico-3",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "status": 503,
+      "latencyMs": 1026,
+      "imageKB": 164,
+      "reason": "NVIDIA NIM HTTP 503 su nvidia/nemotron-3.5-super-vl-120b-a12b"
+    },
+    {
+      "fase": "critico-3",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "status": 503,
+      "latencyMs": 194,
+      "imageKB": 164,
+      "reason": "NVIDIA NIM HTTP 503 su nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    }
+  ],
+  "files": {
+    "style": "style.json",
+    "sbsBest": "sbs_best.jpg",
+    "previewSideBySide": "preview_side_by_side.mp4",
+    "previewBytes": 277809
+  },
+  "elapsedSec": 634.17
+}

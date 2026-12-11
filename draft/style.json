@@ -1,0 +1,133 @@
+{
+  "meta": {
+    "id": "stile-20261211-2002",
+    "nome": "stile-20261211-2002",
+    "versione": "1.0.0",
+    "descrizione": "Stile clonato automaticamente (stile-20261211-2002).",
+    "creatoDa": "clonato",
+    "mode": "clone",
+    "unsupportedFeatures": [
+      "Animazione testo glitch / decrittazione caratteri",
+      "Card e icone vettoriali con glow agganciate nello spazio 3D scenico",
+      "Effetto glow avanzato sui testi attivi",
+      "Card con stili di bordo personalizzati e layout dinamico",
+      "Animazione testo glitch e decrittazione",
+      "Card lower-third con barra verticale d'accento laterale",
+      "Animazione testo glitch e decrittazione caratteri",
+      "Font serif corsivo combinato inline per parole d'accento"
+    ],
+    "fixture": false
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "backgroundColor": "#000000",
+    "safeZone": {
+      "xMin": 60,
+      "xMax": 1020,
+      "yMin": 240,
+      "yMax": 1530,
+      "uiRightCutX": 920,
+      "uiRightCutY": 970
+    }
+  },
+  "hookTitle": {
+    "enabled": false,
+    "fontId": "inter",
+    "fontSize": 60,
+    "fontWeight": 700,
+    "uppercase": false,
+    "letterSpacing": 0,
+    "lineHeight": 1.05,
+    "x": 540,
+    "y": 290,
+    "maxWidth": 880,
+    "align": "center",
+    "color": "#FFFFFF",
+    "accentColor": "#FFFFFF",
+    "accentMaxWords": 0,
+    "strokePx": 0,
+    "strokeColor": "#000000",
+    "shadow": "0 2px 8px rgba(0, 0, 0, 0.5)",
+    "entryAnimation": {
+      "type": "none",
+      "durationMs": 0,
+      "overshoot": 0
+    }
+  },
+  "subtitles": {
+    "fontId": "inter",
+    "fontSize": 72,
+    "fontWeight": 700,
+    "displayMode": "word-pop",
+    "uppercase": false,
+    "textTransform": "none",
+    "letterSpacing": 0,
+    "lineHeight": 1.1,
+    "align": "center",
+    "y": 1280,
+    "maxWidth": 820,
+    "maxWordsPerLine": 3,
+    "color": "#FFFFFF",
+    "accentColor": "#FE4D12",
+    "activeWordColor": "#FFFFFF",
+    "activeWordScale": 1,
+    "strokePx": 0,
+    "strokeColor": "#000000",
+    "shadow": "0 2px 8px rgba(0, 0, 0, 0.5)",
+    "entryAnimation": {
+      "type": "pop",
+      "durationMs": 160,
+      "overshoot": 0.1
+    }
+  },
+  "cards": {
+    "enabled": true,
+    "bgColor": "#000000",
+    "textColor": "#FFFFFF",
+    "accentColor": "#FFFFFF",
+    "kickerItalic": false,
+    "borderPx": 0,
+    "borderColor": "#FE4D12",
+    "borderRadius": 12,
+    "rotationDeg": 0,
+    "paddingPx": 32,
+    "shadow": "0 16px 40px rgba(0, 0, 0, 0.55)",
+    "entryAnimation": {
+      "type": "fade",
+      "durationMs": 200,
+      "overshoot": 0
+    }
+  },
+  "motion": {
+    "jumpCutZooms": [
+      1,
+      1.1
+    ],
+    "punchInZoom": 1.15,
+    "punchInEverySec": 4,
+    "filmGrainOpacity": 0
+  },
+  "sfxProfile": {
+    "whooshOnCard": true,
+    "popOnHook": false,
+    "popOnActiveWord": false,
+    "gainDb": -16,
+    "onPunchIn": false,
+    "onModulo": true,
+    "onFullscreen": true
+  },
+  "rules": {
+    "usesHookTitle": false,
+    "usesCards": true,
+    "openingMechanic": "word-pop",
+    "emphasisMechanic": "card",
+    "captionFlow": {
+      "mode": "word-pop",
+      "maxWordsPerCue": 3,
+      "stackVertical": false,
+      "allowModeSwitch": false
+    }
+  }
+}
