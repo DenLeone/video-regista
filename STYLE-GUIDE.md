@@ -289,6 +289,7 @@ Analisi dei dati di @itsblackden fatta dall'AI di Instagram. Denis la considera 
 
 - Inserti nello **split-screen**: metà superiore (y 240–960), il mezzobusto resta sotto.
 - Schede, immagini e schermate mentre parlo in camera: **solo nella fascia alta (y 240–520), sopra la testa** con almeno 60 px d'aria; mai sul viso, di lato o sul busto (Denis, 4/12). Se non ci stanno, vanno **a tutto schermo** come inserto staccato, intere e sopra i sottotitoli.
+- **Card dati di blackden-v1 (motore unico), Piano B sul petto** (Denis 11/12, la testa nel verticale spesso è alta): prima scelta la fascia alta sopra la testa come sopra; se lì non c'è spazio la card va **sul petto**, almeno 40 px sotto il mento misurato e 40 px sopra i sottotitoli, appoggiata ai sottotitoli e fuori dalla colonna dei tasti (sotto y 970 mai oltre x 920). In tutte e due le fasce, se non ci sta, perde prima il testo sotto e poi l'occhiello; esce solo se non entra in nessuna delle due. Mai sul viso. Nel codice: `posizionaCard` in `scripts/stili/adatta-regia.mjs`.
 - **Una scheda e un titolo mai insieme**: se arriva un titolo, la scheda aspetta o esce.
 
 ### 4.4 Movimento

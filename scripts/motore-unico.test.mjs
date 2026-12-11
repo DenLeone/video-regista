@@ -289,12 +289,12 @@ test('camera: push-in continuo 1,00 → 1,07 sulle clip parlate, punch-in solo s
 });
 
 // ---------- 8. card dello stile fuori dal viso (11/12, Denis: «una grafica sopra il viso è un blocco assoluto») ----------
-test('card dello stile: mai sul viso, dentro zone.json e sopra i sottotitoli, in 9:16 e 16:9 (guardia)', () => {
+test('card dello stile: mai sul viso, dentro zone.json e sopra i sottotitoli, in 9:16 (sopra la testa o Piano B sul petto) e 16:9 (guardia)', () => {
   const stile = blackden();
   const Z916 = Z, ZONA_O = Z.orizzontale;
   const card = (at, extra = {}) => ({ startSec: at, endSec: at + 2.5, kicker: 'Prova visiva', metric: '250', title: 'rimedi nel libro', body: '', ...extra });
   const lunga = card(0, { metric: '', title: 'Un libro di pozioni con tutte le ricette', body: 'Le robe che trovate in erboristeria per farvi i rimedi in casa, una per ogni malanno.' });
-  let tenute = 0;
+  let tenute = 0, sulPetto = 0;
   for (const formato of ['9:16', '16:9']) {
     const ZZ = formato === '16:9' ? ZONA_O : Z916;
     const st = adattaFormato(stile, formato, ZONA_O);
@@ -311,19 +311,33 @@ test('card dello stile: mai sul viso, dentro zone.json e sopra i sottotitoli, in
         const tocca = box.x0 < b.dx && box.x1 > b.sx && box.y0 < b.basso && box.y1 > b.alto;
         assert.ok(!tocca, `${formato} viso ${x},${y},${sz}: card ${JSON.stringify(box)} sul viso ${JSON.stringify(b)}`);
         assert.ok(box.x0 >= ZZ.sicura.x0 && box.x1 <= ZZ.sicura.x1 && box.y0 >= ZZ.sicura.y0, `${formato}: fuori dalla zona sicura`);
-        assert.ok(box.y1 <= st.subtitles.y - 60, `${formato}: sui sottotitoli`);
+        assert.ok(box.y1 <= st.subtitles.y - 40, `${formato}: sui sottotitoli`);
         if (formato === '9:16') {
-          assert.ok(box.y1 <= Z916.fasciaAlta.y1, '9:16: solo nella fascia alta');
-          assert.ok(box.x1 <= Z916.tasti.x0 || box.y1 <= Z916.tasti.y0, '9:16: sui tasti di Instagram');
+          const sopra = box.y1 <= Z916.fasciaAlta.y1 && box.y1 <= b.alto - 60;
+          const petto = box.y0 >= b.basso + 40;
+          assert.ok(sopra || petto, `9:16 viso ${x},${y},${sz}: né nella fascia alta sopra la testa né sul petto sotto il mento`);
+          if (petto && !sopra) sulPetto++;
+          assert.ok(box.x1 <= Z916.tasti.x0 || box.y1 <= Z916.tasti.y0, '9:16: sui tasti di Instagram/TikTok');
+          assert.ok(box.y1 <= Z916.sicura.y1, '9:16: sotto la zona sicura');
         }
       }
     }
   }
   assert.ok(tenute >= 6, `card tenute ${tenute}: la guardia deve provare anche dei casi veri`);
-  // il caso visto in locale: testa alta (viso a y 0,354): prima la card a y 460 copriva la faccia, ora esce
+  assert.ok(sulPetto >= 2, `card sul petto ${sulPetto}: la guardia deve provare anche il Piano B`);
+  // il caso visto in locale: testa alta (viso a y 0,354): prima la card a y 460 copriva la faccia, ora va sul petto
   const alta = posizionaCard([card(1)], Array.from({ length: 6 }, (_, i) => [i, 0.5, 0.354, 0.167]), '9:16', stile);
-  assert.equal(alta.cards.length, 0);
-  assert.equal(alta.scartate.length, 1);
+  assert.equal(alta.cards.length, 1);
+  assert.ok(alta.cards[0].top >= (0.354 + 0.6 * 0.167) * 1920 + 40, 'sotto il mento');
+  // l'inquadratura a testa alta del giro di verifica 9:16 (11/12): viso misurato con YuNet sui fotogrammi a 3 e 5 s.
+  // La card «250» lì usciva (sopra la testa non c'è posto); ora entra sul petto, senza occhiello, appoggiata ai sottotitoli
+  const vera = posizionaCard([{ startSec: 3.48, endSec: 6.68, kicker: 'POTENTI', metric: '250 RIMEDI', title: 'a portata di mano', body: '' }],
+    [[3, 0.5538, 0.3711, 0.2165], [5, 0.3458, 0.3679, 0.2088]], '9:16', stile);
+  assert.equal(vera.scartate.length, 0);
+  assert.deepEqual([vera.cards[0].left, vera.cards[0].top, vera.cards[0].kicker, vera.cards[0].metric], [80, 1005, '', '250 RIMEDI']);
+  assert.ok(vera.cards[0].top >= (0.3711 + 0.6 * 0.2165) * 1920 + 40, 'Piano B: 40 px sotto il mento');
+  // né sopra né sul petto (viso enorme fino ai sottotitoli): esce
+  assert.equal(posizionaCard([card(1)], [[0, 0.5, 0.45, 0.45], [3, 0.5, 0.45, 0.45]], '9:16', stile).cards.length, 0);
   // testo lungo che non ci sta: resta il titolo, il testo sotto si toglie
   const senza = posizionaCard([lunga], Array.from({ length: 6 }, (_, i) => [i, 0.5, 0.5, 0.12]), '9:16', stile).cards;
   assert.equal(senza.length, 1);

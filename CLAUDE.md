@@ -130,7 +130,9 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   (1 su 30–59 s, 2 su 60 s), mai nei primi 2,5 s né negli ultimi 3; un micro fino a 1 s sotto i 6 s entra più tardi (al massimo
   +1 s, accorciato se tocca il modulo dopo) invece di uscire; le card dello stile che toccano un modulo escono.
 - **Card dello stile fuori dal viso** (Denis 11/12, «blocco assoluto»: prima stavano fisse a y 460): `posizionaCard` in adatta-regia,
-  come i moduli: 9:16 solo nella fascia alta sopra la testa misurata (60 px d'aria), se non ci sta perde il testo sotto e poi l'occhiello, poi esce;
+  come i moduli: 9:16 prima nella fascia alta sopra la testa misurata (60 px d'aria); **Piano B sul petto** (Denis 11/12, testa alta):
+  40 px sotto il mento misurato e 40 px sopra i sottotitoli, appoggiata ai sottotitoli, fuori dalla colonna dei tasti; in tutte e due
+  le fasce perde prima il testo sotto e poi l'occhiello; esce solo se non entra in nessuna delle due (Style Guide 4.3);
   16:9 accanto alla testa sopra i sottotitoli. Guardia in motore-unico.test.mjs.
 - **Camera** (Denis 11/12, dopo il Gate): `motion.pushInZoom` 1,07 in blackden-v1 = push-in continuo 1,00 → 1,07 su ogni clip parlata
   (su almeno 3 s); punch-in a scatto solo sull'enfasi (`punchInEnfasi`: parole chiave dopo il gancio e cifre dette, 1,18, max 2 s;

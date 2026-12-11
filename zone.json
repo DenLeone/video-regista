@@ -5,7 +5,7 @@
   "sicura": { "x0": 60, "x1": 1020, "y0": 240, "y1": 1530 },
   "tasti": { "y0": 970, "x0": 920, "nota": "sotto y0 a destra di x0 ci sono i tasti di Instagram (like, commenti, condividi): niente grafiche" },
   "cimitero": { "y0": 1530, "nota": "sotto y0 descrizione e nome: niente di niente" },
-  "fasciaAlta": { "y1": 520, "nota": "Denis 4/12: card, immagini e schermate sul parlato solo qui (da sicura.y0 a y1) e sopra la testa; se non ci stanno, a tutto schermo come inserto staccato" },
+  "fasciaAlta": { "y1": 520, "nota": "Denis 4/12: card, immagini e schermate sul parlato solo qui (da sicura.y0 a y1) e sopra la testa; se non ci stanno, a tutto schermo come inserto staccato. Eccezione 11/12: le card dati di blackden-v1 (motore unico) hanno il Piano B sul petto, sotto il mento e sopra i sottotitoli (STYLE-GUIDE 4.3)" },
   "viso": "niente grafiche sopra la faccia: le grafiche aiutano il video, non ti sostituiscono",
   "orizzontale": { "w": 1920, "h": 1080, "sicura": { "x0": 96, "x1": 1824, "y0": 60, "y1": 1000 }, "nota": "11/12, motore unico 16:9 (ParametricReel): margine del 5% ai lati e in alto, in basso 80 px per la barra del lettore (YouTube/TikTok). Proposta da confermare con Denis; si possono solo stringere" }
 }

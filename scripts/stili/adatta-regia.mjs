@@ -333,6 +333,7 @@ export function applicaRegoleRegia(regole, { hook, words, cards }) {
 export { formatoDalBrief };
 
 const ARIA = 60; // Style Guide 4.3: almeno 60 px d'aria sopra la testa
+const ARIA_PETTO = 40; // Piano B delle card (11/12): sotto il mento misurato (che ha già il collo corto) e sopra i sottotitoli
 // testa supposta quando il viso non è misurato (B-roll, viso non trovato), come in viso-zone.mjs postoFascia
 const TESTA = {
   '9:16': { alto: 560, basso: 1000, sx: 390, dx: 690 },
@@ -397,8 +398,10 @@ export function altezzaCard(c, width, style) {
 
 /**
  * 11/12 (Denis: «una grafica sopra il viso è un blocco assoluto»): le card dello stile col principio dei moduli 2.5D.
- * - 9:16: solo nella fascia alta di zone.json (y 240–520) e sopra la testa misurata con 60 px d'aria; se non ci sta perde il
- *   testo sotto il titolo, poi l'occhiello (cifra e titolo restano), se non basta esce;
+ * - 9:16: prima nella fascia alta di zone.json (y 240–520) sopra la testa misurata con 60 px d'aria; Piano B (Denis 11/12, la
+ *   testa spesso è alta): sul petto, 40 px sotto il mento misurato e 40 px sopra i sottotitoli, appoggiata ai sottotitoli e fuori
+ *   dalla colonna dei tasti; in tutte e due le fasce, se non ci sta, perde il testo sotto e poi l'occhiello (cifra e titolo restano);
+ *   esce solo se non entra in nessuna delle due;
  * - 16:9: accanto alla testa, dal lato con più spazio, sopra i sottotitoli; se non c'è spazio esce.
  * Ogni card tiene `left`/`top` suoi. Restituisce { cards, scartate }.
  */
@@ -424,14 +427,23 @@ export function posizionaCard(cards, viso, formato, style) {
     }
     const s = ZONA.sicura;
     const b = visoNelTempo(punti, c.startSec, dur, ZONA.w, ZONA.h) || TESTA['9:16'];
+    // la card più completa che sta in `spazio` px: via il testo sotto, poi l'occhiello
+    const riduci = (spazio) => {
+      let r = c;
+      for (const via of ['body', 'kicker']) if (altezzaCard(r, width, stile) > spazio && r[via]) r = { ...r, [via]: '' };
+      const hr = altezzaCard(r, width, stile);
+      return hr <= spazio ? { card: r, h: hr } : null;
+    };
     const fondo = Math.min(ZONA.fasciaAlta.y1, b.alto - ARIA);
-    for (const via of ['body', 'kicker']) {
-      if (s.y0 + 10 + h <= fondo || !card[via]) continue;
-      card = { ...card, [via]: '' };
-      h = altezzaCard(card, width, stile);
-    }
-    if (s.y0 + 10 + h > fondo) { scartate.push(`card a ${c.startSec}s: sopra la testa non ci sta`); continue; }
-    out.push({ ...card, left, top: Math.round(Math.max(s.y0 + 10, Math.min(s.y0 + 40, fondo - h))) });
+    const sopra = riduci(fondo - (s.y0 + 10));
+    if (sopra) { out.push({ ...sopra.card, left, top: Math.round(Math.max(s.y0 + 10, Math.min(s.y0 + 40, fondo - sopra.h))) }); continue; }
+    // Piano B, il petto: tra il mento (+40) e i sottotitoli (−40); sotto y 970 mai nella colonna dei tasti
+    const inizio = Math.max(s.y0 + 10, Math.ceil(b.basso) + ARIA_PETTO);
+    let fine = Math.min(s.y1, stile.subtitles.y - ARIA_PETTO);
+    if (left + width > ZONA.tasti.x0) fine = Math.min(fine, ZONA.tasti.y0);
+    const petto = riduci(fine - inizio);
+    if (petto) { out.push({ ...petto.card, left, top: Math.round(fine - petto.h) }); continue; }
+    scartate.push(`card a ${c.startSec}s: né sopra la testa né sul petto`);
   }
   return { cards: out, scartate };
 }
