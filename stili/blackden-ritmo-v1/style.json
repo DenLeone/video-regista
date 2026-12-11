@@ -1,0 +1,109 @@
+{
+  "meta": {
+    "id": "blackden-ritmo-v1",
+    "nome": "BlackDen Ritmo v1",
+    "versione": "1.0.0",
+    "descrizione": "Stile ad alta ritenzione per Reel/TikTok: niente titolo statico, apertura 0-6s in kinetic-stack verticale alternato a word-pop centrati, poi progressive-build a 3 parole, bianco pieno e oro ambra #F5B041 sulle parole d'impatto, grana zero.",
+    "creatoDa": "manuale",
+    "mode": "produzione",
+    "unsupportedFeatures": [],
+    "fixture": false
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "backgroundColor": "#141416",
+    "safeZone": {
+      "xMin": 60,
+      "xMax": 1020,
+      "yMin": 240,
+      "yMax": 1530,
+      "uiRightCutX": 920,
+      "uiRightCutY": 970
+    }
+  },
+  "hookTitle": {
+    "enabled": false,
+    "fontId": "montserrat",
+    "fontSize": 120,
+    "fontWeight": 900,
+    "uppercase": true,
+    "letterSpacing": -0.04,
+    "lineHeight": 0.92,
+    "x": 84,
+    "y": 270,
+    "maxWidth": 912,
+    "align": "center",
+    "color": "#FFFFFF",
+    "accentColor": "#F5B041",
+    "accentMaxWords": 1,
+    "strokePx": 0,
+    "strokeColor": "#141416",
+    "shadow": "0 4px 20px rgba(0, 0, 0, 0.7)",
+    "entryAnimation": { "type": "pop", "durationMs": 140, "overshoot": 0 }
+  },
+  "subtitles": {
+    "fontId": "montserrat",
+    "fontSize": 66,
+    "fontWeight": 900,
+    "displayMode": "progressive-build",
+    "uppercase": true,
+    "letterSpacing": -0.04,
+    "y": 1280,
+    "maxWidth": 820,
+    "maxWordsPerLine": 3,
+    "color": "#FFFFFF",
+    "activeWordColor": "#F5B041",
+    "activeWordScale": 1.15,
+    "strokePx": 0,
+    "strokeColor": "#141416",
+    "shadow": "0 4px 18px rgba(0, 0, 0, 0.75)",
+    "entryAnimation": { "type": "pop", "durationMs": 140, "overshoot": 0 }
+  },
+  "cards": {
+    "bgColor": "#141416",
+    "textColor": "#FFFFFF",
+    "accentColor": "#F5B041",
+    "secondaryAccentColor": "#9CA3AF",
+    "kickerFontId": "jetbrains-mono",
+    "kickerItalic": false,
+    "bodyFontId": "montserrat",
+    "monoFontId": "jetbrains-mono",
+    "borderPx": 1,
+    "borderColor": "#FFFFFF",
+    "borderRadius": 10,
+    "rotationDeg": 0,
+    "paddingPx": 36,
+    "shadow": "0 20px 50px rgba(0, 0, 0, 0.65)",
+    "entryAnimation": { "type": "pop", "durationMs": 200, "overshoot": 0 }
+  },
+  "motion": {
+    "jumpCutZooms": [1.0, 1.08],
+    "punchInZoom": 1.18,
+    "punchInEverySec": 5,
+    "pushInZoom": 1.07,
+    "filmGrainOpacity": 0
+  },
+  "sfxProfile": {
+    "whooshOnCard": false,
+    "popOnHook": false,
+    "popOnActiveWord": true,
+    "gainDb": -15,
+    "onPunchIn": true,
+    "onModulo": true,
+    "onFullscreen": true
+  },
+  "rules": {
+    "usesHookTitle": false,
+    "usesCards": false,
+    "openingMechanic": "kinetic-stack",
+    "emphasisMechanic": "word-pop",
+    "captionFlow": {
+      "mode": "progressive-build",
+      "maxWordsPerCue": 3,
+      "stackVertical": true,
+      "allowModeSwitch": true
+    }
+  }
+}

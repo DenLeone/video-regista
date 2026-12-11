@@ -15,9 +15,15 @@ import { adattaAZoneProduzione, sottotitoliSottoTaglio, StylePackSchema } from '
 import { caricaStile, elencaStili } from './loader.ts';
 import { TEMA } from '../editoriale/tema.ts';
 import { caricaOverride, parseArgs, STILL_FRAMES } from '../scripts/stili-preview.mjs';
+import { applicaRegoleRegia } from '../scripts/stili/adatta-regia.mjs';
+import { risolviRegole } from './regole.ts';
 import {
   cardsEnabled,
   collectStyleFontRequests,
+  cueDisplayMode,
+  cueIsStacked,
+  groupSubtitleCues,
+  hookEnabled,
   formatShadow,
   resolveSubtitleTextTransform,
   resolveSubtitleWordColor,
@@ -404,4 +410,36 @@ test('sottotitoli che scendono sotto y 970: taglio a destra a 920 anche se y è 
 
   // blackden-v1 non cambia
   assert.deepEqual(adattaAZoneProduzione(StylePackSchema.parse(cloneBlackden())).modifiche, []);
+});
+
+// ── blackden-ritmo-v1 (11/12): stile ad alta ritenzione ──
+test('blackden-ritmo-v1: valido, nel catalogo, senza titolo né card, zone di produzione rispettate', () => {
+  const r = caricaStile('blackden-ritmo-v1');
+  assert.ok(elencaStili().some((x) => x.meta.id === 'blackden-ritmo-v1'));
+  assert.equal(r.meta.mode, 'produzione');
+  assert.equal(hookEnabled(r), false);
+  assert.equal(cardsEnabled(r), false);
+  assert.equal(r.motion.filmGrainOpacity, 0);
+  assert.ok(r.subtitles.maxWidth <= 920 - r.canvas.safeZone.xMin, 'sottotitoli entro i tasti');
+  assert.deepEqual(risolviRegole(r).captionFlow, { mode: 'progressive-build', maxWordsPerCue: 3, stackVertical: true, allowModeSwitch: true });
+  // blackden-v1 non cambia
+  assert.equal(hookEnabled(caricaStile('blackden-v1')), true);
+});
+
+test('blackden-ritmo-v1: apertura in kinetic-stack nei primi 2,5 s, parola chiave sotto la card in word-pop, poi battute da 3', () => {
+  const r = caricaStile('blackden-ritmo-v1');
+  const words = Array.from({ length: 12 }, (_, i) => ({ text: i === 5 ? '48' : `p${i}`, startSec: i * 0.4, endSec: i * 0.4 + 0.35 }));
+  const card = { startSec: 3.0, endSec: 4.6, titolo: 'x' };
+  const out = applicaRegoleRegia(risolviRegole(r), { hook: { startSec: 0, endSec: 2 }, words, cards: [card] });
+  assert.equal(out.hook, null);
+  assert.deepEqual(out.cards, []);
+  assert.deepEqual(out.words.filter((w) => w.startSec < 2.5).map((w) => w.mode), Array(7).fill('kinetic-stack'));
+  const pop = out.words.filter((w) => w.mode === 'word-pop');
+  assert.equal(pop.length, 1, 'una sola parola chiave in pop');
+  const cues = groupSubtitleCues(out.words, r);
+  assert.equal(cueDisplayMode(cues[0], risolviRegole(r).captionFlow.mode), 'kinetic-stack');
+  assert.ok(cueIsStacked(cues[0], r), 'apertura impilata in verticale');
+  const dopo = cues.filter((c) => !c[0].mode);
+  assert.ok(dopo.length && dopo.every((c) => c.length <= 3), 'dopo l\'apertura battute da 3 parole');
+  assert.ok(!cueIsStacked(dopo[0], r), 'progressive-build resta in orizzontale');
 });
