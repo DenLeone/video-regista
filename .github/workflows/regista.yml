@@ -54,6 +54,10 @@ on:
         description: 'Confronto: 2 o 3 stili separati da | . Un solo scarico, anteprima da 10 s per ciascuno, poi il video intero nello stile scelto in chat'
         required: false
         default: ''
+      formato_uscita:
+        description: 'Formato di uscita dei video orizzontali: 16:9 | 4:3 (4:3 = girato 16:9 ritagliato centrato sul viso). Vuoto = come dice il brief, di base 9:16'
+        required: false
+        default: ''
       macchine:
         description: 'Montaggio su più macchine: 2, 3, 4, 5, 6 o 8 (default 8); 1 = tutto su una macchina, come prima. Vale per monta e render del video intero; prove, correzioni e confronto restano su una'
         required: false
@@ -544,7 +548,7 @@ jobs:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          BRIEF_EXTRA: ${{ inputs.brief }}
+          BRIEF_EXTRA: ${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}
           STYLE_ID: ${{ inputs.style_id }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           ORIGINE: ${{ inputs.origine }}
@@ -845,7 +849,7 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          BRIEF_EXTRA: ${{ inputs.brief }}
+          BRIEF_EXTRA: ${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}
           STYLE_ID: ${{ inputs.style_id }}
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
@@ -957,7 +961,7 @@ jobs:
           CARTELLA: ${{ needs.monta.outputs.pezzi_cartella }}
           ORIGINE: ${{ needs.monta.outputs.pezzi_origine }}
           REGISTA_T0: ${{ needs.monta.outputs.pezzi_t0 }}
-          BRIEF_EXTRA: ${{ inputs.brief }}
+          BRIEF_EXTRA: ${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}
           STYLE_ID: ${{ inputs.style_id }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           AZIONE: render

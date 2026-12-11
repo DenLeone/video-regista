@@ -1182,7 +1182,7 @@ async function misuraViso(piano, solo = null) {
   // ParametricReel (11/12): viso su tutte le clip parlate, è il punto su cui si ancora lo zoom (adatta-regia, `fuoco`); nel 16:9
   // si misurano le clip orizzontali (quelle a tutto schermo), nel 9:16 le verticali
   const param = stileCorrente === 'ParametricReel';
-  const orizz = param && formatoDalBrief(BRIEF_PIENO) === '16:9';
+  const orizz = param && formatoDalBrief(BRIEF_PIENO) !== '9:16'; // 16:9 e 4:3 (4:3: stesse clip orizzontali, ritagliate dopo)
   const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || param || Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
   if ((/^Kal/.test(stileCorrente) && !kalO) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
   try {
@@ -2472,7 +2472,7 @@ function copertina(piano, regia, analisi, out) {
     const testo = String(cop.testo || piano.titolo || '').trim().slice(0, 60);
     const props = { sfondo: 'media/copertina-sfondo.jpg', testo, evidenzia: [].concat(cop.evidenzia || []).map(String).slice(0, 3), grafica: piano.grafica || null };
     fs.writeFileSync(path.join(WORK, 'copertina.json'), JSON.stringify(props));
-    run('npx', ['remotion', 'still', ingressoRemotion(), stileCorrente === 'KalOrizzontale' || (stileCorrente === 'ParametricReel' && formatoDalBrief(BRIEF_PIENO) === '16:9') ? 'CopertinaOrizzontale' : 'Copertina', out, `--props=${path.join(WORK, 'copertina.json')}`, '--image-format=jpeg', '--jpeg-quality=92',
+    run('npx', ['remotion', 'still', ingressoRemotion(), stileCorrente === 'KalOrizzontale' || (stileCorrente === 'ParametricReel' && formatoDalBrief(BRIEF_PIENO) !== '9:16') ? 'CopertinaOrizzontale' : 'Copertina', out, `--props=${path.join(WORK, 'copertina.json')}`, '--image-format=jpeg', '--jpeg-quality=92',
       ...(process.env.REMOTION_BROWSER ? [`--browser-executable=${process.env.REMOTION_BROWSER}`] : [])], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' });
     log(`copertina: "${testo}" su un fotogramma di ${path.basename(migliore.jpg)} (sfocatura ${migliore.b.toFixed(2)})`);
     return out;
@@ -4115,6 +4115,8 @@ async function main() {
       qaMod = await import(modQa);
       const { style: stylePack, modifiche } = caricaStileProduzione(stileParametrico);
       const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia, formato: formatoDalBrief(BRIEF_PIENO || brief) });
+      for (const a of adapted.cropAvvisi || []) log(`⚠️ 4:3: ${a}`);
+      if (adapted.props.formato === '4:3') log(`4:3 da 16:9: ${adapted.props.clips.filter((c) => c.cropX != null).length} clip ritagliate sul viso (1440×1080)`);
       propsRender = path.join(WORK, 'parametric-props.json');
       fs.writeFileSync(propsRender, JSON.stringify(adapted.props, null, 1));
       log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${adapted.cardScartate?.length ? ` (${adapted.cardScartate.length} fuori dal viso: scartate)` : ''}, ${adapted.props.moduli.length} moduli${adapted.moduliScartati.length ? ` (${adapted.moduliScartati.length} scartati)` : ''}, ${adapted.props.formato}${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
@@ -4351,7 +4353,7 @@ async function main() {
       ...(avvisi?.length ? { avvisi: avvisi.filter((a) => /chiusura|continuat|agganciat|apertura spostata|finisce a metà|lasciata a metà/.test(a)).slice(0, 4) } : {}),
       ...(fileId ? { link: `https://drive.google.com/file/d/${fileId}/view` } : {}),
       // 16:9 (Kal Orizzontale, 23/11): il bot lo dice a Telegram, che se no lo mostra stirato in verticale
-      ...((() => { try { const d = probe(outFile); return d.w > d.h ? { orizzontale: true } : {}; } catch { return {}; } })()),
+      ...((() => { try { const d = probe(outFile); return d.w > d.h ? { orizzontale: true, ...(Math.abs(d.w / d.h - 4 / 3) < 0.05 ? { quattroTerzi: true } : {}) } : {}; } catch { return {}; } })()),
       ...(PROVA_SECONDI ? { prova: PROVA_SECONDI } : {}),
       ...(fileId && !PROVA_SECONDI ? { pubblica: { fileId, file: finale, didascalia: didascalie?.instagram || '', copertina: Math.round(tempoCopertina(piano, durataN) * 1000), ...(copertinaId ? { copertinaId } : {}), youtube: didascalie ? { titolo: didascalie.youtube_titolo, descrizione: didascalie.youtube_descrizione } : null } } : {}),
     };
