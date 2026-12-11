@@ -398,7 +398,7 @@ export function altezzaCard(c, width, style) {
 /**
  * 11/12 (Denis: «una grafica sopra il viso è un blocco assoluto»): le card dello stile col principio dei moduli 2.5D.
  * - 9:16: solo nella fascia alta di zone.json (y 240–520) e sopra la testa misurata con 60 px d'aria; se non ci sta perde il
- *   testo sotto il titolo, se non basta esce;
+ *   testo sotto il titolo, poi l'occhiello (cifra e titolo restano), se non basta esce;
  * - 16:9: accanto alla testa, dal lato con più spazio, sopra i sottotitoli; se non c'è spazio esce.
  * Ogni card tiene `left`/`top` suoi. Restituisce { cards, scartate }.
  */
@@ -425,7 +425,11 @@ export function posizionaCard(cards, viso, formato, style) {
     const s = ZONA.sicura;
     const b = visoNelTempo(punti, c.startSec, dur, ZONA.w, ZONA.h) || TESTA['9:16'];
     const fondo = Math.min(ZONA.fasciaAlta.y1, b.alto - ARIA);
-    if (s.y0 + 10 + h > fondo && card.body) { card = { ...card, body: '' }; h = altezzaCard(card, width, stile); }
+    for (const via of ['body', 'kicker']) {
+      if (s.y0 + 10 + h <= fondo || !card[via]) continue;
+      card = { ...card, [via]: '' };
+      h = altezzaCard(card, width, stile);
+    }
     if (s.y0 + 10 + h > fondo) { scartate.push(`card a ${c.startSec}s: sopra la testa non ci sta`); continue; }
     out.push({ ...card, left, top: Math.round(Math.max(s.y0 + 10, Math.min(s.y0 + 40, fondo - h))) });
   }
