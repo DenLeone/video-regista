@@ -68,6 +68,19 @@ export function collectStyleFontRequests(style: StylePack): FontLoadRequest[] {
   if (style.cards.enabled !== false && style.cards.monoFontId) {
     reqs.push({ fontId: style.cards.monoFontId, weights: [400, 700] });
   }
+  // blackden-cinema-v1 (opt-in): i corpi e gli italic dei mattoni «Cinema Glow» si caricano davvero, mai un fallback silenzioso
+  // (senza Playfair italic 800 il browser inventerebbe un finto corsivo)
+  const cn = style.cinema;
+  if (cn) {
+    if (cn.lockup.enabled) {
+      reqs.push({ fontId: cn.lockup.leadFontId, weights: [cn.lockup.leadFontWeight] });
+      reqs.push({ fontId: cn.lockup.heroFontId, weights: [cn.lockup.heroFontWeight], italic: cn.lockup.heroItalic });
+    }
+    if (cn.lowerThird.enabled) {
+      reqs.push({ fontId: cn.lowerThird.nomeFontId, weights: [cn.lowerThird.nomeFontWeight] });
+      reqs.push({ fontId: cn.lowerThird.ruoloFontId, weights: [cn.lowerThird.ruoloFontWeight] });
+    }
+  }
   return reqs;
 }
 

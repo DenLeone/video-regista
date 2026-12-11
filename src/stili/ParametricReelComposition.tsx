@@ -29,6 +29,10 @@ import { eventiSfx } from '../motion/sfx';
 import { origineZoom, zoomDelClip } from '../motion/zoom';
 import { CalloutDato } from '../motion/CalloutDato';
 import { CardProdotto25D } from '../motion/CardProdotto25D';
+import { EditorialLockup } from '../motion/EditorialLockup';
+import { FramelessBar } from '../motion/FramelessBar';
+import type { Lockup } from '../motion/lockup.ts';
+import { flashAttivo } from '../motion/scramble.ts';
 import { StaccoCapitolo } from '../motion/StaccoCapitolo';
 import { ConfrontoGrafico } from '../motion/ConfrontoGrafico';
 import type { TemaGrafiche } from '../motion/tema';
@@ -134,6 +138,8 @@ export type ParametricReelProps = {
   hook: ReelHook | null;
   words: ReelWord[];
   cards: ReelCard[];
+  /** blackden-cinema-v1 (opt-in): frasi del gancio per l'editorial-lockup; assente negli altri stili. */
+  lockups?: Lockup[];
   punchIns: ReelPunchIn[];
   sfxEnabled?: boolean;
   sfxVolumeScale?: number;
@@ -320,6 +326,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   hook = null,
   words = [],
   cards = [],
+  lockups = [],
   punchIns = [],
   sfxEnabled = true,
   sfxVolumeScale = 1,
@@ -508,6 +515,9 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
       grafica = (
         <CalloutDato valore={m.valore} etichetta={m.etichetta} x={x} y={y} puntaX={m.puntaX} puntaY={m.puntaY} durata={durata} tema={tema} />
       );
+    } else if (m.tipo === 'card-prodotto' && style.cinema?.lowerThird.enabled) {
+      // blackden-cinema-v1: il lower-third senza cornice prende il posto della scheda (titolo → NOME, sottotitolo → Ruolo)
+      grafica = <FramelessBar nome={m.titolo} ruolo={m.sottotitolo ?? ''} startSec={0} style={style} fontFor={fontFor} />;
     } else if (m.tipo === 'card-prodotto') {
       grafica = (
         <CardProdotto25D titolo={m.titolo} sottotitolo={m.sottotitolo} prezzo={m.prezzo} immagine={m.immagine} x={m.x ?? cardLeft} y={m.y ?? sz.yMin + 20} durata={durata} tema={tema} />
@@ -669,6 +679,14 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
             ))}
           </div>
         </div>
+      ) : null}
+
+      {/* 5b. Editorial lockup (blackden-cinema-v1, opt-in): le frasi del gancio incastrate */}
+      {lockups.length > 0 && style.cinema?.lockup.enabled ? <EditorialLockup lockups={lockups} style={style} fontFor={fontFor} /> : null}
+
+      {/* 5c. Quadratino bianco (2 fotogrammi) all'ingresso della prima frase dopo il gancio (blackden-cinema-v1) */}
+      {style.cinema?.scramble.quadratino && lockups.length > 0 && words.length > 0 && flashAttivo(frame - Math.round(words[0].startSec * fps), 2) ? (
+        <div style={{ position: 'absolute', left: sz.xMin, top: style.subtitles.y + style.subtitles.fontSize * 0.3, width: style.subtitles.fontSize * 0.32, height: style.subtitles.fontSize * 0.32, backgroundColor: style.cinema.paletta.bianco }} />
       ) : null}
 
       {/* 6. Card Prova / Dati */}

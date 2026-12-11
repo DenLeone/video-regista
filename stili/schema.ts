@@ -307,6 +307,63 @@ export const RulesSchema = z
   })
   .strict();
 
+/**
+ * «Cinema Glow» (blackden-cinema-v1): blocco OPZIONALE e senza default (uno stile che non lo ha resta byte per byte com'era).
+ * Attiva i mattoni di src/motion/: lockup editoriale in apertura, scramble, halation (glow) e lower-third senza cornice.
+ */
+export const CinemaSchema = z
+  .object({
+    paletta: z.object({ bianco: HexColorSchema, rosso: HexColorSchema, grigio: HexColorSchema }).strict(),
+    lockup: z
+      .object({
+        enabled: z.boolean(),
+        /** le frasi del gancio cominciano nei primi N secondi (una che comincia dentro finisce intera). */
+        finestraSec: z.number().min(2).max(10),
+        leadFontId: FontIdSchema,
+        leadFontWeight: FontWeightSchema,
+        leadFontSize: z.number().min(24).max(160),
+        heroFontId: FontIdSchema,
+        heroFontWeight: FontWeightSchema,
+        heroItalic: z.boolean(),
+        /** corpo della parola hero in multipli del lead-in (~2,2). */
+        heroScale: z.number().min(1.2).max(3.5),
+        letterSpacing: z.number().min(-0.15).max(0.4),
+      })
+      .strict(),
+    lowerThird: z
+      .object({
+        enabled: z.boolean(),
+        nomeFontId: FontIdSchema,
+        nomeFontWeight: FontWeightSchema,
+        ruoloFontId: FontIdSchema,
+        ruoloFontWeight: FontWeightSchema,
+        letterSpacing: z.number().min(-0.15).max(0.4),
+      })
+      .strict(),
+    scramble: z
+      .object({
+        /** fotogrammi dello scramble (3–4, ~100–130 ms a 30 fps). */
+        frames: z.number().int().min(3).max(4),
+        /** quadratino bianco (2 fotogrammi) all'ingresso della prima frase dopo il gancio. */
+        quadratino: z.boolean(),
+      })
+      .strict(),
+    halation: z.object({ bianco: z.boolean(), rosso: z.boolean() }).strict(),
+  })
+  .strict()
+  .superRefine((c, ctx) => {
+    const peso = (path: (string | number)[], id: Parameters<typeof supportsWeight>[0], w: number, italic: boolean) => {
+      if (!supportsWeight(id, w, italic ? 'italic' : 'normal')) {
+        ctx.addIssue({ code: 'custom', path, message: `Peso ${w}${italic ? ' italic' : ''} non supportato dal font "${id}"` });
+      }
+    };
+    peso(['lockup', 'leadFontWeight'], c.lockup.leadFontId, c.lockup.leadFontWeight, false);
+    peso(['lockup', 'heroFontWeight'], c.lockup.heroFontId, c.lockup.heroFontWeight, c.lockup.heroItalic);
+    peso(['lowerThird', 'nomeFontWeight'], c.lowerThird.nomeFontId, c.lowerThird.nomeFontWeight, false);
+    peso(['lowerThird', 'ruoloFontWeight'], c.lowerThird.ruoloFontId, c.lowerThird.ruoloFontWeight, false);
+  });
+export type Cinema = z.infer<typeof CinemaSchema>;
+
 export const StylePackSchema = z
   .object({
     meta: MetaSchema,
@@ -318,6 +375,8 @@ export const StylePackSchema = z
     sfxProfile: SfxProfileSchema,
     /** Facoltativo (retrocompatibile): senza, le regole si ricavano da hookTitle.enabled e cards.enabled. */
     rules: RulesSchema.optional(),
+    /** Facoltativo (opt-in): mattoni «Cinema Glow». Senza, nessun comportamento cambia. */
+    cinema: CinemaSchema.optional(),
   })
   .strict()
   .superRefine((pack, ctx) => {
