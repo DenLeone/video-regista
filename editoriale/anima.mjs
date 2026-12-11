@@ -12,13 +12,14 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { TEMA } from './tema.ts';
-import { htmlSlide, apriBrowser, comeDataUri, variantePieno } from './render.mjs';
+import { htmlSlide, apriBrowser, comeDataUri, variantePieno, contestoDeck } from './render.mjs';
 
 const QUI = path.dirname(new URL(import.meta.url).pathname);
 const VENDOR = path.join(QUI, '..', 'motion', 'bdm', 'vendor');
 const due = (n) => String(n).padStart(2, '0');
 export const DURATA = 6; // secondi
 export const FPS = 30;
+export const PARTENZA_CONTO = 0.75; // il conto parte dal 75% del valore, mai da 0: il fotogramma 0.0s è già leggibile (e non mente troppo sulla miniatura)
 // un «dato» con la foto vera dietro (7/12) resta fermo: la scena three.js coprirebbe la foto
 export const animabile = (s) => s.layout === 'copertina' || (s.layout === 'dato' && !conFoto(s));
 // Denis 7/12: «il 70% delle slide deve avere tassativamente o un'immagine o una grafica three.js». Oltre a copertina e dato,
@@ -44,13 +45,25 @@ export function daAnimare(slide) {
   return [...scelte].sort((a, b) => a - b);
 }
 
-// «275.000», «5 milioni», «1,2 miliardi»: il numero iniziale (per contare) e il resto; null se non si conta (es. «N64»)
+// Le date non sono quantità: «16 dicembre», «dicembre 2024», «lunedì 3», «12/10/2024», «1979», «80 d.C.» non contano mai
+const MESI = 'gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre|gen|feb|mar|apr|mag|giu|lug|ago|set|sett|ott|nov|dic';
+const GIORNI = 'lunedì|lunedi|martedì|martedi|mercoledì|mercoledi|giovedì|giovedi|venerdì|venerdi|sabato|domenica';
+export function èData(testo) {
+  const t = String(testo || '').trim().toLowerCase();
+  if (new RegExp(`(^|[^\\p{L}])(${MESI}|${GIORNI})(?![\\p{L}])`, 'u').test(t)) return true; // c'è un mese o un giorno della settimana
+  if (/\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}/.test(t) || /^\d{1,2}[/]\d{1,2}$/.test(t)) return true; // 12/10/2024, 3/12
+  if (/(^|\s)(a\.?\s?c\.?|d\.?\s?c\.?|a\.?\s?e\.?v\.?|e\.?\s?v\.?)(\s|$)/.test(t)) return true; // 80 d.C., 44 a.C.
+  return /^(nel\s+|del\s+|dal\s+|anno\s+)?(1[0-9]{3}|20[0-9]{2})$/.test(t); // un anno da solo: «1979», «nel 2010»
+}
+
+// «275.000», «5 milioni», «1,2 miliardi»: il numero iniziale (per contare) e il resto; null se non si conta (es. «N64», una data)
 export function numeroDaContare(testo) {
+  if (èData(testo)) return null;
   const m = String(testo || '').match(/^(\D{0,2}?)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(.*)$/s);
   if (!m) return null;
   const intero = Number(m[2].replace(/\./g, ''));
   const decimali = m[3] ? m[3].length : 0;
-  return { prima: m[1], valore: intero + (decimali ? Number(`0.${m[3]}`) : 0), decimali, punti: m[2].includes('.'), dopo: m[4] };
+  return { prima: m[1], valore: intero + (decimali ? Number(`0.${m[3]}`) : 0), decimali, punti: m[2].includes('.'), dopo: m[4], testo: String(testo).trim() };
 }
 
 // la scena: legge window.SCENA, disegna su #anima, espone window.__seek(t) (tutto dipende solo da t)
@@ -64,7 +77,7 @@ const scena = new THREE.Scene();
 const cam = new THREE.PerspectiveCamera(35, W / H, 10, 10000);
 const D = (H / 2) / Math.tan(THREE.MathUtils.degToRad(35 / 2)); // a z = 0 un pixel è un pixel
 cam.position.set(0, 0, D);
-const oro = new THREE.Color(S.oro), ardesia = new THREE.Color(S.ardesia);
+const oro = new THREE.Color(S.oro), ardesia = new THREE.Color(S.neutro); // «ardesia» = grigio avorio: niente azzurro nel carosello
 
 // polvere: ogni granello sale di un numero intero di schermi in un giro, così il loop non salta
 function polvere(n, colore, zMin, zMax, dim) {
@@ -138,8 +151,12 @@ passi.push(polvere(70, ardesia, -300, 300, 5));
 const num = document.querySelector('.numero'), punto = document.querySelector('.barra'), lampo = document.querySelector('.lampo');
 const curva = (k) => (k >= 1 ? 1 : 1 - Math.pow(2, -10 * k)); // parte veloce, arriva morbido
 const fmt = (v) => { const n = S.numero; const s = v.toLocaleString('it-IT', { minimumFractionDigits: n.decimali, maximumFractionDigits: n.decimali, useGrouping: n.punti }); return n.prima + s + n.dopo; };
+const PARTENZA = S.partenza; // il conto va da PARTENZA × valore al valore, mai da 0
 function html(t) {
-  if (num && S.numero) { const k = curva(Math.min(1, Math.max(0, (t - .15) / 1.6))); num.textContent = fmt(k >= 1 ? S.numero.valore : (S.numero.decimali ? S.numero.valore * k : Math.round(S.numero.valore * k))); }
+  if (num && S.numero) { // alla fine il testo è quello della slide, parola per parola
+    const k = curva(Math.min(1, Math.max(0, (t - .15) / 1.6))), v = S.numero.valore * (PARTENZA + (1 - PARTENZA) * k);
+    num.textContent = k >= 1 ? S.numero.testo : fmt(S.numero.decimali ? v : Math.round(v));
+  }
   if (punto && S.xPrima != null) { const k = curva(Math.min(1, Math.max(0, (t - .2) / 1.2))); punto.style.setProperty('--x', (S.xPrima + (S.x - S.xPrima) * k).toFixed(2) + '%'); }
   if (lampo) { const k = Math.min(1, Math.max(0, (t - 1.1) / 1.4)); lampo.style.transform = 'translateX(' + (-120 + 240 * k) + '%) skewX(-18deg)'; lampo.style.opacity = k > 0 && k < 1 ? 1 : 0; }
 }
@@ -154,12 +171,12 @@ background:linear-gradient(90deg,rgba(255,236,200,0) 0%,rgba(255,236,200,.13) 50
 .anima .foto{display:none}.anima .numero{font-variant-numeric:tabular-nums}`;
 
 // la pagina animata: quella ferma + canvas, riflesso e scena
-export function htmlAnimata(slide, i, n, variante = 0) {
-  const ferma = htmlSlide(slide, i, n, variante);
+export function htmlAnimata(slide, i, n, variante = 0, deck = undefined) {
+  const ferma = htmlSlide(slide, i, n, variante, deck);
   const x = n > 1 ? 14 + (72 * i) / (n - 1) : 50;
   const xPrima = n > 1 && i > 0 ? 14 + (72 * (i - 1)) / (n - 1) : null;
   const foto = ['copertina', 'dato', 'verdetto'].includes(slide.layout) ? (ferma.match(/<img class="foto" src="([^"]+)"/) || [])[1] || null : null;
-  const dati = { tipo: slide.layout, durata: DURATA, oro: TEMA.colori.oro, ardesia: TEMA.colori.ardesia, foto, x, xPrima: slide.layout === 'dato' && slide.data ? xPrima : null,
+  const dati = { tipo: slide.layout, durata: DURATA, oro: TEMA.colori.oro, neutro: TEMA.colori.testo, partenza: PARTENZA_CONTO, foto, x, xPrima: slide.layout === 'dato' && slide.data ? xPrima : null,
     numero: slide.layout === 'dato' ? numeroDaContare(slide.numero) : null };
   return ferma
     .replace('</style>', `${LAMPO_CSS}</style><script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>`)
@@ -197,6 +214,20 @@ function codifica(uscita) {
   return { scrivi: (b) => Promise.race([fine.then(() => { throw new Error('ffmpeg chiuso'); }), new Promise((ok) => (ff.stdin.write(b) ? ok() : ff.stdin.once('drain', ok)))]), chiudi: () => { ff.stdin.end(); return fine; } };
 }
 
+// Fotogramma 0.0s: titolo presente, cifra mai vuota/«0»/trattino, pagina non nera (un JPG nero 1080×1350 pesa pochi KB)
+export async function controllaPrimoFotogramma(p, jpg) {
+  const vuoto = await p.evaluate(() => {
+    const titolo = (document.querySelector('.titolo')?.textContent || '').trim();
+    const num = document.querySelector('.numero');
+    const cifra = num ? num.textContent.trim() : null;
+    if (!titolo) return 'titolo vuoto';
+    if (cifra !== null && (!cifra || /^[\s0\-–—.,]*$/.test(cifra) || /^0\s/.test(cifra))) return `cifra vuota o a zero («${cifra}»)`;
+    return '';
+  });
+  if (vuoto) throw new Error(`fotogramma 0.0s non leggibile: ${vuoto}`);
+  if (jpg.length < 25_000) throw new Error('fotogramma 0.0s quasi nero');
+}
+
 // scrive dir/video/NN.mp4 per le pagine da animare (daAnimare) e rifà NN.png e jpg/NN.jpg dall'ultimo fotogramma
 // (numero già contato, scia finita: la pagina completa) solo se il video è riuscito; restituisce i nomi dei video
 export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato = null } = {}) {
@@ -205,12 +236,13 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
   if (!quali.length) return [];
   if (spawnSync('ffmpeg', ['-version']).status !== 0) { log('animazioni saltate: ffmpeg non c\'è'); return []; }
   fs.mkdirSync(path.join(dir, 'video'), { recursive: true });
-  const pagine = new Map(quali.map(({ s, i, pagina }) => [`/${due(pagina + 1)}.html`, htmlAnimata(s, pagina, n, variantePieno(scaletta.slide, i))]));
+  const deck = contestoDeck(scaletta.slide);
+  const pagine = new Map(quali.map(({ s, i, pagina }) => [`/${due(pagina + 1)}.html`, htmlAnimata(s, pagina, n, variantePieno(scaletta.slide, i), deck)]));
   const srv = await server(pagine);
   const browser = dato || await apriBrowser({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const fatti = [];
   try {
-    for (const { pagina } of quali) {
+    for (const { s, pagina } of quali) {
       const nome = due(pagina + 1);
       const uscita = path.join(dir, 'video', `${nome}.mp4`);
       const p = await browser.newPage({ viewport: { width: TEMA.larghezza, height: TEMA.altezza }, deviceScaleFactor: 1 });
@@ -222,15 +254,21 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
           .catch(() => {});
         const rotta = await p.evaluate(() => (window.__anima === true ? null : String(window.__erroreScena || 'non pronta')));
         if (rotta) throw new Error(`la scena non parte: ${(errori[0] || rotta).slice(0, 120)}`);
+        const problemi = await p.evaluate(() => window.__problemi || []);
+        if (problemi.length) throw new Error(`pagina da non esportare: ${[...new Set(problemi)].join('; ')}`);
         const enc = codifica(uscita);
         let ultimo;
         try {
           for (let f = 0; f < DURATA * FPS; f++) {
             await p.evaluate((t) => window.__seek(t), f / FPS);
             ultimo = await p.screenshot({ type: 'jpeg', quality: 92 });
+            if (f === 0) await controllaPrimoFotogramma(p, ultimo); // la miniatura su Instagram: già leggibile e composta
             await enc.scrivi(ultimo);
           }
         } finally { await enc.chiudi(); }
+        // a conto finito il testo è quello della slide, parola per parola (mai un valore arrotondato o formattato diverso)
+        const fine = await p.evaluate(() => document.querySelector('.numero')?.textContent ?? null);
+        if (s.layout === 'dato' && fine !== null && fine.trim() !== String(s.numero || '').trim()) throw new Error(`cifra finale «${fine}» diversa da «${s.numero}»`);
         fs.writeFileSync(path.join(dir, 'jpg', `${nome}.jpg`), ultimo);
         await p.screenshot({ path: path.join(dir, `${nome}.png`), type: 'png' });
         fatti.push(`${nome}.mp4`);

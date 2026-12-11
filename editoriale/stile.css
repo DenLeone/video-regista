@@ -15,11 +15,11 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 .contatore { top: 60px; right: var(--margine); font-size: 22px; color: rgba(244,241,234,.72); }
 .contatore b { color: var(--testo); font-weight: 400; }
 .marchio { font-family: var(--f-marchio); font-weight: 900; font-size: 24px; letter-spacing: .03em; color: var(--testo); }
-.crediti { bottom: 50px; left: var(--margine); right: var(--margine); font-size: 16px; letter-spacing: .06em; color: rgba(244,241,234,.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crediti { bottom: 50px; left: var(--margine); right: calc(var(--margine) + 260px); font-size: 16px; letter-spacing: .06em; color: rgba(244,241,234,.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* tipografia */
 .kicker { font-family: var(--f-kicker); font-style: italic; font-weight: 400; font-size: 46px; line-height: 1.15; color: rgba(244,241,234,.86); }
-.titolo { font-family: var(--f-titolo); font-weight: 800; text-transform: uppercase; line-height: .9; letter-spacing: .002em; color: var(--testo); font-size: var(--fs, 120px); overflow-wrap: break-word; }
+.titolo { font-family: var(--f-titolo); font-weight: 800; text-transform: uppercase; line-height: .9; letter-spacing: .002em; color: var(--testo); font-size: var(--fs, 120px); overflow-wrap: normal; word-break: keep-all; hyphens: none; }
 .oro { color: var(--oro); }
 .testo { font-family: var(--f-corpo); font-weight: 400; font-size: 35px; line-height: 1.42; color: rgba(244,241,234,.88); }
 .testo, .kicker { max-width: 900px; }
@@ -29,8 +29,10 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 
 /* COPERTINA: immagine a tutto campo, sfumatura dal basso, titolo grande */
 .copertina .foto { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; }
-.copertina .sfumatura { position: absolute; inset: 0; z-index: 2; background: linear-gradient(to bottom, rgba(20,20,22,.55) 0%, rgba(20,20,22,0) 18%, rgba(20,20,22,0) 34%, rgba(20,20,22,.82) 62%, var(--fondo) 88%); }
-.copertina.senza-foto .sfumatura { background: radial-gradient(ellipse 70% 50% at 70% 20%, rgba(245,176,65,.16), rgba(245,176,65,0) 70%), radial-gradient(ellipse 60% 45% at 15% 60%, rgba(127,166,201,.14), rgba(127,166,201,0) 70%); }
+.copertina .sfumatura { position: absolute; inset: 0; z-index: 2; background: linear-gradient(to bottom, rgba(20,20,22,.7) 0%, rgba(20,20,22,.22) 20%, rgba(20,20,22,.18) 30%, rgba(20,20,22,.78) 46%, rgba(20,20,22,.93) 62%, var(--fondo) 84%); }
+/* scrim: anche con luci forti nella foto, kicker, titolo e testo restano leggibili */
+.copertina .titolo, .copertina .kicker, .copertina .testo, .copertina .numero { text-shadow: 0 2px 22px rgba(0,0,0,.65), 0 0 3px rgba(0,0,0,.4); }
+.copertina.senza-foto .sfumatura { background: radial-gradient(ellipse 70% 50% at 70% 20%, rgba(245,176,65,.16), rgba(245,176,65,0) 70%), radial-gradient(ellipse 60% 45% at 15% 60%, rgba(244,241,234,.07), rgba(244,241,234,0) 70%); }
 .copertina .contenuto { top: 420px; bottom: 120px; justify-content: flex-end; }
 .copertina .titolo { --fs: 158px; }
 .copertina .numero { --fn: 220px; } /* UN numero gigante: data, cifra o percentuale */
@@ -38,10 +40,10 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 /* DATO: barra del tempo con punto, cifra chiave, titolo e testo */
 .dato .contenuto { top: 170px; bottom: 120px; justify-content: center; gap: 34px; }
 .barra { position: relative; height: 96px; margin-bottom: 10px; }
-.barra .linea { position: absolute; left: 0; right: 0; top: 66px; height: 2px; background: linear-gradient(to right, rgba(127,166,201,.15), rgba(127,166,201,.7) 30%, rgba(127,166,201,.7) 70%, rgba(127,166,201,.15)); }
-.barra .punto { position: absolute; left: var(--x, 30%); top: 56px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: var(--ardesia); box-shadow: 0 0 0 8px rgba(127,166,201,.18), 0 0 26px rgba(127,166,201,.55); }
-.barra .data { position: absolute; left: var(--x, 30%); top: 0; transform: translateX(-50%); font-family: var(--f-kicker); font-style: italic; font-size: 40px; color: var(--ardesia); white-space: nowrap; }
-.numero { font-family: var(--f-titolo); font-weight: 900; font-size: var(--fn, 250px); line-height: .82; color: var(--ardesia); letter-spacing: -.01em; white-space: nowrap; }
+.barra .linea { position: absolute; left: 0; right: 0; top: 66px; height: 2px; background: linear-gradient(to right, rgba(244,241,234,.12), rgba(244,241,234,.55) 30%, rgba(244,241,234,.55) 70%, rgba(244,241,234,.12)); }
+.barra .punto { position: absolute; left: var(--x, 30%); top: 56px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: var(--oro); box-shadow: 0 0 0 8px rgba(245,176,65,.18), 0 0 26px rgba(245,176,65,.5); }
+.barra .data { position: absolute; left: var(--x, 30%); top: 0; transform: translateX(-50%); font-family: var(--f-kicker); font-style: italic; font-size: 40px; color: var(--oro); white-space: nowrap; }
+.numero { font-family: var(--f-titolo); font-weight: 900; font-size: var(--fn, 250px); line-height: .82; color: var(--testo); letter-spacing: -.01em; white-space: nowrap; }
 .dato .titolo { --fs: 96px; }
 
 /* DATO e VERDETTO con foto (7/12): foto vera a tutta pagina sotto un velo scuro */
@@ -51,7 +53,7 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 /* RITAGLIO: foto su carta, bordo chiaro, ombra morbida, ruotato di ±1,5° */
 .ritaglio .contenuto { top: 150px; bottom: 120px; justify-content: center; gap: 30px; }
 .carta { align-self: center; background: #F4F1EA; padding: 18px 18px 22px; box-shadow: 0 34px 70px rgba(0,0,0,.6), 0 6px 14px rgba(0,0,0,.35); transform: rotate(var(--rot, -1.5deg)); margin: 10px 0 22px; flex-shrink: 0; }
-.carta img { display: block; width: 820px; height: 540px; object-fit: cover; filter: saturate(.92) contrast(1.03); }
+.carta img { display: block; width: 820px; height: 540px; object-fit: cover; } /* il trattamento delle foto è nei pixel (foto.mjs): uguale su tutte le slide */
 .ritaglio .carta img { object-position: center 15%; } /* volti e teste: il taglio sta in basso, mai sugli occhi */
 .ritaglio .carta img.chiara { filter: brightness(.92) contrast(1.05); } /* fondo bianco (mappe, documenti): staccato dalla cornice avorio */
 .carta .didascalia { font-family: var(--f-mono); font-size: 15px; color: #55534e; margin-top: 12px; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 820px; }
@@ -59,6 +61,11 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 /* parole chiave del testo: fascia d'oro con grassetto scuro (come le frasi evidenziate dei caroselli editoriali) */
 .testo strong { font-weight: 800; color: var(--fondo); background: var(--oro); padding: .02em .2em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .testo em { font-family: var(--f-kicker), serif; font-style: italic; }
+
+/* indicatore di scorrimento: UNO per tutte le slide tranne l'ultima, sempre nello stesso punto */
+.rimando { position: absolute; z-index: 30; right: var(--margine); bottom: 42px; display: flex; align-items: center; gap: 18px; color: var(--oro); }
+.rimando .riga { width: 150px; height: 3px; background: var(--oro); }
+.rimando .freccia { font-family: var(--f-corpo); font-size: 46px; line-height: 1; }
 
 /* copertina: la parola chiave gigante e sbiadita sullo sfondo, intera dentro la pagina (render.mjs la stringe) */
 .parola-sfondo { position: absolute; z-index: 3; left: var(--margine); top: 150px; font-family: var(--f-titolo); font-weight: 900; text-transform: uppercase; font-size: 460px; line-height: .8; white-space: nowrap; color: rgba(244,241,234,.045); pointer-events: none; }
@@ -68,16 +75,12 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 .pieno .titolo { --fs: 112px; }
 .pieno .paragrafi { display: flex; flex-direction: column; gap: 30px; }
 .pieno .testo { font-size: 36px; line-height: 1.5; max-width: 880px; }
-.pieno .rimando { display: flex; align-items: center; gap: 22px; color: var(--oro); }
-.pieno .rimando .riga { width: 180px; height: 3px; background: var(--oro); }
-.pieno .rimando .freccia { font-family: var(--f-corpo); font-size: 52px; line-height: 1; }
 /* A: tutto a sinistra, capoversi uno sotto l'altro */
-.pieno-a .paragrafi .testo + .testo { padding-left: 64px; border-left: 3px solid rgba(127,166,201,.45); }
-/* B: titolo con filo oro, capoversi affiancati, freccia a destra */
+.pieno-a .paragrafi .testo + .testo { padding-left: 64px; border-left: 3px solid rgba(245,176,65,.55); }
+/* B: titolo con filo oro, capoversi affiancati */
 .pieno-b .titolo { border-left: 10px solid var(--oro); padding-left: 32px; }
 .pieno-b .paragrafi { flex-direction: row; gap: 52px; }
 .pieno-b .paragrafi .testo { flex: 1; font-size: 32px; }
-.pieno-b .rimando { align-self: flex-end; }
 
 /* VERDETTO: tesi netta + domanda a bivio */
 .verdetto .contenuto { top: 200px; bottom: 150px; justify-content: center; gap: 40px; }

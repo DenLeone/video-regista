@@ -329,7 +329,7 @@ test('anima: quali pagine si muovono, numeri da contare, pagina con scena e foto
   const foto = 'data:image/jpeg;base64,AAAA';
   assert.deepEqual(daAnimare(s.map((x, i) => (i === 2 || i === 4 ? { ...x, immagine: foto } : x))), [0, 1, 3]);
   assert.deepEqual(daAnimare(s.map((x, i) => (i === 2 ? { ...x, immagine: foto } : x))), [0, 1, 3, 5]);
-  assert.deepEqual(numeroDaContare('275.000'), { prima: '', valore: 275000, decimali: 0, punti: true, dopo: '' });
+  assert.deepEqual(numeroDaContare('275.000'), { prima: '', valore: 275000, decimali: 0, punti: true, dopo: '', testo: '275.000' });
   assert.equal(numeroDaContare('1,2 miliardi').valore, 1.2);
   assert.equal(numeroDaContare('1,2 miliardi').dopo, ' miliardi');
   assert.equal(numeroDaContare('mai'), null);
