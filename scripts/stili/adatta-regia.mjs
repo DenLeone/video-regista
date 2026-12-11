@@ -10,7 +10,7 @@ import { caricaStile, elencaStili, STILI_DIR } from '../../stili/loader.ts';
 import { adattaAZoneProduzione, StylePackSchema } from '../../stili/schema.ts';
 import { risolviRegole } from '../../stili/regole.ts';
 import { eMicro, limitaModuli, MISURE_MODULI } from '../../stili/moduli.ts';
-import { adattaFormato, boxCard, formatoDalBrief, formatoValido } from '../../stili/formato.ts';
+import { adattaFormato, boxCard, cropX43, eOrizzontale, formatoDalBrief, formatoValido, xNelCrop, zonaDelFormato } from '../../stili/formato.ts';
 import { ZONA } from '../zone.mjs';
 import { visoNelTempo } from '../viso-zone.mjs';
 
@@ -386,6 +386,7 @@ const ARIA_PETTO = 40; // Piano B delle card (11/12): sotto il mento misurato (c
 const TESTA = {
   '9:16': { alto: 560, basso: 1000, sx: 390, dx: 690 },
   '16:9': { alto: 200, basso: 700, sx: 760, dx: 1160 },
+  '4:3': { alto: 200, basso: 700, sx: 570, dx: 870 },
 };
 
 /**
@@ -402,10 +403,10 @@ export function posizionaModuli(moduli, viso, formato = '9:16') {
   for (const m of moduli) {
     if (!eMicro(m)) { out.push(m); continue; }
     const { w, h } = MISURE_MODULI[m.tipo];
-    if (formato === '16:9') {
-      const Z = ZONA.orizzontale;
+    if (eOrizzontale(formato)) {
+      const Z = zonaDelFormato(ZONA, formato);
       const s = Z.sicura;
-      const b = visoNelTempo(punti, m.startSec, m.endSec - m.startSec, Z.w, Z.h) || TESTA['16:9'];
+      const b = visoNelTempo(punti, m.startSec, m.endSec - m.startSec, Z.w, Z.h) || TESTA[formato];
       const spazioSx = b.sx - s.x0, spazioDx = s.x1 - b.dx;
       const destra = spazioDx >= spazioSx;
       if (Math.max(spazioSx, spazioDx) < w + ARIA) { scartati.push(`${m.tipo} a ${m.startSec}s: niente spazio accanto alla testa`); continue; }
@@ -455,7 +456,7 @@ export function altezzaCard(c, width, style) {
  */
 export function posizionaCard(cards, viso, formato, style) {
   const punti = (viso || []).map(([t, x, y, s]) => ({ t, x, y, s }));
-  const stile = adattaFormato(style, formato, ZONA.orizzontale);
+  const stile = adattaFormato(style, formato, zonaDelFormato(ZONA, formato));
   const { left, top, width } = boxCard(stile, formato);
   const out = [];
   const scartate = [];
@@ -463,9 +464,9 @@ export function posizionaCard(cards, viso, formato, style) {
     const dur = c.endSec - c.startSec;
     let card = c;
     let h = altezzaCard(card, width, stile);
-    if (formato === '16:9') {
-      const Z = ZONA.orizzontale, s = Z.sicura;
-      const b = visoNelTempo(punti, c.startSec, dur, Z.w, Z.h) || TESTA['16:9'];
+    if (eOrizzontale(formato)) {
+      const Z = zonaDelFormato(ZONA, formato), s = Z.sicura;
+      const b = visoNelTempo(punti, c.startSec, dur, Z.w, Z.h) || TESTA[formato];
       const spazioSx = b.sx - s.x0, spazioDx = s.x1 - b.dx;
       const fondo = stile.subtitles.y - ARIA;
       if (Math.max(spazioSx, spazioDx) < width + ARIA || top + h > fondo) { scartate.push(`card a ${c.startSec}s: niente spazio accanto alla testa`); continue; }
@@ -552,14 +553,43 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   const formato = formatoValido(formatoIn);
   // 11/12: push-in e punch-in si ancorano agli occhi misurati (piano.viso [t, x, y, s]: centro del viso − 0,1 della sua
   // altezza), così la testa non salta in verticale quando cambia la scala; senza misura il motore usa 50% 35%
-  const mediana = (a) => a.sort((p, q) => p - q)[Math.floor(a.length / 2)];
+  const mediana = (a) => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)];
   const entro = (v, lo, hi) => Number(Math.min(hi, Math.max(lo, v)).toFixed(3));
+  const viso = Array.isArray(piano.viso) ? piano.viso : [];
+  // 4:3 (girato 16:9 ritagliato sul viso): UN ritaglio per clip, dalla mediana delle misure di quella clip (stabile, niente tremolii),
+  // sempre dentro il fotogramma. Il viso misurato è in frazioni della clip intera: per moduli, card e fuoco si porta nel 4:3 ritagliato.
+  // Nessun viso misurato su una clip: centro 50% e lo dice (cropAvvisi), mai in silenzio.
+  const cropAvvisi = [];
+  let visoCanvas = viso;
+  if (formato === '4:3') {
+    visoCanvas = [];
+    const zoomPunch = 1.18; // misuraViso moltiplica x e y del viso delle clip con punch-in (il render ingrandisce dal centro)
+    clips.forEach((c, i) => {
+      const dentro = (t) => t >= c.fromSec && t <= c.fromSec + c.durSec;
+      if (c.broll || c.orient !== 'h') return;
+      const z = c.punch ? zoomPunch : 1;
+      const raw = viso.filter(([t, , y]) => y != null && dentro(t)).map(([t, x, y, sz]) => [t, 0.5 + (x - 0.5) / z, y, sz]);
+      const crop = cropX43(raw.length ? mediana(raw.map((p) => p[1])) : 0.5);
+      if (!raw.length) cropAvvisi.push(`clip ${i + 1}: nessun viso rilevato, ritaglio 4:3 al centro (50%)`);
+      c.cropX = crop.pos;
+      c.crop43 = crop;
+    });
+    for (const p of viso) {
+      const c = clips.find((k) => !k.broll && k.orient === 'h' && p[0] >= k.fromSec && p[0] <= k.fromSec + k.durSec);
+      if (!c || p[2] == null) { visoCanvas.push(p); continue; }
+      const z = c.punch ? zoomPunch : 1;
+      const x = xNelCrop(0.5 + (p[1] - 0.5) / z, c.crop43);
+      visoCanvas.push([p[0], +(0.5 + (x - 0.5) * z).toFixed(4), p[2], p[3]]);
+    }
+  }
   for (const c of clips) {
-    if (c.broll || (c.orient === 'h') !== (formato === '16:9')) continue;
-    const v = (Array.isArray(piano.viso) ? piano.viso : []).filter(([t, , y]) => y != null && t >= c.fromSec && t <= c.fromSec + c.durSec);
+    if (c.broll || (c.orient === 'h') !== eOrizzontale(formato)) continue;
+    const v = visoCanvas.filter(([t, , y]) => y != null && t >= c.fromSec && t <= c.fromSec + c.durSec);
     if (v.length) c.fuoco = [entro(mediana(v.map((p) => p[1])), 0.2, 0.8), entro(mediana(v.map(([, , y, sz]) => y - 0.1 * sz)), 0.2, 0.6)];
   }
-  const { moduli, scartati: moduliScartati } = moduliDelPiano(piano, durationSec, formato);
+  for (const c of clips) delete c.crop43; // d'appoggio: nei props restano solo `cropX` e `fuoco`
+  const pianoVisoCanvas = { ...piano, viso: visoCanvas };
+  const { moduli, scartati: moduliScartati } = moduliDelPiano(pianoVisoCanvas, durationSec, formato);
   const { hook, words, cards: tutteCard } = applicaRegoleRegia(regole, {
     hook: hookGrezzo,
     words: estraiParole(piano, durationSec),
@@ -605,5 +635,6 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
     regole,
     moduliScartati,
     cardScartate,
+    cropAvvisi,
   };
 }

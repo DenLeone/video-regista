@@ -22,7 +22,7 @@ import { sottotitoliSottoTaglio, type StylePack } from '../../stili/schema.ts';
 import { measureText } from '@remotion/layout-utils';
 import { volumeMusica } from '../volumi';
 import { ZONA } from '../zone';
-import { adattaFormato, boxCard, dimensioni, formatoValido, type Formato } from '../../stili/formato.ts';
+import { adattaFormato, boxCard, dimensioni, formatoValido, zonaDelFormato, type Formato } from '../../stili/formato.ts';
 import { layerEffettivo, type Modulo } from '../../stili/moduli.ts';
 import { finestraAudio } from '../motion/audio';
 import { eventiSfx } from '../motion/sfx';
@@ -65,6 +65,8 @@ export type ReelClip = {
   jl: { inizio: number; fine: number } | null;
   /** 11/12: punto degli occhi (frazioni x, y della clip) su cui si ancora lo zoom; senza, FUOCO_DI_BASE. */
   fuoco?: [number, number];
+  /** 4:3 da un girato 16:9: dove parte il ritaglio orizzontale (object-position x, 0..1), uno per clip, centrato sul viso. */
+  cropX?: number;
   inserto?: {
     file: string;
     tipo: 'video' | 'immagine';
@@ -158,7 +160,7 @@ const RitaglioPersona: React.FC<{ src: string; startSec: number; clips: ReelClip
   const zoom = i >= 0 ? zoomDelClip(clips[i], i, t, stylePack, punchIns) : 1;
   return (
     <OffthreadVideo src={staticFile(`media/${src}`)} transparent muted
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})`, transformOrigin: origineZoom(clips[i]) }} />
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', ...(clips[i]?.cropX != null ? { objectPosition: `${clips[i].cropX * 100}% 50%` } : {}), transform: `scale(${zoom})`, transformOrigin: origineZoom(clips[i]) }} />
   );
 };
 
@@ -244,6 +246,7 @@ const ClipLayer: React.FC<{
             width: '100%',
             height: '100%',
             objectFit: 'cover',
+            ...(clip.cropX != null ? { objectPosition: `${clip.cropX * 100}% 50%` } : {}),
             transform: `scale(${zoom})`,
             transformOrigin: origineZoom(clip),
           }}
@@ -326,7 +329,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   const timeSec = frame / fps;
   // 9:16 = lo stile così com'è; 16:9 = posizioni ricavate dalla zona orizzontale di zone.json (stili/formato.ts)
   const formato = formatoValido(formatoIn);
-  const style = useMemo(() => adattaFormato(styleIn, formato, ZONA.orizzontale), [styleIn, formato]);
+  const style = useMemo(() => adattaFormato(styleIn, formato, zonaDelFormato(ZONA, formato)), [styleIn, formato]);
 
   // Precarica in modo sincrono tutti i Google Fonts dello stile (delayRender/continueRender: mai fallback su Arial)
   const [loadedFamilies, setLoadedFamilies] = useState<Partial<Record<FontId, string>>>({});

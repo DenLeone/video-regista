@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { componiContactSheet, MAX_JPEG_BYTES } from '../clona-stile/griglia.mjs';
 import { chiamaNvidiaNim } from '../lib/nvidia-nim.mjs';
+import { ZONA } from '../zone.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -162,6 +163,8 @@ export async function eseguiQaVisivoPreRender({
       .toBuffer();
     const dataUrl = `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
 
+    let formatoQa = '';
+    try { formatoQa = JSON.parse(fs.readFileSync(propsPath, 'utf8')).formato || ''; } catch { /* props illeggibili: prompt verticale di sempre */ }
     const callNim = deps.chiamaNvidiaNim
       ? deps.chiamaNvidiaNim
       : (opts) => chiamaNvidiaNim({ ...opts, env });
@@ -169,11 +172,15 @@ export async function eseguiQaVisivoPreRender({
     const res = await callNim({
       role: 'vision',
       systemPrompt:
-        'Sei un revisore QA visivo per Reel verticali 9:16 (1080×1920). Rispondi SOLO con JSON valido.',
+        formatoQa === '4:3'
+          ? `Sei un revisore QA visivo per video orizzontali 4:3 (${ZONA.quattroTerzi.w}×${ZONA.quattroTerzi.h}). Rispondi SOLO con JSON valido.`
+          : 'Sei un revisore QA visivo per Reel verticali 9:16 (1080×1920). Rispondi SOLO con JSON valido.',
       userPrompt: [
         'Controlla questi 4 still pre-render (Hook, Sottotitoli, Card/Metà, Chiusura) di un Reel parametrico:',
         '1. Leggibilità testi (contrasto, stroke, ombra, niente sovrapposizioni tra titolo, card e sottotitoli).',
-        '2. Rispetto safe zone Instagram/TikTok (margini laterali, fascia UI destra sotto y=970, niente testi oltre y=1530).',
+        formatoQa === '4:3'
+          ? `2. Rispetto della zona sicura 4:3 (x ${ZONA.quattroTerzi.sicura.x0}–${ZONA.quattroTerzi.sicura.x1}, y ${ZONA.quattroTerzi.sicura.y0}–${ZONA.quattroTerzi.sicura.y1}, niente tagli ai bordi, nessuna grafica sopra il viso).`
+          : '2. Rispetto safe zone Instagram/TikTok (margini laterali, fascia UI destra sotto y=970, niente testi oltre y=1530).',
         '3. Font caricati correttamente (niente fallback rotto).',
         'Restituisci SOLO JSON: {"ok": true|false, "score": 0..10, "summary": "breve esito in italiano", "issues": ["eventuali problemi concreti"]}',
       ].join('\n'),

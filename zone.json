@@ -7,5 +7,6 @@
   "cimitero": { "y0": 1530, "nota": "sotto y0 descrizione e nome: niente di niente" },
   "fasciaAlta": { "y1": 520, "nota": "Denis 4/12: card, immagini e schermate sul parlato solo qui (da sicura.y0 a y1) e sopra la testa; se non ci stanno, a tutto schermo come inserto staccato. Eccezione 11/12: le card dati di blackden-v1 (motore unico) hanno il Piano B sul petto, sotto il mento e sopra i sottotitoli (STYLE-GUIDE 4.3)" },
   "viso": "niente grafiche sopra la faccia: le grafiche aiutano il video, non ti sostituiscono",
-  "orizzontale": { "w": 1920, "h": 1080, "sicura": { "x0": 96, "x1": 1824, "y0": 60, "y1": 1000 }, "nota": "11/12, motore unico 16:9 (ParametricReel): margine del 5% ai lati e in alto, in basso 80 px per la barra del lettore (YouTube/TikTok). Proposta da confermare con Denis; si possono solo stringere" }
+  "orizzontale": { "w": 1920, "h": 1080, "sicura": { "x0": 96, "x1": 1824, "y0": 60, "y1": 1000 }, "nota": "11/12, motore unico 16:9 (ParametricReel): margine del 5% ai lati e in alto, in basso 80 px per la barra del lettore (YouTube/TikTok). Proposta da confermare con Denis; si possono solo stringere" },
+  "quattroTerzi": { "w": 1440, "h": 1080, "sicura": { "x0": 72, "x1": 1368, "y0": 60, "y1": 1000 }, "nota": "11/12, motore unico 4:3 (ParametricReel, girato 16:9 ritagliato sul viso): stesso margine del 5% e stessa barra in basso di `orizzontale`, sulla larghezza 1440. Proposta da confermare con Denis; si possono solo stringere" }
 }

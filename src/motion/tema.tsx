@@ -19,7 +19,7 @@ export type TemaGrafiche = {
   ombra: string;
 };
 
-export type Formato = '9:16' | '16:9';
+export type Formato = '9:16' | '16:9' | '4:3'; // 4:3 (1440×1080): come il 16:9 per i layout, la zona sicura arriva da fuori
 
 /** Uscita che accelera e va (Style Guide 4.4: 5–7 fotogrammi, ease-in): opacità 1 → 0 negli ultimi `n` fotogrammi. */
 export function uscita(frame: number, durata: number, n = 6): number {

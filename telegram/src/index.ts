@@ -24,6 +24,7 @@ import { gestisciApp } from './api';
 import { avvisoUtente } from './push';
 import STILI_BASE from '../../scripts/stili-base.json';
 import type { Ops, Segreti } from './ops';
+import { CODICI_FORMATO, flussoOrizzontale, formatoPerWorkflow, misureTelegram, type ScelteFormato } from './formato-uscita';
 import { briefVocale, capisciVocale, riepilogoVocale, trascriviVocale, type Comando } from './vocale';
 import { commentiNuovi, controllaEsplosioni, K_RADAR, kCommento, nascondiCommento, proposte, reportSettimana, rispondiCommento, testoCommento, type CommentoSalvato } from './crescita';
 import type { ChiaveTikTok } from './social';
@@ -340,7 +341,7 @@ async function gh(env: Env, path: string, init: RequestInit = {}) {
 }
 // azione "render": rifà solo il render con la regia salvata (origine 98), senza AI;
 // secondi: render di prova, solo i primi N secondi (Cambia stile → 🧪 Prova)
-type Inputs = { cartella?: string; brief?: string; origine?: '97' | '98'; correzione?: string; telegram?: string; azione?: 'render'; secondi?: number; r2?: string; stili?: string };
+type Inputs = { formato?: string; cartella?: string; brief?: string; origine?: '97' | '98'; correzione?: string; telegram?: string; azione?: 'render'; secondi?: number; r2?: string; stili?: string };
 const dispatch = (env: Env, ref: string, inputs: Record<string, string>) =>
   gh(env, `/actions/workflows/${WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref, inputs }) });
 
@@ -351,6 +352,8 @@ async function avvia(env: Env, i: Inputs, imp: Imp): Promise<string | null> {
   if (i.secondi) base.secondi = String(i.secondi); // idem: senza, partirebbe il render intero
   if (i.r2) base.r2 = i.r2; // girato già su R2: il runner non lo riscarica da Drive
   if (i.stili) base.stili = i.stili; // confronto: 2 o 3 nomi separati da |
+  const formato = formatoPerWorkflow(i.formato); // 16:9 o 4:3 scelti nel bot (formato_uscita); verticale e vecchi flussi: niente, dispatch identico
+  if (formato) base.formato_uscita = formato;
   const styleId = stileDelBrief(i.brief) || imp.stile || STILI[0].nome;
   let r = await dispatch(env, RAMO[imp.versione], { ...base, style_id: styleId, ai: imp.ai, modello: imp.modello, modello_gemini: imp.gemini });
   // il workflow della versione stabile non conosce ancora ai/modello/style_id: riprovo senza
@@ -359,6 +362,7 @@ async function avvia(env: Env, i: Inputs, imp: Imp): Promise<string | null> {
     if (!/unexpected inputs/i.test(t)) return `GitHub 422: ${t}`;
     if (i.r2 && /\br2\b/.test(t)) return 'Il workflow non conosce ancora il caricamento dall\'app (input r2). Aggiorna il ramo Stabile.';
     if (i.secondi && /secondi/.test(t)) return 'La versione Beta non ha ancora il render di prova: passa a Stabile da ⚙️ Impostazioni → 🔧 Avanzate.';
+    if (formato && /formato_uscita/.test(t)) return 'Il workflow non ha ancora il formato di uscita (input formato_uscita). Serve il codice aggiornato sul ramo che stai usando.';
     if (i.stili && /\bstili\b/.test(t)) return 'Il workflow non ha ancora il confronto stili. Serve il codice aggiornato sul ramo che stai usando.';
     r = await dispatch(env, RAMO[imp.versione], base);
   }
@@ -751,11 +755,12 @@ type Brief = {
   giudizio?: string; tavola?: string; note?: string; telegram?: boolean; confronta?: string[];
   senzaTagli?: boolean; // ✂️ il girato resta intero, la regia fa solo la grafica (16/11)
   serie?: string; // blackden-v1 (10/12): GOD MODE, FERMATELO, VALE I SOLDI? ('' = la sceglie la regia)
+  formato?: ScelteFormato; // 📐 uscita dei video orizzontali: 16:9 o 4:3 (9:16 = verticale, nessun parametro)
   carosello?: boolean; // 🗂 carosello «Parte 2» il giorno dopo: la didascalia rimanda alle prove
 };
 // Le 3 serie fisse dei Reel (blackden-v1): stessi nomi di SERIE in editoriale/tema.ts
 export const SERIE_REEL = ['GOD MODE', 'FERMATELO', 'VALE I SOLDI?'] as const;
-type Passo = 'cartella' | 'stile' | 'serie' | 'sponsor' | 'sponsor_testo' | 'durata' | 'tono' | 'giudizio' | 'tavola' | 'note' | 'riepilogo' | 'confronta';
+type Passo = 'cartella' | 'stile' | 'serie' | 'sponsor' | 'sponsor_testo' | 'durata' | 'tono' | 'giudizio' | 'tavola' | 'note' | 'formato' | 'riepilogo' | 'confronta';
 type Attesa =
   | AttesaMotion
   | { tipo: 'nuovo'; passo: Passo; dati: Brief; msg?: number; modifica?: boolean }
@@ -959,6 +964,7 @@ function riassunto(d: Brief, imp: Imp): string {
     d.giudizio ? `🏁 ${d.giudizio === '-' ? 'nessuna scritta' : esc(d.giudizio)}` : '',
     d.tavola && conTavola(d, imp.stile) ? `📐 ${esc(d.tavola)}` : '',
     d.senzaTagli ? '✂️ senza tagli' : '',
+    d.formato && d.formato !== '9:16' ? `📐 ${d.formato}` : '',
   ].filter(Boolean);
   return [
     d.telegram ? `📥 <b>Video</b>       ${esc(d.cartella || '')} · file da Telegram` : `📁 <b>Cartella</b>   ${d.cartella ? esc(d.cartella) : '⚡ tutte quelle con VAI'}`,
@@ -1060,6 +1066,11 @@ async function schermoPasso(env: Env, a: Attesa & { tipo: 'nuovo' }): Promise<Sc
       return { testo: `${testata(a)}\n📐 <b>Numero tavola?</b>\nScrivilo (es. <code>TAV. 05</code>) oppure:`, tasti: [[tasto('Automatica', 'w:v:tavola:')], nav(a)] };
     case 'note':
       return { testo: `${testata(a)}\n📝 <b>Indicazioni per la regia?</b>\nCosa dire del prodotto, battute, cosa evitare… scrivilo oppure:`, tasti: [[tasto('Nessuna', 'w:v:note:')], nav(a)] };
+    case 'formato':
+      return {
+        testo: `${testata(a)}\n📐 <b>In che formato esce?</b>\n<b>16:9</b> = il video orizzontale com'è. <b>4:3</b> = ritagliato dal 16:9, centrato sul viso (1440×1080).\n<i>Verticale 9:16: il flusso di sempre.</i>`,
+        tasti: [[tasto('16:9', 'w:v:formato:169'), tasto('4:3', 'w:v:formato:43')], [tasto('Verticale 9:16', 'w:v:formato:916')], nav(a)],
+      };
     case 'riepilogo': {
       const stileAttuale = d.stile || imp.stile;
       const haAltriStili = tuttiStili().length > 1;
@@ -1075,7 +1086,7 @@ async function schermoPasso(env: Env, a: Attesa & { tipo: 'nuovo' }): Promise<Sc
             tasto('💰 Sponsor', 'w:mod:sponsor'),
           ],
           [tasto('⏱ Durata', 'w:mod:durata'), tasto('🎭 Tono', 'w:mod:tono'), tasto('🏁 Giudizio', 'w:mod:giudizio')],
-          [tasto('🎬 Serie', 'w:mod:serie'), tasto(d.carosello ? '🗂 Carosello domani ✓' : '🗂 Carosello domani', 'w:car')],
+          [tasto('🎬 Serie', 'w:mod:serie'), tasto(d.formato && d.formato !== '9:16' ? `📐 Formato ${d.formato}` : '📐 Formato', 'w:mod:formato'), tasto(d.carosello ? '🗂 Carosello domani ✓' : '🗂 Carosello domani', 'w:car')],
           [tasto('📝 Note', 'w:mod:note'), ...(conTavola(d, imp.stile) ? [tasto('📐 Tavola', 'w:mod:tavola')] : []), tasto('✖️ Annulla', 'annulla')],
         ],
       };
@@ -1089,13 +1100,15 @@ async function vaiAPasso(env: Env, chat: string, a: Attesa & { tipo: 'nuovo' }, 
   await mem(env).scrivi(kAttesa(chat), a);
 }
 
-function prossimo(a: Attesa & { tipo: 'nuovo' }, appena: Passo, valore: string): Passo {
+export function prossimo(a: Attesa & { tipo: 'nuovo' }, appena: Passo, valore: string): Passo {
   if (appena === 'sponsor' && valore === 'si') return 'sponsor_testo';
   if (a.modifica) return 'riepilogo';
   const i = ORDINE.indexOf(appena);
   let next: Passo = i >= 0 ? ORDINE[i + 1] || 'riepilogo' : 'riepilogo';
   // Se in stili/ c'è solo blackden-v1, salta il passo stile senza passaggi superflui
   if (next === 'stile' && tuttiStili().length <= 1) next = 'serie';
+  // flusso orizzontale (stile o note lo dicono): prima del riepilogo si chiede 16:9 o 4:3. Gli altri flussi (9:16) non lo vedono mai.
+  if (next === 'riepilogo' && appena !== 'formato' && !a.dati.formato && flussoOrizzontale(a.dati)) next = 'formato';
   return next;
 }
 
@@ -1121,6 +1134,7 @@ async function rispondiPasso(env: Env, chat: string, a: Attesa & { tipo: 'nuovo'
   else if (p === 'giudizio') d.giudizio = valore;
   else if (p === 'tavola') d.tavola = valore;
   else if (p === 'note') d.note = valore;
+  else if (p === 'formato') d.formato = CODICI_FORMATO[valore] || d.formato;
   await vaiAPasso(env, chat, { ...a, dati: d, passo: prossimo(a, p, valore) }, msgId, scritto);
 }
 
@@ -1279,14 +1293,14 @@ async function svuotaRaccolta(env: Env, chat: string) {
   for (const x of [k.file, k.nome, k.msg, k.scheda]) await mem(env).cancella(x);
 }
 
-async function lanciaRaccolta(env: Env, chat: string, nome: string, brief: string, msgId?: number, stili?: string) {
+async function lanciaRaccolta(env: Env, chat: string, nome: string, brief: string, msgId?: number, stili?: string, formato?: string) {
   const files = (await leggi<FileTg[]>(env, kR(chat).file)) || [];
   if (!files.length) return mostra(env, chat, { testo: '📥 Non ho file in attesa: mandameli qui e poi premi Monta.', tasti: [[MENU_TASTO]] }, msgId);
   const telegram = JSON.stringify(files.map((f) => ({ m: f.m, n: f.n })));
   const vecchia = await leggi<number>(env, kR(chat).msg);
   await svuotaRaccolta(env, chat);
   if (vecchia && vecchia !== msgId) await togliTasti(env, chat, vecchia);
-  return lancia(env, chat, { cartella: nome, brief, telegram, ...(stili ? { stili } : {}) }, msgId);
+  return lancia(env, chat, { cartella: nome, brief, telegram, ...(stili ? { stili } : {}), ...(formato ? { formato } : {}) }, msgId);
 }
 
 async function onMessage(env: Env, msg: Msg): Promise<unknown> {
@@ -1729,8 +1743,8 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
       const base = (await impostazioni(env)).stile;
       const brief = componiBrief(a.dati, stili[0] || base);
       const extra = stili.length >= 2 ? { stili: stili.join('|') } : {};
-      if (a.dati.telegram) return lanciaRaccolta(env, chat, a.dati.cartella || '', brief, msgId, extra.stili);
-      return lancia(env, chat, { cartella: a.dati.cartella, brief, ...extra }, msgId);
+      if (a.dati.telegram) return lanciaRaccolta(env, chat, a.dati.cartella || '', brief, msgId, extra.stili, a.dati.formato);
+      return lancia(env, chat, { cartella: a.dati.cartella, brief, ...extra, formato: a.dati.formato }, msgId);
     }
     if (azione === 'con') { await avviso(); return vaiAPasso(env, chat, { ...a, passo: 'confronta' }, msgId); }
     if (azione === 'cf' && a.passo === 'confronta') {
@@ -2000,6 +2014,7 @@ type Info = {
   idea?: boolean; // ✍️ animazione scritta dall'AI: sotto il video ✏️ Correggi
   scaletta?: string[]; avvisi?: string[];
   orizzontale?: boolean; // video 16:9 (Kal Orizzontale): a Telegram si dichiara 1280x720, non 720x1280
+  quattroTerzi?: boolean; // video 4:3 (1440×1080): a Telegram 960x720
 };
 type SceltaStile = { nome: string; stili: string[]; scelta?: string };
 // azione: com'è partito il giro (monta, render, esempi, regia, elenco); prova: secondi del render di prova
@@ -2354,8 +2369,9 @@ async function onVideo(env: Env, form: FormData) {
     out.append('caption', corpo);
     out.append('parse_mode', 'HTML');
     out.append('supports_streaming', 'true');
-    out.append('width', info?.orizzontale ? '1280' : '720');
-    out.append('height', info?.orizzontale ? '720' : '1280');
+    const misure = misureTelegram(info);
+    out.append('width', String(misure.width));
+    out.append('height', String(misure.height));
     if (form.get('durata')) out.append('duration', String(Math.round(Number(form.get('durata')))));
     if (tasti.length) out.append('reply_markup', JSON.stringify(tastiera(tasti)));
     if (fileId) out.append('video', fileId);
