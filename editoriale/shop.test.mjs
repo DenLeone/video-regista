@@ -286,7 +286,7 @@ test('cornici di Come funziona e Per chi è: verticali 4:5, cover al centro (mai
   assert.match(cornice, /aspect-ratio:4\/5/);
   assert.match(cornice, /width:auto/);
   assert.match(/\.cornice img\{([^}]*)\}/.exec(css)[1], /object-fit:cover;object-position:center/);
-  assert.match(css, /\.sfuma\{[^}]*linear-gradient\(180deg,rgba\(20,20,22,0\.85\) 0%,rgba\(20,20,22,0\.35\) 38%,rgba\(20,20,22,0\.94\) 100%\)/);
+  assert.match(css, /\.sfuma\{[^}]*linear-gradient\(180deg,rgba\(20,20,22,0\.85\) 0%,rgba\(20,20,22,0\.45\) 28%,rgba\(20,20,22,0\.86\) 56%,rgba\(20,20,22,0\.96\) 100%\)/);
   assert.match(css, /\.copertina \.occhiello,[^{]*\.copertina \.gancio[^{]*\{text-shadow:0 2px 8px/);
   const s = normalizzaScheda(SCHEDA, 1);
   for (const sl of slideShop(s, { dettagli: ['a.jpg', 'b.jpg'] }).filter((x) => x.tipo === 'come' || x.tipo === 'contesto')) {

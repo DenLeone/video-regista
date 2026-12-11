@@ -19,7 +19,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { TEMA, markdownHtml, paroleVietate } from './tema.ts';
-import { esc, comeDataUri, fontFace, GRANA, apriBrowser } from './render.mjs';
+import { esc, comeDataUri, fontFace, GRANA, apriBrowser, FUNZIONI_GUARDIA } from './render.mjs';
+import { preparaImmagini } from './foto.mjs';
 import { gemini as geminiVero, oggiRoma, slugga } from './genera.mjs';
 import { chiediSquadra, allaSquadra } from './squadra.mjs';
 import { smista } from './smista-shop.mjs';
@@ -367,9 +368,11 @@ html,body{width:${W}px;height:${H}px;overflow:hidden;background:var(--fondo)}
   background:radial-gradient(ellipse 85% 60% at 50% 40%,#1c1c1f 0%,var(--fondo) 62%,#0d0d0f 100%)}
 .grana{position:absolute;inset:0;z-index:41;pointer-events:none;opacity:${TEMA.grana};mix-blend-mode:overlay}
 .pieno{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
-.sfuma{position:absolute;inset:0;z-index:2;background:linear-gradient(180deg,rgba(20,20,22,0.85) 0%,rgba(20,20,22,0.35) 38%,rgba(20,20,22,0.94) 100%)}
+.sfuma{position:absolute;inset:0;z-index:2;background:linear-gradient(180deg,rgba(20,20,22,0.85) 0%,rgba(20,20,22,0.45) 28%,rgba(20,20,22,0.86) 56%,rgba(20,20,22,0.96) 100%)}
 /* copertina: ombra leggera sui testi sopra la foto (Style Guide 3.2) */
 .copertina .occhiello,.copertina .gancio,.copertina .categoria,.copertina .nome,.copertina .contatore{text-shadow:0 2px 8px rgba(0,0,0,.55)}
+/* parole intere: mai a capo a metà parola (il fit in ZONE_JS rimpicciolisce il titolo) */
+.gancio,.titolo,.prezzo,.sentenza,.nome,.categoria{overflow-wrap:normal;word-break:keep-all;hyphens:none}
 /* area dei contenuti: tutta dentro le zone (${z.x0 + 24}–${z.tasti.x1 - 20} di larghezza: vale anche accanto ai tasti) */
 .area{position:absolute;z-index:20;left:${z.x0 + 24}px;width:${z.tasti.x1 - 20 - (z.x0 + 24)}px;top:${z.y0 + 20}px;height:${z.y1 - 10 - (z.y0 + 20)}px;display:flex;flex-direction:column;gap:calc(34px*var(--k));overflow:hidden}
 .spinta{flex:1}
@@ -413,24 +416,42 @@ li{display:flex;gap:18px;font-size:calc(34px*var(--k));line-height:1.3}
 .cta{display:flex;align-items:center;gap:18px;font-size:28px;letter-spacing:.04em;color:rgba(244,241,234,.78)}
 .cta .linea{width:60px;height:2px;background:var(--oro)}
 .badge{display:flex;align-items:center;flex-wrap:wrap;gap:14px;font-family:var(--f-marchio);font-weight:900;font-size:calc(40px*var(--k));color:var(--oro);line-height:1}
-.badge .dato{display:flex;align-items:center;gap:8px;border:2px solid rgba(201,162,39,.55);border-radius:6px;padding:10px 16px}
+.badge .dato{display:flex;align-items:center;gap:8px;border:2px solid rgba(245,176,65,.55);border-radius:6px;padding:10px 16px}
 .badge .punto{color:var(--ardesia)}
 .badge .stella{width:calc(34px*var(--k));height:calc(34px*var(--k))}
 .badge .stella i svg{width:calc(34px*var(--k))}`;
 }
 
-// adatta (rimpicciolisce --k finché l'area non trabocca), poi misura le zone: window.__fuori = elementi fuori
+// Adatta e controlla (stessa guardia dell'Editoriale, render.mjs): i titoli si rimpiccioliscono a passi finché nessuna parola
+// va a capo a metà, poi --k finché l'area non trabocca. Poi la guardia: parole spezzate, testo più largo del suo blocco e
+// testo fuori dalle zone di TikTok (misurato sul testo, non sul blocco) → window.__problemi (solo classi e numeri: repo pubblico).
 const ZONE_JS = `<script>
 (async () => {
   await document.fonts.ready;
   await Promise.all([...document.images].map((im) => im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })));
   const area = document.querySelector('.area'), root = document.documentElement;
+  ${FUNZIONI_GUARDIA}
   for (let k = 1; k >= 0.6 && area.scrollHeight > area.clientHeight + 1; k -= 0.04) root.style.setProperty('--k', k.toFixed(2));
+  for (const el of area.querySelectorAll('.gancio, .titolo, .prezzo, .sentenza, .nome, .categoria')) {
+    const f0 = parseFloat(getComputedStyle(el).fontSize);
+    let f = f0;
+    while (f > f0 * 0.5 && (largo(el) || spezzate(el).length)) { f *= 0.95; el.style.fontSize = f.toFixed(2) + 'px'; }
+  }
   const z = ${JSON.stringify(ZONA_SHOP)};
   const dentro = ${dentroShop.toString().replace(/^function dentroShop\(\{ x, y, w, h \}, z = ZONA_SHOP\)/, 'function ({ x, y, w, h })')};
   window.__fuori = [...area.querySelectorAll('*')].map((el) => { const r = el.getBoundingClientRect(); return { cls: el.className && el.className.baseVal === undefined ? String(el.className) : el.tagName, x: r.x, y: r.y, w: r.width, h: r.height }; })
     .filter((r) => r.w > 0 && r.h > 0 && !dentro(r));
   window.__trabocca = area.scrollHeight > area.clientHeight + 1;
+  const problemi = [];
+  for (const el of area.querySelectorAll('.gancio, .titolo, .categoria, .nome, .testo, .sentenza, .prezzo, .barrato, .sconto, .media, .rec, .cta, .occhiello, h3, li > span:last-child')) {
+    const nome = String(el.className || el.tagName).split(' ')[0] || el.tagName.toLowerCase();
+    const sp = spezzate(el); if (sp.length) problemi.push(sp.length + ' parole spezzate in .' + nome);
+    if (largo(el)) problemi.push('testo più largo del blocco in .' + nome);
+    const r = riquadro(el);
+    if (r.width > 0 && !dentro({ x: r.x, y: r.y, w: r.width, h: r.height })) problemi.push('testo fuori dalle zone in .' + nome);
+  }
+  if (window.__trabocca) problemi.push('testo troppo lungo (area piena)');
+  window.__problemi = [...new Set(problemi)];
   window.__pronto = true;
 })();
 </script>`;
@@ -446,11 +467,16 @@ export async function renderizzaShop(slides, s, dir) {
   const fatti = [];
   try {
     const pagina = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+    // foto di scena scure o piatte: recupero leggero e a tetto; mai bianco e nero o seppia (i colori del prodotto sono veri);
+    // le schermate dello shop (fondo bianco) non si toccano
+    const tratte = await preparaImmagini(slides, pagina, { uniforma: false, piatte: true, salta: (x) => x.foto });
+    if (tratte.recuperate.length) log(`foto: recuperate (scure o piatte) ${tratte.recuperate.length} su ${tratte.foto}`);
     for (const [i, sl] of slides.entries()) {
       await pagina.setContent(htmlShop(sl, s, i, slides.length), { waitUntil: 'load' });
       await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
-      const { fuori, trabocca } = await pagina.evaluate(() => ({ fuori: window.__fuori, trabocca: window.__trabocca }));
-      if (fuori.length || trabocca) throw new Error(`pagina ${i + 1}: ${trabocca ? 'testo troppo lungo' : `${fuori.length} elementi fuori dalle zone`}`);
+      const { fuori, trabocca, problemi } = await pagina.evaluate(() => ({ fuori: window.__fuori, trabocca: window.__trabocca, problemi: window.__problemi || [] }));
+      // pagina bloccata: il motivo (classi e numeri, mai i testi: repo pubblico) arriva nel log e su Telegram
+      if (fuori.length || trabocca || problemi.length) throw new Error(`pagina ${i + 1} da non esportare: ${[...new Set([...problemi, ...(fuori.length && !problemi.length ? [`${fuori.length} elementi fuori dalle zone`] : [])])].join('; ') || 'testo troppo lungo'}`);
       const nome = `${String(i + 1).padStart(2, '0')}.png`;
       await pagina.screenshot({ path: path.join(dir, nome), type: 'png', clip: { x: 0, y: 0, width: W, height: H } });
       fatti.push(nome);

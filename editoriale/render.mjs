@@ -83,20 +83,10 @@ function css() {
 // grana analogica: rumore SVG, sopra a tutto in «overlay»
 export const GRANA = `<svg class="grana" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>`;
 
-// Il titolo si rimpicciolisce a passi finché non entra e nessuna parola va a capo a metà (mai «L'INTRATTENIMENT» / «O»);
-// poi la guardia controlla la pagina: parole spezzate, testo fuori dall'area sicura, overflow verticale → window.__problemi.
-const ADATTA = `<script>
-(async () => {
-  await document.fonts.ready;
-  await Promise.all([...document.images].map((im) => im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })));
-  const SICURA = ${JSON.stringify(AREA_SICURA)};
-  // misura i riquadri dei figli (scrollHeight conta anche i glifi oltre l'interlinea .9 e sbaglia)
-  const entra = (box) => {
-    const b = box.getBoundingClientRect();
-    return [...box.children].every((c) => { const r = c.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
-  };
-  // parole il cui testo occupa più righe = spezzate a metà
-  const spezzate = (el) => {
+// Funzioni della guardia, in JavaScript per la pagina: le usano le pagine dell'Editoriale (ADATTA) e quelle dello Shop (shop.mjs).
+// spezzate(el) = le parole il cui testo occupa più righe (a capo a metà parola); largo(el) = testo più largo del suo blocco;
+// riquadro(el) = il riquadro del solo testo (non del blocco, che può essere più largo del testo che sborda).
+export const FUNZIONI_GUARDIA = `const spezzate = (el) => {
     const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let nodo; (nodo = w.nextNode());) {
       const re = /\\S+/g;
@@ -109,7 +99,21 @@ const ADATTA = `<script>
     return out;
   };
   const largo = (el) => el.scrollWidth > el.clientWidth + 1;
-  const riquadro = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+  const riquadro = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };`;
+
+// Il titolo si rimpicciolisce a passi finché non entra e nessuna parola va a capo a metà (mai «L'INTRATTENIMENT» / «O»);
+// poi la guardia controlla la pagina: parole spezzate, testo fuori dall'area sicura, overflow verticale → window.__problemi.
+const ADATTA = `<script>
+(async () => {
+  await document.fonts.ready;
+  await Promise.all([...document.images].map((im) => im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })));
+  const SICURA = ${JSON.stringify(AREA_SICURA)};
+  // misura i riquadri dei figli (scrollHeight conta anche i glifi oltre l'interlinea .9 e sbaglia)
+  const entra = (box) => {
+    const b = box.getBoundingClientRect();
+    return [...box.children].every((c) => { const r = c.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
+  };
+  ${FUNZIONI_GUARDIA}
   const fuoriX = (el) => { const r = riquadro(el); return r.width > 0 && (r.left < SICURA.x0 - 2 || r.right > SICURA.x1 + 2); };
   for (const box of document.querySelectorAll('.contenuto')) {
     for (const el of box.querySelectorAll('.titolo, .numero')) {
