@@ -1,0 +1,74 @@
+{
+  "versione": "3.0.0",
+  "action": "clona",
+  "styleId": "stile-20261212-1727",
+  "bestIteration": 2,
+  "bestScore": 5.5,
+  "earlyStopped": false,
+  "iterations": [
+    {
+      "iter": 1,
+      "score": 4.1,
+      "diffsCount": 8,
+      "summary": "Il clone ignora completamente lo stile sottotitoli dell'originale: testo singolo gigante invece di sottotitoli piccoli multi-parola, posizione Y errata (1280 vs ~1100), dimensione font sovrastimata rispetto al visual (100px troppo piccolo per l'effetto visto), activeWordScale fermo a 1 nonostante l'effetto pop visivo, mancanza di accentColor differenziato e parole d'accento non gestite. Grana assente in entrambi ma prevista a 0 nel clone (ok).",
+      "isBest": true,
+      "criticModel": "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "latencyMs": 17998,
+      "imageKB": 154
+    },
+    {
+      "iter": 2,
+      "score": 5.5,
+      "diffsCount": 5,
+      "summary": "Il clone mantiene font (Montserrat), peso (700), colore (#FFFFFF), assenza di titolo/card e displayMode word-pop, ma la dimensione dei sottotitoli è eccessiva (220px vs stile classico piccolo dell'originale) e la posizione Y è leggermente fuori target rispetto al 58% di riferimento. Il clone mostra singole parole ingrandite invece delle frasi complete visibili nell'originale.",
+      "isBest": true,
+      "criticModel": "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "latencyMs": 21902,
+      "imageKB": 157
+    },
+    {
+      "iter": 3,
+      "score": 4.1,
+      "diffsCount": 0,
+      "summary": "Il clone mostra solo la parola d'accento ingrandita invece dell'intera frase sottotitolo dell'originale. Dimensione font troppo grande (64px vs ~40px stimata), posizione Y leggermente alta (1114 vs ~1180), manca il contrasto colore per parole inattive/accento, e l'originale mostra allineamento variabile (centrato/sinistra) contro il centro rigido del clone. Titolo e card correttamente disabilitati in entrambi.",
+      "isBest": false,
+      "criticModel": "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "latencyMs": 20860,
+      "imageKB": 153
+    }
+  ],
+  "modelsUsed": [
+    "gemini:gemini-flash-latest",
+    "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia:minimaxai/minimax-m3.1-flash"
+  ],
+  "unsupportedFeatures": [],
+  "warnings": [
+    "Aspect ratio non verticale (848x464): il video verrà normalizzato a 1080x1920."
+  ],
+  "tentativiModelli": [
+    {
+      "fase": "patcher",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "status": "timeout",
+      "latencyMs": 90002,
+      "imageKB": 0,
+      "reason": "Timeout dopo 90000ms"
+    },
+    {
+      "fase": "patcher",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "status": 503,
+      "latencyMs": 15201,
+      "imageKB": 0,
+      "reason": "NVIDIA NIM HTTP 503 su moonshotai/kimi-k3.1-pro"
+    }
+  ],
+  "files": {
+    "style": "style.json",
+    "sbsBest": "sbs_best.jpg",
+    "previewSideBySide": "preview_side_by_side.mp4",
+    "previewBytes": 266705
+  },
+  "elapsedSec": 413.41
+}

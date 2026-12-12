@@ -1,0 +1,101 @@
+{
+  "timeline": {
+    "durationSec": 6,
+    "hook": null,
+    "punchInAtSec": 2.5,
+    "punchInDurationSec": 1,
+    "words": [
+      {
+        "text": "there",
+        "startSec": 0,
+        "endSec": 0.367,
+        "mode": "word-pop"
+      },
+      {
+        "text": "are",
+        "startSec": 0.367,
+        "endSec": 0.733,
+        "mode": "word-pop"
+      },
+      {
+        "text": "people",
+        "startSec": 0.733,
+        "endSec": 1.1,
+        "accent": true,
+        "mode": "word-pop"
+      },
+      {
+        "text": "with",
+        "startSec": 1.1,
+        "endSec": 1.6,
+        "mode": "word-pop"
+      },
+      {
+        "text": "half",
+        "startSec": 1.6,
+        "endSec": 2.1,
+        "accent": true,
+        "mode": "word-pop"
+      },
+      {
+        "text": "and",
+        "startSec": 2.1,
+        "endSec": 2.8,
+        "mode": "word-pop"
+      },
+      {
+        "text": "doing",
+        "startSec": 2.8,
+        "endSec": 3.225,
+        "mode": "word-pop"
+      },
+      {
+        "text": "10",
+        "startSec": 3.225,
+        "endSec": 3.65,
+        "accent": true,
+        "mode": "word-pop"
+      },
+      {
+        "text": "times",
+        "startSec": 3.65,
+        "endSec": 4.075,
+        "accent": true,
+        "mode": "word-pop"
+      },
+      {
+        "text": "better",
+        "startSec": 4.075,
+        "endSec": 4.5,
+        "mode": "word-pop"
+      },
+      {
+        "text": "than",
+        "startSec": 4.5,
+        "endSec": 4.9,
+        "mode": "word-pop"
+      },
+      {
+        "text": "you",
+        "startSec": 4.9,
+        "endSec": 5.3,
+        "mode": "word-pop"
+      },
+      {
+        "text": "as",
+        "startSec": 5.3,
+        "endSec": 5.65,
+        "mode": "word-pop"
+      },
+      {
+        "text": "this",
+        "startSec": 5.65,
+        "endSec": 6,
+        "mode": "word-pop"
+      }
+    ],
+    "card": null
+  },
+  "backgroundImagePath": "backdrop.png",
+  "backgroundBlurPx": 0
+}
