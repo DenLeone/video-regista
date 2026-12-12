@@ -348,3 +348,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 
 
 
+
+## Libreria B-roll di Denis su Drive (12/12)
+- `12 · Risorse/Assets/Sfondi e B-roll/9-16/` (solo video 9:16) e `16-9/` (16:9, 4:3 e 9:16: nel 9:16 si ritaglia al centro). Solo video nelle due cartelle; file fuori da esse (Video B-roll, Foto stock): come prima, solo nel 9:16.
+- Prefissi del nome: `hook_` (aggancio), `stacco_` (cambio scena), `tech_` (dato tecnico), `shop_` (solo se il brief parla di Shop). Il nome è quello che l'AI scrive in `"stock"` (mai nei log: repo pubblico).
+- Vale per ogni motore (blackden, Kal Orizzontale…), si SOMMA ai file di Denis (`scripts/libreria-broll.mjs`; Pixabay/Pexels restano solo per gli stili su misura con «B-roll stock: sì» e senza file suoi).
+- Rotazione: `00 · Preparazione/_stock-usati.json` (`{percorso: {n, ultimo}}`), aggiornato una volta a montaggio vero (non prove, varianti, rirender); all'AI al massimo 8 nomi per prefisso e 30 in tutto, i meno usati prima. `REGISTA_LIBRERIA_STOCK=0` la spegne.
+- Un verticale in `16-9/` (o nel 16:9/4:3 una clip non orizzontale) si salta, con riga nel log senza nome.
