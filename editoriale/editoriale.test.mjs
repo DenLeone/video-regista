@@ -457,9 +457,10 @@ test('articolo: le sue foto vengono prima e la caption chiude con «Fonte: testa
   s.caption = 'Testo. #walkman';
   const art = { url: 'https://x.it/a', titolo: 'Pezzo', testata: 'Il Post', data: '2026-12-01', testo: 't', immagini: [{ url: 'u:art', titolo: 'Il Post · foto 1', descrizione: 'il walkman', credito: 'Il Post', fonte: 'Articolo' }] };
   let voci;
-  const scegli = async (v) => { voci = v; return [0, null, null, null, null, null]; };
+  const scegli = async (v) => { voci = v; return [v[0].candidati.findIndex((c) => c.fonte === 'Articolo')]; }; // la foto dell'articolo è DOPO quelle della slide (12/12)
   await aggiungiImmagini(s, { cerca: async () => [{ url: 'u:c', titolo: 'C.jpg', credito: 'Autore · CC BY' }], stock: async () => [], scegli, articolo: art.immagini, scarica: async (u) => `data:image/jpeg;base64,${u}` });
-  assert.equal(voci[0].candidati[0].fonte, 'Articolo');
+  assert.equal(voci[0].candidati[0].url, 'u:c', 'prima i candidati della slide');
+  assert.equal(voci[0].candidati.at(-1).fonte, 'Articolo', 'poi quelli dell\'articolo');
   assert.equal(s.slide[0].fotoFonte, 'Articolo');
   assert.match(PROMPT_FOTO(voci), /F1 \[Articolo\]: Il Post · foto 1/);
   const c = captionFinale(s, art);
