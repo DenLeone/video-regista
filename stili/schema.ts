@@ -309,7 +309,7 @@ export const RulesSchema = z
 
 /**
  * «Cinema Glow» (blackden-cinema-v1): blocco OPZIONALE e senza default (uno stile che non lo ha resta byte per byte com'era).
- * Attiva i mattoni di src/motion/: lockup editoriale in apertura, scramble, halation (glow) e lower-third senza cornice.
+ * Attiva i mattoni di src/motion/: lockup editoriale in apertura, scramble e halation (glow).
  */
 export const CinemaSchema = z
   .object({
@@ -327,16 +327,6 @@ export const CinemaSchema = z
         heroItalic: z.boolean(),
         /** corpo della parola hero in multipli del lead-in (~2,2). */
         heroScale: z.number().min(1.2).max(3.5),
-        letterSpacing: z.number().min(-0.15).max(0.4),
-      })
-      .strict(),
-    lowerThird: z
-      .object({
-        enabled: z.boolean(),
-        nomeFontId: FontIdSchema,
-        nomeFontWeight: FontWeightSchema,
-        ruoloFontId: FontIdSchema,
-        ruoloFontWeight: FontWeightSchema,
         letterSpacing: z.number().min(-0.15).max(0.4),
       })
       .strict(),
@@ -359,8 +349,6 @@ export const CinemaSchema = z
     };
     peso(['lockup', 'leadFontWeight'], c.lockup.leadFontId, c.lockup.leadFontWeight, false);
     peso(['lockup', 'heroFontWeight'], c.lockup.heroFontId, c.lockup.heroFontWeight, c.lockup.heroItalic);
-    peso(['lowerThird', 'nomeFontWeight'], c.lowerThird.nomeFontId, c.lowerThird.nomeFontWeight, false);
-    peso(['lowerThird', 'ruoloFontWeight'], c.lowerThird.ruoloFontId, c.lowerThird.ruoloFontWeight, false);
   });
 export type Cinema = z.infer<typeof CinemaSchema>;
 

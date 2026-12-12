@@ -3,7 +3,7 @@
     "id": "blackden-cinema-v1",
     "nome": "BlackDen Cinema v1",
     "versione": "1.0.0",
-    "descrizione": "Cinema Glow: apertura 0-6 s con lockup editoriale a incastro (lead-in Inter, parola hero Playfair Bold Italic rossa con halation), poi sottotitoli minimali bianchi progressive-build con glow morbido, lower-third senza cornice con barra rossa. Niente rimbalzi, niente contorni, niente box, niente evidenziatore.",
+    "descrizione": "Cinema Glow: apertura 0-6 s con lockup editoriale a incastro (lead-in Inter, parola hero Playfair Bold Italic rossa con halation), poi sottotitoli minimali bianchi progressive-build con glow morbido e ombra diffusa. Niente rimbalzi, niente contorni, niente box, niente evidenziatore, niente cartelli nome/ruolo.",
     "creatoDa": "manuale",
     "mode": "produzione",
     "unsupportedFeatures": [],
@@ -64,7 +64,9 @@
     "strokeColor": "#141416",
     "shadow": [
       "0 0 12px rgba(255,255,255,0.45)",
-      "0 0 28px rgba(255,255,255,0.20)"
+      "0 0 28px rgba(255,255,255,0.20)",
+      "0 2px 20px rgba(0,0,0,0.55)",
+      "0 0 44px rgba(0,0,0,0.35)"
     ],
     "entryAnimation": {
       "type": "fade",
@@ -141,14 +143,6 @@
       "heroFontWeight": 800,
       "heroItalic": true,
       "heroScale": 2.2,
-      "letterSpacing": -0.03
-    },
-    "lowerThird": {
-      "enabled": true,
-      "nomeFontId": "inter",
-      "nomeFontWeight": 700,
-      "ruoloFontId": "inter",
-      "ruoloFontWeight": 500,
       "letterSpacing": -0.03
     },
     "scramble": {

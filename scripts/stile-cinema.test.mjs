@@ -9,11 +9,10 @@ import { adattaRegiaAParametricReel, applicaRegoleRegia, caricaStileProduzione }
 import { adattaFormato, dimensioni } from '../stili/formato.ts';
 import { risolviRegole } from '../stili/regole.ts';
 import { CinemaSchema, SAFE_ZONE_BOUNDS, StylePackSchema } from '../stili/schema.ts';
-import { collectStyleFontRequests, formatShadow } from '../src/stili/parametricHelpers.ts';
-import { GLOW_BIANCO, GLOW_ROSSO, glowCss } from '../src/motion/halation.ts';
+import { collectStyleFontRequests, formatShadow, groupSubtitleCues } from '../src/stili/parametricHelpers.ts';
+import { BIANCO_LEGGIBILE, GLOW_BIANCO, GLOW_ROSSO, OMBRA_MORBIDA, biancoLeggibileCss, glowCss } from '../src/motion/halation.ts';
 import { GLIFI_SCRAMBLE, caratteriDecodificati, durataScramble, flashAttivo, scrambleInCorso, scrambleTesto, semeDaTesto } from '../src/motion/scramble.ts';
-import { INTERLINEA, costruisciLockups, dividiLockup, fineLockups, layoutLockup, paroleDopoLockups, sceglieHero } from '../src/motion/lockup.ts';
-import { ALTEZZA_NOME_PX, BARRA_PX, altezzaLowerThird, posizioneLowerThird } from '../src/motion/lowerThird.ts';
+import { INTERLINEA, QUOTA_MIN_RIGA, RAPPORTO_LEAD_HERO, costruisciLockups, dividiLockup, eStopWord, fineLockups, layoutLockup, paroleDopoLockups, sceglieHero, spezzaFrase, spezzaLeadLargo } from '../src/motion/lockup.ts';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const leggi = (slug) => JSON.parse(fs.readFileSync(path.join(ROOT, 'stili', slug, 'style.json'), 'utf8'));
@@ -27,8 +26,12 @@ test('halation: glow multi-strato dello stesso colore, nessuna ombra dura; lo st
   assert.deepEqual([...GLOW_ROSSO], ['0 0 10px rgba(230,30,30,0.95)', '0 0 26px rgba(230,30,30,0.65)', '0 0 54px rgba(230,30,30,0.35)']);
   assert.equal(glowCss('bianco'), GLOW_BIANCO.join(', '));
   for (const s of [...GLOW_BIANCO, ...GLOW_ROSSO]) assert.ok(/^0 0 \d+px rgba\(/.test(s), `${s}: niente offset, niente colore scuro`);
-  assert.deepEqual(leggi('blackden-cinema-v1').subtitles.shadow, [...GLOW_BIANCO], 'style.json = helper');
-  assert.equal(formatShadow(cinema().subtitles.shadow), glowCss('bianco'));
+  // sotto il glow bianco un'ombra nera morbida e diffusa (leggibilità sui chiari), mai un contorno duro
+  assert.deepEqual([...OMBRA_MORBIDA], ['0 2px 20px rgba(0,0,0,0.55)', '0 0 44px rgba(0,0,0,0.35)']);
+  assert.deepEqual([...BIANCO_LEGGIBILE], [...GLOW_BIANCO, ...OMBRA_MORBIDA], 'il nero viene dopo = sta sotto il glow');
+  for (const o of OMBRA_MORBIDA) assert.ok(/^0 \d+(px)? \d+px rgba\(0,0,0,0\.\d+\)$/.test(o) && Number(/(\d+)px rgba/.exec(o)[1]) >= 20, `${o}: ombra diffusa, blur ≥ 20 px`);
+  assert.deepEqual(leggi('blackden-cinema-v1').subtitles.shadow, [...BIANCO_LEGGIBILE], 'style.json = helper');
+  assert.equal(formatShadow(cinema().subtitles.shadow), biancoLeggibileCss());
 });
 
 // ---------- scramble ----------
@@ -92,68 +95,106 @@ test('lockup: split leadIn / hero / tail anche su frasi corte e senza lead-in', 
   assert.equal(dividiLockup(f2, 99).hero.text, 'life', 'indice fuori range → ultimo');
 });
 
-test('lockup: frasi nella finestra d\'apertura (pause, fine periodo, max parole), le parole restano insieme fino a fine frase', () => {
+test('lockup: frasi nella finestra d\'apertura (pause, fine periodo, max 5 parole), mai una stop-word orfana in coda', () => {
   const frase = [...parole('Quando ho provato questo microfono ho capito che cambia tutto.', 0.4, 0.1), ...parole('Suona pulito e costa pochissimo davvero', 0.4, 5.0)];
   const L = costruisciLockups(frase, { finestraSec: 6 });
-  assert.equal(L.length, 3, 'max 7 parole: 7 + 3 (fino al punto) + frase dopo la pausa');
-  assert.ok(L.every((l) => l.words.length <= 7));
-  assert.equal(L[0].words.length, 7);
-  assert.ok(/tutto\.$/.test(L[1].words[L[1].words.length - 1].text), 'chiude a fine periodo');
+  assert.ok(L.length >= 3);
+  assert.ok(L.every((l) => l.words.length <= 6), 'pezzi corti');
+  assert.deepEqual(L[0].words.map((w) => w.text), ['Quando', 'ho', 'provato'], 'lead-in largo: le prime parole diventano un lockup a sé');
+  assert.deepEqual(L[1].words.map((w) => w.text), ['questo', 'microfono'], 'la hero ha un lead-in corto');
+  assert.equal(L[2].words[0].text, 'ho', '«ho» non resta in coda: apre il pezzo dopo');
+  for (const l of L) {
+    const dopoHero = l.words.slice(l.heroIndex + 1);
+    assert.ok(!(dopoHero.length === 1 && eStopWord(dopoHero[0].text)), `stop-word orfana in coda: ${dopoHero.map((w) => w.text)}`);
+    const ultima = l.words[l.words.length - 1];
+    assert.ok(l === L[L.length - 1] || !eStopWord(ultima.text), `un pezzo finisce con «${ultima.text}»`);
+  }
   L.forEach((l, i) => {
     assert.equal(l.startSec, l.words[0].startSec);
     assert.ok(l.endSec >= l.words[l.words.length - 1].endSec, 'restano visibili fino all\'ultima parola');
     if (L[i + 1]) assert.ok(l.endSec <= L[i + 1].startSec + 1e-9, 'una frase alla volta');
   });
-  assert.equal(L[0].words[L[0].heroIndex].text, 'microfono');
+  assert.equal(L[1].words[L[1].heroIndex].text, 'microfono');
   assert.equal(fineLockups(L), L[L.length - 1].endSec);
-  assert.deepEqual(paroleDopoLockups(frase, L).map((p) => p.text), [], 'tutte le parole stanno nei lockup (frase tutta nella finestra)');
   // le frasi cominciano nella finestra: una che comincia fuori non entra
-  const fuori = costruisciLockups(parole('uno due tre', 0.4, 7), { finestraSec: 6 });
-  assert.deepEqual(fuori, []);
+  assert.deepEqual(costruisciLockups(parole('uno due tre', 0.4, 7), { finestraSec: 6 }), []);
   assert.equal(fineLockups([]), 0);
-  // frasi di 1–3 parole
   const corta = costruisciLockups(parole('changed my life.', 0.4, 0.2), { finestraSec: 6 });
   assert.equal(corta.length, 1);
   assert.equal(corta[0].words[corta[0].heroIndex].text, 'changed');
+  // nessuna parola persa né doppia: lockup + sottotitoli = tutte
+  const tutte = parole('Quando ho provato questo microfono ho capito subito che cambia tutta la mia giornata perché suona pulito e costa pochissimo davvero', 0.4, 0.1);
+  const L2 = costruisciLockups(tutte, { finestraSec: 6 });
+  assert.equal(L2.reduce((n, l) => n + l.words.length, 0) + paroleDopoLockups(tutte, L2).length, tutte.length);
 });
 
-test('lockup: geometria — lead in alto a sinistra, hero sotto (corpo ≈2,2×), tail al bordo destro della hero; sempre dentro il box', () => {
-  const box = { left: 84, top: 300, width: 840 };
+test('spezzaLeadLargo: un lead-in più largo della hero si spezza («Quando ho provato / questo microfono»)', () => {
+  const p = parole('Quando ho provato questo microfono');
+  const r = spezzaLeadLargo(p);
+  assert.deepEqual(r.map((x) => x.map((w) => w.text).join(' ')), ['Quando ho provato', 'questo microfono']);
+  assert.deepEqual(spezzaLeadLargo(parole('questo microfono')).length, 1, 'lead-in corto: intatto');
+  assert.deepEqual(spezzaLeadLargo(parole('ho provato')).length, 1);
+  for (const x of r) {
+    const h = sceglieHero(x);
+    const lead = x.slice(0, h).map((w) => w.text).join(' ').length;
+    assert.ok(lead <= RAPPORTO_LEAD_HERO * x[h].text.length, `lead-in «${x.slice(0, h).map((w) => w.text).join(' ')}» troppo largo per «${x[h].text}»`);
+  }
+});
+
+test('spezzaFrase: pezzi da 5, mai chiusi da una stop-word; un ultimo pezzo solo di stop-word torna nel precedente', () => {
+  const t = (f) => f.split(' ').map((text) => ({ text }));
+  assert.deepEqual(spezzaFrase(t('uno due tre quattro cinque sei sette'), 5).map((p) => p.length), [5, 2]);
+  assert.deepEqual(spezzaFrase(t('Quando ho provato questo microfono ho capito subito'), 5).map((p) => p.map((w) => w.text).join(' ')), ['Quando ho provato questo microfono', 'ho capito subito']);
+  assert.deepEqual(spezzaFrase(t('Il microfono suona benissimo e il'), 5).map((p) => p.map((w) => w.text).join(' ')), ['Il microfono suona benissimo e il'], 'ultimo pezzo orfano: torna indietro');
+  assert.deepEqual(spezzaFrase(t('piano piano piano piano di la mappa'), 5).map((p) => p.length), [4, 3], 'non chiude con «di»');
+  assert.deepEqual(spezzaFrase([], 5), []);
+});
+
+test('lockup: geometria — blocco centrato, hero con aria sotto, tail al bordo destro della hero, lead-in mai più largo della hero', () => {
+  const box = { left: 90, top: 300, width: 900 };
   const g = layoutLockup(box, { leadW: 420, heroW: 480, tailW: 200 }, { leadSize: 52, heroScale: 2.2 }, true, true);
-  assert.deepEqual([g.lead.left, g.lead.top], [84, 300]);
-  assert.equal(g.hero.left, 84);
+  const sx = Math.min(g.lead.left, g.hero.left, g.tail.left), dx = Math.max(g.lead.left + g.lead.width, g.hero.left + g.hero.width, g.tail.left + g.tail.width);
+  assert.ok(Math.abs((sx + dx) / 2 - (box.left + box.width / 2)) < 1e-6, 'il blocco è centrato nel box');
+  assert.ok(Math.abs(g.lead.left - g.hero.left) < 1e-9, 'lead-in sopra la spalla sinistra della hero');
   assert.ok(g.hero.top >= g.lead.top + 52 * INTERLINEA.lead - 1e-9);
   assert.ok(Math.abs(g.hero.size - 52 * 2.2) < 1e-9);
-  assert.equal(g.tail.left + g.tail.width, 84 + g.hero.width, 'allineata al bordo destro della hero');
+  assert.ok(Math.abs(g.tail.left + g.tail.width - (g.hero.left + g.hero.width)) < 1e-9, 'tail al bordo destro della hero');
+  assert.ok(INTERLINEA.hero >= 1.15, 'aria sotto la hero per i discendenti del corsivo');
   assert.ok(g.tail.top >= g.hero.top + g.hero.size * INTERLINEA.hero - 1e-9);
+  // lead-in più largo della hero: si rimpicciolisce fino alla larghezza della hero, non sborda a destra
+  const largo = layoutLockup(box, { leadW: 640, heroW: 480, tailW: 200 }, { leadSize: 52, heroScale: 2.2 }, true, true);
+  assert.ok(largo.lead.width <= largo.hero.width + 1e-9, 'lead-in dentro la hero');
+  assert.ok(largo.lead.left + largo.lead.width <= largo.hero.left + largo.hero.width + 1e-9, 'non oltre il bordo destro della hero');
+  assert.ok(largo.lead.size >= 52 * QUOTA_MIN_RIGA - 1e-9);
   // una hero più larga del box si rimpicciolisce e ci sta
-  const larga = layoutLockup(box, { leadW: 300, heroW: 1680, tailW: 100 }, { leadSize: 52, heroScale: 2.2 }, true, true);
-  assert.ok(larga.hero.width <= box.width + 1e-9);
-  assert.ok(larga.hero.size < 52 * 2.2);
-  // senza lead-in: hero in alto, coda centrata e sfalsata subito sotto
+  const enorme = layoutLockup(box, { leadW: 300, heroW: 1680, tailW: 100 }, { leadSize: 52, heroScale: 2.2 }, true, true);
+  assert.ok(enorme.hero.width <= box.width + 1e-9);
+  assert.ok(enorme.hero.size < 52 * 2.2);
+  // senza lead-in: hero in alto, coda comunque al bordo destro della hero (non centrata)
   const senza = layoutLockup(box, { leadW: 0, heroW: 480, tailW: 200 }, { leadSize: 52, heroScale: 2.2 }, false, true);
   assert.equal(senza.lead, null);
   assert.equal(senza.hero.top, 300);
-  assert.equal(senza.tail.left, 84 + (480 - 200) / 2);
-  assert.ok(senza.tail.left > senza.hero.left, 'sfalsata');
-  // solo hero
+  assert.ok(Math.abs(senza.tail.left + senza.tail.width - (senza.hero.left + senza.hero.width)) < 1e-9);
+  // solo hero: centrata
   const sola = layoutLockup(box, { leadW: 0, heroW: 300, tailW: 0 }, { leadSize: 52, heroScale: 2.2 }, false, false);
   assert.deepEqual([sola.lead, sola.tail], [null, null]);
-  // lead o tail più larghi del box: rimpiccioliti
-  const lunga = layoutLockup(box, { leadW: 1680, heroW: 300, tailW: 1000 }, { leadSize: 52, heroScale: 2.2 }, true, true);
-  assert.ok(lunga.lead.width <= box.width + 1e-9 && lunga.tail.width <= box.width + 1e-9);
+  assert.ok(Math.abs(sola.hero.left - (box.left + (box.width - 300) / 2)) < 1e-9);
+  const lunga = layoutLockup(box, { leadW: 700, heroW: 600, tailW: 800 }, { leadSize: 52, heroScale: 2.2 }, true, true);
+  assert.ok(lunga.lead.width <= lunga.hero.width + 1e-9 && lunga.tail.width <= lunga.hero.width + 1e-9, 'lead e tail dentro la hero');
+  const estrema = layoutLockup(box, { leadW: 1200, heroW: 300, tailW: 1000 }, { leadSize: 52, heroScale: 2.2 }, true, true);
+  assert.ok(estrema.lead.size >= 52 * QUOTA_MIN_RIGA - 1e-9 && estrema.tail.size >= 52 * QUOTA_MIN_RIGA - 1e-9, 'mai sotto il 60% del corpo');
 });
 
-test('lockup: ancorato al titolo dello stile, dentro la zona sicura in 9:16, 16:9 e 4:3, anche con una parola lunga italiana', () => {
+test('lockup: centrato nella zona sicura, dentro la zona in 9:16, 16:9 e 4:3, anche con una parola lunga italiana', () => {
   const stile = cinema();
   const stima = (testo, size, k = 0.5) => testo.length * size * k; // larghezza stimata: Playfair italic ≈0,5 em per lettera
   const lk = stile.cinema.lockup;
   for (const [formato, zona] of [['9:16', null], ['16:9', Z.orizzontale], ['4:3', Z.quattroTerzi]]) {
     const st = adattaFormato(stile, formato, zona ?? Z.orizzontale);
     const h = st.hookTitle;
-    const left = h.align === 'left' ? h.x : h.x - h.maxWidth / 2;
     const sz = st.canvas.safeZone;
-    const g = layoutLockup({ left, top: h.y, width: h.maxWidth },
+    const width = Math.min(h.maxWidth, sz.xMax - sz.xMin);
+    const g = layoutLockup({ left: (sz.xMin + sz.xMax) / 2 - width / 2, top: h.y, width },
       { leadW: stima('Quando ho provato', lk.leadFontSize, 0.52), heroW: stima('responsabilità', lk.leadFontSize * lk.heroScale), tailW: stima('questo davvero', lk.leadFontSize, 0.52) },
       { leadSize: lk.leadFontSize, heroScale: lk.heroScale }, true, true);
     for (const r of [g.lead, g.hero, g.tail]) {
@@ -161,30 +202,20 @@ test('lockup: ancorato al titolo dello stile, dentro la zona sicura in 9:16, 16:
     }
     assert.ok(g.lead.top >= sz.yMin - 1e-9, `${formato}: sopra la zona`);
     assert.ok(g.bottom <= st.subtitles.y, `${formato}: il lockup (${Math.round(g.bottom)}) scende sui sottotitoli (${st.subtitles.y})`);
+    const sx = Math.min(g.lead.left, g.hero.left, g.tail.left), dx = Math.max(g.lead.left + g.lead.width, g.hero.left + g.hero.width, g.tail.left + g.tail.width);
+    assert.ok(Math.abs((sx + dx) / 2 - (sz.xMin + sz.xMax) / 2) < 1e-6, `${formato}: blocco non centrato`);
   }
 });
 
-// ---------- lower-third ----------
-test('lower-third frameless-bar: sopra i sottotitoli, a sinistra, dentro la zona e fuori dai tasti in 9:16, 16:9 e 4:3', () => {
-  const stile = cinema();
-  const larghezze = [180, 420, 700];
-  for (const [formato, zona] of [['9:16', Z.orizzontale], ['16:9', Z.orizzontale], ['4:3', Z.quattroTerzi]]) {
-    const st = adattaFormato(stile, formato, zona);
-    const sz = st.canvas.safeZone;
-    for (const w of larghezze) {
-      const p = posizioneLowerThird(sz, st.subtitles.y, w);
-      assert.equal(p.left, sz.xMin, `${formato}: a sinistra`);
-      assert.ok(p.top >= sz.yMin && p.top + p.height <= sz.yMax, `${formato}: dentro la zona in verticale`);
-      assert.ok(p.top + p.height <= st.subtitles.y, `${formato}: sopra la riga dei sottotitoli`);
-      const limite = p.top + p.height > sz.uiRightCutY ? sz.uiRightCutX : sz.xMax;
-      assert.ok(p.left + p.width <= limite + 1e-9, `${formato}: oltre il limite destro (${p.left + p.width} > ${limite})`);
-    }
-  }
-  // i tasti di Instagram: un blocco in basso nel 9:16 non supera x 920
-  const basso = posizioneLowerThird({ xMin: 60, xMax: 1020, yMin: 240, yMax: 1530, uiRightCutX: 920, uiRightCutY: 970 }, 1300, 2000);
-  assert.ok(basso.left + basso.width <= 920);
-  assert.equal(altezzaLowerThird(), ALTEZZA_NOME_PX + 4 + 30);
-  assert.ok(BARRA_PX >= 3 && BARRA_PX <= 4, 'barra 3–4 px');
+// ---------- niente lower-third ----------
+test('lower-third: non esiste più nel Cinema Glow (niente cartelli nome/ruolo, la scheda prodotto resta quella dello stile)', () => {
+  const j = leggi('blackden-cinema-v1');
+  assert.ok(!('lowerThird' in j.cinema), 'nessun blocco lowerThird nello stile');
+  assert.ok(!JSON.stringify(j).toLowerCase().includes('lowerthird'));
+  assert.ok(!('lowerThird' in CinemaSchema.shape), 'nemmeno nello schema');
+  for (const f of ['src/motion/FramelessBar.tsx', 'src/motion/lowerThird.ts']) assert.ok(!fs.existsSync(path.join(ROOT, f)), `${f} rimosso`);
+  const comp = fs.readFileSync(path.join(ROOT, 'src/stili/ParametricReelComposition.tsx'), 'utf8');
+  assert.ok(!/FramelessBar|lowerThird/.test(comp), 'nessun mapping card-prodotto → barra');
 });
 
 // ---------- stile e retrocompatibilità ----------
@@ -199,7 +230,6 @@ test('stile blackden-cinema-v1: valido, opt-in, zero rimbalzi/outline/box/oro, f
   assert.deepEqual([c.lockup.heroFontId, c.lockup.heroFontWeight, c.lockup.heroItalic], ['playfair-display', 800, true]);
   assert.equal(c.lockup.heroScale, 2.2);
   assert.equal(c.lockup.finestraSec, 6);
-  assert.deepEqual([c.lowerThird.nomeFontWeight, c.lowerThird.ruoloFontWeight], [700, 500]);
   assert.ok(c.scramble.frames >= 3 && c.scramble.frames <= 4);
   assert.equal(s.hookTitle.letterSpacing, -0.03);
   const sub = s.subtitles;
@@ -284,11 +314,22 @@ test('adattatore: con l\'apertura editorial-lockup le parole del gancio diventan
   assert.ok(!senza.lockups);
 });
 
-test('font: il Cinema Glow richiede Inter 600/700/500 e Playfair 800 italic (mai un finto corsivo)', () => {
+test('font: il Cinema Glow richiede Inter 600 e Playfair 800 italic (mai un finto corsivo)', () => {
   const r = collectStyleFontRequests(cinema());
   const ha = (id, peso, italic) => r.some((q) => q.fontId === id && q.weights.includes(peso) && Boolean(q.italic) === italic);
   assert.ok(ha('inter', 600, false));
-  assert.ok(ha('inter', 700, false));
-  assert.ok(ha('inter', 500, false));
   assert.ok(ha('playfair-display', 800, true));
+});
+
+test('sottotitoli: una riga non finisce con una congiunzione/articolo orfano («euro e»); gli altri stili non cambiano', () => {
+  const w = (frase) => frase.split(' ').map((t, i) => ({ text: t, startSec: i * 0.4, endSec: i * 0.4 + 0.35 }));
+  const parole3 = w('prezzo basso e batteria lunga davvero');
+  const righe = groupSubtitleCues(parole3, cinema(), 0.7).map((r) => r.map((x) => x.text));
+  for (const r of righe.slice(0, -1)) assert.ok(!eStopWord(r[r.length - 1]), `riga che finisce con «${r[r.length - 1]}»: ${r.join(' ')}`);
+  assert.deepEqual(righe, [['prezzo', 'basso'], ['e', 'batteria', 'lunga', 'davvero']], '«e» va a inizio della riga dopo');
+  assert.ok(righe.every((r) => r.length >= 1 && r.length <= 4), 'righe da 1–4 parole');
+  assert.equal(righe.flat().join(' '), parole3.map((x) => x.text).join(' '), 'nessuna parola persa, ordine intatto');
+  // stili senza blocco cinema: raggruppamento di sempre (3 parole per riga, anche se finisce con «e»)
+  const v1 = groupSubtitleCues(parole3, caricaStileProduzione('blackden-ritmo-v1').style, 0.7).map((r) => r.map((x) => x.text));
+  assert.deepEqual(v1, [['prezzo', 'basso', 'e'], ['batteria', 'lunga', 'davvero']], 'ritmo: 3 parole per riga, senza spostamenti');
 });

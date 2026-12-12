@@ -2,6 +2,7 @@
 import type { FontLoadRequest } from '../../stili/fonts.ts';
 import { risolviRegole, type StyleRules } from '../../stili/regole.ts';
 import type { StylePack } from '../../stili/schema.ts';
+import { eStopWord } from '../motion/lockup.ts';
 import type { DemoWord } from './demoTimeline.ts';
 
 export function formatShadow(shadow: string | readonly string[]): string | undefined {
@@ -75,10 +76,6 @@ export function collectStyleFontRequests(style: StylePack): FontLoadRequest[] {
     if (cn.lockup.enabled) {
       reqs.push({ fontId: cn.lockup.leadFontId, weights: [cn.lockup.leadFontWeight] });
       reqs.push({ fontId: cn.lockup.heroFontId, weights: [cn.lockup.heroFontWeight], italic: cn.lockup.heroItalic });
-    }
-    if (cn.lowerThird.enabled) {
-      reqs.push({ fontId: cn.lowerThird.nomeFontId, weights: [cn.lowerThird.nomeFontWeight] });
-      reqs.push({ fontId: cn.lowerThird.ruoloFontId, weights: [cn.lowerThird.ruoloFontWeight] });
     }
   }
   return reqs;
@@ -169,6 +166,17 @@ export function groupSubtitleCues<W extends CueWord>(
     current.push(w);
   }
   if (current.length > 0) cues.push(current);
+  // blackden-cinema-v1 (opt-in): una riga non finisce con un articolo, una congiunzione o un ausiliare («euro e»): quella parola
+  // passa all'inizio della riga dopo (se la pausa fra le due è breve). Gli altri stili non entrano mai qui.
+  if (style.cinema) {
+    for (let i = 0; i < cues.length - 1; i += 1) {
+      const cue = cues[i];
+      const next = cues[i + 1];
+      while (cue.length > 1 && eStopWord(cue[cue.length - 1].text) && (pauseSec === null || next[0].startSec - cue[cue.length - 1].endSec <= pauseSec) && (cue[0].mode ?? null) === (next[0].mode ?? null)) {
+        next.unshift(cue.pop() as W);
+      }
+    }
+  }
   return cues;
 }
 

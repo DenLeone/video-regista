@@ -30,7 +30,6 @@ import { origineZoom, zoomDelClip } from '../motion/zoom';
 import { CalloutDato } from '../motion/CalloutDato';
 import { CardProdotto25D } from '../motion/CardProdotto25D';
 import { EditorialLockup } from '../motion/EditorialLockup';
-import { FramelessBar } from '../motion/FramelessBar';
 import type { Lockup } from '../motion/lockup.ts';
 import { flashAttivo } from '../motion/scramble.ts';
 import { StaccoCapitolo } from '../motion/StaccoCapitolo';
@@ -515,9 +514,6 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
       grafica = (
         <CalloutDato valore={m.valore} etichetta={m.etichetta} x={x} y={y} puntaX={m.puntaX} puntaY={m.puntaY} durata={durata} tema={tema} />
       );
-    } else if (m.tipo === 'card-prodotto' && style.cinema?.lowerThird.enabled) {
-      // blackden-cinema-v1: il lower-third senza cornice prende il posto della scheda (titolo → NOME, sottotitolo → Ruolo)
-      grafica = <FramelessBar nome={m.titolo} ruolo={m.sottotitolo ?? ''} startSec={0} style={style} fontFor={fontFor} />;
     } else if (m.tipo === 'card-prodotto') {
       grafica = (
         <CardProdotto25D titolo={m.titolo} sottotitolo={m.sottotitolo} prezzo={m.prezzo} immagine={m.immagine} x={m.x ?? cardLeft} y={m.y ?? sz.yMin + 20} durata={durata} tema={tema} />

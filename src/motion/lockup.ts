@@ -14,14 +14,14 @@ export type Lockup = {
 export type LockupDiviso = { leadIn: ParolaLockup[]; hero: ParolaLockup; tail: ParolaLockup[] };
 
 // Parole che non possono essere la hero (italiano + inglese): articoli, preposizioni, pronomi, ausiliari, congiunzioni, «ho/ha».
-const STOP_IT = 'io tu lui lei noi voi il lo la i gli le un uno una di a da in con su per tra fra e ed o ma se che chi cui non né più poi già ho hai ha abbiamo avete hanno sono sei è siamo siete era ero fu sarà sarebbe questo questa questi queste quello quella quelli quelle mi ti si ci vi lo li ne mio mia miei mie tuo tua suo sua nostro vostro loro come quando dove perché perche cosa anche ancora molto tutto tutta tutti tutte ogni sempre mai solo davvero proprio però pero allora quindi dunque così cosi qui qua lì là del dello della dei degli delle al allo alla ai agli alle dal dallo dalla dai dagli dalle nel nello nella nei negli nelle sul sullo sulla sui sugli sulle subito'.split(' ');
+const STOP_IT = 'io tu lui lei noi voi il lo la i gli le un uno una di a da in con su per tra fra e ed o ma se che chi cui non né più poi già ho hai ha abbiamo avete hanno sono sei è siamo siete era ero fu sarà sarebbe questo questa questi queste quello quella quelli quelle mi ti si ci vi lo li ne mio mia miei mie tuo tua suo sua nostro vostro loro come quando dove perché perche cosa anche ancora ogni mai solo però pero allora quindi dunque così cosi qui qua lì là del dello della dei degli delle al allo alla ai agli alle dal dallo dalla dai dagli dalle nel nello nella nei negli nelle sul sullo sulla sui sugli sulle subito'.split(' ');
 const STOP_EN = 'the a an of to in on at for from by with and or but if that this these those it its is are was were be been am i you he she we they me my your his her our their them us do does did have has had not no so as than then just very really also too all any'.split(' ');
 export const STOP_WORDS: ReadonlySet<string> = new Set([...STOP_IT, ...STOP_EN]);
 
 /** La parola senza punteggiatura e in minuscolo (per confronti e stop-word). */
 export const normalizza = (t: string): string => t.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
 const apostrofo = (t: string): string => t.toLowerCase().replace(/^(l|un|dell|all|dall|nell|sull|quell|c|d|m|t|s|n|v)['’]/u, '');
-const eStop = (t: string): boolean => STOP_WORDS.has(normalizza(apostrofo(t))) || normalizza(t).length < 2;
+export const eStopWord = (t: string): boolean => STOP_WORDS.has(normalizza(apostrofo(t))) || normalizza(t).length < 2;
 
 /**
  * La parola hero di una frase: prima quella che la regia ha già marcato (`accent`, o una in `suggerite`), poi i numeri, poi la più
@@ -37,7 +37,7 @@ export function sceglieHero(words: readonly ParolaLockup[], suggerite: readonly 
   const lunghezza = (w: ParolaLockup) => normalizza(w.text).length;
   let best = -1;
   words.forEach((w, i) => {
-    if (eStop(w.text)) return;
+    if (eStopWord(w.text)) return;
     if (best < 0 || lunghezza(w) >= lunghezza(words[best])) best = i;
   });
   if (best >= 0) return best;
@@ -51,8 +51,9 @@ export function dividiLockup(words: readonly ParolaLockup[], heroIndex: number):
 }
 
 export type OpzioniLockup = {
-  /** le frasi cominciano nei primi `finestraSec` secondi (una che comincia dentro finisce comunque intera). */
+  /** le frasi cominciano nei primi `finestraSec` secondi (i pezzi che cominciano dopo diventano sottotitoli). */
   finestraSec: number;
+  /** parole al massimo per lockup (lead-in + hero + tail): 5 tiene il lead-in corto e il blocco leggibile. */
   maxParole?: number;
   /** una pausa più lunga di così chiude la frase. */
   pausaSec?: number;
@@ -62,19 +63,59 @@ export type OpzioniLockup = {
 };
 
 /**
- * Le frasi del gancio nella finestra d'apertura: si chiudono a fine periodo (. ! ? …), con una pausa lunga o a `maxParole` parole
- * (3 di lead-in + hero + 3 di tail al massimo). Ogni frase resta visibile fino all'inizio della successiva (o `codaSec` dopo la sua
- * ultima parola).
+ * Spezza una frase lunga in pezzi di al massimo `max` parole. Un pezzo non finisce mai con una stop-word o un ausiliare («ho», «e», «il»):
+ * passa all'inizio del pezzo dopo, dove è lead-in. Un ultimo pezzo fatto solo di stop-word (orfano) torna nel precedente.
+ */
+export function spezzaFrase<T extends { text: string }>(parole: readonly T[], max: number): T[][] {
+  const pezzi: T[][] = [];
+  let i = 0;
+  while (i < parole.length) {
+    let fine = Math.min(parole.length, i + Math.max(1, max));
+    if (fine < parole.length) while (fine - i > 1 && eStopWord(parole[fine - 1].text)) fine -= 1;
+    pezzi.push(parole.slice(i, fine));
+    i = fine;
+  }
+  if (pezzi.length > 1 && pezzi[pezzi.length - 1].every((w) => eStopWord(w.text))) {
+    const orfano = pezzi.pop() as T[];
+    pezzi[pezzi.length - 1].push(...orfano);
+  }
+  return pezzi;
+}
+
+/** Il lead-in non deve sbordare oltre la hero: a parità di corpo (hero ≈ 2,2× il lead) sta nella hero fino a ~2,1 × le sue lettere. */
+export const RAPPORTO_LEAD_HERO = 2.1;
+
+/**
+ * Se il lead-in (lettere, spazi compresi) è troppo largo rispetto alla hero, le prime parole diventano un lockup a sé e al lead-in
+ * resta la parte finale: «Quando ho provato / questo microfono». Il pezzo staccato non finisce mai con una stop-word.
+ */
+export function spezzaLeadLargo(pezzo: ParolaLockup[], suggerite: readonly string[] = []): ParolaLockup[][] {
+  const h = sceglieHero(pezzo, suggerite);
+  if (h < 2) return [pezzo];
+  const lettere = (p: readonly ParolaLockup[]) => p.map((w) => w.text).join(' ').length;
+  if (lettere(pezzo.slice(0, h)) <= RAPPORTO_LEAD_HERO * pezzo[h].text.length) return [pezzo];
+  // si tiene come lead-in la coda più lunga che sta nella hero (almeno l'ultima parola prima della hero)...
+  let taglio = h - 1;
+  while (taglio > 1 && lettere(pezzo.slice(taglio - 1, h)) <= RAPPORTO_LEAD_HERO * pezzo[h].text.length) taglio -= 1;
+  // ...e il pezzo staccato deve finire su una parola piena (mai «Quando ho» o «Quando» da sole)
+  while (taglio < h && eStopWord(pezzo[taglio - 1].text)) taglio += 1;
+  if (taglio >= h) return [pezzo];
+  return [...spezzaLeadLargo(pezzo.slice(0, taglio), suggerite), pezzo.slice(taglio)];
+}
+
+/**
+ * Le frasi del gancio nella finestra d'apertura: una frase finisce a fine periodo (. ! ? …) o con una pausa lunga, poi si spezza in
+ * pezzi di `maxParole` (spezzaFrase). Ogni lockup resta visibile fino all'inizio del successivo (o `codaSec` dopo la sua ultima parola).
  */
 export function costruisciLockups(words: readonly ParolaLockup[], opz: OpzioniLockup): Lockup[] {
-  const { finestraSec, maxParole = 7, pausaSec = 0.6, codaSec = 0.4, suggerite = [] } = opz;
+  const { finestraSec, maxParole = 5, pausaSec = 0.6, codaSec = 0.4, suggerite = [] } = opz;
   const ordinate = [...words].sort((a, b) => a.startSec - b.startSec);
   const frasi: ParolaLockup[][] = [];
   let corrente: ParolaLockup[] = [];
   for (const w of ordinate) {
     const ultima = corrente[corrente.length - 1];
     if (!corrente.length && w.startSec >= finestraSec) break;
-    if (ultima && (w.startSec - ultima.endSec > pausaSec || /[.!?…]$/.test(ultima.text) || corrente.length >= maxParole)) {
+    if (ultima && (w.startSec - ultima.endSec > pausaSec || /[.!?…]$/.test(ultima.text))) {
       frasi.push(corrente);
       corrente = [];
       if (w.startSec >= finestraSec) break;
@@ -82,11 +123,12 @@ export function costruisciLockups(words: readonly ParolaLockup[], opz: OpzioniLo
     corrente.push(w);
   }
   if (corrente.length) frasi.push(corrente);
-  return frasi.map((parole, k) => {
+  const pezzi = frasi.flatMap((f) => spezzaFrase(f, maxParole)).flatMap((p) => spezzaLeadLargo(p, suggerite)).filter((p) => p[0].startSec < finestraSec);
+  return pezzi.map((parole, k) => {
     const ultima = parole[parole.length - 1];
-    // la frase finisce prima che cominci la successiva (o la prima parola che non è nel lockup: sarà un sottotitolo), mai oltre `codaSec`
+    // il lockup finisce prima che cominci il successivo (o la prima parola che non è nel lockup: sarà un sottotitolo), mai oltre `codaSec`
     const dopo = ordinate[ordinate.indexOf(ultima) + 1];
-    const prossima = frasi[k + 1]?.[0] ?? dopo;
+    const prossima = pezzi[k + 1]?.[0] ?? dopo;
     const fine = prossima ? Math.min(prossima.startSec, ultima.endSec + codaSec) : ultima.endSec + codaSec;
     return { startSec: parole[0].startSec, endSec: Number(Math.max(fine, ultima.endSec).toFixed(3)), words: parole, heroIndex: sceglieHero(parole, suggerite) };
   });
@@ -106,40 +148,51 @@ export type Misure = { leadW: number; heroW: number; tailW: number };
 export type Riga = { left: number; top: number; size: number; width: number };
 export type LayoutLockup = { lead: Riga | null; hero: Riga; tail: Riga | null; bottom: number };
 
-/** Interlinea (moltiplicatore del corpo) delle tre righe: strette, a incastro. */
-export const INTERLINEA = { lead: 1.1, hero: 0.92, tail: 1.1 } as const;
+/**
+ * Interlinea (moltiplicatore del corpo) delle tre righe. La hero ha più aria sotto (1,18): i discendenti del corsivo Playfair (la «f» di
+ * «microfono») non toccano la coda.
+ */
+export const INTERLINEA = { lead: 1.1, hero: 1.18, tail: 1.1 } as const;
+/** Lead-in e tail non vanno oltre la larghezza della hero (e non si riducono sotto questa quota del loro corpo). */
+export const QUOTA_MIN_RIGA = 0.6;
 
 /**
- * Geometria del lockup dentro `box` (l'ingombro del titolo dello stile: x, y, maxWidth, già adattato al formato).
- * - lead-in: in alto a sinistra, sopra la spalla sinistra della hero;
- * - hero: sotto il lead-in, allineata a sinistra, grande `heroScale` × il lead-in ma rimpicciolita quanto basta per entrare in `box`;
- * - tail: subito sotto, allineata al bordo destro della hero; senza lead-in la coda si centra sotto la hero, sfalsata.
- * `m` = larghezze misurate a corpo `leadSize` (lead e tail) e `leadSize * heroScale` (hero). Una riga più larga del box si rimpicciolisce.
+ * Geometria del lockup dentro `box` (l'ingombro del titolo dello stile, già adattato al formato). Il blocco intero è CENTRATO in `box`:
+ * - lead-in: sopra la spalla sinistra della hero, mai più largo della hero (si rimpicciolisce fino al 60%);
+ * - hero: sotto il lead-in, grande `heroScale` × il lead-in ma rimpicciolita quanto basta per entrare in `box`;
+ * - tail: subito sotto, SEMPRE allineata al bordo destro della hero (anche senza lead-in), mai più larga della hero.
+ * `m` = larghezze misurate a corpo `leadSize` (lead e tail) e `leadSize * heroScale` (hero).
  */
 export function layoutLockup(box: Box, m: Misure, { leadSize, heroScale }: { leadSize: number; heroScale: number }, haLead: boolean, haTail: boolean): LayoutLockup {
   const entra = (w: number) => (w > box.width && w > 0 ? box.width / w : 1);
   const kHero = entra(m.heroW);
   const heroSize = leadSize * heroScale * kHero;
   const heroW = m.heroW * kHero;
-  const kLead = haLead ? entra(m.leadW) : 1;
-  const kTail = haTail ? entra(m.tailW) : 1;
+  // lead e tail: dentro la larghezza della hero (e del box), non sotto il 60% del corpo
+  const stretta = (w: number) => (w > heroW && w > 0 ? Math.max(QUOTA_MIN_RIGA, heroW / w) : 1);
+  const kLead = haLead ? Math.min(stretta(m.leadW), entra(m.leadW)) : 1;
+  const kTail = haTail ? Math.min(stretta(m.tailW), entra(m.tailW)) : 1;
   const leadSizeEff = leadSize * kLead;
   const tailSizeEff = leadSize * kTail;
+  // coordinate relative (hero a x = 0), poi il blocco intero si centra nel box
   let y = box.top;
   let lead: Riga | null = null;
   if (haLead) {
-    lead = { left: box.left, top: y, size: leadSizeEff, width: m.leadW * kLead };
+    lead = { left: 0, top: y, size: leadSizeEff, width: m.leadW * kLead };
     y += leadSizeEff * INTERLINEA.lead;
   }
-  const hero: Riga = { left: box.left, top: y, size: heroSize, width: heroW };
+  const hero: Riga = { left: 0, top: y, size: heroSize, width: heroW };
   y += heroSize * INTERLINEA.hero;
   let tail: Riga | null = null;
   if (haTail) {
     const w = m.tailW * kTail;
-    const destra = box.left + heroW - w; // bordo destro della hero
-    const centrata = box.left + (heroW - w) / 2; // senza lead-in: centrata e sfalsata sotto la hero
-    tail = { left: Math.max(box.left, haLead ? destra : centrata), top: y, size: tailSizeEff, width: w };
+    tail = { left: heroW - w, top: y, size: tailSizeEff, width: w }; // bordo destro della hero
     y += tailSizeEff * INTERLINEA.tail;
   }
+  const righe = [lead, hero, tail].filter((r): r is Riga => r !== null);
+  const minX = Math.min(...righe.map((r) => r.left));
+  const maxX = Math.max(...righe.map((r) => r.left + r.width));
+  const sposta = box.left + (box.width - (maxX - minX)) / 2 - minX;
+  for (const r of righe) r.left += sposta;
   return { lead, hero, tail, bottom: y };
 }

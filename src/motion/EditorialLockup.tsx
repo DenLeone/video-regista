@@ -6,8 +6,8 @@ import { measureText } from '@remotion/layout-utils';
 import { useCurrentFrame, useVideoConfig } from 'remotion';
 import type { FontId } from '../../stili/fonts.ts';
 import type { StylePack } from '../../stili/schema.ts';
-import { glowCss } from './halation.ts';
-import { dividiLockup, layoutLockup, type Lockup, type ParolaLockup } from './lockup.ts';
+import { biancoLeggibileCss, glowCss } from './halation.ts';
+import { INTERLINEA, dividiLockup, layoutLockup, type Lockup, type ParolaLockup } from './lockup.ts';
 import { flashAttivo, scrambleTesto } from './scramble.ts';
 
 const FADE_FRAME = 2; // ingresso di una parola
@@ -47,24 +47,28 @@ export const EditorialLockup: React.FC<Props> = ({ lockups, style, fontFor }) =>
       heroW: m(hero.text, heroSize, lk.heroFontId, lk.heroFontWeight, lk.heroItalic),
       tailW: m(unisci(tail), lk.leadFontSize, lk.leadFontId, lk.leadFontWeight, false),
     };
+    // il blocco sta CENTRATO nella zona sicura del formato (larghezza al massimo quella del titolo dello stile, già adattata al formato)
     const h = style.hookTitle;
-    const left = h.align === 'left' ? h.x : h.align === 'center' ? h.x - h.maxWidth / 2 : h.x - h.maxWidth;
-    return { parti: { leadIn, hero, tail }, geo: layoutLockup({ left, top: h.y, width: h.maxWidth }, misure, { leadSize: lk.leadFontSize, heroScale: lk.heroScale }, leadIn.length > 0, tail.length > 0) };
-  }, [attivo, cn, style.hookTitle, fontFor]);
+    const sz = style.canvas.safeZone;
+    const width = Math.min(h.maxWidth, sz.xMax - sz.xMin);
+    const left = (sz.xMin + sz.xMax) / 2 - width / 2;
+    return { parti: { leadIn, hero, tail }, geo: layoutLockup({ left, top: h.y, width }, misure, { leadSize: lk.leadFontSize, heroScale: lk.heroScale }, leadIn.length > 0, tail.length > 0) };
+  }, [attivo, cn, style.hookTitle, style.canvas.safeZone, fontFor]);
 
   if (!attivo || !layout || !cn) return null;
   const lk = cn.lockup;
   const { parti, geo } = layout;
   const pal = cn.paletta;
-  const glowB = cn.halation.bianco ? glowCss('bianco') : undefined;
+  const glowB = cn.halation.bianco ? biancoLeggibileCss() : undefined; // glow bianco + ombra nera morbida sotto
   const glowR = cn.halation.rosso ? glowCss('rosso') : undefined;
   const fineFrame = Math.round(attivo.endSec * fps);
   const uscita = Math.min(1, Math.max(0, (fineFrame - frame) / USCITA_FRAME));
-  const opacitaParola = (w: ParolaLockup) => Math.min(1, Math.max(0, (frame - Math.round(w.startSec * fps) + 1) / FADE_FRAME)) * uscita;
-  const riga = (parole: readonly ParolaLockup[], r: NonNullable<typeof geo.lead>) => (
+  const opacitaParola = (w: ParolaLockup, da: number = w.startSec) => Math.min(1, Math.max(0, (frame - Math.round(da * fps) + 1) / FADE_FRAME)) * uscita;
+  // la tail è allineata al bordo destro della hero: compare tutta insieme alla sua prima parola (parola per parola si sposterebbe a sinistra)
+  const riga = (parole: readonly ParolaLockup[], r: NonNullable<typeof geo.lead>, insieme = false) => (
     <div style={{ position: 'absolute', left: r.left, top: r.top, whiteSpace: 'nowrap', fontFamily: fontFor(lk.leadFontId), fontWeight: lk.leadFontWeight, fontSize: r.size, lineHeight: 1.1, letterSpacing: `${lk.letterSpacing}em`, color: pal.bianco, textShadow: glowB }}>
       {parole.map((w, i) => (
-        <span key={`${w.text}-${i}`} style={{ opacity: opacitaParola(w) }}>{w.text}{i < parole.length - 1 ? ' ' : ''}</span>
+        <span key={`${w.text}-${i}`} style={{ opacity: opacitaParola(w, insieme ? parole[0].startSec : w.startSec) }}>{w.text}{i < parole.length - 1 ? ' ' : ''}</span>
       ))}
     </div>
   );
@@ -73,7 +77,7 @@ export const EditorialLockup: React.FC<Props> = ({ lockups, style, fontFor }) =>
   const slash = flashAttivo(heroFrame, FLASH_SLASH_FRAME);
   const stileHero: React.CSSProperties = {
     fontFamily: fontFor(lk.heroFontId), fontWeight: lk.heroFontWeight, fontStyle: lk.heroItalic ? 'italic' : 'normal', fontSize: geo.hero.size,
-    lineHeight: 0.92, letterSpacing: `${lk.letterSpacing}em`, color: pal.rosso, textShadow: glowR, whiteSpace: 'nowrap',
+    lineHeight: INTERLINEA.hero, letterSpacing: `${lk.letterSpacing}em`, color: pal.rosso, textShadow: glowR, whiteSpace: 'nowrap',
   };
   return (
     <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
@@ -85,7 +89,7 @@ export const EditorialLockup: React.FC<Props> = ({ lockups, style, fontFor }) =>
           <span style={{ position: 'absolute', left: -14, top: geo.hero.size * 0.12, width: 4, height: geo.hero.size * 0.76, backgroundColor: pal.rosso, boxShadow: glowR }} />
         ) : null}
       </div>
-      {geo.tail ? riga(parti.tail, geo.tail) : null}
+      {geo.tail ? riga(parti.tail, geo.tail, true) : null}
     </div>
   );
 };
