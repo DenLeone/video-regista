@@ -23,6 +23,8 @@ import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
 import { inputEvento } from './accoda.mjs';
 import { avvisa, allaSquadra } from './squadra.mjs';
+import { erroriQualita, togliNumeroOrfano } from './qualita.mjs';
+import { PROMPT_CONTROLLO_FOTO, creditoFoto, esitoControlloFoto, motivoScarto } from './filtro-foto.mjs';
 export { avvisa };
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -115,12 +117,16 @@ ${reel ? `REEL COLLEGATO (la Parte 1, uscito ieri): ${reel}\n` : ''}${direttivaN
 REGOLE
 - OGGI È IL ${oggi}: racconta lo stato attuale. Mai presentare come attuali modelli, versioni, prodotti, prezzi o cariche superati: se un fatto è vecchio, dillo con la sua data («nel 2023…»). Se non sei sicuro di quale sia la versione più recente, non chiamare nessuna «l'ultima» o «la nuova».
 - STRUTTURA RIGIDA, da ${LIMITI.slideMin} a ${max} slide (mai riempitive: ogni slide porta un fatto NUOVO):
-  1. "copertina": kicker corsivo brevissimo (massimo ${LIMITI.caratteriKicker} caratteri) + titolo = la tesi in UNA frase (massimo ${LIMITI.caratteriTitolo} caratteri) + "numero" (UN numero gigante: data, cifra o percentuale) + "parola" (UNA parola chiave del tema, massimo ${LIMITI.caratteriParola} caratteri, gigante sullo sfondo) + "cerca". Niente testo superfluo: kicker, titolo e testo insieme al massimo ${LIMITI.paroleCopertina} parole.
+  1. "copertina": kicker corsivo brevissimo (massimo ${LIMITI.caratteriKicker} caratteri) + titolo = la tesi in UNA frase (massimo ${LIMITI.caratteriTitolo} caratteri) + "numero" SOLO SE serve (vedi sotto) + "parola" (UNA parola chiave del tema, massimo ${LIMITI.caratteriParola} caratteri, gigante sullo sfondo) + "cerca". Niente testo superfluo: kicker, titolo e testo insieme al massimo ${LIMITI.paroleCopertina} parole.
+     · NUMERO IN COPERTINA: lascialo FUORI (niente "numero") a meno che sia legato al titolo: o il carosello è un elenco numerato e il numero è nel titolo («7 titoli da recuperare» → "7", con "etichetta": "titoli"), o ha una "etichetta" che dice che cosa conta ed è nel titolo. MAI un numero pescato da un'altra slide (un «7 anni» che nel titolo non c'è): senza numero la copertina resta eyebrow + titolo, ed è giusto.
   2–4. "dato" o "ritaglio": UNA prova nuova e verificabile per slide (almeno uno per tipo nel carosello).
      · dato: "numero" (una QUANTITÀ vera, una riga corta: "150 $", "4 mln", "275 mila") e/o "data", titolo, testo, "cerca" per la foto di sfondo (scurita, mai sui volti). Il numero appare GIGANTE sopra il titolo, quindi il titolo NON ripete il numero ma dice CHE COSA conta, es. numero "65.000" → titolo "spettatori sulle gradinate".
      · ritaglio: un momento preciso (una persona, un oggetto, un luogo): "cerca" per la foto vera, kicker = didascalia breve, "data" se c'è, titolo, testo.
   5. (con 6 slide) "dato" o "ritaglio": IL DATO DA SALVARE, il numero, la tabella in 2–3 righe o la sequenza chiave che giustifica il salvataggio.
   ultima. "verdetto": la tesi netta in una frase (titolo) + "domanda": UNA sola domanda chiusa a bivio «X o Y?», l'unica domanda del carosello.
+- NIENTE DOPPIONI: fatti, nomi propri, titoli di opere e cifre compaiono in UNA sola slide. Due slide non possono ripetere gli stessi nomi o gli stessi fatti, nemmeno con parole diverse: ogni pagina aggiunge qualcosa che le altre non dicono.
+- DATE COERENTI: lo stesso fatto ha UNA data in tutto il carosello. Mai «novembre 2026» in una slide e «dicembre 2026» in un'altra per la stessa cosa; se non sei sicuro del mese, scrivi solo l'anno.
+- PROMESSA MANTENUTA: se copertina o tesi promettono una guida, una selezione, un elenco o «N titoli/punti», UNA slide di mezzo ("dato" o "ritaglio") ha il campo "elenco": da ${LIMITI.vociElencoMin} a ${LIMITI.vociElencoMax} voci secche, una riga ciascuna (massimo ${LIMITI.caratteriVoceElenco} caratteri, niente asterischi, es. «Endgame · il punto di partenza»), i titoli o i punti veri. In quella slide l'elenco prende il posto del "testo". Non basta commentare che la lista esiste: va scritta.
 - Slide 2–${max - 1}: massimo ${LIMITI.paroleTesto} parole di testo, con ${LIMITI.grassettiMin}–${LIMITI.grassettiMax} parole chiave tra **doppi asterischi** (un nome, una data, una cifra): andranno in grassetto.
 - Racconta IL TEMA: se è «la storia di» una saga, un marchio o un prodotto, segui la sua storia dall'inizio (nascita, persone, svolte, numeri), non la trama di un singolo capitolo. Mai raccontare trame o finali (niente spoiler).
 - OGNI slide porta almeno un fatto concreto e verificabile: un nome di persona, una data, una cifra, un luogo, un titolo di opera. Il lettore deve imparare qualcosa a ogni pagina.
@@ -134,7 +140,7 @@ REGOLE
 - didascalia: NON scriverla intera, la componiamo noi in 5 righe (massimo ${LIMITI.caratteriCaption} caratteri in tutto). Dai solo i pezzi: "tesi" (la tesi in una frase, massimo 140 caratteri), "numero_chiave" (il numero chiave con cosa conta, una riga), "fonte" (UNA sola fonte autorevole: testata o ente, con la data se c'è${articolo ? '; qui è la testata dell\'articolo' : ''}), "hashtag" (esattamente ${LIMITI.hashtag} hashtag mirati sul tema, mai generici come #viral #fyp #perte #content).
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI:\n- ${errori.join('\n- ')}\n` : ''}
-Rispondi SOLO con JSON: {"slug":"…","slide":[{"layout":"copertina","kicker":"…","titolo":"…","evidenzia":["…"],"cerca":"…","numero":"…","parola":"…"},{"layout":"dato","data":"…","numero":"…","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"… **…** …","cerca":"…"},{"layout":"verdetto","titolo":"…","evidenzia":["…"],"domanda":"… o …?"}],"tesi":"…","numero_chiave":"…","fonte":"…","hashtag":["#…","#…","#…","#…","#…"]}`;
+Rispondi SOLO con JSON: {"slug":"…","slide":[{"layout":"copertina","kicker":"…","titolo":"…","evidenzia":["…"],"cerca":"…","parola":"…"},{"layout":"dato","data":"…","numero":"…","kicker":"…","titolo":"…","evidenzia":["…"],"testo":"… **…** …","cerca":"…"},{"layout":"ritaglio","kicker":"…","titolo":"…","evidenzia":["…"],"elenco":["voce 1","voce 2","voce 3"],"cerca":"…"},{"layout":"verdetto","titolo":"…","evidenzia":["…"],"domanda":"… o …?"}],"tesi":"…","numero_chiave":"…","fonte":"…","hashtag":["#…","#…","#…","#…","#…"]}`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 export function normalizzaScaletta(j, tema) {
@@ -145,6 +151,8 @@ export function normalizzaScaletta(j, tema) {
     if (s?.testo) out.testo = String(s.testo).replace(/\s+/g, ' ').trim();
     if (s?.data) out.data = taglia(s.data, LIMITI.caratteriData);
     if (s?.numero) out.numero = taglia(s.numero, LIMITI.caratteriNumero);
+    if (s?.etichetta && out.layout === 'copertina') out.etichetta = taglia(s.etichetta, LIMITI.caratteriKicker);
+    if (Array.isArray(s?.elenco) && ['dato', 'ritaglio'].includes(out.layout)) out.elenco = s.elenco.map((v) => taglia(String(v ?? '').replace(/\*+/g, ''), 200)).filter(Boolean).slice(0, 8);
     if (out.layout === 'dato' && s?.confronto?.numero) out.confronto = { numero: taglia(s.confronto.numero, LIMITI.caratteriNumero), etichetta: taglia(s.confronto.etichetta, LIMITI.caratteriKicker) };
     if (out.layout === 'dato' && out.numero) out.titolo = senzaNumero(titolo, out.numero); // la cifra gigante c'è già
     if (s?.cerca) out.cerca = taglia(s.cerca, 80);
@@ -157,6 +165,9 @@ export function normalizzaScaletta(j, tema) {
   });
   const fuori = { tema, slug: slugga(j?.slug || tema), slide, tesi: taglia(j?.tesi, 200), numero_chiave: taglia(j?.numero_chiave, 120), fonte: taglia(j?.fonte, 120), hashtag: pulisciHashtag(j?.hashtag) };
   if (j?.reel_collegato) fuori.reel_collegato = taglia(j.reel_collegato, 200);
+  // un numero in copertina che col titolo non c'entra (il «7 anni» della slide 2) è un KPI orfano: via (qualita.mjs)
+  const tolto = togliNumeroOrfano(fuori);
+  if (tolto) fuori.numeroTolto = true;
   fuori.caption = captionCarosello({ tesi: fuori.tesi, numero: fuori.numero_chiave, domanda: slide.at(-1)?.domanda, fonte: fuori.fonte, hashtag: fuori.hashtag });
   return fuori;
 }
@@ -180,11 +191,10 @@ export function validaScaletta(s, max = LIMITI.slideMax) {
     if ((x.evidenzia?.length || 0) > 1) e.push(`${k}: in oro UNA sola parola del titolo, sono ${x.evidenzia.length}`);
     if (x.layout === 'copertina') {
       if (!x.evidenzia?.length) e.push(`${k}: la copertina vuole UNA parola del titolo in "evidenzia"`);
-      if (!x.numero) e.push(`${k}: la copertina vuole UN "numero" gigante`);
       const p = parole(x.kicker) + parole(x.titolo) + parole(x.testo);
       if (p > LIMITI.paroleCopertina) e.push(`${k}: copertina di ${p} parole (massimo ${LIMITI.paroleCopertina})`);
     }
-    if (['dato', 'ritaglio'].includes(x.layout)) {
+    if (['dato', 'ritaglio'].includes(x.layout) && !x.elenco?.length) {
       const g = grassetti(x.testo);
       if (g < LIMITI.grassettiMin || g > LIMITI.grassettiMax) e.push(`${k}: ${g} parole in **grassetto** (da ${LIMITI.grassettiMin} a ${LIMITI.grassettiMax})`);
     }
@@ -192,6 +202,7 @@ export function validaScaletta(s, max = LIMITI.slideMax) {
     const v = paroleVietate([x.kicker, x.titolo, x.testo, x.domanda].filter(Boolean).join(' '));
     if (v.length) e.push(`${k}: parole vietate: ${v.join(', ')}`);
   });
+  e.push(...erroriQualita(s)); // doppioni fra slide, date che si contraddicono, promessa del titolo (qualita.mjs)
   const tipi = new Set((s?.slide || []).slice(1, -1).map((x) => x.layout));
   if (n >= LIMITI.slideMin && !(tipi.has('dato') && tipi.has('ritaglio'))) e.push('in mezzo serve almeno un "dato" e almeno un "ritaglio"');
   if ((s?.slide || []).slice(1, -1).some((x) => ['copertina', 'verdetto'].includes(x.layout))) e.push('in mezzo solo "dato" o "ritaglio"');
@@ -310,7 +321,7 @@ export function fotoLibere(pagine = [], { suCommons = false } = {}) {
     if (!LIBERA.test(lic)) continue;
     const autore = semplice(m.Artist?.value).replace(/^(.+?)\s*\1$/, '$1').slice(0, 60) || 'Wikimedia Commons';
     fuori.push({ url: ii.thumburl, titolo: String(p.title || '').replace(/^File:/, ''), descrizione: semplice(m.ImageDescription?.value).slice(0, 220),
-      anno: (/\b(1[89]\d\d|20\d\d)\b/.exec(semplice(m.DateTimeOriginal?.value)) || [])[1] || '', credito: `${autore} · ${lic}` });
+      anno: (/\b(1[89]\d\d|20\d\d)\b/.exec(semplice(m.DateTimeOriginal?.value)) || [])[1] || '', credito: creditoFoto(autore, lic), licenza: lic, w: ii.width || 0, h: ii.height || 0 });
   }
   return fuori;
 }
@@ -394,6 +405,7 @@ REGOLE
 - Un luogo, un edificio o un'opera vanno bene anche per una slide su un fatto passato accaduto lì (es. il Colosseo di oggi per la sua inaugurazione), meglio se si vede il dettaglio di cui parla la slide.
 - Una foto [Pexels] o [Pixabay] va bene quando la slide parla di un'idea, un settore o una cifra (es. sicurezza, codice, mercato, pubblico) e mostra proprio quel tema; mai al posto di una persona, un prodotto o un luogo preciso (un uomo qualsiasi per un nome, un telefono qualsiasi per un modello).
 - Nelle slide "dato" e "verdetto" la foto va dietro al testo, scurita: basta che sia del tema giusto.
+- MAI loghi, wordmark (anche tagliati), banner o intestazioni di testata, locandine, card social con titolo, schermate di siti o immagini con testo predominante: si riconoscono da nome del file, descrizione e fonte. Preferisci sempre frame di scena, ritratti o still fotografici puliti; se i candidati sono tutti di questo tipo: "foto": null.
 - Niente foto fuori tema solo per riempire: in quel caso "foto": null.
 - Ogni foto al massimo una volta.
 ${voci.map((v) => `\nSLIDE ${v.n} (${v.slide.layout}): ${v.slide.titolo}. ${v.slide.testo || ''}\n${v.candidati.map((c, i) => `  F${i + 1} [${c.fonte || 'Commons'}]: ${c.titolo}${c.anno ? ` (${c.anno})` : ''} — ${c.descrizione || 'senza descrizione'}`).join('\n') || '  (nessun file)'}`).join('\n')}
@@ -412,7 +424,15 @@ async function scegliConGemini(voci, opz) {
 // su Commons (intera, poi più corta) + foto stock (Pixabay o Pexels) + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
 // mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, senza credito
 // articolo = le foto dell'articolo mandato da Denis: prime tra i candidati di ogni pagina, subito dopo le sue foto
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, scarica = scaricaDataUri, scegli = scegliConGemini, pool = [], mie = [], articolo = [], opz = {}, log = () => {} } = {}) {
+// controllo visivo dell'immagine scelta (Gemini Vision): logo, wordmark, banner di testata o testo predominante → non va in pagina.
+// Se il modello non risponde l'immagine resta (i metadati hanno già filtrato): meglio una foto in più che un carosello fermo.
+export async function controllaFoto(dataUri, opz = {}) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(String(dataUri || ''));
+  if (!m) return { ok: true, motivo: '' };
+  try { return esitoControlloFoto(await gemini(PROMPT_CONTROLLO_FOTO, { ...opz, immagini: [{ mime: m[1], dati: m[2] }] })); } catch { return { ok: true, motivo: '' }; }
+}
+
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, scarica = scaricaDataUri, scegli = scegliConGemini, controlla = controllaFoto, pool = [], mie = [], articolo = [], opz = {}, log = () => {} } = {}) {
   const voci = [];
   let mia = 0;
   // le foto di Denis prima dove la foto è il soggetto (copertina, ritaglio), poi come sfondo di dato/verdetto
@@ -440,6 +460,10 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     v.pexels = v.candidati.length - v.articolo - v.ricerca;
     for (const c of pool) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
     v.candidati = v.candidati.slice(0, 16);
+    // filtro anti-logo / anti-banner sui metadati (filtro-foto.mjs): prima che il modello scelga, mai dopo
+    const prima = v.candidati.length;
+    v.candidati = v.candidati.filter((c) => !motivoScarto(c));
+    v.scartati = prima - v.candidati.length;
   }
   const conCandidati = voci.filter((v) => v.candidati.length);
   if (!conCandidati.length) return mia;
@@ -449,8 +473,11 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   for (const [k, v] of conCandidati.entries()) {
     const c = scelte[k] == null ? null : v.candidati[scelte[k]];
     const img = c && !usate.has(c.url) ? await scarica(c.url).catch(() => null) : null;
-    log(`foto pagina ${v.n}: ${v.articolo ? `${v.articolo} articolo + ` : ''}${v.ricerca} ricerca + ${v.pexels} stock + ${v.candidati.length - v.articolo - v.ricerca - v.pexels} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
+    log(`foto pagina ${v.n}: ${v.scartati ? `${v.scartati} scartate (logo/banner), ` : ''}${v.articolo ? `${v.articolo} articolo + ` : ''}${v.ricerca} ricerca + ${v.pexels} stock + ${v.candidati.length - v.articolo - v.ricerca - v.pexels} voce, scelta ${c ? 'sì' : 'no'}, scaricata ${img ? 'sì' : 'no'}`);
     if (!img) continue;
+    // controllo visivo: un wordmark tagliato o un header di testata che i metadati non dicevano
+    const visto = await controlla(img, opz);
+    if (!visto.ok) { log(`foto pagina ${v.n}: scartata dal controllo visivo (${visto.motivo}), resta la grafica`); continue; }
     usate.add(c.url);
     Object.assign(v.slide, { immagine: img, credito: c.credito, fotoFile: c.titolo, fotoFonte: c.fonte || 'Commons' });
     trovate++;
