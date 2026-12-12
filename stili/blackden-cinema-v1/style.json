@@ -49,7 +49,7 @@
   },
   "subtitles": {
     "fontId": "inter",
-    "fontSize": 44,
+    "fontSize": 50,
     "fontWeight": 600,
     "displayMode": "progressive-build",
     "uppercase": false,
@@ -142,7 +142,7 @@
       "heroFontId": "playfair-display",
       "heroFontWeight": 800,
       "heroItalic": true,
-      "heroScale": 2.2,
+      "heroScale": 2.6,
       "letterSpacing": -0.03
     },
     "scramble": {

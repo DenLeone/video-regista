@@ -461,6 +461,10 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   const subLocalFrame = activeLine ? frame - Math.round(subAnimAnchorSec * fps) : 0;
   const subAnim = computeEntryAnimation(style.subtitles.entryAnimation, subLocalFrame, fps);
   const perWordAnim = subtitleAnimatesPerWord(displayMode);
+  // blackden-cinema-v1 (opt-in): nel progressive-build la riga occupa subito tutta la sua larghezza (le parole non ancora dette sono
+  // opacity 0): le parole già comparse non slittano a sinistra a ogni parola nuova. Gli altri stili disegnano solo le parole dette.
+  const riservaLarghezza = Boolean(style.cinema) && displayMode === 'progressive-build' && activeLine !== null;
+  const subWordsRender = riservaLarghezza && activeLine ? activeLine : visibleSubWords;
   const subAlign = style.subtitles.align ?? 'center';
 
   const hookShadow = formatShadow(style.hookTitle.shadow);
@@ -804,7 +808,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
             rowGap: displayMode === 'kinetic-stack' ? 0 : 10,
           }}
         >
-          {visibleSubWords.map((w, idx) => {
+          {subWordsRender.map((w, idx) => {
             const isActive = timeSec >= w.startSec && timeSec < w.endSec;
             const scaleBoost = isActive ? style.subtitles.activeWordScale : 1;
             const usePillBg =
@@ -849,7 +853,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
                     usePillBg && isActive
                       ? activeTextColor
                       : resolveSubtitleWordColor(style.subtitles, w, isActive),
-                  opacity: wordAnim ? wordAnim.opacity : undefined,
+                  opacity: riservaLarghezza && timeSec < w.startSec ? 0 : wordAnim ? wordAnim.opacity : undefined,
                   backgroundColor: usePillBg ? pillColor : 'transparent',
                   padding: usePillBg ? '4px 16px' : '0 2px',
                   borderRadius: usePillBg ? 14 : 0,

@@ -636,7 +636,8 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
       hook,
       words,
       cards,
-      ...(lockups?.length ? { lockups } : {}), // solo con l'apertura editorial-lockup: gli altri stili non hanno la chiave
+      // solo con l'apertura editorial-lockup: gli altri stili non hanno la chiave. Un viso misurato in quel tratto fa salire il lockup (~29%).
+      ...(lockups?.length ? { lockups: lockups.map((l) => ({ ...l, schivaViso: visoCanvas.some(([t, , y]) => y != null && t >= l.startSec - 0.5 && t <= l.endSec + 0.5) })) } : {}),
       punchIns,
       sfxEnabled,
       sfxVolumeScale,

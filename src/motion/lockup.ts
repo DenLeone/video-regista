@@ -10,6 +10,8 @@ export type Lockup = {
   words: ParolaLockup[];
   /** indice (in `words`) della parola hero. */
   heroIndex: number;
+  /** c'è un viso misurato in questo tratto: il lockup sale (~29%) invece di stare a metà frame (adattatore). */
+  schivaViso?: boolean;
 };
 export type LockupDiviso = { leadIn: ParolaLockup[]; hero: ParolaLockup; tail: ParolaLockup[] };
 
@@ -27,8 +29,13 @@ export const eStopWord = (t: string): boolean => STOP_WORDS.has(normalizza(apost
  * La parola hero di una frase: prima quella che la regia ha già marcato (`accent`, o una in `suggerite`), poi i numeri, poi la più
  * lunga che non sia una stop-word (a parità l'ultima: la parola forte sta spesso in fondo). Tutte stop-word: la più lunga.
  */
-export function sceglieHero(words: readonly ParolaLockup[], suggerite: readonly string[] = []): number {
+export function sceglieHero(words: readonly ParolaLockup[], suggerite: readonly string[] = [], ammessi?: readonly number[]): number {
   if (!words.length) return -1;
+  if (ammessi && ammessi.length) {
+    // stessa scelta, ma solo fra le posizioni ammesse (es. quelle che lasciano 2–3 parole di coda)
+    const sub = ammessi.map((i) => words[i]);
+    return ammessi[sceglieHero(sub, suggerite)];
+  }
   const sugg = new Set(suggerite.map(normalizza).filter(Boolean));
   const marcata = words.findIndex((w) => w.accent || sugg.has(normalizza(w.text)));
   if (marcata >= 0) return marcata;
@@ -53,7 +60,7 @@ export function dividiLockup(words: readonly ParolaLockup[], heroIndex: number):
 export type OpzioniLockup = {
   /** le frasi cominciano nei primi `finestraSec` secondi (i pezzi che cominciano dopo diventano sottotitoli). */
   finestraSec: number;
-  /** parole al massimo per lockup (lead-in + hero + tail): 5 tiene il lead-in corto e il blocco leggibile. */
+  /** parole al massimo per lockup (lead-in + hero + tail): 4–7, così una frase di 10 parole fa 2 blocchi e non 4. */
   maxParole?: number;
   /** una pausa più lunga di così chiude la frase. */
   pausaSec?: number;
@@ -63,44 +70,44 @@ export type OpzioniLockup = {
 };
 
 /**
- * Spezza una frase lunga in pezzi di al massimo `max` parole. Un pezzo non finisce mai con una stop-word o un ausiliare («ho», «e», «il»):
+ * Spezza una frase lunga in pezzi bilanciati di al massimo `max` parole. Un pezzo non finisce mai con una stop-word o un ausiliare («ho», «e», «il»):
  * passa all'inizio del pezzo dopo, dove è lead-in. Un ultimo pezzo fatto solo di stop-word (orfano) torna nel precedente.
  */
 export function spezzaFrase<T extends { text: string }>(parole: readonly T[], max: number): T[][] {
+  // pezzi bilanciati: 10 parole con max 7 fanno 5+5 (non 7+3)
+  const n = Math.max(1, Math.ceil(parole.length / Math.max(1, max)));
+  const obiettivo = Math.ceil(parole.length / n);
   const pezzi: T[][] = [];
   let i = 0;
   while (i < parole.length) {
-    let fine = Math.min(parole.length, i + Math.max(1, max));
+    let fine = Math.min(parole.length, i + obiettivo);
     if (fine < parole.length) while (fine - i > 1 && eStopWord(parole[fine - 1].text)) fine -= 1;
     pezzi.push(parole.slice(i, fine));
     i = fine;
   }
-  if (pezzi.length > 1 && pezzi[pezzi.length - 1].every((w) => eStopWord(w.text))) {
-    const orfano = pezzi.pop() as T[];
-    pezzi[pezzi.length - 1].push(...orfano);
+  // un ultimo pezzo fatto solo di stop-word, o troppo corto (< 3 parole) se ci sta, torna nel precedente
+  const ultimo = pezzi[pezzi.length - 1];
+  if (pezzi.length > 1 && (ultimo.every((w) => eStopWord(w.text)) || (ultimo.length < 3 && pezzi[pezzi.length - 2].length + ultimo.length <= max))) {
+    pezzi.pop();
+    pezzi[pezzi.length - 1].push(...ultimo);
   }
   return pezzi;
 }
 
-/** Il lead-in non deve sbordare oltre la hero: a parità di corpo (hero ≈ 2,2× il lead) sta nella hero fino a ~2,1 × le sue lettere. */
-export const RAPPORTO_LEAD_HERO = 2.1;
+/** Quante parole di lead-in e di coda sono ammesse in un lockup a 3 livelli (lead ≤ 3, tail 2–3). */
+export const LEAD_MAX = 3;
+export const TAIL_MIN = 2;
+export const TAIL_MAX = 3;
 
 /**
- * Se il lead-in (lettere, spazi compresi) è troppo largo rispetto alla hero, le prime parole diventano un lockup a sé e al lead-in
- * resta la parte finale: «Quando ho provato / questo microfono». Il pezzo staccato non finisce mai con una stop-word.
+ * Le posizioni della hero che danno il layout a 3 righe: lead-in di al massimo 3 parole e coda di 2–3 parole. Solo per pezzi da 5 parole
+ * in su; sotto, nessun vincolo (la scelta resta quella di sceglieHero). Così la hero non cade sull'ultima parola quando c'è una coda.
  */
-export function spezzaLeadLargo(pezzo: ParolaLockup[], suggerite: readonly string[] = []): ParolaLockup[][] {
-  const h = sceglieHero(pezzo, suggerite);
-  if (h < 2) return [pezzo];
-  const lettere = (p: readonly ParolaLockup[]) => p.map((w) => w.text).join(' ').length;
-  if (lettere(pezzo.slice(0, h)) <= RAPPORTO_LEAD_HERO * pezzo[h].text.length) return [pezzo];
-  // si tiene come lead-in la coda più lunga che sta nella hero (almeno l'ultima parola prima della hero)...
-  let taglio = h - 1;
-  while (taglio > 1 && lettere(pezzo.slice(taglio - 1, h)) <= RAPPORTO_LEAD_HERO * pezzo[h].text.length) taglio -= 1;
-  // ...e il pezzo staccato deve finire su una parola piena (mai «Quando ho» o «Quando» da sole)
-  while (taglio < h && eStopWord(pezzo[taglio - 1].text)) taglio += 1;
-  if (taglio >= h) return [pezzo];
-  return [...spezzaLeadLargo(pezzo.slice(0, taglio), suggerite), pezzo.slice(taglio)];
+export function posizioniHero(n: number): number[] | undefined {
+  if (n < 5) return undefined;
+  const ok: number[] = [];
+  for (let i = 0; i < n; i += 1) if (i <= LEAD_MAX && n - 1 - i >= TAIL_MIN && n - 1 - i <= TAIL_MAX) ok.push(i);
+  return ok.length ? ok : undefined;
 }
 
 /**
@@ -108,7 +115,7 @@ export function spezzaLeadLargo(pezzo: ParolaLockup[], suggerite: readonly strin
  * pezzi di `maxParole` (spezzaFrase). Ogni lockup resta visibile fino all'inizio del successivo (o `codaSec` dopo la sua ultima parola).
  */
 export function costruisciLockups(words: readonly ParolaLockup[], opz: OpzioniLockup): Lockup[] {
-  const { finestraSec, maxParole = 5, pausaSec = 0.6, codaSec = 0.4, suggerite = [] } = opz;
+  const { finestraSec, maxParole = 7, pausaSec = 0.6, codaSec = 0.4, suggerite = [] } = opz;
   const ordinate = [...words].sort((a, b) => a.startSec - b.startSec);
   const frasi: ParolaLockup[][] = [];
   let corrente: ParolaLockup[] = [];
@@ -123,14 +130,14 @@ export function costruisciLockups(words: readonly ParolaLockup[], opz: OpzioniLo
     corrente.push(w);
   }
   if (corrente.length) frasi.push(corrente);
-  const pezzi = frasi.flatMap((f) => spezzaFrase(f, maxParole)).flatMap((p) => spezzaLeadLargo(p, suggerite)).filter((p) => p[0].startSec < finestraSec);
+  const pezzi = frasi.flatMap((f) => spezzaFrase(f, maxParole)).filter((p) => p[0].startSec < finestraSec);
   return pezzi.map((parole, k) => {
     const ultima = parole[parole.length - 1];
     // il lockup finisce prima che cominci il successivo (o la prima parola che non è nel lockup: sarà un sottotitolo), mai oltre `codaSec`
     const dopo = ordinate[ordinate.indexOf(ultima) + 1];
     const prossima = pezzi[k + 1]?.[0] ?? dopo;
     const fine = prossima ? Math.min(prossima.startSec, ultima.endSec + codaSec) : ultima.endSec + codaSec;
-    return { startSec: parole[0].startSec, endSec: Number(Math.max(fine, ultima.endSec).toFixed(3)), words: parole, heroIndex: sceglieHero(parole, suggerite) };
+    return { startSec: parole[0].startSec, endSec: Number(Math.max(fine, ultima.endSec).toFixed(3)), words: parole, heroIndex: sceglieHero(parole, suggerite, posizioniHero(parole.length)) };
   });
 }
 
@@ -195,4 +202,16 @@ export function layoutLockup(box: Box, m: Misure, { leadSize, heroScale }: { lea
   const sposta = box.left + (box.width - (maxX - minX)) / 2 - minX;
   for (const r of righe) r.left += sposta;
   return { lead, hero, tail, bottom: y };
+}
+
+/** Altezze (frazione dell'altezza del frame) del CENTRO del lockup: a metà frame se non c'è un viso, più in alto se deve schivarlo. */
+export const CENTRO_Y = { senzaViso: 0.425, schivaViso: 0.29 } as const;
+
+/**
+ * Dove sta il bordo alto del lockup (altezza `blocco` in px): centrato a CENTRO_Y, ma dentro la zona sicura (`yMin`) e sopra il limite basso
+ * `yMax` (i sottotitoli). Con un viso misurato (`schivaViso`) il centro sale al ~29%, sopra la testa e lontano dal margine alto dell'interfaccia.
+ */
+export function topLockup(altezzaFrame: number, blocco: number, { schivaViso, yMin, yMax }: { schivaViso: boolean; yMin: number; yMax: number }): number {
+  const centro = altezzaFrame * (schivaViso ? CENTRO_Y.schivaViso : CENTRO_Y.senzaViso);
+  return Math.max(yMin, Math.min(centro - blocco / 2, yMax - blocco));
 }

@@ -7,7 +7,7 @@ import { useCurrentFrame, useVideoConfig } from 'remotion';
 import type { FontId } from '../../stili/fonts.ts';
 import type { StylePack } from '../../stili/schema.ts';
 import { biancoLeggibileCss, glowCss } from './halation.ts';
-import { INTERLINEA, dividiLockup, layoutLockup, type Lockup, type ParolaLockup } from './lockup.ts';
+import { INTERLINEA, dividiLockup, layoutLockup, topLockup, type Lockup, type ParolaLockup } from './lockup.ts';
 import { flashAttivo, scrambleTesto } from './scramble.ts';
 
 const FADE_FRAME = 2; // ingresso di una parola
@@ -48,11 +48,15 @@ export const EditorialLockup: React.FC<Props> = ({ lockups, style, fontFor }) =>
       tailW: m(unisci(tail), lk.leadFontSize, lk.leadFontId, lk.leadFontWeight, false),
     };
     // il blocco sta CENTRATO nella zona sicura del formato (larghezza al massimo quella del titolo dello stile, già adattata al formato)
+    // e a metà frame in verticale (~42%); con un viso misurato sale al ~29%, sopra la testa
     const h = style.hookTitle;
     const sz = style.canvas.safeZone;
     const width = Math.min(h.maxWidth, sz.xMax - sz.xMin);
-    const left = (sz.xMin + sz.xMax) / 2 - width / 2;
-    return { parti: { leadIn, hero, tail }, geo: layoutLockup({ left, top: h.y, width }, misure, { leadSize: lk.leadFontSize, heroScale: lk.heroScale }, leadIn.length > 0, tail.length > 0) };
+    const box = { left: (sz.xMin + sz.xMax) / 2 - width / 2, top: 0, width };
+    const args = [misure, { leadSize: lk.leadFontSize, heroScale: lk.heroScale }, leadIn.length > 0, tail.length > 0] as const;
+    const alto = layoutLockup(box, ...args).bottom;
+    const top = topLockup(style.canvas.height, alto, { schivaViso: Boolean(attivo.schivaViso), yMin: sz.yMin, yMax: style.subtitles.y - 20 });
+    return { parti: { leadIn, hero, tail }, geo: layoutLockup({ ...box, top }, ...args) };
   }, [attivo, cn, style.hookTitle, style.canvas.safeZone, fontFor]);
 
   if (!attivo || !layout || !cn) return null;
