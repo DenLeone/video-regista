@@ -29,6 +29,9 @@ import { eventiSfx } from '../motion/sfx';
 import { origineZoom, zoomDelClip } from '../motion/zoom';
 import { CalloutDato } from '../motion/CalloutDato';
 import { CardProdotto25D } from '../motion/CardProdotto25D';
+import { EditorialLockup } from '../motion/EditorialLockup';
+import type { Lockup } from '../motion/lockup.ts';
+import { flashAttivo } from '../motion/scramble.ts';
 import { StaccoCapitolo } from '../motion/StaccoCapitolo';
 import { ConfrontoGrafico } from '../motion/ConfrontoGrafico';
 import type { TemaGrafiche } from '../motion/tema';
@@ -134,6 +137,8 @@ export type ParametricReelProps = {
   hook: ReelHook | null;
   words: ReelWord[];
   cards: ReelCard[];
+  /** blackden-cinema-v1 (opt-in): frasi del gancio per l'editorial-lockup; assente negli altri stili. */
+  lockups?: Lockup[];
   punchIns: ReelPunchIn[];
   sfxEnabled?: boolean;
   sfxVolumeScale?: number;
@@ -320,6 +325,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   hook = null,
   words = [],
   cards = [],
+  lockups = [],
   punchIns = [],
   sfxEnabled = true,
   sfxVolumeScale = 1,
@@ -455,6 +461,10 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   const subLocalFrame = activeLine ? frame - Math.round(subAnimAnchorSec * fps) : 0;
   const subAnim = computeEntryAnimation(style.subtitles.entryAnimation, subLocalFrame, fps);
   const perWordAnim = subtitleAnimatesPerWord(displayMode);
+  // blackden-cinema-v1 (opt-in): nel progressive-build la riga occupa subito tutta la sua larghezza (le parole non ancora dette sono
+  // opacity 0): le parole già comparse non slittano a sinistra a ogni parola nuova. Gli altri stili disegnano solo le parole dette.
+  const riservaLarghezza = Boolean(style.cinema) && displayMode === 'progressive-build' && activeLine !== null;
+  const subWordsRender = riservaLarghezza && activeLine ? activeLine : visibleSubWords;
   const subAlign = style.subtitles.align ?? 'center';
 
   const hookShadow = formatShadow(style.hookTitle.shadow);
@@ -671,6 +681,14 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
         </div>
       ) : null}
 
+      {/* 5b. Editorial lockup (blackden-cinema-v1, opt-in): le frasi del gancio incastrate */}
+      {lockups.length > 0 && style.cinema?.lockup.enabled ? <EditorialLockup lockups={lockups} style={style} fontFor={fontFor} /> : null}
+
+      {/* 5c. Quadratino bianco (2 fotogrammi) all'ingresso della prima frase dopo il gancio (blackden-cinema-v1) */}
+      {style.cinema?.scramble.quadratino && lockups.length > 0 && words.length > 0 && flashAttivo(frame - Math.round(words[0].startSec * fps), 2) ? (
+        <div style={{ position: 'absolute', left: sz.xMin, top: style.subtitles.y + style.subtitles.fontSize * 0.3, width: style.subtitles.fontSize * 0.32, height: style.subtitles.fontSize * 0.32, backgroundColor: style.cinema.paletta.bianco }} />
+      ) : null}
+
       {/* 6. Card Prova / Dati */}
       {activeCard ? (
         <div
@@ -790,7 +808,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
             rowGap: displayMode === 'kinetic-stack' ? 0 : 10,
           }}
         >
-          {visibleSubWords.map((w, idx) => {
+          {subWordsRender.map((w, idx) => {
             const isActive = timeSec >= w.startSec && timeSec < w.endSec;
             const scaleBoost = isActive ? style.subtitles.activeWordScale : 1;
             const usePillBg =
@@ -835,7 +853,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
                     usePillBg && isActive
                       ? activeTextColor
                       : resolveSubtitleWordColor(style.subtitles, w, isActive),
-                  opacity: wordAnim ? wordAnim.opacity : undefined,
+                  opacity: riservaLarghezza && timeSec < w.startSec ? 0 : wordAnim ? wordAnim.opacity : undefined,
                   backgroundColor: usePillBg ? pillColor : 'transparent',
                   padding: usePillBg ? '4px 16px' : '0 2px',
                   borderRadius: usePillBg ? 14 : 0,

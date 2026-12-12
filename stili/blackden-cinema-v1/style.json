@@ -1,0 +1,157 @@
+{
+  "meta": {
+    "id": "blackden-cinema-v1",
+    "nome": "BlackDen Cinema v1",
+    "versione": "1.0.0",
+    "descrizione": "Cinema Glow: apertura 0-6 s con lockup editoriale a incastro (lead-in Inter, parola hero Playfair Bold Italic rossa con halation), poi sottotitoli minimali bianchi progressive-build con glow morbido e ombra diffusa. Niente rimbalzi, niente contorni, niente box, niente evidenziatore, niente cartelli nome/ruolo.",
+    "creatoDa": "manuale",
+    "mode": "produzione",
+    "unsupportedFeatures": [],
+    "fixture": false
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "backgroundColor": "#141416",
+    "safeZone": {
+      "xMin": 60,
+      "xMax": 1020,
+      "yMin": 240,
+      "yMax": 1530,
+      "uiRightCutX": 920,
+      "uiRightCutY": 970
+    }
+  },
+  "hookTitle": {
+    "enabled": false,
+    "fontId": "inter",
+    "fontSize": 52,
+    "fontWeight": 600,
+    "uppercase": false,
+    "letterSpacing": -0.03,
+    "lineHeight": 1.1,
+    "x": 84,
+    "y": 300,
+    "maxWidth": 840,
+    "align": "left",
+    "color": "#FFFFFF",
+    "accentColor": "#E61E1E",
+    "accentMaxWords": 1,
+    "strokePx": 0,
+    "strokeColor": "#141416",
+    "shadow": "none",
+    "entryAnimation": {
+      "type": "fade",
+      "durationMs": 67,
+      "overshoot": 0
+    }
+  },
+  "subtitles": {
+    "fontId": "inter",
+    "fontSize": 50,
+    "fontWeight": 600,
+    "displayMode": "progressive-build",
+    "uppercase": false,
+    "letterSpacing": -0.03,
+    "y": 1280,
+    "maxWidth": 820,
+    "maxWordsPerLine": 3,
+    "color": "#FFFFFF",
+    "activeWordColor": "#FFFFFF",
+    "activeWordScale": 1.0,
+    "strokePx": 0,
+    "strokeColor": "#141416",
+    "shadow": [
+      "0 0 12px rgba(255,255,255,0.45)",
+      "0 0 28px rgba(255,255,255,0.20)",
+      "0 2px 20px rgba(0,0,0,0.55)",
+      "0 0 44px rgba(0,0,0,0.35)"
+    ],
+    "entryAnimation": {
+      "type": "fade",
+      "durationMs": 67,
+      "overshoot": 0
+    },
+    "textTransform": "none"
+  },
+  "cards": {
+    "bgColor": "#141416",
+    "textColor": "#FFFFFF",
+    "accentColor": "#E61E1E",
+    "kickerFontId": "inter",
+    "kickerItalic": false,
+    "bodyFontId": "inter",
+    "monoFontId": "inter",
+    "borderPx": 0,
+    "borderColor": "#FFFFFF",
+    "borderRadius": 10,
+    "rotationDeg": 0,
+    "paddingPx": 36,
+    "shadow": "none",
+    "entryAnimation": {
+      "type": "fade",
+      "durationMs": 67,
+      "overshoot": 0
+    },
+    "enabled": false
+  },
+  "motion": {
+    "jumpCutZooms": [
+      1.0,
+      1.08
+    ],
+    "punchInZoom": 1.18,
+    "punchInEverySec": 5,
+    "pushInZoom": 1.07,
+    "filmGrainOpacity": 0
+  },
+  "sfxProfile": {
+    "whooshOnCard": false,
+    "popOnHook": false,
+    "popOnActiveWord": false,
+    "gainDb": -15,
+    "onPunchIn": true,
+    "onModulo": true,
+    "onFullscreen": true
+  },
+  "rules": {
+    "usesHookTitle": false,
+    "usesCards": false,
+    "openingMechanic": "editorial-lockup",
+    "emphasisMechanic": "none",
+    "captionFlow": {
+      "mode": "progressive-build",
+      "maxWordsPerCue": 3,
+      "stackVertical": false,
+      "allowModeSwitch": false
+    }
+  },
+  "cinema": {
+    "paletta": {
+      "bianco": "#FFFFFF",
+      "rosso": "#E61E1E",
+      "grigio": "#D4D4D8"
+    },
+    "lockup": {
+      "enabled": true,
+      "finestraSec": 6,
+      "leadFontId": "inter",
+      "leadFontWeight": 600,
+      "leadFontSize": 52,
+      "heroFontId": "playfair-display",
+      "heroFontWeight": 800,
+      "heroItalic": true,
+      "heroScale": 2.6,
+      "letterSpacing": -0.03
+    },
+    "scramble": {
+      "frames": 4,
+      "quadratino": true
+    },
+    "halation": {
+      "bianco": true,
+      "rosso": true
+    }
+  }
+}

@@ -13,9 +13,9 @@ name: bot
 on:
   push:
     branches: [main]
-    paths: ['telegram/**', 'scripts/**', 'stili/**', 'src/piano.ts', 'editoriale/tema.ts', 'zone.json', 'package.json', '.github/workflows/bot.yml']
+    paths: ['telegram/**', 'scripts/**', 'stili/**', 'src/piano.ts', 'src/motion/lockup.ts', 'editoriale/tema.ts', 'zone.json', 'package.json', '.github/workflows/bot.yml']
   pull_request:
-    paths: ['telegram/**', 'scripts/**', 'stili/**', 'src/piano.ts', 'editoriale/tema.ts', 'zone.json', 'package.json', '.github/workflows/bot.yml']
+    paths: ['telegram/**', 'scripts/**', 'stili/**', 'src/piano.ts', 'src/motion/lockup.ts', 'editoriale/tema.ts', 'zone.json', 'package.json', '.github/workflows/bot.yml']
   workflow_dispatch:
 
 concurrency:

@@ -1,7 +1,8 @@
 // Regole di regia di uno stile (`style.rules`): ogni stile decide da sé se ha titolo, card, come apre
 // e come mette l'enfasi. Modulo puro (niente zod): lo usano schema, renderer Remotion e adatta-regia.
 
-export const OPENING_MECHANICS = ['hook-title', 'kinetic-stack', 'word-pop', 'subtitles-only', 'clean-video'] as const;
+// 'editorial-lockup' (blackden-cinema-v1, opt-in): le frasi del gancio si incastrano in un lockup a più righe (src/motion/lockup.ts)
+export const OPENING_MECHANICS = ['hook-title', 'kinetic-stack', 'word-pop', 'subtitles-only', 'clean-video', 'editorial-lockup'] as const;
 export const EMPHASIS_MECHANICS = ['card', 'word-pop', 'color-accent', 'none'] as const;
 export const CAPTION_FLOW_MODES = [
   'single-word',

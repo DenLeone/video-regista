@@ -10,6 +10,7 @@ import { caricaStile, elencaStili, STILI_DIR } from '../../stili/loader.ts';
 import { adattaAZoneProduzione, StylePackSchema } from '../../stili/schema.ts';
 import { risolviRegole } from '../../stili/regole.ts';
 import { eMicro, limitaModuli, MISURE_MODULI } from '../../stili/moduli.ts';
+import { costruisciLockups, paroleDopoLockups } from '../../src/motion/lockup.ts';
 import { adattaFormato, boxCard, cropX43, eOrizzontale, formatoDalBrief, formatoValido, xNelCrop, zonaDelFormato } from '../../stili/formato.ts';
 import { ZONA } from '../zone.mjs';
 import { visoNelTempo } from '../viso-zone.mjs';
@@ -352,7 +353,13 @@ function applicaAlternanza(regole, { words, cards }) {
   return parole;
 }
 
-export function applicaRegoleRegia(regole, { hook, words, cards }) {
+export function applicaRegoleRegia(regole, { hook, words, cards, lockupSec = 0, suggerite = [] }) {
+  // blackden-cinema-v1 (opt-in): apertura «editorial-lockup». Le parole dei primi `lockupSec` secondi diventano frasi-lockup (src/motion/lockup.ts)
+  // e non sono più sottotitoli; i sottotitoli minimali partono dopo l'ultima frase. Gli altri stili non entrano mai qui.
+  if (regole.openingMechanic === 'editorial-lockup' && !regole.usesHookTitle && lockupSec > 0) {
+    const lockups = costruisciLockups(words, { finestraSec: lockupSec, suggerite });
+    return { hook: null, words: paroleDopoLockups(words, lockups).map((w) => ({ ...w })), cards: regole.usesCards ? cards : [], lockups };
+  }
   // stili con allowModeSwitch + kinetic-stack e senza titolo: apertura 0–6 s con alternanza (sopra); con false o assente
   // resta tutto com'era (2,5 s, nessuna alternanza)
   if (commutaModi(regole)) {
@@ -590,10 +597,12 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   for (const c of clips) delete c.crop43; // d'appoggio: nei props restano solo `cropX` e `fuoco`
   const pianoVisoCanvas = { ...piano, viso: visoCanvas };
   const { moduli, scartati: moduliScartati } = moduliDelPiano(pianoVisoCanvas, durationSec, formato);
-  const { hook, words, cards: tutteCard } = applicaRegoleRegia(regole, {
+  const { hook, words, cards: tutteCard, lockups } = applicaRegoleRegia(regole, {
     hook: hookGrezzo,
     words: estraiParole(piano, durationSec),
     cards: estraiCard(piano, durationSec, hookGrezzo?.endSec ?? 2.5),
+    lockupSec: validatedStyle.cinema?.lockup?.enabled ? validatedStyle.cinema.lockup.finestraSec : 0,
+    suggerite: (Array.isArray(piano.keywords) ? piano.keywords : []).filter((k) => k?.word).map((k) => String(k.word)),
   });
   // una cosa alla volta (Style Guide 1.2): le card dello stile che cadono su un modulo escono
   const { cards, scartate: cardScartate } = posizionaCard(
@@ -627,6 +636,8 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
       hook,
       words,
       cards,
+      // solo con l'apertura editorial-lockup: gli altri stili non hanno la chiave. Un viso misurato in quel tratto fa salire il lockup (~29%).
+      ...(lockups?.length ? { lockups: lockups.map((l) => ({ ...l, schivaViso: visoCanvas.some(([t, , y]) => y != null && t >= l.startSec - 0.5 && t <= l.endSec + 0.5) })) } : {}),
       punchIns,
       sfxEnabled,
       sfxVolumeScale,
