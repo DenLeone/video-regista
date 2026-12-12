@@ -8,6 +8,15 @@ export const BACKDROP_LARGHEZZA_MIN = 1280;
 export const BACKDROP_PER_OPERA = 4;
 export const OPERE_PER_QUERY = 2;
 
+/** Il nome dell'opera nel credito: oltre 30 caratteri si tronca su una parola con «…» (il credito sta in una riga sola, a destra dell'eyebrow). */
+export const NOME_CREDITO_MAX = 30;
+export const nomeCorto = (nome) => {
+  const n = String(nome || '').trim();
+  if (n.length <= NOME_CREDITO_MAX) return n;
+  const t = n.slice(0, NOME_CREDITO_MAX);
+  return `${t.slice(0, Math.max(t.lastIndexOf(' '), 12)).replace(/[\s,:;·-]+$/, '')}…`;
+};
+
 /** Il token v4 (JWT) va nell'intestazione, la chiave v3 nell'indirizzo. */
 export const eTokenBearer = (chiave) => /^eyJ/.test(String(chiave || '').trim());
 
@@ -40,7 +49,7 @@ export async function cercaTmdb(q, fetchFn = globalThis.fetch, chiave = process.
         .slice(0, BACKDROP_PER_OPERA);
       for (const b of buoni) {
         fuori.push({ url: `${IMG}${b.file_path}`, titolo: `${nome} · scena ${b.file_path.replace(/^\//, '').slice(0, 8)}`, descrizione: `Still di «${nome}»${anno ? ` (${anno})` : ''}`, anno,
-          credito: `${nome} · TMDB`, fonte: 'TMDB', opera: nome, w: b.width || 0, h: b.height || 0 });
+          credito: `${nomeCorto(nome)} · TMDB`, fonte: 'TMDB', opera: nome, w: b.width || 0, h: b.height || 0 });
       }
     }
     return fuori;

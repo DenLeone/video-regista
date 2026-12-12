@@ -25,7 +25,7 @@ import { inputEvento } from './accoda.mjs';
 import { avvisa, allaSquadra } from './squadra.mjs';
 import { erroriQualita, togliNumeroOrfano } from './qualita.mjs';
 import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, creditoFoto, esitiDaBatch, esitoControlloFoto, motivoScarto, promptControlloFoto, punteggioDiScelta } from './filtro-foto.mjs';
-import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, interneConFoto, ordineDiProva, pagineInterne, queryMirate, queryOpere, quotaNecessaria } from './ricerca-foto.mjs';
+import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, interneConFoto, ordineDiProva, eBandaPanoramica, eVerticale, ordinaPanoramici, pagineInterne, queryMirate, queryOpere, quotaNecessaria } from './ricerca-foto.mjs';
 import { cercaTmdb } from './tmdb.mjs';
 import { ritagliaCentrale } from './ritaglio-copertina.mjs';
 export { avvisa };
@@ -511,7 +511,8 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     v.tmdb = Math.min(tm.length, 8); v.ricerca = Math.min(comm.length, 7); v.pexels = stk.length; v.voce = wiki.length; v.articolo = art.length;
     const specifici = [...tm.slice(0, 8), ...comm.slice(0, 7), ...stk, ...wiki].slice(0, 16);
     const prima = specifici.length + art.length;
-    v.candidati = [...specifici, ...art].slice(0, 22).filter((c) => !motivoScarto(c)); // filtro anti-logo / anti-banner sui metadati: prima che il modello scelga
+    v.candidati = [...specifici, ...art].slice(0, 22).filter((c) => !motivoScarto(c));
+    if (eBandaPanoramica(v.slide)) v.candidati = ordinaPanoramici(v.candidati); // banda stretta: via i verticali, prima i più orizzontali (i backdrop TMDB 16:9) // filtro anti-logo / anti-banner sui metadati: prima che il modello scelga
     v.scartati = prima - v.candidati.length;
   }
   const conCandidati = voci.filter((v) => v.candidati.length);
@@ -527,12 +528,13 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   // valuta i candidati `lista` per la pagina `v` a gruppi di 6 (una richiesta a gruppo); la migliore tra le valide va in pagina. true se ne ha messo una
   const prova = async (v, lista, origine, fase) => {
     const cop = v.slide.layout === 'copertina';
+    const pano = eBandaPanoramica(v.slide);
     const validi = [];
     for (let giro = 0; giro < MAX_CHIAMATE_VOCE && budget[fase] > 0; giro++) {
       const lotto = [];
       for (const c of lista) {
         if (lotto.length >= MAX_IMMAGINI_CHIAMATA) break;
-        if (!c || usate.has(c.url) || v.provati.has(c.url) || motivoScarto(c)) continue;
+        if (!c || usate.has(c.url) || v.provati.has(c.url) || motivoScarto(c) || (pano && eVerticale(c))) continue;
         v.provati.add(c.url);
         if (scartiIntrinseci.has(c.url)) { riepilogo.dallaCache++; continue; } // già scartata su un'altra slide: non si ricontrolla
         if (!immagini.has(c.url)) immagini.set(c.url, await scarica(c.url).catch(() => null));
@@ -545,7 +547,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
       const tagli = cop && ritaglia ? lotto.map(({ img }) => ritaglia(img)) : [];
       const daValutare = lotto.map(({ img }, i) => tagli[i] || img);
       const ritagliate = cop && tagli.length > 0 && tagli.every(Boolean);
-      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: v.slide, copertina: cop, soglia: soglia(v, fase), ritagliate }).catch(() => []);
+      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: v.slide, copertina: cop, panoramica: pano, soglia: soglia(v, fase), ritagliate }).catch(() => []);
       lotto.forEach(({ c, img }, i) => {
         const e = esiti[i] || { ok: true, motivo: '', punteggio: null, senzaControllo: true };
         if (!e.ok && e.intrinseco) scartiIntrinseci.set(c.url, e.motivo);
@@ -554,7 +556,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
           conteggi.scartate++;
           if (/fuori tema|riconoscibile|collage/.test(e.motivo)) conteggi.fuoriTema++;
           rapporto.push({ ...riga, scelta: false, motivo: e.motivo });
-        } else validi.push({ c, img, e, riga, voto: punteggioDiScelta(e, { copertina: cop }) });
+        } else validi.push({ c, img, e, riga, voto: punteggioDiScelta(e, { copertina: cop, panoramica: pano }) });
       });
       if (validi.length && !cop) break; // pagine interne: basta un gruppo con una foto valida (in copertina si guardano entrambi i gruppi e vince la migliore)
     }
@@ -579,7 +581,9 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   // 1. i candidati della pagina, in ordine di prova
   for (const v of voci) {
     const k = conCandidati.indexOf(v);
-    const ordine = k < 0 ? [] : ordineDiProva(v.candidati.length, daScelta(scelte[k])).map((i) => v.candidati[i]);
+    let ordine = k < 0 ? [] : ordineDiProva(v.candidati.length, daScelta(scelte[k])).map((i) => v.candidati[i]);
+    // banda panoramica con TMDB attivo: i backdrop 16:9 vanno provati prima di tutto, anche se la slide cita un attore o un film e il modello ha scelto una foto di Commons
+    if (eBandaPanoramica(v.slide)) ordine = [...ordine.filter((c) => c?.fonte === 'TMDB'), ...ordine.filter((c) => c?.fonte !== 'TMDB')];
     const ok = await prova(v, ordine, 'candidati', 'candidati');
     log(`foto pagina ${v.n}: ${v.scartati ? `${v.scartati} scartate (logo/banner), ` : ''}${v.tmdb ? `${v.tmdb} tmdb + ` : ''}${v.articolo ? `${v.articolo} articolo + ` : ''}${v.ricerca} ricerca + ${v.pexels} stock + ${v.voce} voce, ${ok ? 'foto messa' : 'nessuna passa i controlli'}`);
   }

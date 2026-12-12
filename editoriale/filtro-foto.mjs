@@ -55,9 +55,9 @@ export const MAX_IMMAGINI_CHIAMATA = 6; // immagini valutate da UNA sola richies
  * Per ogni immagine il modello dice se è logo, banner, testo, collage o primo piano isolato e quanto è pertinente e riconoscibile (0–10). In copertina le
  * immagini sono già il ritaglio verticale 4:5 centrato che apparirà davvero in pagina (`ritagliate`): il punteggio riflette ciò che si vede.
  */
-export const promptControlloFoto = ({ tema = '', slide = {}, copertina = false, n = 1, ritagliate = false } = {}) => `Guarda ${n > 1 ? `le ${n} immagini (nell'ordine: 1, 2, …, ${n})` : "l'immagine"}. Servono come foto di scena per un carosello Instagram su «${String(tema).slice(0, 160)}».
+export const promptControlloFoto = ({ tema = '', slide = {}, copertina = false, n = 1, ritagliate = false, panoramica = false } = {}) => `Guarda ${n > 1 ? `le ${n} immagini (nell'ordine: 1, 2, …, ${n})` : "l'immagine"}. Servono come foto di scena per un carosello Instagram su «${String(tema).slice(0, 160)}».
 Slide ${copertina ? '1 (LA COPERTINA)' : `(${slide.layout || 'pagina'})`}: titolo «${String(slide.titolo || '').slice(0, 160)}»${slide.testo ? `, testo «${String(slide.testo).replace(/\*\*/g, '').slice(0, 220)}»` : ''}.
-${copertina ? `${ritagliate ? 'Le immagini sono GIÀ il ritaglio verticale 4:5 centrato che apparirà in copertina: valuta solo ciò che vedi, non ciò che è stato tagliato.' : "In copertina l'immagine verrà tagliata ai lati (ritaglio verticale 4:5 centrato): valuta solo la fascia centrale."}\n` : ''}Rispondi SOLO con JSON: {"immagini":[{"n":1,"testoDominante":true|false,"logo":true|false,"banner":true|false,"collage":true|false,"primoPiano":true|false,"scena":true|false,"pertinenza":0-10,"riconoscibile":0-10,"motivo":"una frase"}, …]} con UNA voce per immagine, nello stesso ordine.
+${panoramica ? 'La foto andrà in una BANDA PANORAMICA stretta (circa 2,3:1, tagliata in alto e in basso): un volto in primo piano o un ritratto stretto verrebbe tagliato a metà, quindi segna "primoPiano" anche per un ritratto a mezzo busto.\n' : ''}${copertina ? `${ritagliate ? 'Le immagini sono GIÀ il ritaglio verticale 4:5 centrato che apparirà in copertina: valuta solo ciò che vedi, non ciò che è stato tagliato.' : "In copertina l'immagine verrà tagliata ai lati (ritaglio verticale 4:5 centrato): valuta solo la fascia centrale."}\n` : ''}Rispondi SOLO con JSON: {"immagini":[{"n":1,"testoDominante":true|false,"logo":true|false,"banner":true|false,"collage":true|false,"primoPiano":true|false,"scena":true|false,"pertinenza":0-10,"riconoscibile":0-10,"motivo":"una frase"}, …]} con UNA voce per immagine, nello stesso ordine.
 - "testoDominante": il testo (titoli, scritte, lettere grandi) occupa gran parte dell'immagine o è l'elemento principale.
 - "logo": è un logo, un wordmark (anche tagliato, es. mezza scritta), un marchio o un'icona.
 - "banner": è un'intestazione di sito o di testata, una card social con titolo, una locandina con titolo, un'infografica.
@@ -92,10 +92,10 @@ export function esitoControlloFoto(j, { soglia = null, copertina = false } = {})
 }
 
 /** Il punteggio con cui si sceglie la migliore tra le foto valide: pertinenza + riconoscibile; in copertina il primo piano isolato perde 6 punti (si preferisce una scena d'insieme). */
-export const punteggioDiScelta = (esito, { copertina = false } = {}) => {
+export const punteggioDiScelta = (esito, { copertina = false, panoramica = false } = {}) => {
   const p = esito?.punteggio;
   const base = (p?.pertinenza ?? 5) + (p?.riconoscibile ?? 5);
-  return base - (copertina && esito?.primoPiano ? 6 : 0);
+  return base - ((copertina || panoramica) && esito?.primoPiano ? 6 : 0);
 };
 
 /** Le risposte del batch → un esito per immagine, nell'ordine. Una voce mancante o illeggibile non scarta (`senzaControllo`: non si memorizza nulla). */

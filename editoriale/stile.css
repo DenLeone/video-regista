@@ -78,8 +78,8 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 .ritaglio .carta img.chiara { filter: grayscale(.2) brightness(.9) contrast(1.06); } /* fondo bianco: non abbaglia sull'antracite */
 .etichetta { display: flex; align-items: center; gap: 18px; margin-top: 26px; }
 .etichetta .filo { width: 56px; height: 3px; background: var(--oro); flex-shrink: 0; transform-origin: left center; }
-.etichetta .voce { font-family: var(--f-marchio); font-weight: 800; font-size: 22px; letter-spacing: .14em; text-transform: uppercase; color: var(--testo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.etichetta .fonte { margin-left: auto; font-family: var(--f-mono); font-size: 18px; letter-spacing: .06em; color: rgba(244,241,234,.6); white-space: nowrap; }
+.etichetta .voce { font-family: var(--f-marchio); font-weight: 800; font-size: 22px; letter-spacing: .14em; text-transform: uppercase; color: var(--testo); white-space: nowrap; flex-shrink: 0; } /* l'eyebrow ha la precedenza assoluta: mai troncato dal credito */
+.etichetta .fonte { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--f-mono); font-size: 18px; letter-spacing: .06em; color: rgba(244,241,234,.6); white-space: nowrap; } /* il credito lungo cede lo spazio, con i puntini */
 .ritaglio .titolo { --fs: 92px; }
 /* parole chiave: evidenziatore d'oro con grassetto scuro (gradiente così l'animazione lo stende) */
 .testo strong.pt, .testo b.pt { padding-right: 0; } /* virgola o punto subito dopo l'evidenziato: niente spazio in mezzo */
