@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { scalettaMCUCorretta, scalettaMCUGrezza } from './caso-mcu.fixture.mjs';
 import { dateDellaSlide, dateIncoerenti, entitaTesto, erroriElenco, fattiRipetuti, numeroCopertinaCoerente, promettiElenco, togliNumeroOrfano } from './qualita.mjs';
-import { PROMPT_CONTROLLO_FOTO, creditoFoto, esitoControlloFoto, motivoScarto, PROPORZIONE_MAX } from './filtro-foto.mjs';
+import { SOGLIE_FOTO, creditoFoto, esitoControlloFoto, motivoScarto, promptControlloFoto, PROPORZIONE_MAX } from './filtro-foto.mjs';
 import { PROMPT, aggiungiImmagini, controllaFoto, fotoLibere, normalizzaScaletta, validaScaletta } from './genera.mjs';
 import { CHIUSURA, elencoHtml, htmlSlide } from './render.mjs';
 import { LIMITI } from './tema.ts';
@@ -216,24 +216,25 @@ test('selezione: i candidati logo/banner non arrivano al modello e un\'immagine 
   assert.ok(log.some((m) => /2 scartate \(logo\/banner\)/.test(m)));
   // controllo visivo: il wordmark tagliato che i metadati non dicevano → niente foto, resta la grafica
   const sc2 = { slide: [{ layout: 'copertina', titolo: 'T', cerca: 'a b' }, { layout: 'verdetto', titolo: 'V' }] };
-  const log2 = [];
+  const rapporto2 = [];
   const n2 = await aggiungiImmagini(sc2, {
     cerca: async () => [{ url: 'https://x/ok.jpg', titolo: 'Foto qualunque', descrizione: 'una foto', credito: 'A', fonte: 'Commons' }],
     stock: async () => [], scegli: async (voci) => voci.map(() => 0), scarica: async () => FOTO(1),
-    controlla: async () => ({ ok: false, motivo: 'logo o wordmark' }), log: (m) => log2.push(m),
+    controlla: async () => ({ ok: false, motivo: 'logo o wordmark', punteggio: null }), rapporto: rapporto2,
   });
   assert.equal(n2, 0);
   assert.ok(!sc2.slide[0].immagine);
-  assert.ok(log2.some((m) => /scartata dal controllo visivo \(logo o wordmark\)/.test(m)));
+  assert.ok(rapporto2.length >= 1 && rapporto2.every((r) => r.scelta === false && r.motivo === 'logo o wordmark'), 'scartata dal controllo visivo, con il motivo');
 });
 
 test('controllo visivo: esito dalle risposte del modello; risposta illeggibile non scarta', async () => {
-  assert.deepEqual(esitoControlloFoto({ testoDominante: false, logo: false, banner: false, scena: true }), { ok: true, motivo: '' });
-  assert.deepEqual(esitoControlloFoto({ logo: true }), { ok: false, motivo: 'logo o wordmark' });
-  assert.deepEqual(esitoControlloFoto({ banner: true }), { ok: false, motivo: 'banner o intestazione di testata' });
-  assert.deepEqual(esitoControlloFoto({ testoDominante: true }), { ok: false, motivo: 'testo predominante' });
+  assert.deepEqual(esitoControlloFoto({ testoDominante: false, logo: false, banner: false, scena: true }), { ok: true, motivo: '', punteggio: null });
+  assert.deepEqual(esitoControlloFoto({ logo: true }), { ok: false, motivo: 'logo o wordmark', punteggio: null });
+  assert.deepEqual(esitoControlloFoto({ banner: true }), { ok: false, motivo: 'banner o intestazione di testata', punteggio: null });
+  assert.deepEqual(esitoControlloFoto({ testoDominante: true }), { ok: false, motivo: 'testo predominante', punteggio: null });
   assert.equal(esitoControlloFoto(null).ok, true);
-  assert.match(PROMPT_CONTROLLO_FOTO, /wordmark \(anche tagliato/);
+  assert.ok(SOGLIE_FOTO.copertina.pertinenza > SOGLIE_FOTO.interna.pertinenza, 'la copertina è più severa');
+  assert.match(promptControlloFoto({ tema: 'T', slide: { titolo: 'X' } }), /wordmark \(anche tagliato/);
   // senza chiavi Gemini (qui nessuna) o senza data URI valido: passa, i metadati hanno già filtrato
   assert.equal((await controllaFoto('non-un-data-uri', { env: {} })).ok, true);
   assert.equal((await controllaFoto(FOTO(1), { env: {} })).ok, true);

@@ -142,12 +142,12 @@ test('5 · scrim della copertina: gradiente scuro forte dietro il testo e ombra 
 });
 
 test('4 · oro pulito: la punteggiatura finale resta fuori dall\'evidenziazione', () => {
-  assert.equal(markdownHtml('Il **Colosseo.** Poi'), 'Il <strong>Colosseo</strong>. Poi');
-  assert.equal(markdownHtml('**«9.000 animali»;** e'), '«<strong>9.000 animali</strong>»; e');
-  assert.equal(markdownHtml('**ciao!?** sì'), '<strong>ciao</strong>!? sì');
-  assert.equal(markdownHtml('**"ok"**'), '&quot;<strong>ok</strong>&quot;');
+  assert.equal(markdownHtml('Il **Colosseo.** Poi'), 'Il <strong class="pt">Colosseo</strong>. Poi');
+  assert.equal(markdownHtml('**«9.000 animali»;** e'), '«<strong class="pt">9.000 animali</strong>»; e');
+  assert.equal(markdownHtml('**ciao!?** sì'), '<strong class="pt">ciao</strong>!? sì');
+  assert.equal(markdownHtml('**"ok"**'), '&quot;<strong class="pt">ok</strong>&quot;');
   assert.equal(markdownHtml('**R&D**'), '<strong>R&amp;D</strong>');
   assert.equal(markdownHtml('**9.000**'), '<strong>9.000</strong>');
-  assert.equal(titoloHtml('Era davvero intrattenimento?', ['intrattenimento?']), 'Era davvero <span class="oro">intrattenimento</span>?');
-  assert.equal(titoloHtml('Dei «giochi».', ['«giochi».']), 'Dei «<span class="oro">giochi</span>».');
+  assert.equal(titoloHtml('Era davvero intrattenimento?', ['intrattenimento?']), 'Era davvero <span class="oro pt">intrattenimento</span>?');
+  assert.equal(titoloHtml('Dei «giochi».', ['«giochi».']), 'Dei «<span class="oro pt">giochi</span>».');
 });

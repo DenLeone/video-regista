@@ -23,7 +23,9 @@ export function titoloHtml(titolo, evidenzia = []) {
   const parole = [...new Set((evidenzia || []).map((p) => String(p).trim().replace(/^[«“„"'(\[\s]+|[.,;:!?»”"…)\]\s]+$/gu, '')).filter(Boolean))].sort((a, b) => b.length - a.length);
   if (!parole.length) return esc(titolo);
   const re = new RegExp(`(${parole.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'giu');
-  return String(titolo).split(re).map((pezzo, k) => (k % 2 ? `<span class="oro">${esc(pezzo)}</span>` : esc(pezzo))).join('');
+  const pezzi = String(titolo).split(re);
+  // la punteggiatura subito dopo la parola in oro («scelta,»): classe `pt` = niente padding a destra, nessuno spazio prima della virgola
+  return pezzi.map((pezzo, k) => (k % 2 ? `<span class="oro${/^[.,;:!?»”…)\]]/u.test(pezzi[k + 1] || '') ? ' pt' : ''}">${esc(pezzo)}</span>` : esc(pezzo))).join('');
 }
 
 const escRe = (p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
