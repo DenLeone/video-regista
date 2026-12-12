@@ -8,6 +8,7 @@ import { adattaRegiaAParametricReel, altezzaCard, caricaStileProduzione, posizio
 import { visoNelTempo } from './viso-zone.mjs';
 import { adattaFormato, boxCard, cropX43, dimensioni, eOrizzontale, formatoDalBrief, formatoValido, xNelCrop, zonaDelFormato } from '../stili/formato.ts';
 import { origineZoom } from '../src/motion/zoom.ts';
+import { composizioneCopertina } from './copertina.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const blackden = () => caricaStileProduzione('blackden-v1').style;
@@ -168,4 +169,9 @@ test('workflow: regista.yml accetta formato_uscita (vuoto di base) e lo porta ne
   // i valori GitHub hanno un massimo di 25 input per workflow_dispatch
   const inputs = y.slice(y.indexOf('inputs:'), y.indexOf('\nenv:') > 0 ? y.indexOf('\nenv:') : undefined).match(/^ {6}[a-z_]+:$/gm) || [];
   assert.ok(inputs.length <= 25, `${inputs.length} input`);
+});
+
+test('4:3 e 16:9: la copertina automatica esce comunque 9:16; 16:9 solo per Kal Orizzontale (YouTube)', () => {
+  for (const f of ['9:16', '16:9', '4:3']) assert.equal(composizioneCopertina('ParametricReel'), 'Copertina', f);
+  assert.equal(composizioneCopertina('KalOrizzontale'), 'CopertinaOrizzontale');
 });

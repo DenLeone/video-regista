@@ -3,6 +3,7 @@ import { AbsoluteFill, Img, staticFile, useVideoConfig } from 'remotion';
 import { FontStile, GraficaStile } from './piano';
 import { useFont } from './SuMisura';
 import { norm, stileFont } from './testo';
+import { ZONA } from './zone';
 
 // Copertina per Reel e TikTok (render "still", scripts/regista.mjs copertina): un fotogramma pulito
 // del video (senza scritte) con il titolo scelto dall'AI, nei font e colori dello stile.
@@ -36,7 +37,10 @@ export const Copertina: React.FC<PropsCopertina> = ({ sfondo, testo, evidenzia =
   const { width, height } = useVideoConfig();
   const utili = width - 120;
   // un carattere maiuscolo pieno è largo ~0,75 em: la riga più lunga sta nei px utili
-  const fs = Math.min(180 * Math.min(1, height / 1920 * 1.6), utili / (lunga * 0.75));
+  let fs = Math.min(180 * Math.min(1, height / 1920 * 1.6), utili / (lunga * 0.75));
+  // 9:16 (12/12): il titolo sta nella fascia centrale di zone.json (copertina.fascia, y 15%–82%): il blocco finisce al 75% dell'altezza e non sale
+  // sopra il 15% (così né TikTok né il ritaglio 3:4 della griglia Instagram lo mozzano)
+  if (height > width) fs = Math.min(fs, (height * (0.75 - ZONA.copertina.fascia.y0)) / (rr.length * 0.98));
   return (
     <AbsoluteFill style={{ backgroundColor: '#0B0B0B' }}>
       <Img src={staticFile(sfondo)} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scale(1.04)' }} />
