@@ -294,7 +294,7 @@ export function risolviRegia(regia, analisi) {
           const usato = clips.filter((c) => c.file === b.file).reduce((m, c) => Math.max(m, c.end), 0);
           const da = usato + dur <= b.durata ? usato : Math.max(0, (b.durata - dur) / 2);
           clip = { file: b.file, start: +da.toFixed(3), end: +(da + dur).toFixed(3), orient: b.orient, audio, broll: true, stock: String(it.stock) };
-        } else if (analisi.stock) avvisi.push(`stock "${it.stock}" ${b ? 'troppo corto' : 'non trovato'} per ${f.id}: resta l'inquadratura`);
+        } else if (analisi.stock) avvisi.push(`stock ${b ? 'troppo corto' : 'non trovato'} per ${f.id}: resta l'inquadratura`);
       }
       if (it.broll) {
         const b = trovaSorgente(it.broll);

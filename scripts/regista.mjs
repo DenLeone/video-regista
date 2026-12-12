@@ -31,6 +31,7 @@ import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } 
 import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
+import { aggiornaUso, orientaStock, perFormato, promptLibreria, REGISTRO_STOCK, sceltaPerAI } from './libreria-broll.mjs';
 import { HDR, curvaChiara, curvaEsposizione, filtroTecnico, misuraPezzo, perFiltro, probe, riconosciLog } from './colore.mjs';
 import { bloccaClip, chiaveStock, chiusuraScoperta, conSequenzaDi, correzioneSoloGrafica, materialePerAI, normFrase, RIMANDO, risolviRegia, senzaBuchi, sequenzaDiscorso, successiva, usaTuttoIlMateriale } from './regia.mjs';
 import { movimento, syncMovimento } from './sync-visivo.mjs';
@@ -835,6 +836,17 @@ const VIDEO_LIB = /\.(mp4|mov|m4v|webm)$/i, FOTO_LIB = /\.(jpe?g|png|webp)$/i;
 export const libreriaStock = () => (process.env.REGISTA_LIBRERIA_STOCK === '0' ? []
   : elencoLibreria(LIB_STOCK).filter((p) => (VIDEO_LIB.test(p) || FOTO_LIB.test(p)) && !/(^|\/)(gradient|_)/i.test(p)).sort());
 const chiaveLib = (q) => chiaveStock(String(q || '').replace(/^\s*libreria\s*:\s*/i, '').replace(/\.[a-z0-9]{2,4}$/i, ''));
+// 12/12: sottocartelle 9-16/ e 16-9/ (scripts/libreria-broll.mjs); la libreria si SOMMA alle riprese di Denis, ruotata per uso
+// (00 · Preparazione/_stock-usati.json, letto una volta per giro, aggiornato solo a montaggio finito)
+const formatoGiro = () => (formatoDalBrief ? formatoDalBrief(BRIEF_PIENO) : '9:16');
+let registroStock = null;
+function registroStockLetto() {
+  if (!registroStock) {
+    try { registroStock = JSON.parse(rclone('cat', remote(REGISTRO_STOCK))); } catch { registroStock = {}; }
+  }
+  return registroStock;
+}
+const libreriaPerAI = () => sceltaPerAI(libreriaStock(), registroStockLetto(), { formato: formatoGiro(), seme: String(process.env.CARTELLA || ''), conShop: /\bshop\b/i.test(BRIEF_PIENO) });
 // una foto diventa un video di 6 s con una lenta panoramica dall'alto in basso (colori com'è: niente filtri)
 function fotoInVideo(foto, dest) {
   run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-t', '6', '-i', foto, '-vf',
@@ -845,13 +857,14 @@ function fotoInVideo(foto, dest) {
 // nessun altro, niente repertorio (Beats pokemon, 22/10)
 export const materialeProprio = (analisi) => analisi.sorgenti.some((s) => s.tipo === 'video' && !s.principale && !s.sync && !s.stock)
   || (analisi.immagini || []).length > 0;
-async function scaricaStock(regia, analisi) {
-  if (materialeProprio(analisi)) { log('stock: nella cartella ci sono video o immagini di Denis, niente repertorio'); return 0; }
+async function scaricaStock(regia, analisi, formato = formatoGiro()) {
+  // la libreria di Denis vale sempre (si somma alle sue riprese); Pixabay/Pexels solo se non ci sono file suoi e lo stile li vuole
+  const esterni = Boolean(stileSuMisura?.grafica.stock) && !materialeProprio(analisi);
   const richieste = [...new Set((regia.sequenza || []).map((it) => String(it.stock || '').trim()).filter(Boolean))].slice(0, 12);
   if (!richieste.length) return 0;
-  const fonti = fontiStock();
-  const libreria = new Map(libreriaStock().map((p) => [chiaveLib(path.parse(p).name), p]));
-  if (!fonti.length && !libreria.size) { log(`stock: ${richieste.length} B-roll di repertorio chiesti ma manca PIXABAY_API_KEY e la libreria è vuota: restano le inquadrature`); return 0; }
+  const fonti = esterni ? fontiStock() : [];
+  const libreria = new Map(perFormato(libreriaStock(), formato).map((p) => [chiaveLib(path.parse(p).name), p]));
+  if (!fonti.length && !libreria.size) { log(`stock: ${richieste.length} B-roll chiesti ma la libreria non ha file per il formato ${formato}: restano le inquadrature`); return 0; }
   analisi.stock = analisi.stock || {};
   const dir = path.join(WORK, 'stock');
   fs.mkdirSync(dir, { recursive: true });
@@ -871,15 +884,18 @@ async function scaricaStock(regia, analisi) {
         if (FOTO_LIB.test(daLib)) fotoInVideo(grezzo, dest); else fs.renameSync(grezzo, dest);
         const info = probe(dest);
         if (!info.durata) throw new Error('file della libreria non leggibile');
+        // 9:16: l'orizzontale si ritaglia al centro; 16:9 e 4:3: solo orizzontali, a schermo pieno (un verticale è in una cartella sbagliata)
+        const o = orientaStock(formato, info.w, info.h);
+        if (!o) { log(`stock: ${id} dalla libreria non adatto al formato ${formato} (${info.w}×${info.h}): lo salto, resta l'inquadratura`); fs.rmSync(dest, { force: true }); continue; }
         analisi.sorgenti.push({ id, file: `${id}.mp4`, originale: dest, tipo: 'video', dispositivo: 'stock', nomeDispositivo: 'libreria',
-          durata: +info.durata.toFixed(2), orient: 'v', ritaglia916: info.w > info.h, haAudio: false, colore: info.colore, fps: info.fps,
+          durata: +info.durata.toFixed(2), orient: o.orient, ritaglia916: o.ritaglia916, haAudio: false, colore: info.colore, fps: info.fps,
           soloImmagini: 'repertorio', stock: true, idStock: `lib-${daLib}`, crediti: null });
         analisi.stock[chiave] = id;
         scaricati++;
         log(`stock: ${id} dalla libreria di Denis (nome non scritto: repo pubblico), ${info.w}×${info.h} ${info.durata.toFixed(1)} s`);
         continue;
       }
-      if (!fonti.length) { log(`stock "${q}": non è un file della libreria e manca PIXABAY_API_KEY`); continue; }
+      if (!fonti.length) { log('stock: una richiesta non è un file della libreria di questo formato (nome non scritto: repo pubblico)'); continue; }
       // il primo video di almeno 4 s non già usato, prima i verticali, fonte per fonte
       let scelto = null;
       for (const fonte of fonti) {
@@ -1619,8 +1635,10 @@ export const motoreRegia = (stile) => (stile === 'ParametricReel' ? 'Cinematico'
 function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   let p = fs.readFileSync(path.join(ROOT, 'scripts', 'prompt-regista.md'), 'utf8')
     .replace('{{GRAFICA}}', stileSuMisura ? promptSuMisura(stileSuMisura.grafica, stileSuMisura.testoAI, { stock: fontiStock().length > 0 && !(analisiCorrente && materialeProprio(analisiCorrente)),
-      libreria: analisiCorrente && materialeProprio(analisiCorrente) ? [] : libreriaStock().map((p) => path.parse(p).name) })
+      libreria: Object.values(libreriaPerAI()).flat().map((p) => path.parse(p).name) })
       : fs.readFileSync(path.join(ROOT, 'scripts', 'stili', `${motoreRegia(stileCorrente)}.md`), 'utf8').trim());
+  // 12/12: la libreria di Denis in ogni motore (blackden, Kal Orizzontale…), non solo negli stili su misura con «B-roll stock: sì»
+  if (!stileSuMisura?.grafica.stock) { const lib = promptLibreria(libreriaPerAI(), { conShop: /\bshop\b/i.test(BRIEF_PIENO) }); if (lib) p += `\n\n${lib}`; }
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
   if (stileConProve(motoreRegia(stileCorrente), stileSuMisura)) p += `\n\n${PROMPT_PROVE}`;
   // 🧩 motore unico (11/12): le 4 grafiche di ParametricReel (stili/moduli.ts), con le regole anti-spam
@@ -3479,7 +3497,7 @@ async function preparaSolo() {
 // una volta per stile, prima dell'anteprima da 10 secondi.
 async function rifinisciPiano(regia, risultato, analisi, avvisoStile) {
   let { piano, avvisi } = risultato;
-  if (stileSuMisura?.grafica.stock && await scaricaStock(conSequenza(regia), analisi)) ({ piano, avvisi } = risolviRegia(perRegia(regia), analisi));
+  if (await scaricaStock(conSequenza(regia), analisi)) ({ piano, avvisi } = risolviRegia(perRegia(regia), analisi));
   if (!stileSuMisura?.grafica.beat) ({ regia, piano, avvisi } = await provaDiLettura(regia, piano, avvisi, analisi, briefPerAI(process.env.BRIEF_EXTRA || '')));
   if (DISCORSO) { Object.assign(regia, { sequenza: conFilo(conSequenza(regia)).sequenza, discorso: true }); fs.writeFileSync(path.join(WORK, 'regia.json'), JSON.stringify(regia, null, 1)); }
   if (avvisi.length) log('avvisi regia:', avvisi.join(' | '));
@@ -3916,7 +3934,7 @@ async function main() {
         log('correzione solo grafica: sequenza della regia salvata');
       }
       // B-roll di repertorio: si scaricano le ricerche dell'AI e si rifà il piano con quei video
-      if (stileSuMisura?.grafica.stock && await scaricaStock(conSequenza(regia), analisi)) ({ piano, avvisi } = risolviRegia(perRegia(regia), analisi));
+      if (await scaricaStock(conSequenza(regia), analisi)) ({ piano, avvisi } = risolviRegia(perRegia(regia), analisi));
       // le parole corrette dalla prova di lettura stanno nella regia: "Solo render" e le macchine dei pezzi rifanno
       // il piano dalla regia e le riapplicano (16/11: «Ajax» era tornato nei sottotitoli al posto di «Ajazz»)
       riapplicaParole(piano, regia);
@@ -4254,6 +4272,18 @@ async function main() {
       log(`🎣 Hook Matrix: ${aperture.length + 1} aperture`);
     }
     await fase(nome, '📤 Carico su Drive', 'carico');
+    // 🎞 rotazione della libreria (12/12): +1 ai file finiti nel video, una volta sola, a montaggio vero (mai nelle prove da 10 s)
+    if (!PROVA_SECONDI && !VARIANTE && !RIRENDER) {
+      const finiti = analisi.sorgenti.filter((s) => s.stock && String(s.idStock).startsWith('lib-') && piano.clips.some((c) => c.sorgente === s.id)).map((s) => String(s.idStock).slice(4));
+      if (finiti.length) {
+        try {
+          const f = path.join(WORK, '_stock-usati.json');
+          fs.writeFileSync(f, JSON.stringify(aggiornaUso(registroStockLetto(), finiti, new Date().toISOString().slice(0, 10)), null, 1));
+          rclone('copyto', f, remote(REGISTRO_STOCK));
+          log(`libreria B-roll: ${finiti.length} clip segnate come usate (rotazione)`);
+        } catch (e) { log('libreria B-roll: rotazione non salvata', String(e.message).split('\n')[0]); }
+      }
+    }
 
     const durataN = probe(outFile).durata;
     const durata = durataN.toFixed(1);
