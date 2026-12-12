@@ -65,8 +65,8 @@
     "shadow": [
       "0 0 12px rgba(255,255,255,0.45)",
       "0 0 28px rgba(255,255,255,0.20)",
-      "0 2px 20px rgba(0,0,0,0.55)",
-      "0 0 44px rgba(0,0,0,0.35)"
+      "0 2px 18px rgba(0,0,0,0.72)",
+      "0 0 40px rgba(0,0,0,0.52)"
     ],
     "entryAnimation": {
       "type": "fade",
@@ -152,6 +152,10 @@
     "halation": {
       "bianco": true,
       "rosso": true
+    },
+    "scrimInferiore": {
+      "inizioPct": 72,
+      "alfa": 0.45
     }
   }
 }

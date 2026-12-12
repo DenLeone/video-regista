@@ -7,12 +7,13 @@ import { test } from 'node:test';
 import Z from '../zone.json' with { type: 'json' };
 import { adattaRegiaAParametricReel, applicaRegoleRegia, caricaStileProduzione } from './stili/adatta-regia.mjs';
 import { adattaFormato, dimensioni } from '../stili/formato.ts';
+import { gradienteScrim, intervalliSottotitoli, opacitaScrim } from '../src/motion/scrim.ts';
 import { risolviRegole } from '../stili/regole.ts';
 import { CinemaSchema, SAFE_ZONE_BOUNDS, StylePackSchema } from '../stili/schema.ts';
-import { collectStyleFontRequests, formatShadow, groupSubtitleCues } from '../src/stili/parametricHelpers.ts';
+import { FINE_FRASE, collectStyleFontRequests, formatShadow, groupSubtitleCues } from '../src/stili/parametricHelpers.ts';
 import { BIANCO_LEGGIBILE, GLOW_BIANCO, GLOW_ROSSO, OMBRA_MORBIDA, biancoLeggibileCss, glowCss } from '../src/motion/halation.ts';
 import { GLIFI_SCRAMBLE, caratteriDecodificati, durataScramble, flashAttivo, scrambleInCorso, scrambleTesto, semeDaTesto } from '../src/motion/scramble.ts';
-import { CENTRO_Y, INTERLINEA, QUOTA_MIN_RIGA, costruisciLockups, dividiLockup, eStopWord, fineLockups, layoutLockup, paroleDopoLockups, posizioniHero, sceglieHero, spezzaFrase, topLockup } from '../src/motion/lockup.ts';
+import { CENTRO_Y, MARGINE_VISO, SCALE_LOCKUP, INTERLINEA, QUOTA_MIN_RIGA, costruisciLockups, dividiLockup, eStopWord, fineLockups, layoutLockup, paroleDopoLockups, posizioniHero, scegliPostoLockup, sceglieHero, spezzaFrase, topLockup } from '../src/motion/lockup.ts';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const leggi = (slug) => JSON.parse(fs.readFileSync(path.join(ROOT, 'stili', slug, 'style.json'), 'utf8'));
@@ -27,9 +28,9 @@ test('halation: glow multi-strato dello stesso colore, nessuna ombra dura; lo st
   assert.equal(glowCss('bianco'), GLOW_BIANCO.join(', '));
   for (const s of [...GLOW_BIANCO, ...GLOW_ROSSO]) assert.ok(/^0 0 \d+px rgba\(/.test(s), `${s}: niente offset, niente colore scuro`);
   // sotto il glow bianco un'ombra nera morbida e diffusa (leggibilità sui chiari), mai un contorno duro
-  assert.deepEqual([...OMBRA_MORBIDA], ['0 2px 20px rgba(0,0,0,0.55)', '0 0 44px rgba(0,0,0,0.35)']);
+  assert.deepEqual([...OMBRA_MORBIDA], ['0 2px 18px rgba(0,0,0,0.72)', '0 0 40px rgba(0,0,0,0.52)'], 'doppio strato, più presente di prima (0,55/0,35)');
   assert.deepEqual([...BIANCO_LEGGIBILE], [...GLOW_BIANCO, ...OMBRA_MORBIDA], 'il nero viene dopo = sta sotto il glow');
-  for (const o of OMBRA_MORBIDA) assert.ok(/^0 \d+(px)? \d+px rgba\(0,0,0,0\.\d+\)$/.test(o) && Number(/(\d+)px rgba/.exec(o)[1]) >= 20, `${o}: ombra diffusa, blur ≥ 20 px`);
+  for (const o of OMBRA_MORBIDA) assert.ok(/^0 \d+(px)? \d+px rgba\(0,0,0,0\.\d+\)$/.test(o) && Number(/(\d+)px rgba/.exec(o)[1]) >= 18, `${o}: ombra diffusa, blur ≥ 18 px`);
   assert.deepEqual(leggi('blackden-cinema-v1').subtitles.shadow, [...BIANCO_LEGGIBILE], 'style.json = helper');
   assert.equal(formatShadow(cinema().subtitles.shadow), biancoLeggibileCss());
 });
@@ -372,9 +373,142 @@ test('sottotitoli stabili: nel Cinema Glow la riga riserva la sua larghezza (par
   assert.match(comp, /riservaLarghezza && activeLine \? activeLine : visibleSubWords/);
 });
 
-test('adattatore: un viso misurato nel tratto fa salire il lockup (schivaViso), senza viso resta a metà frame', () => {
+test('adattatore: ogni lockup porta l\'ingombro del viso misurato nel suo tratto (px del formato), nessuno senza viso', () => {
   const stile = cinema();
-  const mk = (viso) => adattaRegiaAParametricReel({ piano: { fps: 30, clips: [{ file: 'a.mp4', start: 0, end: 8, orient: 'v' }], parole: parole('Quando ho provato questo microfono ho capito che suona pulito.', 0.4, 0.1), viso }, style: stile, formato: '9:16' }).props.lockups;
-  assert.ok(mk(Array.from({ length: 12 }, (_, i) => [i / 2, 0.5, 0.4, 0.16])).every((l) => l.schivaViso === true));
-  assert.ok(mk([]).every((l) => l.schivaViso === false));
+  const mk = (viso, formato = '9:16') => adattaRegiaAParametricReel({ piano: { fps: 30, clips: [{ file: 'a.mp4', start: 0, end: 8, orient: formato === '9:16' ? 'v' : 'h' }], parole: parole('Quando ho provato questo microfono ho capito che suona pulito.', 0.4, 0.1), viso }, style: stile, formato }).props.lockups;
+  const L = mk(Array.from({ length: 12 }, (_, i) => [i / 2, 0.5, 0.4, 0.16]));
+  assert.ok(L.every((l) => l.viso && l.viso.alto < l.viso.basso && l.viso.sx < l.viso.dx));
+  assert.ok(L.every((l) => l.viso.basso <= 1920 && l.viso.sx >= 0));
+  assert.ok(mk([]).every((l) => l.viso === undefined));
+  // 4:3: il viso è nel canvas 1440×1080 (rimappato dal ritaglio), non nel 1920 della clip
+  const L43 = mk(Array.from({ length: 12 }, (_, i) => [i / 2, 0.5, 0.36, 0.17]), '4:3');
+  assert.ok(L43.every((l) => l.viso.dx <= 1440 && l.viso.basso <= 1080));
+});
+
+// ---------- anti-collisione lockup / viso ----------
+const stimaMisura = (lk) => (k, wMax) => {
+  const lead = 420 * k, heroW = 520 * k * (lk.heroScale / 2.2), tailW = 300 * k;
+  const g = layoutLockup({ left: 0, top: 0, width: wMax }, { leadW: lead, heroW, tailW }, { leadSize: lk.leadFontSize * k, heroScale: lk.heroScale }, true, true);
+  return { w: g.larghezza, h: g.bottom };
+};
+const visoBox = (W, H, x, y, s) => ({ alto: (y - 0.75 * s) * H, basso: (y + 0.6 * s) * H, sx: x * W - 0.5 * s * H, dx: x * W + 0.5 * s * H });
+const rettangoli = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+
+test('anti-collisione: in 4:3, 16:9 e 9:16 il lockup non tocca mai il viso (occhi e fronte compresi, con margine) in nessuna posizione', () => {
+  const stile = cinema();
+  const lk = stile.cinema.lockup;
+  let sotto = 0, sopra = 0, lato = 0, provati = 0;
+  for (const [formato, zona] of [['4:3', Z.quattroTerzi], ['16:9', Z.orizzontale], ['9:16', Z.orizzontale]]) {
+    const st = adattaFormato(stile, formato, zona);
+    const { width: W, height: H } = dimensioni(formato);
+    const sz = st.canvas.safeZone;
+    for (const [x, y, s] of [[0.5, 0.36, 0.17], [0.5, 0.33, 0.2], [0.3, 0.4, 0.16], [0.7, 0.4, 0.16], [0.5, 0.45, 0.14], [0.5, 0.28, 0.22]]) {
+      const viso = visoBox(W, H, x, y, s);
+      const yMax = st.subtitles.y - 20;
+      const p = scegliPostoLockup({ altezzaFrame: H, zona: { xMin: sz.xMin, xMax: sz.xMax, yMin: sz.yMin }, yMax, viso, larghezzaMax: st.hookTitle.maxWidth, misura: stimaMisura(lk) });
+      const { w, h } = stimaMisura(lk)(p.k, p.x1 - p.x0);
+      const r = { l: (p.x0 + p.x1) / 2 - w / 2, t: p.top, r: (p.x0 + p.x1) / 2 + w / 2, b: p.top + h };
+      const faccia = { l: viso.sx - MARGINE_VISO, t: viso.alto - MARGINE_VISO, r: viso.dx + MARGINE_VISO, b: viso.basso + MARGINE_VISO };
+      provati += 1;
+      assert.ok(p.libero, `${formato} viso ${x},${y},${s}: nessun posto libero (posto ${p.posto}, k ${p.k})`);
+      assert.ok(!rettangoli(r, faccia), `${formato} viso ${x},${y},${s}: il lockup (${p.posto}, ${JSON.stringify(r)}) copre il viso ${JSON.stringify(faccia)}`);
+      assert.ok(r.t >= sz.yMin - 1e-6 && r.b <= yMax + 1e-6, `${formato}: fuori dalla zona verticale / sui sottotitoli`);
+      assert.ok(r.l >= sz.xMin - 1e-6 && r.r <= sz.xMax + 1e-6, `${formato}: fuori dalla zona orizzontale`);
+      // gli occhi (centro del viso − 0,1 dell'altezza del viso) non sono mai coperti, nemmeno senza margine
+      const occhi = { l: x * W - 0.25 * s * H, r: x * W + 0.25 * s * H, t: (y - 0.12) * H, b: (y - 0.07) * H };
+      assert.ok(!rettangoli(r, { ...occhi, t: (y - 0.1 * s) * H - 10, b: (y - 0.1 * s) * H + 10 }), `${formato}: copre gli occhi`);
+      if (p.posto === 'sotto') sotto += 1;
+      if (p.posto === 'sopra' || p.posto === 'default') sopra += 1;
+      if (p.posto === 'sinistra' || p.posto === 'destra') lato += 1;
+    }
+  }
+  assert.ok(provati === 18);
+  assert.ok(sotto > 0, 'in 4:3 con il viso a y 22–46% il lockup va sotto il mento');
+  assert.ok(sopra > 0, 'quando sopra la testa c\'è posto (9:16) resta lì');
+});
+
+test('anti-collisione 4:3: viso al centro (y 22–46%) → lockup sotto il mento, centro a ~62–70% del frame', () => {
+  const stile = cinema();
+  const lk = stile.cinema.lockup;
+  const st = adattaFormato(stile, '4:3', Z.quattroTerzi);
+  const { width: W, height: H } = dimensioni('4:3');
+  const sz = st.canvas.safeZone;
+  const viso = visoBox(W, H, 0.5, 0.36, 0.17);
+  assert.ok(viso.alto / H > 0.2 && viso.alto / H < 0.25 && viso.basso / H > 0.44 && viso.basso / H < 0.48, 'il viso occupa ~22–46%');
+  const p = scegliPostoLockup({ altezzaFrame: H, zona: { xMin: sz.xMin, xMax: sz.xMax, yMin: sz.yMin }, yMax: st.subtitles.y - 20, viso, larghezzaMax: st.hookTitle.maxWidth, misura: stimaMisura(lk) });
+  assert.equal(p.posto, 'sotto');
+  const { h } = stimaMisura(lk)(p.k, p.x1 - p.x0);
+  assert.ok(p.top >= viso.basso + MARGINE_VISO - 1e-6, 'sotto il mento con margine');
+  const centro = (p.top + h / 2) / H;
+  assert.ok(centro > 0.6 && centro < 0.72, `centro del lockup a ${(centro * 100).toFixed(0)}%`);
+});
+
+test('anti-collisione: senza viso resta a metà frame; se il blocco non entra si rimpicciolisce; se proprio non c\'è posto lo dice (libero: false)', () => {
+  const stile = cinema();
+  const lk = stile.cinema.lockup;
+  const st = adattaFormato(stile, '4:3', Z.quattroTerzi);
+  const { height: H } = dimensioni('4:3');
+  const sz = st.canvas.safeZone;
+  const base = { altezzaFrame: H, zona: { xMin: sz.xMin, xMax: sz.xMax, yMin: sz.yMin }, yMax: st.subtitles.y - 20, larghezzaMax: st.hookTitle.maxWidth, misura: stimaMisura(lk) };
+  const senza = scegliPostoLockup({ ...base, viso: null });
+  assert.deepEqual([senza.posto, senza.k, senza.libero], ['default', 1, true]);
+  const { h } = stimaMisura(lk)(1, base.larghezzaMax);
+  assert.ok(Math.abs(senza.top + h / 2 - H * CENTRO_Y.senzaViso) < 1, 'centro al ~42%');
+  // viso grande: sopra e sotto non bastano al corpo pieno → corpo più piccolo, comunque senza toccare il viso
+  const grande = { alto: 120, basso: 560, sx: 480, dx: 960 };
+  const p = scegliPostoLockup({ ...base, viso: grande });
+  assert.ok(p.k < 1 || p.posto === 'sinistra' || p.posto === 'destra' || p.libero === false || p.top >= grande.basso + MARGINE_VISO);
+  assert.ok(SCALE_LOCKUP.includes(p.k));
+  // un viso che riempie tutta la zona: nessun posto libero, segnalato
+  const tutto = scegliPostoLockup({ ...base, viso: { alto: 0, basso: 1080, sx: 0, dx: 1440 } });
+  assert.equal(tutto.libero, false);
+  assert.ok(tutto.top >= sz.yMin);
+});
+
+// ---------- scrim inferiore ----------
+test('scrim: gradiente scuro morbidissimo solo sul bordo basso (0 al 72% → 0,45 in basso), acceso solo con i sottotitoli, mai un box né un contorno', () => {
+  assert.equal(gradienteScrim(72, 0.45), 'linear-gradient(to bottom, rgba(0,0,0,0) 72%, rgba(0,0,0,0.45) 100%)');
+  const s = cinema().cinema.scrimInferiore;
+  assert.deepEqual(s, { inizioPct: 72, alfa: 0.45 });
+  const words = [{ startSec: 4, endSec: 4.3 }, { startSec: 4.4, endSec: 4.7 }, { startSec: 5, endSec: 5.3 }, { startSec: 9, endSec: 9.3 }];
+  const iv = intervalliSottotitoli(words);
+  assert.equal(iv.length, 2, 'parole vicine = un solo intervallo, la pausa lunga ne apre un altro');
+  assert.equal(opacitaScrim(2, iv), 0, 'prima dei sottotitoli spento');
+  assert.equal(opacitaScrim(4.5, iv), 1, 'dentro acceso');
+  const mezzo = opacitaScrim(3.9, iv);
+  assert.ok(mezzo > 0 && mezzo < 1, 'sfuma in entrata');
+  assert.equal(opacitaScrim(7, iv), 0, 'fra i due intervalli spento');
+  assert.equal(opacitaScrim(9.1, iv), 1);
+  assert.equal(opacitaScrim(11, iv), 0, 'dopo i sottotitoli spento');
+  assert.equal(opacitaScrim(5, []), 0);
+  const comp = fs.readFileSync(path.join(ROOT, 'src/stili/ParametricReelComposition.tsx'), 'utf8');
+  assert.match(comp, /const scrim = style\.cinema\?\.scrimInferiore/);
+  assert.match(comp, /\{scrim && words\.length > 0 \?/);
+  // gli altri stili non hanno lo scrim
+  for (const slug of ['blackden-v1', 'blackden-ritmo-v1']) assert.ok(!('cinema' in leggi(slug)));
+});
+
+// ---------- riga chiusa dopo la punteggiatura forte ----------
+test('sottotitoli: dopo . ! ? la riga si chiude SEMPRE, anche con una stop-word («loro.») e con poche parole', () => {
+  const w = (frase) => frase.split(' ').map((t, i) => ({ text: t, startSec: i * 0.3, endSec: i * 0.3 + 0.25 }));
+  const righe = (frase, slug = 'blackden-cinema-v1') => groupSubtitleCues(w(frase), caricaStileProduzione(slug).style, 0.7).map((r) => r.map((x) => x.text));
+  // il caso reale: «loro.» (stop-word) non deve finire all'inizio della frase dopo
+  const r1 = righe('li tengo tutti per loro. monto video tutti i giorni');
+  assert.ok(!r1.some((r) => r.includes('loro.') && r.length > 1 && r.indexOf('loro.') !== r.length - 1), `«loro.» non è in fondo alla sua riga: ${JSON.stringify(r1)}`);
+  assert.ok(r1.every((r) => r.indexOf('monto') <= 0 || r.indexOf('loro.') < 0), '«monto» non parte sulla coda di «loro.»');
+  const idx = r1.findIndex((r) => r.includes('loro.'));
+  assert.equal(r1[idx][r1[idx].length - 1], 'loro.', 'la riga finisce su «loro.»');
+  assert.equal(r1[idx + 1][0], 'monto', 'la frase nuova apre una riga nuova');
+  for (const frase of ['uno due. tre quattro cinque', 'uno! due tre', 'ma davvero? si certo ok', 'dice «basta.» e poi parte', 'prezzo basso. e batteria lunga davvero']) {
+    const r = righe(frase);
+    for (const riga of r) {
+      const dentro = riga.slice(0, -1).filter((p) => FINE_FRASE.test(p));
+      assert.deepEqual(dentro, [], `una riga contiene una frase chiusa e poi altro: ${JSON.stringify(riga)} in ${JSON.stringify(r)}`);
+    }
+    assert.equal(r.flat().join(' '), frase, 'nessuna parola persa, ordine intatto');
+  }
+  // un solo punto dentro una riga da 3: split subito dopo
+  assert.deepEqual(righe('uno due. tre quattro cinque'), [['uno', 'due.'], ['tre', 'quattro', 'cinque']]);
+  // gli altri stili non cambiano (il punto non forza lo split)
+  assert.deepEqual(righe('uno due. tre quattro cinque', 'blackden-ritmo-v1'), [['uno', 'due.', 'tre'], ['quattro', 'cinque']]);
 });

@@ -10,9 +10,10 @@ export type Lockup = {
   words: ParolaLockup[];
   /** indice (in `words`) della parola hero. */
   heroIndex: number;
-  /** c'è un viso misurato in questo tratto: il lockup sale (~29%) invece di stare a metà frame (adattatore). */
-  schivaViso?: boolean;
+  /** ingombro del viso misurato in questo tratto (px del frame del formato: capelli, mento, lati): il lockup non lo copre mai (adattatore). */
+  viso?: VisoBox;
 };
+export type VisoBox = { alto: number; basso: number; sx: number; dx: number };
 export type LockupDiviso = { leadIn: ParolaLockup[]; hero: ParolaLockup; tail: ParolaLockup[] };
 
 // Parole che non possono essere la hero (italiano + inglese): articoli, preposizioni, pronomi, ausiliari, congiunzioni, «ho/ha».
@@ -153,7 +154,7 @@ export const fineLockups = (lockups: readonly Lockup[]): number => (lockups.leng
 export type Box = { left: number; top: number; width: number };
 export type Misure = { leadW: number; heroW: number; tailW: number };
 export type Riga = { left: number; top: number; size: number; width: number };
-export type LayoutLockup = { lead: Riga | null; hero: Riga; tail: Riga | null; bottom: number };
+export type LayoutLockup = { lead: Riga | null; hero: Riga; tail: Riga | null; bottom: number; /** larghezza dell'ingombro del blocco */ larghezza: number };
 
 /**
  * Interlinea (moltiplicatore del corpo) delle tre righe. La hero ha più aria sotto (1,18): i discendenti del corsivo Playfair (la «f» di
@@ -201,7 +202,7 @@ export function layoutLockup(box: Box, m: Misure, { leadSize, heroScale }: { lea
   const maxX = Math.max(...righe.map((r) => r.left + r.width));
   const sposta = box.left + (box.width - (maxX - minX)) / 2 - minX;
   for (const r of righe) r.left += sposta;
-  return { lead, hero, tail, bottom: y };
+  return { lead, hero, tail, bottom: y, larghezza: maxX - minX };
 }
 
 /** Altezze (frazione dell'altezza del frame) del CENTRO del lockup: a metà frame se non c'è un viso, più in alto se deve schivarlo. */
@@ -214,4 +215,76 @@ export const CENTRO_Y = { senzaViso: 0.425, schivaViso: 0.29 } as const;
 export function topLockup(altezzaFrame: number, blocco: number, { schivaViso, yMin, yMax }: { schivaViso: boolean; yMin: number; yMax: number }): number {
   const centro = altezzaFrame * (schivaViso ? CENTRO_Y.schivaViso : CENTRO_Y.senzaViso);
   return Math.max(yMin, Math.min(centro - blocco / 2, yMax - blocco));
+}
+
+// ---- anti-collisione con il viso ----
+/** Aria attorno al viso (px): capelli/fronte compresi nel box del viso, più questo margine, mai coperti dal lockup. */
+export const MARGINE_VISO = 40;
+/** Se il blocco non entra in nessun posto libero si prova più piccolo (quote del corpo). */
+export const SCALE_LOCKUP = [1, 0.85, 0.7, 0.55] as const;
+export const LARGHEZZA_MIN_LATO = 240;
+export type NomePosto = 'default' | 'sopra' | 'sotto' | 'sinistra' | 'destra';
+export type PostoLockup = {
+  posto: NomePosto;
+  /** quota del corpo (1 = quello dello stile). */
+  k: number;
+  /** il blocco si centra in [x0, x1]. */
+  x0: number;
+  x1: number;
+  top: number;
+  /** false = nessun posto libero nemmeno al corpo minimo (si usa il meno peggio). */
+  libero: boolean;
+};
+export type MisuraBlocco = (k: number, larghezzaMax: number) => { w: number; h: number };
+
+const si = (a: { l: number; t: number; r: number; b: number }, f: { l: number; t: number; r: number; b: number }) => a.l < f.r && a.r > f.l && a.t < f.b && a.b > f.t;
+
+/**
+ * Il posto del lockup: a metà frame (o al ~29% con un viso) se lì non tocca il viso; se lo tocca, prima sopra la testa, poi sotto il mento
+ * (~64–70% del frame in 4:3), poi di lato se la fascia libera è larga abbastanza; se nemmeno così, lo stesso giro con il corpo più piccolo.
+ * Il box del viso (`viso`, in px del frame del formato) è allargato di MARGINE_VISO: capelli, fronte e occhi restano liberi. Puro.
+ */
+export function scegliPostoLockup(o: {
+  altezzaFrame: number;
+  zona: { xMin: number; xMax: number; yMin: number };
+  /** bordo basso concesso (i sottotitoli). */
+  yMax: number;
+  viso: VisoBox | null | undefined;
+  /** larghezza massima del blocco centrato (quella del titolo dello stile). */
+  larghezzaMax: number;
+  misura: MisuraBlocco;
+  margine?: number;
+}): PostoLockup {
+  const { altezzaFrame, zona, yMax, viso, larghezzaMax, misura, margine = MARGINE_VISO } = o;
+  const largo = Math.min(larghezzaMax, zona.xMax - zona.xMin);
+  const cx = (zona.xMin + zona.xMax) / 2;
+  const pieno = { x0: cx - largo / 2, x1: cx + largo / 2 };
+  const F = viso ? { l: viso.sx - margine, t: viso.alto - margine, r: viso.dx + margine, b: viso.basso + margine } : null;
+  const prova = (posto: NomePosto, k: number, x0: number, x1: number, topDi: (h: number) => number): PostoLockup | null => {
+    if (x1 - x0 < LARGHEZZA_MIN_LATO) return null;
+    const { w, h } = misura(k, x1 - x0);
+    const top = topDi(h);
+    const left = (x0 + x1) / 2 - w / 2;
+    const dentro = top >= zona.yMin - 1e-9 && top + h <= yMax + 1e-9 && left >= zona.xMin - 1e-9 && left + w <= zona.xMax + 1e-9;
+    const libero = !F || !si({ l: left, t: top, r: left + w, b: top + h }, F);
+    return dentro && libero ? { posto, k, x0, x1, top, libero: true } : null;
+  };
+  const centro = (h: number, schiva: boolean) => topLockup(altezzaFrame, h, { schivaViso: schiva, yMin: zona.yMin, yMax });
+  if (!F) {
+    const { h } = misura(1, largo);
+    return { posto: 'default', k: 1, ...pieno, top: centro(h, false), libero: true };
+  }
+  for (const k of SCALE_LOCKUP) {
+    const p =
+      prova('default', k, pieno.x0, pieno.x1, (h) => centro(h, true)) ??
+      prova('sopra', k, pieno.x0, pieno.x1, (h) => F.t - h) ??
+      prova('sotto', k, pieno.x0, pieno.x1, () => F.b) ??
+      prova('sinistra', k, zona.xMin, Math.min(F.l, zona.xMax), (h) => centro(h, false)) ??
+      prova('destra', k, Math.max(F.r, zona.xMin), zona.xMax, (h) => centro(h, false));
+    if (p) return p;
+  }
+  // nessun posto libero: il meno peggio è sotto il mento, al corpo minimo, dentro il limite basso
+  const k = SCALE_LOCKUP[SCALE_LOCKUP.length - 1];
+  const { h } = misura(k, largo);
+  return { posto: 'sotto', k, ...pieno, top: Math.max(zona.yMin, Math.min(F.b, yMax - h)), libero: false };
 }

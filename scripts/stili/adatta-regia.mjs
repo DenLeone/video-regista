@@ -11,7 +11,7 @@ import { adattaAZoneProduzione, StylePackSchema } from '../../stili/schema.ts';
 import { risolviRegole } from '../../stili/regole.ts';
 import { eMicro, limitaModuli, MISURE_MODULI } from '../../stili/moduli.ts';
 import { costruisciLockups, paroleDopoLockups } from '../../src/motion/lockup.ts';
-import { adattaFormato, boxCard, cropX43, eOrizzontale, formatoDalBrief, formatoValido, xNelCrop, zonaDelFormato } from '../../stili/formato.ts';
+import { adattaFormato, boxCard, cropX43, dimensioni, eOrizzontale, formatoDalBrief, formatoValido, xNelCrop, zonaDelFormato } from '../../stili/formato.ts';
 import { ZONA } from '../zone.mjs';
 import { visoNelTempo } from '../viso-zone.mjs';
 
@@ -636,8 +636,13 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
       hook,
       words,
       cards,
-      // solo con l'apertura editorial-lockup: gli altri stili non hanno la chiave. Un viso misurato in quel tratto fa salire il lockup (~29%).
-      ...(lockups?.length ? { lockups: lockups.map((l) => ({ ...l, schivaViso: visoCanvas.some(([t, , y]) => y != null && t >= l.startSec - 0.5 && t <= l.endSec + 0.5) })) } : {}),
+      // solo con l'apertura editorial-lockup: gli altri stili non hanno la chiave. Ogni lockup porta l'ingombro del viso misurato nel suo tratto
+      // (px del frame del formato, già rimappato nel 4:3 ritagliato): il lockup non lo copre mai (scegliPostoLockup).
+      ...(lockups?.length ? { lockups: lockups.map((l) => {
+        const { width: W, height: H } = dimensioni(formato);
+        const viso = visoNelTempo((visoCanvas || []).map(([t, x, y, s]) => ({ t, x, y, s })), l.startSec, l.endSec - l.startSec, W, H);
+        return viso ? { ...l, viso } : l;
+      }) } : {}),
       punchIns,
       sfxEnabled,
       sfxVolumeScale,
