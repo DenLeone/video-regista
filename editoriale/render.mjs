@@ -42,6 +42,19 @@ export function senzaNumero(titolo, numero) {
   return out || t;
 }
 
+// l'elenco concreto di una guida o selezione (12/12): 3–4 voci, UNA riga ciascuna; «Titolo · nota» mette il titolo in evidenza
+export function elencoHtml(voci) {
+  const righe = (voci || []).map((v) => String(v ?? '').replace(/\*+/g, '').trim()).filter(Boolean).map((v) => {
+    const m = /^(.+?)\s+(?:·|—|–|-|:)\s+(.+)$/.exec(v);
+    return m ? `<li><b>${esc(m[1])}</b><span>${esc(m[2])}</span></li>` : `<li><b>${esc(v)}</b></li>`;
+  });
+  return righe.length ? `<ul class="elenco">${righe.join('')}</ul>` : '';
+}
+
+// la chiusura compatta dell'ultima pagina (12/12): riempie il terzo basso, mai sopra il testo (il contenuto finisce prima: CSS .verdetto .contenuto)
+export const CHIUSURA = { sinistra: 'Salva per dopo', destra: 'Rispondi nei commenti' };
+const chiusuraHtml = () => `<div class="chiusura"><span class="filo"></span><span class="cta">${esc(CHIUSURA.sinistra)}</span><span class="cta destra">${esc(CHIUSURA.destra)} <i>↓</i></span></div>`;
+
 // due capoversi: il taglio cade alla fine della frase più vicina a metà testo
 export function capoversi(testo) {
   const frasi = String(testo || '').split(/(?<=[.!?…])\s+/).filter(Boolean);
@@ -122,6 +135,10 @@ const ADATTA = `<script>
       while (fs > 44 && (largo(el) || spezzate(el).length || !entra(box))) { fs *= 0.95; el.style.setProperty(v, fs + 'px'); }
     }
   }
+  for (const el of document.querySelectorAll('.elenco li')) { // una riga per voce: il corpo scende finché entra
+    let fs = parseFloat(getComputedStyle(el).fontSize);
+    while (fs > 22 && largo(el)) { fs *= 0.95; el.style.fontSize = fs + 'px'; }
+  }
   for (const el of document.querySelectorAll('.barra .data')) { // la data sulla barra del tempo: mai fuori dai margini
     let fs = parseFloat(getComputedStyle(el).fontSize);
     while (fs > 20 && fuoriX(el)) { fs *= 0.95; el.style.fontSize = fs + 'px'; }
@@ -143,7 +160,7 @@ const ADATTA = `<script>
   }
   // guardia: dopo il fit niente deve essere rotto (la parola decorativa di sfondo e le righe fisse sono escluse)
   const problemi = [];
-  for (const el of document.querySelectorAll('.contenuto .titolo, .contenuto .kicker, .contenuto .testo, .contenuto .domanda, .contenuto .numero, .contenuto .data')) {
+  for (const el of document.querySelectorAll('.contenuto .titolo, .contenuto .kicker, .contenuto .testo, .contenuto .domanda, .contenuto .numero, .contenuto .data, .contenuto .elenco li')) {
     const nome = el.className.split(' ')[0];
     for (const w of spezzate(el)) problemi.push('parola spezzata in .' + nome + ': ' + w);
     if (!el.classList.contains('data') && largo(el)) problemi.push('overflow orizzontale in .' + nome);
@@ -217,9 +234,11 @@ function corpo(slide, i, n, variante = 0, deck = DECK_LIBERO) {
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
   const titoloVero = slide.layout === 'dato' ? senzaNumero(slide.titolo, slide.numero) : slide.titolo;
   const titolo = `<h1 class="titolo">${titoloHtml(titoloVero, slide.evidenzia)}</h1>`;
-  const testo = slide.testo ? `<p class="testo">${testoHtml(slide.testo)}</p>` : '';
+  const elenco = elencoHtml(slide.elenco);
+  const testo = elenco || (slide.testo ? `<p class="testo">${testoHtml(slide.testo)}</p>` : ''); // l'elenco prende il posto del testo
   const img = comeDataUri(slide.immagine);
-  const numero = slide.numero ? `<div class="numero">${esc(slide.numero)}</div>` : '';
+  const etichetta = slide.layout === 'copertina' && slide.numero && slide.etichetta ? `<div class="numero-et">${esc(slide.etichetta)}</div>` : '';
+  const numero = slide.numero ? `<div class="numero">${esc(slide.numero)}</div>${etichetta}` : '';
   switch (slide.layout) {
     case 'copertina':
       return {
@@ -237,7 +256,7 @@ function corpo(slide, i, n, variante = 0, deck = DECK_LIBERO) {
       if (!img) { // nessuna foto vera: pagina di articolo piena, impaginazione alternata (A/B) tra una e l'altra
         const sopra = slide.data && deck.date >= 2 ? barraHtml(slide.data, i, n) : '';
         const occhiello = kicker;
-        const par = capoversi(slide.testo).map((p) => `<p class="testo">${testoHtml(p)}</p>`).join('');
+        const par = elenco || capoversi(slide.testo).map((p) => `<p class="testo">${testoHtml(p)}</p>`).join('');
         return { classe: `ritaglio pieno ${variante % 2 ? 'pieno-b' : 'pieno-a'}`, html: `<div class="contenuto">${sopra}${occhiello}${titolo}<div class="paragrafi">${par}</div></div>` };
       }
       // foto dritta editoriale + etichetta da rivista (filetto d'oro, soggetto, fonte in avorio)
@@ -246,7 +265,7 @@ function corpo(slide, i, n, variante = 0, deck = DECK_LIBERO) {
       return { classe: 'ritaglio', html: `<div class="contenuto"><figure class="carta"><div class="scatto"><img src="${img}" alt=""></div>${etichetta}</figure>${titolo}${testo}</div>` };
     }
     case 'verdetto':
-      return { classe: `verdetto${img ? ' con-foto' : ''}`, html: `${img ? bandaFoto(img) : ''}<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}${slide.domanda ? `<p class="domanda">${testoHtml(slide.domanda)}</p>` : ''}</div>` };
+      return { classe: `verdetto${img ? ' con-foto' : ''}`, html: `${img ? bandaFoto(img) : ''}<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}${slide.domanda ? `<p class="domanda">${testoHtml(slide.domanda)}</p>` : ''}</div>${chiusuraHtml()}` };
     default:
       throw new Error(`layout sconosciuto: ${slide.layout}`);
   }
