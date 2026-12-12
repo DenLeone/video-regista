@@ -2,6 +2,12 @@
 
 > Versione 1.1 (10/12: dati Instagram, vedi 3.4 ter) · Formato verticale 9:16 · Documento vincolante per ogni consegna
 
+> **Eccezione voluta per `blackden-cinema-v1` (Denis, 12/12, «Cinema Glow»).** Solo questo stile, e solo perché lo stile lo chiede (blocco `cinema` in `style.json`); `blackden-v1` e `blackden-ritmo-v1` restano com'erano e valgono tutte le regole sotto. Non è un errore da segnalare:
+> 1. **Font:** Inter 500/600/700 per lead-in, sottotitoli e lower-third, Playfair Display Bold Italic 800 per la parola hero (eccezione a 3.1, che vieta Inter come font principale).
+> 2. **Glow:** bagliore multi-strato dello stesso colore dell'elemento (`src/motion/halation.ts`), mai contorni né ombre dure (eccezione al divieto di glow nella tabella «da template»).
+> 3. **Rosso cinema `#E61E1E`** per la parola hero e la barra del lower-third, grigio `#D4D4D8` per il ruolo; niente ambra (eccezione alla palette di 7.1).
+> 4. **Gancio:** il lockup editoriale parte sulla prima parola detta, non al fotogramma 0 (eccezione a 2.2); le frasi restano visibili insieme fino a fine frase.
+
 ---
 
 ## Indice
