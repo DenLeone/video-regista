@@ -339,6 +339,16 @@ export const CinemaSchema = z
       })
       .strict(),
     halation: z.object({ bianco: z.boolean(), rosso: z.boolean() }).strict(),
+    /** gradiente scuro morbidissimo solo sul bordo inferiore, acceso mentre ci sono sottotitoli (leggibilità su scene chiare, niente box né contorni). */
+    scrimInferiore: z
+      .object({
+        /** da dove parte (% dell'altezza, trasparente fino a lì). */
+        inizioPct: z.number().min(40).max(95),
+        /** opacità del nero sul bordo basso. */
+        alfa: z.number().min(0.05).max(0.8),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .superRefine((c, ctx) => {

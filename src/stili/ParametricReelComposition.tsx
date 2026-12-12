@@ -32,6 +32,7 @@ import { CardProdotto25D } from '../motion/CardProdotto25D';
 import { EditorialLockup } from '../motion/EditorialLockup';
 import type { Lockup } from '../motion/lockup.ts';
 import { flashAttivo } from '../motion/scramble.ts';
+import { gradienteScrim, intervalliSottotitoli, opacitaScrim } from '../motion/scrim.ts';
 import { StaccoCapitolo } from '../motion/StaccoCapitolo';
 import { ConfrontoGrafico } from '../motion/ConfrontoGrafico';
 import type { TemaGrafiche } from '../motion/tema';
@@ -463,6 +464,8 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   const perWordAnim = subtitleAnimatesPerWord(displayMode);
   // blackden-cinema-v1 (opt-in): nel progressive-build la riga occupa subito tutta la sua larghezza (le parole non ancora dette sono
   // opacity 0): le parole già comparse non slittano a sinistra a ogni parola nuova. Gli altri stili disegnano solo le parole dette.
+  const scrim = style.cinema?.scrimInferiore;
+  const intervalliSub = useMemo(() => (scrim ? intervalliSottotitoli(words) : []), [scrim, words]);
   const riservaLarghezza = Boolean(style.cinema) && displayMode === 'progressive-build' && activeLine !== null;
   const subWordsRender = riservaLarghezza && activeLine ? activeLine : visibleSubWords;
   const subAlign = style.subtitles.align ?? 'center';
@@ -772,6 +775,11 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
       {moduliDavanti.map(renderModulo)}
 
       {/* 7. Sottotitoli parola per parola (4 displayMode + font misto + stroke pulito) */}
+      {/* 7a. Scrim inferiore (blackden-cinema-v1): gradiente scuro morbidissimo sul bordo basso, solo mentre ci sono sottotitoli */}
+      {scrim && words.length > 0 ? (
+        <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: gradienteScrim(scrim.inizioPct, scrim.alfa), opacity: opacitaScrim(timeSec, intervalliSub) }} />
+      ) : null}
+
       {stacked && activeLine && visibleSubWords.length > 0 ? (
         <StackedCue
           style={style}

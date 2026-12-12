@@ -7,7 +7,7 @@ import { useCurrentFrame, useVideoConfig } from 'remotion';
 import type { FontId } from '../../stili/fonts.ts';
 import type { StylePack } from '../../stili/schema.ts';
 import { biancoLeggibileCss, glowCss } from './halation.ts';
-import { INTERLINEA, dividiLockup, layoutLockup, topLockup, type Lockup, type ParolaLockup } from './lockup.ts';
+import { INTERLINEA, dividiLockup, layoutLockup, scegliPostoLockup, type Lockup, type ParolaLockup } from './lockup.ts';
 import { flashAttivo, scrambleTesto } from './scramble.ts';
 
 const FADE_FRAME = 2; // ingresso di una parola
@@ -47,17 +47,24 @@ export const EditorialLockup: React.FC<Props> = ({ lockups, style, fontFor }) =>
       heroW: m(hero.text, heroSize, lk.heroFontId, lk.heroFontWeight, lk.heroItalic),
       tailW: m(unisci(tail), lk.leadFontSize, lk.leadFontId, lk.leadFontWeight, false),
     };
-    // il blocco sta CENTRATO nella zona sicura del formato (larghezza al massimo quella del titolo dello stile, già adattata al formato)
-    // e a metà frame in verticale (~42%); con un viso misurato sale al ~29%, sopra la testa
+    // il blocco sta CENTRATO nella zona sicura del formato e a metà frame (~42%); con un viso misurato non lo copre mai: sopra la testa (~29%),
+    // sotto il mento (~64–70%) o di lato, e se serve più piccolo (scegliPostoLockup)
     const h = style.hookTitle;
     const sz = style.canvas.safeZone;
-    const width = Math.min(h.maxWidth, sz.xMax - sz.xMin);
-    const box = { left: (sz.xMin + sz.xMax) / 2 - width / 2, top: 0, width };
-    const args = [misure, { leadSize: lk.leadFontSize, heroScale: lk.heroScale }, leadIn.length > 0, tail.length > 0] as const;
-    const alto = layoutLockup(box, ...args).bottom;
-    const top = topLockup(style.canvas.height, alto, { schivaViso: Boolean(attivo.schivaViso), yMin: sz.yMin, yMax: style.subtitles.y - 20 });
-    return { parti: { leadIn, hero, tail }, geo: layoutLockup({ ...box, top }, ...args) };
-  }, [attivo, cn, style.hookTitle, style.canvas.safeZone, fontFor]);
+    const args = (k: number) => [{ leadW: misure.leadW * k, heroW: misure.heroW * k, tailW: misure.tailW * k }, { leadSize: lk.leadFontSize * k, heroScale: lk.heroScale }, leadIn.length > 0, tail.length > 0] as const;
+    const posto = scegliPostoLockup({
+      altezzaFrame: style.canvas.height,
+      zona: { xMin: sz.xMin, xMax: sz.xMax, yMin: sz.yMin },
+      yMax: style.subtitles.y - 20,
+      viso: attivo.viso,
+      larghezzaMax: h.maxWidth,
+      misura: (k, wMax) => {
+        const g = layoutLockup({ left: 0, top: 0, width: wMax }, ...args(k));
+        return { w: g.larghezza, h: g.bottom };
+      },
+    });
+    return { parti: { leadIn, hero, tail }, geo: layoutLockup({ left: posto.x0, top: posto.top, width: posto.x1 - posto.x0 }, ...args(posto.k)) };
+  }, [attivo, cn, style.hookTitle, style.canvas.safeZone, style.canvas.height, style.subtitles.y, fontFor]);
 
   if (!attivo || !layout || !cn) return null;
   const lk = cn.lockup;

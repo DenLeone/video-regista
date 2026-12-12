@@ -14,7 +14,7 @@ export const GLOW_ROSSO = [
 ] as const;
 
 /** Ombra nera morbidissima e diffusa SOTTO il glow bianco (leggibilità sui chiari): mai un contorno duro. */
-export const OMBRA_MORBIDA = ['0 2px 20px rgba(0,0,0,0.55)', '0 0 44px rgba(0,0,0,0.35)'] as const;
+export const OMBRA_MORBIDA = ['0 2px 18px rgba(0,0,0,0.72)', '0 0 40px rgba(0,0,0,0.52)'] as const;
 /** Glow bianco + ombra morbida (i testi bianchi dello stile Cinema Glow). */
 export const BIANCO_LEGGIBILE = [...GLOW_BIANCO, ...OMBRA_MORBIDA] as const;
 

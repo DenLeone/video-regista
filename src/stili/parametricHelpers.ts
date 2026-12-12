@@ -135,6 +135,9 @@ export type CueMode = 'kinetic-stack' | 'word-pop';
 
 type CueWord = { readonly text: string; readonly startSec: number; readonly endSec: number; readonly mode?: CueMode };
 
+/** Parola che chiude una frase (punto, esclamativo, interrogativo, puntini), anche seguita da virgolette o parentesi. */
+export const FINE_FRASE = /[.!?…]["'’”»)\]]*$/;
+
 /**
  * Raggruppa le parole in battute. Stacca quando: la battuta è piena, la pausa supera `pauseSec`, cambia il
  * modo della parola. Una parola `word-pop` è sempre una battuta da sola. Senza `mode` sulle parole il risultato
@@ -158,6 +161,8 @@ export function groupSubtitleCues<W extends CueWord>(
       current.length >= limit ||
       (prev !== undefined && (prev.mode ?? null) !== mode) ||
       (prev !== undefined && prev.mode === 'word-pop') ||
+      // blackden-cinema-v1 (opt-in): dopo . ! ? … si chiude SEMPRE la riga: una frase nuova non parte mai in coda alla precedente
+      (style.cinema !== undefined && prev !== undefined && FINE_FRASE.test(prev.text)) ||
       (prev !== undefined && pauseSec !== null && w.startSec - prev.endSec > pauseSec);
     if (stacca && current.length > 0) {
       cues.push(current);
@@ -172,7 +177,7 @@ export function groupSubtitleCues<W extends CueWord>(
     for (let i = 0; i < cues.length - 1; i += 1) {
       const cue = cues[i];
       const next = cues[i + 1];
-      while (cue.length > 1 && eStopWord(cue[cue.length - 1].text) && (pauseSec === null || next[0].startSec - cue[cue.length - 1].endSec <= pauseSec) && (cue[0].mode ?? null) === (next[0].mode ?? null)) {
+      while (cue.length > 1 && eStopWord(cue[cue.length - 1].text) && !FINE_FRASE.test(cue[cue.length - 1].text) && !/[,;:]$/.test(cue[cue.length - 1].text) && (pauseSec === null || next[0].startSec - cue[cue.length - 1].endSec <= pauseSec) && (cue[0].mode ?? null) === (next[0].mode ?? null)) {
         next.unshift(cue.pop() as W);
       }
     }
