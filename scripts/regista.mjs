@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { clipDelTratto, dividi, fotogrammiClip, sceltePerCopertina } from './pezzi.mjs';
+import { composizioneCopertina, cropCopertina916, filtroCopertina916, visoAlTempo } from './copertina.mjs';
 import path from 'node:path';
 import { audioMuto, frasi, inviluppo, silenziStanza, sincronizza, sogliaVoce } from './audio.mjs';
 import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
@@ -2459,20 +2460,32 @@ function copertina(piano, regia, analisi, out) {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
     let migliore = null;
-    scelti.forEach(({ c, k }, i) => [0.3, 0.5, 0.7].forEach((q, j) => {
+    scelti.forEach(({ c, k, da }, i) => [0.3, 0.5, 0.7].forEach((q, j) => {
       const jpg = path.join(dir, `${i}-${j}.jpg`);
       // giro su più macchine: la foto l'ha già fatta la macchina di quel tratto
       if (fotoCopertina?.get(k)?.[j]) { fs.copyFileSync(fotoCopertina.get(k)[j], jpg); }
       else run('ffmpeg', ['-y', '-v', 'error', '-ss', ((c.end - c.start) * q).toFixed(2), '-i', path.join(MEDIA, c.file), '-frames:v', '1', ...JPG_PIENO, '-q:v', '2', jpg]);
       const b = nitidezza(jpg);
-      if (!migliore || b < migliore.b) migliore = { jpg, b };
+      if (!migliore || b < migliore.b) migliore = { jpg, b, t: da + (c.end - c.start) * q };
     }));
-    fs.copyFileSync(migliore.jpg, path.join(MEDIA, 'copertina-sfondo.jpg'));
+    // sempre 9:16 (1080×1920), anche per i montaggi 4:3 e 16:9 (tranne Kal Orizzontale, YouTube): il fotogramma orizzontale si ritaglia a pieno
+    // schermo centrato sul viso già rilevato (piano.viso), viso e titolo nella fascia y 15%–82%; senza viso, centro 50% (e lo dice)
+    const comp = composizioneCopertina(stileCorrente);
+    const sfondo = path.join(MEDIA, 'copertina-sfondo.jpg');
+    if (comp === 'Copertina') {
+      const d = probe(migliore.jpg);
+      const viso = visoAlTempo(piano.viso, migliore.t);
+      const crop = cropCopertina916({ w: d.w, h: d.h }, viso);
+      if (d.w > d.h) {
+        log(`copertina 9:16 da ${d.w}×${d.h}: ${viso ? `viso a ${(viso.x * 100).toFixed(0)}%, zoom ${crop.zoom}${crop.fascia ? '' : ' (fascia y 15–82% non raggiungibile)'}` : '⚠️ nessun viso rilevato, ritaglio al centro (50%)'}`);
+        run('ffmpeg', ['-y', '-v', 'error', '-i', migliore.jpg, '-vf', filtroCopertina916(crop), ...JPG_PIENO, '-q:v', '2', sfondo]);
+      } else fs.copyFileSync(migliore.jpg, sfondo);
+    } else fs.copyFileSync(migliore.jpg, sfondo);
     const cop = regia.copertina && typeof regia.copertina === 'object' ? regia.copertina : {};
     const testo = String(cop.testo || piano.titolo || '').trim().slice(0, 60);
     const props = { sfondo: 'media/copertina-sfondo.jpg', testo, evidenzia: [].concat(cop.evidenzia || []).map(String).slice(0, 3), grafica: piano.grafica || null };
     fs.writeFileSync(path.join(WORK, 'copertina.json'), JSON.stringify(props));
-    run('npx', ['remotion', 'still', ingressoRemotion(), stileCorrente === 'KalOrizzontale' || (stileCorrente === 'ParametricReel' && formatoDalBrief(BRIEF_PIENO) !== '9:16') ? 'CopertinaOrizzontale' : 'Copertina', out, `--props=${path.join(WORK, 'copertina.json')}`, '--image-format=jpeg', '--jpeg-quality=92',
+    run('npx', ['remotion', 'still', ingressoRemotion(), comp, out, `--props=${path.join(WORK, 'copertina.json')}`, '--image-format=jpeg', '--jpeg-quality=92',
       ...(process.env.REMOTION_BROWSER ? [`--browser-executable=${process.env.REMOTION_BROWSER}`] : [])], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' });
     log(`copertina: "${testo}" su un fotogramma di ${path.basename(migliore.jpg)} (sfocatura ${migliore.b.toFixed(2)})`);
     return out;
