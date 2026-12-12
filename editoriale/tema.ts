@@ -57,6 +57,9 @@ export const LIMITI = {
   caratteriKicker: 48,
   caratteriNumero: 14,
   caratteriData: 24,
+  vociElencoMin: 3, // elenco concreto («guida», «selezione»): da 3 a 4 voci secche, una riga ciascuna
+  vociElencoMax: 4,
+  caratteriVoceElenco: 56,
   caratteriCaption: 600, // didascalia del carosello
   caratteriCaptionReelMin: 200, // didascalia dei Reel
   caratteriCaptionReelMax: 350,
@@ -70,7 +73,9 @@ export type Slide = {
   evidenzia?: string[]; // UNA sola parola del titolo in oro
   testo?: string; // corpo Inter, ≤ 40 parole
   data?: string; // «dato»: data sulla barra del tempo (Playfair corsivo, ardesia)
-  numero?: string; // copertina e «dato»: cifra chiave gigante (ardesia)
+  numero?: string; // copertina e «dato»: cifra chiave gigante (ardesia). In copertina SOLO se è coerente col titolo (qualita.mjs)
+  etichetta?: string; // copertina: cosa conta il numero («titoli», «anni di attesa»), legata al titolo; senza etichetta né numero nel titolo il numero non c'è
+  elenco?: string[]; // «dato» e «ritaglio»: 3–4 voci secche (una riga ciascuna) al posto del testo, quando il titolo promette una guida o una selezione
   cerca?: string; // copertina, dato e ritaglio: ricerca dell'immagine su Wikimedia Commons (in inglese)
   immagine?: string; // data: URI o file locale, riempito da genera.mjs
   credito?: string; // autore · licenza dell'immagine

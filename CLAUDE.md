@@ -217,6 +217,14 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   2–4 `dato`/`ritaglio` (una prova nuova per pagina, ≤40 parole, 1–3 grassetti; nel `dato` il titolo non ripete la cifra,
   `senzaNumero`), 5 il dato da salvare, ultima `verdetto` (tesi + UNA domanda X o Y). Caption ≤600 caratteri: «Ieri il reel,
   oggi le prove.» + tesi, numero chiave, la stessa domanda, `Fonte: …`, 5 hashtag. Campo `reel_collegato` obbligatorio.
+- Qualità dei testi e delle foto (12/12, dal caso MCU): `editoriale/qualita.mjs` (puro): il numero gigante in copertina c'è SOLO se è nel titolo
+  (elenco numerato coerente) o ha un'`etichetta` legata al titolo, altrimenti `normalizzaScaletta` lo toglie (`numeroTolto`); niente fatti ripetuti fra
+  slide di mezzo (≥ 2 entità in comune), niente date diverse (mese) per lo stesso fatto, e se la copertina promette una «guida/selezione/elenco» una
+  slide di mezzo ha il campo `elenco` (3–4 voci, una riga, ≤ 56 caratteri; sostituisce il `testo`). `editoriale/filtro-foto.mjs`: via loghi, wordmark,
+  banner/testate, locandine e immagini con testo (metadati, proporzioni > 2,4:1, licenza «textlogo») PRIMA che il modello scelga, poi controllo
+  visivo Gemini sull'immagine scelta (se scartata resta la grafica); crediti: lo studio (Marvel Studios, Disney…) non è mai «Public domain».
+  Ultima pagina: la banda foto finisce a y 592 e il contenuto parte a 648 (margine rigido), sotto c'è lo slot di chiusura («Salva per dopo» /
+  «Rispondi nei commenti»). Fixture del caso: `editoriale/caso-mcu.fixture.mjs`, test in `qualita.test.mjs`.
 - Workflow: `editoriale-genera.yml` solo a mano o dal bot Squadra (niente giro automatico delle 09:00) e
   `editoriale-pubblica.yml` (due cron UTC + controllo `TZ=Europe/Rome`: passa solo quello delle 13:30 di Roma; anche 17:30
   o 20:30 se scelto). Stesso gruppo di concorrenza `editoriale`.
