@@ -223,11 +223,16 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   slide di mezzo ha il campo `elenco` (3–4 voci, una riga, ≤ 56 caratteri; sostituisce il `testo`). `editoriale/filtro-foto.mjs`: via loghi, wordmark,
   banner/testate, locandine e immagini con testo (metadati, proporzioni > 2,4:1, licenza «textlogo») PRIMA che il modello scelga, poi controllo
   visivo Gemini sull'immagine scelta (se scartata resta la grafica); crediti: lo studio (Marvel Studios, Disney…) non è mai «Public domain».
-  Pipeline foto (12/12, giro reale MCU): per ogni pagina i candidati si provano UNO DOPO L'ALTRO (scelta del modello, alternative, poi gli altri), ognuno col
-  controllo visivo Gemini su logo/banner/testo + `pertinenza` e `riconoscibile` (0–10) rispetto a tema e titolo (soglie in `SOGLIE_FOTO`: copertina 7/7,
-  pagine 5/4, quota 4/3); se nessuno passa, RICERCA MIRATA per quella slide (`ricerca-foto.mjs` `queryMirate`: soggetto del tema per la copertina, `cerca`/entità
-  per le altre) e poi la QUOTA MINIMA (copertina + almeno 3 pagine interne non «elenco» con foto, se i candidati ci sono). Tetti: 4 controlli per slide e fase,
-  30 in tutto. Il rapporto (foto scelte e scartate, motivo e punteggio) va in `stato.json` (`foto`); nel log solo i conteggi. Una virgola o un punto subito
+  Pipeline foto (12/12, giro reale MCU, rifatta il 12/12 sera): per ogni pagina PRIMA i candidati della slide (TMDB per cinema/TV, ricerca della slide su Commons,
+  stock, voce di Wikipedia; le foto di Denis in `Editoriale foto` vanno in pagina senza controlli), POI quelli dell'articolo (spesso title card e header di testata).
+  I candidati si valutano a gruppi di 6 in UNA richiesta a Gemini Vision (`valutaFoto`, `promptControlloFoto`): logo/banner/testo/collage/primo piano +
+  `pertinenza` e `riconoscibile` (soglie `SOGLIE_FOTO`: copertina 7/7, pagine 5/4, quota 4/3); vince la migliore tra le valide (`punteggioDiScelta`: in copertina il primo
+  piano isolato perde 6 punti, i collage orizzontali sono scartati). In COPERTINA Gemini vede il ritaglio 4:5 centrato (`ritaglio-copertina.mjs`, ffmpeg), non la foto intera.
+  I verdetti di logo/banner/testo valgono per l'immagine e si ricordano per indirizzo: la stessa foto non si ricontrolla su un'altra slide. Se nessuno passa,
+  RICERCA MIRATA (`queryMirate`; TMDB con `queryOpere`) e poi la QUOTA MINIMA (copertina + almeno 3 pagine interne non «elenco»). Budget di richieste per fase
+  (`BUDGET_CHIAMATE` 12/12/8, al massimo 2 per slide e fase): la quota non resta mai a secco. TMDB (`tmdb.mjs`) parte solo con il secret `TMDB_API_KEY` (chiave v3 o token
+  v4 «eyJ…») e solo se il tema è cinema/TV (`eTemaCinema`): backdrop senza testo, ≥ 1280 px, credito «opera · TMDB». In `stato.json`: `foto` (scelte e scartate con
+  motivo e punteggio), `ricerche` (le query usate, per slide e fase) e `fotoRiepilogo`; nel log solo i conteggi. Una virgola o un punto subito
   dopo un evidenziato in oro non ha spazio in mezzo (classe `pt`).
   Ultima pagina: la banda foto finisce a y 592 e il contenuto parte a 648 (margine rigido), sotto c'è lo slot di chiusura («Salva per dopo» /
   «Rispondi nei commenti»). Fixture del caso: `editoriale/caso-mcu.fixture.mjs`, test in `qualita.test.mjs`.

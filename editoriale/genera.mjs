@@ -24,8 +24,10 @@ import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs'
 import { inputEvento } from './accoda.mjs';
 import { avvisa, allaSquadra } from './squadra.mjs';
 import { erroriQualita, togliNumeroOrfano } from './qualita.mjs';
-import { SOGLIE_FOTO, creditoFoto, esitoControlloFoto, motivoScarto, promptControlloFoto } from './filtro-foto.mjs';
-import { MAX_CONTROLLI_TOT, MAX_CONTROLLI_VOCE, PAGINE_FOTO, interneConFoto, ordineDiProva, queryMirate, quotaNecessaria, pagineInterne } from './ricerca-foto.mjs';
+import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, creditoFoto, esitiDaBatch, esitoControlloFoto, motivoScarto, promptControlloFoto, punteggioDiScelta } from './filtro-foto.mjs';
+import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, interneConFoto, ordineDiProva, pagineInterne, queryMirate, queryOpere, quotaNecessaria } from './ricerca-foto.mjs';
+import { cercaTmdb } from './tmdb.mjs';
+import { ritagliaCentrale } from './ritaglio-copertina.mjs';
 export { avvisa };
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -398,9 +400,9 @@ export async function fontiWikipedia(tema, fetchFn) {
 }
 
 // chi sceglie: Gemini legge nome e descrizione di ogni foto e tiene solo quelle che mostrano ciò che la slide nomina
-export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram. Per ogni slide hai delle foto: [Articolo] sono le foto dell'articolo da cui nasce il carosello, [Commons] sono file di Wikimedia Commons (nome del file e descrizione), [Pexels] e [Pixabay] sono foto stock vere (descrizione).
+export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram. Per ogni slide hai delle foto: [Articolo] sono le foto dell'articolo da cui nasce il carosello, [Commons] sono file di Wikimedia Commons (nome del file e descrizione), [TMDB] sono still e backdrop senza scritte di film e serie, [Pexels] e [Pixabay] sono foto stock vere (descrizione).
 REGOLE
-- Una foto [Articolo] va bene per la copertina e per le slide che parlano di ciò che mostra (vedi descrizione); preferiscila a [Commons], [Pexels] e [Pixabay] quando è in tema.
+- Per film e serie preferisci [TMDB] (scene vere, senza testo). Una foto [Articolo] va bene per le slide che parlano di ciò che mostra (vedi descrizione) ma spesso sono locandine, title card o header di testata con testo dominante: diffida se la descrizione è vuota o generica.
 - Se la slide nomina una persona, un oggetto o modello preciso, un luogo preciso: solo una foto [Commons] che mostra ESATTAMENTE quello.
 - Una persona va bene solo se il suo nome è nel nome del file o nella descrizione. Se ci sono più persone, solo se la descrizione dice chi è chi.
 - Un luogo, un edificio o un'opera vanno bene anche per una slide su un fatto passato accaduto lì (es. il Colosseo di oggi per la sua inaugurazione), meglio se si vede il dettaglio di cui parla la slide.
@@ -428,31 +430,42 @@ async function scegliConGemini(voci, opz) {
 // su Commons (intera, poi più corta) + foto stock (Pixabay o Pexels) + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
 // mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, senza credito
 // articolo = le foto dell'articolo mandato da Denis: prime tra i candidati di ogni pagina, subito dopo le sue foto
-// controllo visivo dell'immagine (Gemini Vision) nel suo contesto: logo, wordmark, banner di testata o testo predominante → no; con `contesto.soglia` anche
-// pertinenza e riconoscibilità rispetto a tema e titolo della slide (la copertina ha la soglia più severa). Se il modello non risponde l'immagine resta
-// (i metadati hanno già filtrato): meglio una foto in più che un carosello fermo.
-export async function controllaFoto(dataUri, opz = {}, contesto = {}) {
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(String(dataUri || ''));
-  if (!m) return { ok: true, motivo: '', punteggio: null };
-  try { return esitoControlloFoto(await gemini(promptControlloFoto(contesto), { ...opz, immagini: [{ mime: m[1], dati: m[2] }] }), { soglia: contesto.soglia }); } catch { return { ok: true, motivo: '', punteggio: null }; }
+// Controllo visivo (Gemini Vision) di un GRUPPO di immagini di una slide in UNA richiesta (fino a 6): niente più una chiamata per immagine (nel giro reale MCU
+// 72 errori 429 e 21 minuti di job). Per ogni immagine: logo/banner/testo/collage/primo piano e pertinenza + riconoscibilità sul tema e sul titolo, con la
+// soglia della slide (la copertina è la più severa). Se il modello non risponde le immagini restano (`senzaControllo`): i metadati hanno già filtrato.
+export async function valutaFoto(dataUris, opz = {}, contesto = {}) {
+  const senza = () => ({ ...esitoControlloFoto(null), senzaControllo: true });
+  const imgs = dataUris.map((d) => { const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(String(d || '')); return m ? { mime: m[1], dati: m[2] } : null; });
+  const valide = imgs.filter(Boolean);
+  if (!valide.length) return dataUris.map(senza);
+  try {
+    const j = await gemini(promptControlloFoto({ ...contesto, n: valide.length }), { ...opz, immagini: valide });
+    const esiti = esitiDaBatch(j, valide.length, { soglia: contesto.soglia, copertina: contesto.copertina });
+    let k = 0;
+    return imgs.map((i) => (i ? esiti[k++] : senza()));
+  } catch { return dataUris.map(senza); }
 }
+// una sola immagine (compatibilità)
+export const controllaFoto = async (dataUri, opz = {}, contesto = {}) => (await valutaFoto([dataUri], opz, contesto))[0];
 
 const daScelta = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 
 /**
- * Le foto del carosello (12/12, dal giro reale MCU). Per ogni pagina, in ordine:
- *   1. i candidati (articolo, ricerca della slide, stock, voce di Wikipedia) senza loghi/banner (metadati); il modello sceglie e dà delle alternative;
- *      si provano UNA DOPO L'ALTRA (scelta, alternative, poi tutti gli altri): ognuna passa il controllo visivo (logo/banner/testo + pertinenza e
- *      riconoscibilità sul tema, soglia severa per la copertina) o si passa alla successiva;
- *   2. nessuna va bene → RICERCA MIRATA per quella slide (query corta e visiva dal suo soggetto, su Commons e stock), stessi controlli;
- *   3. QUOTA MINIMA: oltre alla copertina, almeno 3 pagine interne (non «elenco») con la foto, se i candidati ci sono: le pagine ancora senza foto
- *      riprovano con i candidati avanzati di tutte le altre e con le query più larghe, a soglia un po' più bassa.
- * Solo se tutto fallisce la pagina resta senza foto (grafica). `rapporto` (array) riceve una riga per foto scelta o scartata, con motivo e punteggio.
+ * Le foto del carosello (12/12, giro reale MCU). Per ogni pagina, in ordine:
+ *   1. i candidati: PRIMA quelli della slide (TMDB per cinema/serie, ricerca della slide su Commons, stock, voce di Wikipedia), poi quelli dell'articolo;
+ *      senza loghi/banner (metadati). Il modello sceglie e dà delle alternative; si valutano a gruppi di 6 in UNA richiesta a Gemini Vision (in copertina sul
+ *      ritaglio 4:5 che si vedrà davvero); vince la migliore tra le valide, non la prima (in copertina il primo piano isolato perde punti, i collage sono scartati);
+ *   2. nessuna va bene → RICERCA MIRATA per quella slide (query corte dal suo soggetto; TMDB per cinema) con gli stessi controlli;
+ *   3. QUOTA MINIMA: oltre alla copertina almeno 3 pagine interne (non «elenco») con la foto, se i candidati ci sono, a soglia più bassa.
+ * I verdetti che valgono per l'immagine (logo, wordmark, banner, testo) si memorizzano per indirizzo: la stessa foto scartata non si ricontrolla su un'altra
+ * slide. Ogni fase ha il suo budget di richieste (BUDGET_CHIAMATE). `rapporto` riceve una riga per foto valutata, `ricerche` le query usate (con quanti
+ * risultati per sorgente), `riepilogo` i conteggi (richieste, immagini, dalla cache): tutto va in stato.json.
  */
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, scarica = scaricaDataUri, scegli = scegliConGemini, controlla = controllaFoto, pool = [], mie = [], articolo = [], opz = {}, log = () => {}, rapporto = [] } = {}) {
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, tmdb = cercaTmdb, scarica = scaricaDataUri, scegli = scegliConGemini, valuta = valutaFoto, controlla = null, ritaglia = ritagliaCentrale, pool = [], mie = [], articolo = [], opz = {}, log = () => {}, rapporto = [], ricerche = [], riepilogo = {} } = {}) {
+  const valutaBatch = controlla ? (imgs, o, ctx) => Promise.all(imgs.map((i) => controlla(i, o, ctx))) : valuta; // `controlla` = una immagine alla volta (test)
   const voci = [];
   let mia = 0;
-  // le foto di Denis prima dove la foto è il soggetto (copertina, ritaglio), poi come sfondo di dato/verdetto
+  // le foto di Denis (Editoriale foto) prima dove la foto è il soggetto (copertina, ritaglio), poi come sfondo di dato/verdetto
   const pagine = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => PAGINE_FOTO.includes(s.layout));
   const sfondo = ({ s }) => ['dato', 'verdetto'].includes(s.layout);
   for (const { s, i } of [...pagine.filter((p) => !sfondo(p)), ...pagine.filter(sfondo)]) {
@@ -460,91 +473,138 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     voci.push({ n: i + 1, slide: s, candidati: [], provati: new Set() });
   }
   voci.sort((a, b) => a.n - b.n);
+  Object.assign(riepilogo, { chiamate: 0, immagini: 0, dallaCache: 0, tmdb: false, ...riepilogo });
+  const usaTmdb = typeof tmdb === 'function' && eTemaCinema(scaletta); // senza chiave o fuori dal cinema/TV: nessuna chiamata, nessun errore
+  riepilogo.tmdb = usaTmdb;
+  const cacheTmdb = new Map(); // query → candidati: un'opera si cerca una volta sola
+  const daTmdb = async (v, fase) => {
+    const fuori = [];
+    for (const q of usaTmdb ? queryOpere(v.slide, scaletta.tema, { copertina: v.slide.layout === 'copertina' }) : []) {
+      if (!cacheTmdb.has(q)) cacheTmdb.set(q, (await tmdb(q).catch(() => null)) || []);
+      const r = cacheTmdb.get(q);
+      ricerche.push({ slide: v.n, fase, fonte: 'TMDB', query: q, risultati: r.length });
+      fuori.push(...r);
+    }
+    return fuori;
+  };
   for (const v of voci) {
     const visti = new Set();
-    for (const c of articolo) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
-    v.articolo = v.candidati.length;
+    const nuovi = (lista, dest) => { for (const c of lista || []) if (!visti.has(c.url)) { visti.add(c.url); dest.push(c); } };
+    const tm = [], comm = [], stk = [], wiki = [], art = [];
+    nuovi(await daTmdb(v, 'candidati'), tm);
     const p = String(v.slide.cerca || '').split(/\s+/).filter(Boolean);
     const query = p.length ? [p.join(' '), ...(p.length > 2 ? [p.slice(0, 2).join(' ')] : [])] : [];
     for (const q of query) {
-      for (const c of (await cerca(q).catch(() => null)) || []) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
+      const r = (await cerca(q).catch(() => null)) || [];
+      ricerche.push({ slide: v.n, fase: 'candidati', fonte: 'Commons', query: q, risultati: r.length });
+      nuovi(r, comm);
     }
-    // metà posti alla ricerca, il resto alle foto della voce Wikipedia (prima le ricerche riempivano tutto)
-    v.candidati = v.candidati.slice(0, v.articolo + 7);
-    v.ricerca = v.candidati.length - v.articolo;
     // stock: solo la ricerca intera, al massimo 4 (Pexels: 200 richieste l'ora col piano gratuito)
-    for (const c of (query.length ? (await stock(query[0]).catch(() => null)) || [] : []).slice(0, 4)) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
-    v.pexels = v.candidati.length - v.articolo - v.ricerca;
-    for (const c of pool) if (!visti.has(c.url)) { visti.add(c.url); v.candidati.push(c); }
-    v.candidati = v.candidati.slice(0, 16);
-    v.voce = v.candidati.length - v.articolo - v.ricerca - v.pexels; // prima del filtro: i conteggi del log restano coerenti
-    // filtro anti-logo / anti-banner sui metadati (filtro-foto.mjs): prima che il modello scelga, mai dopo
-    const prima = v.candidati.length;
-    v.candidati = v.candidati.filter((c) => !motivoScarto(c));
+    if (query.length) {
+      const r = ((await stock(query[0]).catch(() => null)) || []).slice(0, 4);
+      ricerche.push({ slide: v.n, fase: 'candidati', fonte: 'Stock', query: query[0], risultati: r.length });
+      nuovi(r, stk);
+    }
+    nuovi(pool, wiki);
+    nuovi(articolo, art);
+    // ORDINE (12/12): prima i candidati della slide, poi quelli dell'articolo (spesso locandine e header di testata)
+    v.tmdb = Math.min(tm.length, 8); v.ricerca = Math.min(comm.length, 7); v.pexels = stk.length; v.voce = wiki.length; v.articolo = art.length;
+    const specifici = [...tm.slice(0, 8), ...comm.slice(0, 7), ...stk, ...wiki].slice(0, 16);
+    const prima = specifici.length + art.length;
+    v.candidati = [...specifici, ...art].slice(0, 22).filter((c) => !motivoScarto(c)); // filtro anti-logo / anti-banner sui metadati: prima che il modello scelga
     v.scartati = prima - v.candidati.length;
   }
   const conCandidati = voci.filter((v) => v.candidati.length);
   const scelte = conCandidati.length ? await scegli(conCandidati, opz).catch(() => conCandidati.map(() => [])) : [];
   const usate = new Set();
-  let trovate = mia, controlli = 0;
+  const immagini = new Map(); // url → data URI (o null): un'immagine si scarica una volta sola
+  const scartiIntrinseci = new Map(); // url → motivo: logo, wordmark, banner, testo predominante valgono per l'immagine, non per la slide
+  let trovate = mia;
+  const budget = { ...BUDGET_CHIAMATE };
   const conteggi = { scartate: 0, fuoriTema: 0, mirate: 0, quota: 0 };
   const soglia = (v, fase) => (v.slide.layout === 'copertina' ? SOGLIE_FOTO.copertina : fase === 'quota' ? SOGLIE_FOTO.quota : SOGLIE_FOTO.interna);
 
-  // prova i candidati `lista` per la pagina `v`, uno dopo l'altro, finché uno passa il controllo visivo; true se ne ha messo uno
+  // valuta i candidati `lista` per la pagina `v` a gruppi di 6 (una richiesta a gruppo); la migliore tra le valide va in pagina. true se ne ha messo una
   const prova = async (v, lista, origine, fase) => {
-    let fatte = 0;
-    for (const c of lista) {
-      if (fatte >= MAX_CONTROLLI_VOCE || controlli >= MAX_CONTROLLI_TOT) break;
-      if (!c || usate.has(c.url) || v.provati.has(c.url) || motivoScarto(c)) continue;
-      v.provati.add(c.url);
-      const img = await scarica(c.url).catch(() => null);
-      if (!img) continue;
-      fatte++; controlli++;
-      const esito = await controlla(img, opz, { tema: scaletta.tema, slide: v.slide, copertina: v.slide.layout === 'copertina', soglia: soglia(v, fase) });
-      const riga = { slide: v.n, layout: v.slide.layout, file: c.titolo, fonte: c.fonte || 'Commons', origine, fase, punteggio: esito.punteggio || null };
-      if (!esito.ok) {
-        conteggi.scartate++;
-        if (/fuori tema|riconoscibile/.test(esito.motivo)) conteggi.fuoriTema++;
-        rapporto.push({ ...riga, scelta: false, motivo: esito.motivo });
-        continue;
+    const cop = v.slide.layout === 'copertina';
+    const validi = [];
+    for (let giro = 0; giro < MAX_CHIAMATE_VOCE && budget[fase] > 0; giro++) {
+      const lotto = [];
+      for (const c of lista) {
+        if (lotto.length >= MAX_IMMAGINI_CHIAMATA) break;
+        if (!c || usate.has(c.url) || v.provati.has(c.url) || motivoScarto(c)) continue;
+        v.provati.add(c.url);
+        if (scartiIntrinseci.has(c.url)) { riepilogo.dallaCache++; continue; } // già scartata su un'altra slide: non si ricontrolla
+        if (!immagini.has(c.url)) immagini.set(c.url, await scarica(c.url).catch(() => null));
+        const img = immagini.get(c.url);
+        if (img) lotto.push({ c, img });
       }
-      usate.add(c.url);
-      Object.assign(v.slide, { immagine: img, credito: c.credito, fotoFile: c.titolo, fotoFonte: c.fonte || 'Commons' });
-      rapporto.push({ ...riga, scelta: true, motivo: esito.motivo || 'passa i controlli' });
-      trovate++;
-      return true;
+      if (!lotto.length) break;
+      budget[fase]--; riepilogo.chiamate++; riepilogo.immagini += lotto.length;
+      // in copertina Gemini vede il ritaglio verticale 4:5 centrato che apparirà davvero in pagina, non la foto intera
+      const tagli = cop && ritaglia ? lotto.map(({ img }) => ritaglia(img)) : [];
+      const daValutare = lotto.map(({ img }, i) => tagli[i] || img);
+      const ritagliate = cop && tagli.length > 0 && tagli.every(Boolean);
+      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: v.slide, copertina: cop, soglia: soglia(v, fase), ritagliate }).catch(() => []);
+      lotto.forEach(({ c, img }, i) => {
+        const e = esiti[i] || { ok: true, motivo: '', punteggio: null, senzaControllo: true };
+        if (!e.ok && e.intrinseco) scartiIntrinseci.set(c.url, e.motivo);
+        const riga = { slide: v.n, layout: v.slide.layout, file: c.titolo, fonte: c.fonte || 'Commons', origine, fase, punteggio: e.punteggio || null, ...(e.primoPiano ? { primoPiano: true } : {}) };
+        if (!e.ok) {
+          conteggi.scartate++;
+          if (/fuori tema|riconoscibile|collage/.test(e.motivo)) conteggi.fuoriTema++;
+          rapporto.push({ ...riga, scelta: false, motivo: e.motivo });
+        } else validi.push({ c, img, e, riga, voto: punteggioDiScelta(e, { copertina: cop }) });
+      });
+      if (validi.length && !cop) break; // pagine interne: basta un gruppo con una foto valida (in copertina si guardano entrambi i gruppi e vince la migliore)
     }
-    return false;
+    if (!validi.length) return false;
+    validi.sort((a, b) => b.voto - a.voto);
+    const [meglio, ...altre] = validi;
+    usate.add(meglio.c.url);
+    Object.assign(v.slide, { immagine: meglio.img, credito: meglio.c.credito, fotoFile: meglio.c.titolo, fotoFonte: meglio.c.fonte || 'Commons' });
+    rapporto.push({ ...meglio.riga, scelta: true, motivo: meglio.e.senzaControllo ? 'controllo visivo non disponibile' : (meglio.e.motivo || 'passa i controlli') });
+    for (const x of altre) rapporto.push({ ...x.riga, scelta: false, motivo: `valida ma meno adatta (voto ${x.voto} contro ${meglio.voto})` });
+    trovate++;
+    return true;
   };
-  // candidati nuovi da una query (Commons e stock), senza loghi e senza quelli già visti
-  const daQuery = async (q) => [...((await cerca(q).catch(() => null)) || []), ...(((await stock(q).catch(() => null)) || []).slice(0, 4))];
+  // candidati nuovi da una query: TMDB (cinema), Commons e stock; le query usate vanno nel rapporto
+  const daQuery = async (v, q, fase) => {
+    const comm = (await cerca(q).catch(() => null)) || [];
+    const stk = ((await stock(q).catch(() => null)) || []).slice(0, 4);
+    ricerche.push({ slide: v.n, fase, fonte: 'Commons', query: q, risultati: comm.length }, { slide: v.n, fase, fonte: 'Stock', query: q, risultati: stk.length });
+    return [...comm, ...stk];
+  };
 
   // 1. i candidati della pagina, in ordine di prova
   for (const v of voci) {
     const k = conCandidati.indexOf(v);
     const ordine = k < 0 ? [] : ordineDiProva(v.candidati.length, daScelta(scelte[k])).map((i) => v.candidati[i]);
     const ok = await prova(v, ordine, 'candidati', 'candidati');
-    log(`foto pagina ${v.n}: ${v.scartati ? `${v.scartati} scartate (logo/banner), ` : ''}${v.articolo ? `${v.articolo} articolo + ` : ''}${v.ricerca} ricerca + ${v.pexels} stock + ${v.voce} voce, ${ok ? 'foto messa' : 'nessuna passa i controlli'}`);
+    log(`foto pagina ${v.n}: ${v.scartati ? `${v.scartati} scartate (logo/banner), ` : ''}${v.tmdb ? `${v.tmdb} tmdb + ` : ''}${v.articolo ? `${v.articolo} articolo + ` : ''}${v.ricerca} ricerca + ${v.pexels} stock + ${v.voce} voce, ${ok ? 'foto messa' : 'nessuna passa i controlli'}`);
   }
   // 2. ricerca mirata per le pagine rimaste senza foto
   for (const v of voci.filter((x) => !x.slide.immagine)) {
-    for (const q of queryMirate(v.slide, scaletta.tema, { copertina: v.slide.layout === 'copertina' })) {
-      if (await prova(v, await daQuery(q), 'mirata', 'mirata')) { conteggi.mirate++; break; }
+    const cop = v.slide.layout === 'copertina';
+    const dalTmdb = await daTmdb(v, 'mirata');
+    if (dalTmdb.length && await prova(v, dalTmdb, 'mirata', 'mirata')) { conteggi.mirate++; continue; }
+    for (const q of queryMirate(v.slide, scaletta.tema, { copertina: cop })) {
+      if (await prova(v, await daQuery(v, q, 'mirata'), 'mirata', 'mirata')) { conteggi.mirate++; break; }
     }
   }
-  // 3. quota minima di pagine interne con la foto
+  // 3. quota minima di pagine interne con la foto (budget suo: non resta mai a secco)
   if (interneConFoto(scaletta) < quotaNecessaria(scaletta)) {
     const avanzi = voci.flatMap((x) => x.candidati);
     for (const { s } of pagineInterne(scaletta)) {
       if (interneConFoto(scaletta) >= quotaNecessaria(scaletta)) break;
       const v = voci.find((x) => x.slide === s);
       if (!v || s.immagine) continue;
-      let ok = await prova(v, avanzi, 'avanzi', 'quota');
-      for (const q of ok ? [] : queryMirate(s, scaletta.tema, { copertina: false }).reverse()) { if (await prova(v, await daQuery(q), 'mirata', 'quota')) { ok = true; break; } }
+      let ok = await prova(v, [...(await daTmdb(v, 'quota')), ...avanzi], 'avanzi', 'quota');
+      for (const q of ok ? [] : queryMirate(s, scaletta.tema, { copertina: false }).reverse()) { if (await prova(v, await daQuery(v, q, 'quota'), 'mirata', 'quota')) { ok = true; break; } }
       if (ok) conteggi.quota++;
     }
   }
-  log(`foto: ${trovate - mia} messe su ${voci.length} pagine, ${conteggi.scartate} scartate dal controllo visivo (${conteggi.fuoriTema} fuori tema), ${conteggi.mirate} da ricerca mirata, ${conteggi.quota} dalla quota minima, ${controlli} controlli`);
+  log(`foto: ${trovate - mia} messe su ${voci.length} pagine, ${conteggi.scartate} scartate dal controllo visivo (${conteggi.fuoriTema} fuori tema), ${conteggi.mirate} da ricerca mirata, ${conteggi.quota} dalla quota minima, ${riepilogo.chiamate} richieste Gemini per ${riepilogo.immagini} immagini (${riepilogo.dallaCache} dalla cache)${usaTmdb ? ', TMDB attivo' : ''}`);
   return trovate;
 }
 
@@ -698,8 +758,8 @@ async function main() {
   fontDiDenis(path.join(ROOT, 'work', 'editoriale-font'));
   const mie = fotoDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'));
   log(`foto di Denis: ${mie.length}`);
-  const rapporto = []; // una riga per foto scelta o scartata (con motivo e punteggio): finisce in stato.json su Drive, nel log solo i conteggi
-  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, articolo: articolo?.immagini || [], log, rapporto });
+  const rapporto = [], ricerche = [], riepilogo = {}; // foto valutate (motivo e punteggio), query usate e conteggi: vanno in stato.json su Drive, nel log solo i conteggi
+  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, articolo: articolo?.immagini || [], log, rapporto, ricerche, riepilogo });
   const cartella = `${PROVA ? 'Prova editoriale - ' + oggi + ' - ' : prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -711,7 +771,7 @@ async function main() {
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, ...r }) => r), null, 2));
-  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, video, anteprima_inviata: false, foto: rapporto };
+  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, video, anteprima_inviata: false, foto: rapporto, ricerche, fotoRiepilogo: riepilogo };
   // il primo orario libero di oggi: 13:30 col giro di pubblicazione, 17:30 / 20:30 li pubblica il bot
   const ora = PROVA ? ORARI[0] : orarioLibero(0, minutiRoma());
   if (ora !== ORARI[0]) stato.programmato = ora || 'a mano';

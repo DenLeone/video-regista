@@ -5,8 +5,10 @@ import { entitaTesto } from './qualita.mjs';
 export const PAGINE_FOTO = ['copertina', 'ritaglio', 'dato', 'verdetto'];
 /** Quante pagine interne (non copertina, non «elenco») devono avere una foto vera quando esistono candidati validi. */
 export const QUOTA_INTERNE = 3;
-export const MAX_CONTROLLI_VOCE = 4; // fotografie controllate al massimo per slide e per fase (ogni controllo è una chiamata a Gemini Vision)
-export const MAX_CONTROLLI_TOT = 30;
+// Gemini Vision: UNA richiesta valuta fino a 6 immagini di una slide (batch). Budget di richieste SEPARATO per fase, così la quota minima non resta mai a secco
+// (nel giro reale MCU i 30 controlli erano finiti tutti nella prima fase).
+export const MAX_CHIAMATE_VOCE = 2; // richieste al massimo per slide e per fase (fino a 12 immagini)
+export const BUDGET_CHIAMATE = { candidati: 12, mirata: 12, quota: 8 };
 
 const SERVIZIO = new Set(('il lo la i gli le un uno una di a da in con su per tra fra e ed o ma se che chi cui non piu poi del dello della dei degli delle al allo alla ai agli alle dal dalla nel nella sul sulla '
   + 'come quando dove perche cosa tutto tutti ogni solo the of to in on at for from by with and or but that this it is are was be film essenziali prima dopo guida minima').split(' '));
@@ -49,4 +51,31 @@ export function ordineDiProva(n, scelte = []) {
   const out = [];
   for (const i of [...dalModello, ...Array.from({ length: n }, (_, k) => k)]) if (!visti.has(i)) { visti.add(i); out.push(i); }
   return out;
+}
+
+// ───── TMDB: solo per i temi di cinema e serie TV ─────
+const CINEMA = /(^|[^\p{L}])(film|movie|movies|cinema|cinematografic\p{L}*|serie tv|serie|stagione|episodi\p{L}*|trailer|regista|registi|attore|attrice|attori|streaming|netflix|disney\+?|hbo|prime video|apple tv\+?|marvel|mcu|avengers|doomsday|thunderbolts|doctor strange|fantastic four|loki|star wars|batman|superman|dc studios|oscar|box office|sceneggiat\p{L}*|saga|franchise|blockbuster|sequel|prequel|spin-?off|anime|miniserie|sitcom)(?![\p{L}])/iu;
+
+/** Il carosello parla di cinema o serie TV? (tema, titoli, kicker e testi delle slide): gate di TMDB, che altrimenti non si interroga. */
+export function eTemaCinema(scaletta) {
+  const t = [scaletta?.tema, ...(scaletta?.slide || []).flatMap((s) => [s.titolo, s.kicker, s.testo, s.cerca, ...(s.elenco || [])])].filter(Boolean).join(' . ');
+  return CINEMA.test(t);
+}
+
+/**
+ * I titoli di opere da cercare su TMDB per una slide, uno per query (TMDB cerca un'opera alla volta): per la copertina prima il soggetto del tema, poi le
+ * entità della slide una per una (anche le voci dell'elenco: «Endgame · il punto…» → «Endgame»), poi il «cerca» del modello. Al massimo 3.
+ */
+export function queryOpere(slide, tema, { copertina = false } = {}) {
+  const s = slide || {};
+  const dalleVoci = (s.elenco || []).map((v) => String(v).split(/\s+[·—–-]\s+/)[0]).filter(Boolean);
+  const testo = [s.testo, s.kicker].filter(Boolean).join('. ');
+  const entita = entitaTesto(testo).map((e) => corta(e, 4)).filter((e) => e.split(' ').some((p) => p.length >= 4));
+  const soggetto = corta(soggettoDelTema(tema), 4);
+  const cerca = corta(s.cerca);
+  const ordine = copertina ? [soggetto, ...entita, ...dalleVoci, cerca] : [...entita, ...dalleVoci.map((v) => corta(v, 4)), cerca, soggetto];
+  const viste = new Set();
+  const tutte = ordine.map((q) => corta(q)).filter((q) => q && !viste.has(senzaAccenti(q)) && viste.add(senzaAccenti(q)));
+  // «strange» dentro «doctor strange»: una sola query (la più lunga)
+  return tutte.filter((q, i) => !tutte.some((altra, j) => j !== i && altra.length > q.length && senzaAccenti(altra).includes(senzaAccenti(q)))).slice(0, 3);
 }

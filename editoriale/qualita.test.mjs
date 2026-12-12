@@ -228,10 +228,10 @@ test('selezione: i candidati logo/banner non arrivano al modello e un\'immagine 
 });
 
 test('controllo visivo: esito dalle risposte del modello; risposta illeggibile non scarta', async () => {
-  assert.deepEqual(esitoControlloFoto({ testoDominante: false, logo: false, banner: false, scena: true }), { ok: true, motivo: '', punteggio: null });
-  assert.deepEqual(esitoControlloFoto({ logo: true }), { ok: false, motivo: 'logo o wordmark', punteggio: null });
-  assert.deepEqual(esitoControlloFoto({ banner: true }), { ok: false, motivo: 'banner o intestazione di testata', punteggio: null });
-  assert.deepEqual(esitoControlloFoto({ testoDominante: true }), { ok: false, motivo: 'testo predominante', punteggio: null });
+  assert.deepEqual(esitoControlloFoto({ testoDominante: false, logo: false, banner: false, scena: true }), { ok: true, motivo: '', punteggio: null, intrinseco: false, primoPiano: false });
+  assert.deepEqual(esitoControlloFoto({ logo: true }), { ok: false, motivo: 'logo o wordmark', punteggio: null, intrinseco: true, primoPiano: false });
+  assert.deepEqual(esitoControlloFoto({ banner: true }), { ok: false, motivo: 'banner o intestazione di testata', punteggio: null, intrinseco: true, primoPiano: false });
+  assert.deepEqual(esitoControlloFoto({ testoDominante: true }), { ok: false, motivo: 'testo predominante', punteggio: null, intrinseco: true, primoPiano: false });
   assert.equal(esitoControlloFoto(null).ok, true);
   assert.ok(SOGLIE_FOTO.copertina.pertinenza > SOGLIE_FOTO.interna.pertinenza, 'la copertina è più severa');
   assert.match(promptControlloFoto({ tema: 'T', slide: { titolo: 'X' } }), /wordmark \(anche tagliato/);

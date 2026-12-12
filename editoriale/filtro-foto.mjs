@@ -48,36 +48,61 @@ export const SOGLIE_FOTO = {
   quota: { pertinenza: 4, riconoscibile: 3 },
 };
 
+export const MAX_IMMAGINI_CHIAMATA = 6; // immagini valutate da UNA sola richiesta a Gemini Vision (batch per slide)
+
 /**
- * Il prompt del controllo visivo (Gemini Vision) per UNA immagine nel suo contesto: tema del carosello e titolo/testo della slide.
- * Il modello dice se è logo, banner o testo e quanto è pertinente e riconoscibile (0–10): una foto che non si collega al tema a colpo d'occhio
- * (un primo piano generico di un attore in costume) non basta per la copertina.
+ * Il prompt del controllo visivo (Gemini Vision) per un GRUPPO di immagini (fino a 6) nel contesto della slide: tema del carosello e titolo/testo.
+ * Per ogni immagine il modello dice se è logo, banner, testo, collage o primo piano isolato e quanto è pertinente e riconoscibile (0–10). In copertina le
+ * immagini sono già il ritaglio verticale 4:5 centrato che apparirà davvero in pagina (`ritagliate`): il punteggio riflette ciò che si vede.
  */
-export const promptControlloFoto = ({ tema = '', slide = {}, copertina = false } = {}) => `Guarda l'immagine. Serve come foto di scena per un carosello Instagram su «${String(tema).slice(0, 160)}».
+export const promptControlloFoto = ({ tema = '', slide = {}, copertina = false, n = 1, ritagliate = false } = {}) => `Guarda ${n > 1 ? `le ${n} immagini (nell'ordine: 1, 2, …, ${n})` : "l'immagine"}. Servono come foto di scena per un carosello Instagram su «${String(tema).slice(0, 160)}».
 Slide ${copertina ? '1 (LA COPERTINA)' : `(${slide.layout || 'pagina'})`}: titolo «${String(slide.titolo || '').slice(0, 160)}»${slide.testo ? `, testo «${String(slide.testo).replace(/\*\*/g, '').slice(0, 220)}»` : ''}.
-Rispondi SOLO con JSON: {"testoDominante":true|false,"logo":true|false,"banner":true|false,"scena":true|false,"pertinenza":0-10,"riconoscibile":0-10,"motivo":"una frase"}
+${copertina ? `${ritagliate ? 'Le immagini sono GIÀ il ritaglio verticale 4:5 centrato che apparirà in copertina: valuta solo ciò che vedi, non ciò che è stato tagliato.' : "In copertina l'immagine verrà tagliata ai lati (ritaglio verticale 4:5 centrato): valuta solo la fascia centrale."}\n` : ''}Rispondi SOLO con JSON: {"immagini":[{"n":1,"testoDominante":true|false,"logo":true|false,"banner":true|false,"collage":true|false,"primoPiano":true|false,"scena":true|false,"pertinenza":0-10,"riconoscibile":0-10,"motivo":"una frase"}, …]} con UNA voce per immagine, nello stesso ordine.
 - "testoDominante": il testo (titoli, scritte, lettere grandi) occupa gran parte dell'immagine o è l'elemento principale.
 - "logo": è un logo, un wordmark (anche tagliato, es. mezza scritta), un marchio o un'icona.
 - "banner": è un'intestazione di sito o di testata, una card social con titolo, una locandina con titolo, un'infografica.
-- "scena": è una scena, un ritratto, un oggetto o un luogo fotografico pulito, senza scritte dominanti.
+- "collage": è un collage o uno split-screen (più riquadri o più foto affiancate in un'unica immagine).
+- "primoPiano": è il primo piano isolato di UNA sola persona (il volto occupa gran parte dell'immagine).
+- "scena": è una scena, un gruppo, un ritratto, un oggetto o un luogo fotografico pulito, senza scritte dominanti.
 - "pertinenza": quanto l'immagine si collega a titolo e tema della slide (10 = mostra proprio il soggetto, 0 = non c'entra).
-- "riconoscibile": quanto un lettore che scorre capisce SUBITO, guardando solo l'immagine, di che soggetto o tema si parla (10 = inconfondibile; un primo piano generico di una persona senza contesto, un frame ambiguo o scuro = 2 o 3).${copertina ? '\n- È la copertina: deve evocare subito il soggetto del titolo; sii severo con frame generici o ambigui.' : ''}`;
+- "riconoscibile": quanto un lettore che scorre capisce SUBITO, guardando solo l'immagine, di che soggetto o tema si parla (10 = inconfondibile; un primo piano generico di una persona senza contesto, un frame ambiguo o scuro = 2 o 3).${copertina ? "\n- È la copertina: deve evocare subito il soggetto del titolo. Preferisci scene corali o iconiche dell'opera (più personaggi, un luogo o un frame d'insieme riconoscibile) al primo piano di un singolo attore; sii severo con frame generici o ambigui." : ''}`;
 
 /**
- * Dalla risposta del controllo visivo: { ok, motivo, punteggio }. Scarta logo, banner e testo predominante; con `soglia` ({pertinenza, riconoscibile})
- * scarta anche le foto fuori tema o non riconoscibili. Una risposta illeggibile, o senza punteggi, non scarta (i metadati hanno già filtrato).
+ * Dalla risposta del controllo visivo per UNA immagine: { ok, motivo, punteggio, intrinseco, primoPiano }.
+ * Scarta logo, banner e testo predominante (verdetti `intrinseco`: valgono per l'immagine, non per la slide, quindi si possono memorizzare per indirizzo);
+ * in copertina scarta anche collage e split-screen (verrebbero tagliati ai lati); con `soglia` scarta le foto fuori tema o non riconoscibili.
+ * Una risposta illeggibile, o senza punteggi, non scarta (i metadati hanno già filtrato).
  */
-export function esitoControlloFoto(j, { soglia = null } = {}) {
-  if (!j || typeof j !== 'object') return { ok: true, motivo: '', punteggio: null };
+export function esitoControlloFoto(j, { soglia = null, copertina = false } = {}) {
+  if (!j || typeof j !== 'object') return { ok: true, motivo: '', punteggio: null, intrinseco: false, primoPiano: false };
   const num = (x) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Math.max(0, Math.min(10, Number(x))));
   const punteggio = { pertinenza: num(j.pertinenza), riconoscibile: num(j.riconoscibile) };
   const p = punteggio.pertinenza === null && punteggio.riconoscibile === null ? null : punteggio;
-  if (j.logo === true) return { ok: false, motivo: 'logo o wordmark', punteggio: p };
-  if (j.banner === true) return { ok: false, motivo: 'banner o intestazione di testata', punteggio: p };
-  if (j.testoDominante === true) return { ok: false, motivo: 'testo predominante', punteggio: p };
+  const primoPiano = j.primoPiano === true;
+  const no = (motivo, intrinseco = false) => ({ ok: false, motivo, punteggio: p, intrinseco, primoPiano });
+  if (j.logo === true) return no('logo o wordmark', true);
+  if (j.banner === true) return no('banner o intestazione di testata', true);
+  if (j.testoDominante === true) return no('testo predominante', true);
+  if (copertina && j.collage === true) return no('collage o split-screen: in copertina verrebbe tagliato ai lati');
   if (soglia) {
-    if (punteggio.pertinenza !== null && punteggio.pertinenza < soglia.pertinenza) return { ok: false, motivo: `fuori tema (pertinenza ${punteggio.pertinenza}/10, serve almeno ${soglia.pertinenza})`, punteggio: p };
-    if (punteggio.riconoscibile !== null && punteggio.riconoscibile < soglia.riconoscibile) return { ok: false, motivo: `non riconoscibile a colpo d'occhio (${punteggio.riconoscibile}/10, serve almeno ${soglia.riconoscibile})`, punteggio: p };
+    if (punteggio.pertinenza !== null && punteggio.pertinenza < soglia.pertinenza) return no(`fuori tema (pertinenza ${punteggio.pertinenza}/10, serve almeno ${soglia.pertinenza})`);
+    if (punteggio.riconoscibile !== null && punteggio.riconoscibile < soglia.riconoscibile) return no(`non riconoscibile a colpo d'occhio (${punteggio.riconoscibile}/10, serve almeno ${soglia.riconoscibile})`);
   }
-  return { ok: true, motivo: String(j.motivo || '').slice(0, 160), punteggio: p };
+  return { ok: true, motivo: String(j.motivo || '').slice(0, 160), punteggio: p, intrinseco: false, primoPiano };
+}
+
+/** Il punteggio con cui si sceglie la migliore tra le foto valide: pertinenza + riconoscibile; in copertina il primo piano isolato perde 6 punti (si preferisce una scena d'insieme). */
+export const punteggioDiScelta = (esito, { copertina = false } = {}) => {
+  const p = esito?.punteggio;
+  const base = (p?.pertinenza ?? 5) + (p?.riconoscibile ?? 5);
+  return base - (copertina && esito?.primoPiano ? 6 : 0);
+};
+
+/** Le risposte del batch → un esito per immagine, nell'ordine. Una voce mancante o illeggibile non scarta (`senzaControllo`: non si memorizza nulla). */
+export function esitiDaBatch(j, n, opzioni = {}) {
+  const voci = Array.isArray(j?.immagini) ? j.immagini : [];
+  return Array.from({ length: n }, (_, i) => {
+    const v = voci.find((x) => Number(x?.n) === i + 1) ?? (voci.length === n ? voci[i] : null);
+    return v && typeof v === 'object' ? esitoControlloFoto(v, opzioni) : { ...esitoControlloFoto(null), senzaControllo: true };
+  });
 }
