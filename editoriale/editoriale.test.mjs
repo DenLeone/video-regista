@@ -93,12 +93,14 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   let voci;
   const scegli = async (v) => { voci = v; return [0, null, 0, null, null, null]; }; // la terza rivuole la stessa foto
   const n = await aggiungiImmagini(s, { cerca, scegli, pool: [foto('Akio Morita.jpg')], scarica: async (u) => `data:image/jpeg;base64,${u}` });
-  assert.equal(n, 1);
+  // 12/12: «nessuna foto» del modello non ferma più nulla: le foto avanzate si provano comunque (ognuna una volta sola)
+  assert.equal(n, 2);
   assert.deepEqual(cercate.slice(0, 2), ['Sony Walkman TPS-L2', 'Sony Walkman']);
   assert.deepEqual(voci.map((v) => v.n), [1, 2, 3, 4, 5, 6]); // anche dato e verdetto (7/12), non la chiusura
   assert.deepEqual(voci[0].candidati.map((c) => c.titolo), ['TPS-L2.jpg', 'Akio Morita.jpg']);
   assert.equal(s.slide[0].fotoFile, 'TPS-L2.jpg');
-  assert.equal(s.slide[2].immagine, undefined);
+  assert.equal(s.slide.filter((x) => x.fotoFile === 'TPS-L2.jpg').length, 1, 'mai la stessa foto due volte');
+  assert.equal(s.slide.filter((x) => x.fotoFile === 'Akio Morita.jpg').length, 1);
   assert.match(PROMPT_FOTO(voci), /SLIDE 1 \(copertina\)[\s\S]*F2 \[Commons\]: Akio Morita\.jpg/);
   assert.doesNotMatch(captionFinale(s), /Foto:/, 'i crediti stanno sulle pagine, non in didascalia');
   const lunga = captionFinale({ ...s, tesi: 'x'.repeat(900) });
@@ -112,9 +114,9 @@ test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivan
   const cerca = async (q) => Array.from({ length: 14 }, (_, i) => foto(`${q}-${i}.jpg`));
   let voci;
   const righe = [];
-  await aggiungiImmagini(s, { cerca, scegli: async (v) => { voci = v; return v.map(() => null); }, pool: ['a', 'b', 'c'].map(foto), log: (r) => righe.push(r), scarica: async (u) => u });
+  await aggiungiImmagini(s, { cerca, scegli: async (v) => { voci = v; return v.map(() => null); }, pool: ['a', 'b', 'c'].map(foto), log: (r) => righe.push(r), scarica: async (u) => u, controlla: async () => ({ ok: false, motivo: 'prova', punteggio: null }) });
   for (const v of voci) assert.ok(['a', 'b', 'c'].every((t) => v.candidati.some((c) => c.titolo === t)));
-  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 0 stock \+ 3 voce, scelta no, scaricata no$/);
+  assert.match(righe[0], /^foto pagina 1: 7 ricerca \+ 0 stock \+ 3 voce, nessuna passa i controlli$/);
 });
 
 test('Pixabay: senza chiave nessuna chiamata; chiave nell\'indirizzo; foto e crediti; cercaStock la preferisce a Pexels', async () => {
@@ -158,7 +160,7 @@ test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segna
   assert.match(PROMPT_FOTO(voci), /F1 \[Commons\]: TPS-L2\.jpg[\s\S]*F2 \[Pexels\]: Pexels 7 — Padlock on a keyboard/);
   assert.deepEqual(voci.map((v) => v.n), [1, 3, 5]); // dato e verdetto senza «cerca» né foto della voce: niente candidati
   assert.deepEqual(s.slide.map((x) => x.fotoFonte), ['Commons', undefined, 'Pexels', undefined, undefined, undefined]);
-  assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 1 stock \+ 0 voce, scelta sì, scaricata sì$/);
+  assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 1 stock \+ 0 voce, foto messa$/);
   assert.doesNotMatch(captionFinale(s), /Foto:/);
 });
 
@@ -166,7 +168,8 @@ test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza 
   const s = normalizzaScaletta(buona(), 'Walkman');
   let voci = [];
   const scegli = async (v) => { voci = v; return v.map(() => 0); };
-  const cerca = async (q) => [{ url: `u:${q}`, titolo: q, descrizione: '', credito: 'X · CC BY' }];
+  const proprie = new Set(s.slide.map((x) => x.cerca).filter(Boolean)); // solo le ricerche delle slide: la ricerca mirata (12/12) non trova nulla
+  const cerca = async (q) => (proprie.has(q) ? [{ url: `u:${q}`, titolo: q, descrizione: '', credito: 'X · CC BY' }] : []);
   const n = await aggiungiImmagini(s, { cerca, scegli, mie: [{ nome: '01.jpg', immagine: 'data:a' }], scarica: async (u) => `data:${u}` });
   assert.equal(n, 3);
   assert.equal(s.slide[0].immagine, 'data:a');
@@ -226,7 +229,7 @@ test('ritaglio senza foto: pagina piena, grassetti, due capoversi, impaginazione
   assert.match(b, /class="slide ritaglio pieno pieno-b/);
   assert.match(a, /class="barra"[^>]*>.*80 d\.C\./s);
   assert.equal((a.match(/<p class="testo">/g) || []).length, 2);
-  assert.match(a, /<strong>9\.000 animali<\/strong>/);
+  assert.match(a, /<strong( class="pt")?>9\.000 animali<\/strong>/);
   assert.match(a, /class="rimando"/);
   assert.doesNotMatch(a, /class="carta[ "]|testata/);
   assert.equal((a.match(/>itsblackden</gi) || []).length, 1); // il marchio solo in alto a sinistra

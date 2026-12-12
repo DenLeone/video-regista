@@ -82,6 +82,7 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 .etichetta .fonte { margin-left: auto; font-family: var(--f-mono); font-size: 18px; letter-spacing: .06em; color: rgba(244,241,234,.6); white-space: nowrap; }
 .ritaglio .titolo { --fs: 92px; }
 /* parole chiave: evidenziatore d'oro con grassetto scuro (gradiente così l'animazione lo stende) */
+.testo strong.pt, .testo b.pt { padding-right: 0; } /* virgola o punto subito dopo l'evidenziato: niente spazio in mezzo */
 .testo strong, .testo b { font-weight: 800; color: var(--fondo); background: linear-gradient(var(--oro), var(--oro)) no-repeat 0 0 / 100% 100%; padding: .02em .2em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .testo em { font-family: var(--f-kicker), serif; font-style: italic; }
 
@@ -110,6 +111,7 @@ html, body { width: 1080px; height: 1350px; overflow: hidden; background: var(--
 .verdetto .riga { width: 120px; height: 6px; background: var(--oro); }
 .verdetto .titolo { --fs: 150px; }
 .verdetto .titolo .oro { color: var(--fondo); background: linear-gradient(var(--oro), var(--oro)) no-repeat 0 0 / 100% 100%; padding: 0 .06em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.verdetto .titolo .oro.pt { padding-right: 0; }
 .verdetto.con-foto .titolo { --fs: 104px; }
 /* chiusura compatta: riempie il terzo basso (prima tutto nero vuoto) con due azioni su un filetto */
 .chiusura { position: absolute; z-index: 20; left: var(--margine); right: var(--margine); bottom: 118px; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-top: 26px; border-top: 1px solid rgba(244,241,234,.2); }

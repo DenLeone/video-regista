@@ -223,6 +223,12 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   slide di mezzo ha il campo `elenco` (3–4 voci, una riga, ≤ 56 caratteri; sostituisce il `testo`). `editoriale/filtro-foto.mjs`: via loghi, wordmark,
   banner/testate, locandine e immagini con testo (metadati, proporzioni > 2,4:1, licenza «textlogo») PRIMA che il modello scelga, poi controllo
   visivo Gemini sull'immagine scelta (se scartata resta la grafica); crediti: lo studio (Marvel Studios, Disney…) non è mai «Public domain».
+  Pipeline foto (12/12, giro reale MCU): per ogni pagina i candidati si provano UNO DOPO L'ALTRO (scelta del modello, alternative, poi gli altri), ognuno col
+  controllo visivo Gemini su logo/banner/testo + `pertinenza` e `riconoscibile` (0–10) rispetto a tema e titolo (soglie in `SOGLIE_FOTO`: copertina 7/7,
+  pagine 5/4, quota 4/3); se nessuno passa, RICERCA MIRATA per quella slide (`ricerca-foto.mjs` `queryMirate`: soggetto del tema per la copertina, `cerca`/entità
+  per le altre) e poi la QUOTA MINIMA (copertina + almeno 3 pagine interne non «elenco» con foto, se i candidati ci sono). Tetti: 4 controlli per slide e fase,
+  30 in tutto. Il rapporto (foto scelte e scartate, motivo e punteggio) va in `stato.json` (`foto`); nel log solo i conteggi. Una virgola o un punto subito
+  dopo un evidenziato in oro non ha spazio in mezzo (classe `pt`).
   Ultima pagina: la banda foto finisce a y 592 e il contenuto parte a 648 (margine rigido), sotto c'è lo slot di chiusura («Salva per dopo» /
   «Rispondi nei commenti»). Fixture del caso: `editoriale/caso-mcu.fixture.mjs`, test in `qualita.test.mjs`.
 - Workflow: `editoriale-genera.yml` solo a mano o dal bot Squadra (niente giro automatico delle 09:00) e

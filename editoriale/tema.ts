@@ -120,7 +120,7 @@ export function paroleVietate(testo: string, opz: { serie?: string } = {}): stri
 export function markdownHtml(testo: string): string {
   const esc = String(testo ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   return esc
-    .replace(/\*\*([^*\n]+?)\*\*/g, (_m, dentro: string) => evidenziaPulita(dentro))
+    .replace(/\*\*([^*\n]+?)\*\*/g, (m: string, dentro: string, pos: number, tutto: string) => evidenziaPulita(dentro, tutto.slice(pos + m.length, pos + m.length + 8)))
     .replace(/(^|[^*\w])\*([^*\n]+?)\*(?=[^*\w]|$)/g, '$1<em>$2</em>')
     .replace(/\*+/g, '');
 }
@@ -129,12 +129,14 @@ export function markdownHtml(testo: string): string {
 // (anche le virgolette di apertura restano fuori; i punti dentro un numero, come «9.000», restano dentro). Il testo qui è già escapato.
 const APERTURA = /^(?:[«“„(\[\s]|&quot;)+/u;
 const CHIUSURA = /(?:&quot;|(?<!&#?\w+);|[.,:!?»”…)\]\s])+$/u;
-export function evidenziaPulita(dentro: string): string {
+export function evidenziaPulita(dentro: string, seguito = ''): string {
   const prima = (dentro.match(APERTURA) || [''])[0];
   const resto = dentro.slice(prima.length);
   const dopo = (resto.match(CHIUSURA) || [''])[0];
   const nucleo = resto.slice(0, resto.length - dopo.length);
-  return nucleo ? `${prima}<strong>${nucleo}</strong>${dopo}` : dentro;
+  // punteggiatura attaccata all'evidenziato («Russo,»): la classe `pt` toglie il padding a destra, così non resta uno spazio prima della virgola
+  const attaccata = /^[^\s]/.test(dopo) || (!dopo && /^(?:&quot;|[.,;:!?»”…)\]])/u.test(seguito)); // dentro l'evidenziato o subito fuori, prima dello spazio
+  return nucleo ? `${prima}<strong${attaccata ? ' class="pt"' : ''}>${nucleo}</strong>${dopo}` : dentro;
 }
 
 // Lo stesso testo senza Markdown né asterischi (didascalie e testo piano)

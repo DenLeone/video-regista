@@ -40,18 +40,44 @@ export function creditoFoto(autore, licenza) {
   return `${a} · ${l}`;
 }
 
-/** Il prompt del controllo visivo (Gemini Vision): vero = l'immagine non va in pagina. */
-export const PROMPT_CONTROLLO_FOTO = `Guarda l'immagine. Serve come foto di scena per un carosello Instagram. Rispondi SOLO con JSON: {"testoDominante":true|false,"logo":true|false,"banner":true|false,"scena":true|false}
+// Le soglie del controllo visivo (punteggi 0–10 dati dal modello): la copertina deve evocare SUBITO il soggetto del titolo, le pagine interne basta
+// che siano del tema, la quota minima (fase 3 di aggiungiImmagini, per non lasciare le pagine tutte nere) accetta un po' meno.
+export const SOGLIE_FOTO = {
+  copertina: { pertinenza: 7, riconoscibile: 7 },
+  interna: { pertinenza: 5, riconoscibile: 4 },
+  quota: { pertinenza: 4, riconoscibile: 3 },
+};
+
+/**
+ * Il prompt del controllo visivo (Gemini Vision) per UNA immagine nel suo contesto: tema del carosello e titolo/testo della slide.
+ * Il modello dice se è logo, banner o testo e quanto è pertinente e riconoscibile (0–10): una foto che non si collega al tema a colpo d'occhio
+ * (un primo piano generico di un attore in costume) non basta per la copertina.
+ */
+export const promptControlloFoto = ({ tema = '', slide = {}, copertina = false } = {}) => `Guarda l'immagine. Serve come foto di scena per un carosello Instagram su «${String(tema).slice(0, 160)}».
+Slide ${copertina ? '1 (LA COPERTINA)' : `(${slide.layout || 'pagina'})`}: titolo «${String(slide.titolo || '').slice(0, 160)}»${slide.testo ? `, testo «${String(slide.testo).replace(/\*\*/g, '').slice(0, 220)}»` : ''}.
+Rispondi SOLO con JSON: {"testoDominante":true|false,"logo":true|false,"banner":true|false,"scena":true|false,"pertinenza":0-10,"riconoscibile":0-10,"motivo":"una frase"}
 - "testoDominante": il testo (titoli, scritte, lettere grandi) occupa gran parte dell'immagine o è l'elemento principale.
 - "logo": è un logo, un wordmark (anche tagliato, es. mezza scritta), un marchio o un'icona.
 - "banner": è un'intestazione di sito o di testata, una card social con titolo, una locandina con titolo, un'infografica.
-- "scena": è una scena, un ritratto, un oggetto o un luogo fotografico pulito, senza scritte dominanti.`;
+- "scena": è una scena, un ritratto, un oggetto o un luogo fotografico pulito, senza scritte dominanti.
+- "pertinenza": quanto l'immagine si collega a titolo e tema della slide (10 = mostra proprio il soggetto, 0 = non c'entra).
+- "riconoscibile": quanto un lettore che scorre capisce SUBITO, guardando solo l'immagine, di che soggetto o tema si parla (10 = inconfondibile; un primo piano generico di una persona senza contesto, un frame ambiguo o scuro = 2 o 3).${copertina ? '\n- È la copertina: deve evocare subito il soggetto del titolo; sii severo con frame generici o ambigui.' : ''}`;
 
-/** Dalla risposta del controllo visivo: { ok, motivo }. Una risposta illeggibile non scarta (i metadati hanno già filtrato). */
-export function esitoControlloFoto(j) {
-  if (!j || typeof j !== 'object') return { ok: true, motivo: '' };
-  if (j.logo === true) return { ok: false, motivo: 'logo o wordmark' };
-  if (j.banner === true) return { ok: false, motivo: 'banner o intestazione di testata' };
-  if (j.testoDominante === true) return { ok: false, motivo: 'testo predominante' };
-  return { ok: true, motivo: '' };
+/**
+ * Dalla risposta del controllo visivo: { ok, motivo, punteggio }. Scarta logo, banner e testo predominante; con `soglia` ({pertinenza, riconoscibile})
+ * scarta anche le foto fuori tema o non riconoscibili. Una risposta illeggibile, o senza punteggi, non scarta (i metadati hanno già filtrato).
+ */
+export function esitoControlloFoto(j, { soglia = null } = {}) {
+  if (!j || typeof j !== 'object') return { ok: true, motivo: '', punteggio: null };
+  const num = (x) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Math.max(0, Math.min(10, Number(x))));
+  const punteggio = { pertinenza: num(j.pertinenza), riconoscibile: num(j.riconoscibile) };
+  const p = punteggio.pertinenza === null && punteggio.riconoscibile === null ? null : punteggio;
+  if (j.logo === true) return { ok: false, motivo: 'logo o wordmark', punteggio: p };
+  if (j.banner === true) return { ok: false, motivo: 'banner o intestazione di testata', punteggio: p };
+  if (j.testoDominante === true) return { ok: false, motivo: 'testo predominante', punteggio: p };
+  if (soglia) {
+    if (punteggio.pertinenza !== null && punteggio.pertinenza < soglia.pertinenza) return { ok: false, motivo: `fuori tema (pertinenza ${punteggio.pertinenza}/10, serve almeno ${soglia.pertinenza})`, punteggio: p };
+    if (punteggio.riconoscibile !== null && punteggio.riconoscibile < soglia.riconoscibile) return { ok: false, motivo: `non riconoscibile a colpo d'occhio (${punteggio.riconoscibile}/10, serve almeno ${soglia.riconoscibile})`, punteggio: p };
+  }
+  return { ok: true, motivo: String(j.motivo || '').slice(0, 160), punteggio: p };
 }
