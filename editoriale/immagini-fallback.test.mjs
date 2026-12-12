@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, esitiDaBatch, esitoControlloFoto, promptControlloFoto, punteggioDiScelta } from './filtro-foto.mjs';
-import { cercaTmdb, eTokenBearer } from './tmdb.mjs';
+import { cercaTmdb, eTokenBearer, nomeCorto } from './tmdb.mjs';
 import { FILTRO_4_5, ritagliaCentrale } from './ritaglio-copertina.mjs';
 import { execFileSync } from 'node:child_process';
-import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, QUOTA_INTERNE, eTemaCinema, queryOpere, interneConFoto, ordineDiProva, pagineInterne, queryMirate, quotaNecessaria } from './ricerca-foto.mjs';
+import { eBandaPanoramica, eVerticale, ordinaPanoramici, BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, QUOTA_INTERNE, eTemaCinema, queryOpere, interneConFoto, ordineDiProva, pagineInterne, queryMirate, quotaNecessaria } from './ricerca-foto.mjs';
 import { PROMPT_FOTO, aggiungiImmagini } from './genera.mjs';
 import { htmlSlide, titoloHtml } from './render.mjs';
 import { markdownHtml } from './tema.ts';
@@ -392,6 +392,83 @@ test('ritaglio 4:5 vero (ffmpeg): un collage orizzontale a 3 blocchi lascia solo
 });
 function require_fs() { return globalThis.process.getBuiltinModule('node:fs'); }
 function ritaglioNullo() { return ritagliaCentrale('non-un-data-uri') === null && ritagliaCentrale('data:image/png;base64,AAAA') === null; }
+
+// ───────── eyebrow e credito lungo (03/06) ─────────
+test('credito TMDB: il nome dell\'opera oltre 30 caratteri si accorcia prima di « · TMDB»', async () => {
+  assert.equal(nomeCorto('Loki'), 'Loki');
+  const lungo = nomeCorto('Doctor Strange in the Multiverse of Madness');
+  assert.ok(lungo.length <= 31 && lungo.endsWith('…') && lungo.startsWith('Doctor Strange in the'), lungo);
+  const r = await cercaTmdb('x', async (url) => {
+    const u = new URL(url);
+    const j = (o) => ({ ok: true, json: async () => o });
+    if (u.pathname.endsWith('/search/multi')) return j({ results: [{ media_type: 'movie', id: 1, title: 'Doctor Strange in the Multiverse of Madness' }] });
+    return j({ backdrops: [{ file_path: '/a.jpg', iso_639_1: null, width: 1920, height: 1080, vote_average: 5 }] });
+  }, 'k');
+  assert.match(r[0].credito, /^Doctor Strange in the.*… · TMDB$/);
+});
+
+test('eyebrow lungo + credito lungo (browser): l\'eyebrow non si tronca mai, il credito cede con i puntini', async (t) => {
+  const { apriBrowser } = await import('./render.mjs');
+  let browser;
+  try { browser = await apriBrowser(); } catch { t.skip('niente browser qui'); return; }
+  try {
+    const pagina = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 1 });
+    for (const [kicker, credito] of [['La selezione giusta', 'Doctor Strange in the Multiverse of Madness · TMDB'], ['La selezione giusta per iniziare', 'Doctor Strange in the Multiverse… · TMDB'], ['La selezione', 'Loki · TMDB']]) {
+      await pagina.setContent(htmlSlide({ layout: 'ritaglio', kicker, titolo: 'Chi dirige', testo: 'Testo.', immagine: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', credito }, 2, 6), { waitUntil: 'load' });
+      await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
+      const m = await pagina.evaluate(() => { const v = document.querySelector('.etichetta .voce'), f = document.querySelector('.etichetta .fonte'), e = document.querySelector('.etichetta'); return { vScroll: v.scrollWidth, vClient: v.clientWidth, fScroll: f.scrollWidth, fClient: f.clientWidth, fine: f.getBoundingClientRect().right, riga: e.getBoundingClientRect().right, ell: getComputedStyle(f).textOverflow }; });
+      assert.equal(m.vScroll, m.vClient, `«${kicker}» non è troncato`);
+      assert.ok(m.fine <= m.riga + 1, 'il credito resta nella riga');
+      assert.equal(m.ell, 'ellipsis');
+      if (/Multiverse of Madness/.test(credito)) assert.ok(m.fScroll > m.fClient, 'il credito lungo è quello che si accorcia');
+    }
+  } finally { await browser.close(); }
+});
+
+// ───────── bande panoramiche (02/06, 05/06) ─────────
+test('banda panoramica: solo dato e verdetto; verticali fuori, i più orizzontali prima', () => {
+  assert.equal(eBandaPanoramica({ layout: 'dato' }), true);
+  assert.equal(eBandaPanoramica({ layout: 'verdetto' }), true);
+  assert.equal(eBandaPanoramica({ layout: 'ritaglio' }), false);
+  assert.equal(eBandaPanoramica({ layout: 'copertina' }), false);
+  assert.equal(eVerticale({ w: 800, h: 1200 }), true);
+  assert.equal(eVerticale({ w: 1920, h: 1080 }), false);
+  assert.equal(eVerticale({}), false, 'misure ignote: non si scarta');
+  const lista = [{ url: 'a', w: 3000, h: 4000 }, { url: 'b', w: 1200, h: 1000 }, { url: 'c', w: 1920, h: 1080 }, { url: 'd' }, { url: 'e', w: 2400, h: 1200 }];
+  assert.deepEqual(ordinaPanoramici(lista).map((c) => c.url), ['c', 'e', 'd', 'b']);
+});
+
+test('banda panoramica: ritratto verticale di Commons scartato, TMDB 16:9 provato per primo anche se il modello sceglie Commons', async () => {
+  const s = { tema: TEMA, slide: [{ layout: 'copertina', titolo: 'Avengers', cerca: 'Avengers' }, { layout: 'dato', numero: '4', titolo: 'Fantastic Four', testo: 'Con **Pedro Pascal**.', cerca: 'Pedro Pascal' }, { layout: 'verdetto', titolo: 'V' }] };
+  const { chiamate, valuta } = contaChiamate();
+  await aggiungiImmagini(s, {
+    articolo: [], tmdb: async (q) => [foto(`tmdb-${q}.jpg`, { fonte: 'TMDB', w: 1920, h: 1080, credito: `${q} · TMDB` })], stock: async () => [],
+    cerca: async (q) => [foto(`ritratto-${q}.jpg`, { fonte: 'Commons', w: 2000, h: 3000 }), foto(`orizzontale-${q}.jpg`, { fonte: 'Commons', w: 3000, h: 1800 })],
+    scarica, scegli: async (v) => v.map((x) => [x.candidati.findIndex((c) => /^ritratto/.test(c.titolo))]), valuta, ritaglia: null,
+  });
+  const perBanda = chiamate.filter((c) => !c.ctx.copertina);
+  assert.ok(perBanda.length > 0);
+  assert.ok(perBanda.every((c) => c.nomi.every((n) => !/^ritratto/.test(n))), 'nessun ritratto verticale va a Gemini per una banda');
+  assert.ok(perBanda[0].nomi[0].startsWith('tmdb-'), 'prima i backdrop TMDB');
+  assert.ok(s.slide[1].fotoFonte === 'TMDB' && /· TMDB$/.test(s.slide[1].credito));
+  assert.ok(chiamate.some((c) => c.ctx.copertina && c.nomi.some((n) => /^ritratto/.test(n))), 'in copertina il ritratto verticale non è escluso per orientamento');
+  assert.equal(chiamate.filter((c) => c.ctx.panoramica).every((c) => !c.ctx.copertina), true);
+});
+
+test('banda panoramica: il primo piano stretto perde punti contro una scena d\'insieme; il prompt lo chiede', async () => {
+  const primo = esitoControlloFoto({ primoPiano: true, pertinenza: 9, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.interna });
+  const scena = esitoControlloFoto({ scena: true, pertinenza: 8, riconoscibile: 8 }, { soglia: SOGLIE_FOTO.interna });
+  assert.ok(punteggioDiScelta(scena, { panoramica: true }) > punteggioDiScelta(primo, { panoramica: true }));
+  assert.ok(punteggioDiScelta(primo) > punteggioDiScelta(scena), 'nelle altre pagine il primo piano non si penalizza');
+  assert.match(promptControlloFoto({ tema: TEMA, slide: { layout: 'dato', titolo: 'x' }, panoramica: true }), /BANDA PANORAMICA/);
+  assert.doesNotMatch(promptControlloFoto({ tema: TEMA, slide: { layout: 'ritaglio', titolo: 'x' } }), /BANDA PANORAMICA/);
+  const s = scaletta();
+  await aggiungiImmagini(s, {
+    articolo: [foto('primo-piano-stretto.jpg', { w: 1600, h: 900 }), foto('scena-ampia.jpg', { w: 1600, h: 900 }), foto('scena-ampia-2.jpg', { w: 1600, h: 900 })], cerca: async () => [], stock: async () => [], scarica, scegli: async (v) => v.map(() => [0]), ritaglia: null,
+    valuta: async (imgs, _o, ctx) => imgs.map((i) => esitoControlloFoto(nomeDa(i).startsWith('primo') ? { primoPiano: true, pertinenza: 9, riconoscibile: 9 } : { scena: true, pertinenza: 8, riconoscibile: 8 }, { soglia: ctx.soglia, copertina: ctx.copertina })),
+  });
+  assert.match(s.slide[1].fotoFile, /^scena-ampia/, 'nella banda del «dato» vince la scena d\'insieme, non il primo piano');
+});
 
 // ───────── punteggiatura dopo l'evidenziato ─────────
 test('punteggiatura: niente spazio prima della virgola dopo un evidenziato (classe pt)', () => {

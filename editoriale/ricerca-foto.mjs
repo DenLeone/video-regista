@@ -79,3 +79,14 @@ export function queryOpere(slide, tema, { copertina = false } = {}) {
   // «strange» dentro «doctor strange»: una sola query (la più lunga)
   return tutte.filter((q, i) => !tutte.some((altra, j) => j !== i && altra.length > q.length && senzaAccenti(altra).includes(senzaAccenti(q)))).slice(0, 3);
 }
+
+// ───── bande fotografiche panoramiche (12/12) ─────
+// `dato` e `verdetto` hanno una banda stretta (1080×470, circa 2,3:1): un ritratto verticale o un primo piano stretto verrebbe tagliato a metà faccia,
+// una statua alta perde la testa. Lì servono foto ORIZZONTALI (backdrop TMDB 16:9 prima di tutto).
+export const LAYOUT_PANORAMICI = ['dato', 'verdetto'];
+export const eBandaPanoramica = (slide) => LAYOUT_PANORAMICI.includes(slide?.layout);
+/** Candidato verticale (larghezza < altezza, quando le misure si conoscono): non va in una banda panoramica. */
+export const eVerticale = (c) => Boolean(c?.w && c?.h && c.w < c.h);
+/** Più è orizzontale, prima va: a parità, l'ordine di arrivo non cambia (le misure ignote restano nel mezzo). */
+export const larghezzaRelativa = (c) => (c?.w && c?.h ? c.w / c.h : 1.5);
+export const ordinaPanoramici = (lista) => lista.filter((c) => !eVerticale(c)).map((c, i) => ({ c, i })).sort((a, b) => (Math.min(larghezzaRelativa(b.c), 1.6) - Math.min(larghezzaRelativa(a.c), 1.6)) || a.i - b.i).map((x) => x.c);
