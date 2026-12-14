@@ -208,11 +208,11 @@ export const Luci: React.FC<{ piano: Piano; sfx?: number }> = ({ piano, sfx = 0 
 export const Clips: React.FC<{ piano: Piano; fondo?: string; filtro?: string; muto?: boolean }> = ({ piano, fondo, filtro, muto }) => {
   const fr = useCurrentFrame();
   // 📘 Style Guide 2.2: micro-zoom continuo 100% → 106% sul volto nei primi 3 s (poi resta lì fino al taglio). Non con la persona
-  // ritagliata: il ritaglio sopra non combacerebbe più
-  const zoomHook = piano.clips.some((x) => x.ritaglio) ? 1 : interpolate(fr, [0, f(3)], [1, 1.06], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  const split = splitHook(piano);
-  const concetti = momentiConcetto(piano);
-  const push = piano.microPush !== false && !piano.clips.some((x) => x.ritaglio);
+  // ritagliata: il ritaglio sopra non combacerebbe più. In `soloSottotitoli`: video intatto al 100%, zero zoom.
+  const zoomHook = piano.soloSottotitoli || piano.clips.some((x) => x.ritaglio) ? 1 : interpolate(fr, [0, f(3)], [1, 1.06], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const split = piano.soloSottotitoli ? 0 : splitHook(piano);
+  const concetti = piano.soloSottotitoli ? [] : momentiConcetto(piano);
+  const push = !piano.soloSottotitoli && piano.microPush !== false && !piano.clips.some((x) => x.ritaglio);
   let cursor = 0;
   return (
     <>
