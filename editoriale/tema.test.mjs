@@ -47,7 +47,7 @@ test('domande: bivio per i caroselli, sì/no anche per i Reel, mai aperte', () =
 
 test('caption carosello «Parte 2»: 5 righe, ≤ 600 caratteri', () => {
   const c = captionCarosello({ tesi: 'Starlink costa **troppo**.', numero: '45 € al mese', domanda: 'Lo paghi o resti con la fibra?', fonte: 'Fonte: AGCOM, 2026', hashtag: ['#starlink', '#internet', '#viral', '#satelliti', '#fibra', '#musk', '#extra'] });
-  assert.deepEqual(c.split('\n'), ['Ieri il reel, oggi le prove. Starlink costa troppo.', '45 € al mese', 'Lo paghi o resti con la fibra?', 'Fonte: AGCOM, 2026', '#starlink #internet #satelliti #fibra #musk']);
+  assert.deepEqual(c.split('\n'), ['Starlink costa troppo.', '45 € al mese', 'Lo paghi o resti con la fibra?', 'Fonte: AGCOM, 2026', '#starlink #internet #satelliti #fibra #musk']);
   assert.ok(c.length <= LIMITI.caratteriCaption);
 });
 

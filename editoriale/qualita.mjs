@@ -4,6 +4,7 @@
 //   2. fatti ripetuti fra slide diverse
 //   3. date che si contraddicono fra slide
 //   4. promessa del titolo non mantenuta («guida minima» senza l'elenco)
+//   5. (14/12, dall'«AI slop» dei caroselli su Drive) titoli astratti o troppo lunghi, dati pratici della fonte persi, date riempitive, foto ripetute
 import { LIMITI } from './tema.ts';
 
 const senzaAccenti = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -194,5 +195,92 @@ export function erroriElenco(scaletta) {
   return errori;
 }
 
+// ───────────────────────── 5. «AI slop»: titoli, dati pratici, date, foto ─────────────────────────
+// Titoli da saggio scolastico («La continuità narrativa premia la sintesi», «L'autodisciplina non salverà…», «Il paradosso di…»): nome astratto in apertura.
+const ASTRATTI = 'paradosso|dilemma|continuit\\p{L}*|autodisciplina|sintesi|coerenza|importanza|necessit\\p{L}*|potere|arte|illusione|fine|crisi|trionfo|ascesa|declino|evoluzione|rivoluzione|era|epoca|cultura|logica|etica|filosofia|essenza|natura|limiti|limite|ambiguit\\p{L}*|complessit\\p{L}*|centralit\\p{L}*|responsabilit\\p{L}*|trasparenza|affidabilit\\p{L}*|sostenibilit\\p{L}*|innovazione|cambio di paradigma|paradigma|equilibrio';
+const TITOLO_ASTRATTO = new RegExp(`^\\s*(?:il|lo|la|l['’]|un|una|uno|i|gli|le)\\s*(?:${ASTRATTI})(?![\\p{L}])`, 'iu');
+export const paroleDi = (t) => String(t ?? '').replace(/\*+/g, '').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+/** I titoli devono essere concreti e parlati: al massimo `LIMITI.paroleTitolo` parole e mai un nome astratto in apertura. Errori nel formato del prompt. */
+export function titoliAstratti(scaletta) {
+  const errori = [];
+  (scaletta?.slide || []).forEach((s, i) => {
+    const t = String(s?.titolo || '');
+    if (paroleDi(t) > LIMITI.paroleTitolo) errori.push(`slide ${i + 1}: titolo di ${paroleDi(t)} parole (massimo ${LIMITI.paroleTitolo}): scrivilo come lo diresti a voce, con il fatto concreto`);
+    if (TITOLO_ASTRATTO.test(t)) errori.push(`slide ${i + 1}: titolo astratto da saggio («${t.slice(0, 40)}…»): dì la cosa concreta (chi fa che cosa, con quale numero o nome), non un concetto`);
+  });
+  return errori;
+}
+
+// Dati pratici di una fonte (nomi di repo, comandi, codice): se un articolo o un testo li contiene, nelle slide devono restare scritti ESATTI, non riassunti.
+const VERBI_COMANDO = 'npm|npx|pnpm|yarn|pip|pip3|pipx|brew|git|curl|docker|cargo|go|claude|gh|apt|apt-get|sudo|uv|bun|deno';
+const RE_BACKTICK = /`([^`\n]{3,80})`/g;
+const RE_REPO = /(?<![\p{L}\p{N}_./:@-])([a-z][\w-]{1,38}\/[a-z][\w.-]{1,60})(?![\p{L}\p{N}_/-])/giu;
+const RE_COMANDO = new RegExp(`(?:^|[\\s>])((?:\\/[a-z][\\w:-]*|(?:${VERBI_COMANDO}))\\s+[^\\s\`][^\\n\`]{2,70})`, 'giu');
+const non_dato = /^(?:e\/o|and\/or|s\/n|n\/a|24\/7|km\/h|min\/max|input\/output|on\/off|si\/no|sì\/no|dati\/tempo|\w{1,2}\/\w{1,2})$/i;
+/** I dati pratici nel testo di una fonte: repo («obra/superpowers»), comandi («/plugin install x», «npm i x»), codice tra apici inversi. Senza duplicati, al massimo 8. */
+export function datiPratici(fonti) {
+  const t = String(fonti ?? '').replace(/https?:\/\/\S+/g, ' '); // un indirizzo web non è un nome di repo
+  const trovati = [];
+  const aggiungi = (x) => { const v = x.trim().replace(/[.,;:)\]»”"']+$/u, ''); if (v.length >= 4 && !non_dato.test(v) && !trovati.some((o) => o.toLowerCase() === v.toLowerCase())) trovati.push(v); };
+  for (const m of t.matchAll(RE_BACKTICK)) aggiungi(m[1]);
+  // il comando finisce a fine frase o davanti a una congiunzione italiana: «npm i -g foo. Poi…» → «npm i -g foo»
+  for (const m of t.matchAll(RE_COMANDO)) aggiungi(m[1].split(/[.;!?](?:\s|$)|\s(?:e|o|ed|poi|per|con|oppure|quindi|ma)\s|\s[—–]\s/iu)[0]);
+  for (const m of t.matchAll(RE_REPO)) aggiungi(m[1]);
+  // un repo dentro un comando già trovato non conta due volte
+  return trovati.filter((x, i) => !trovati.some((y, j) => j !== i && y.length > x.length && y.toLowerCase().includes(x.toLowerCase()))).slice(0, 8);
+}
+
+const testoDelleSlide = (scaletta) => (scaletta?.slide || []).flatMap((s) => [s.kicker, s.titolo, s.testo, s.domanda, ...(s.elenco || [])]).filter(Boolean).join('\n').replace(/\*\*/g, '').toLowerCase();
+/** Almeno `min(3, quanti)` dei dati pratici della fonte compaiono scritti uguali nelle slide (maiuscole a parte). Errori nel formato del prompt. */
+export function datiPraticiPersi(fonti, scaletta) {
+  const dati = datiPratici(fonti);
+  if (!dati.length) return [];
+  const t = testoDelleSlide(scaletta);
+  const presenti = dati.filter((d) => t.includes(d.toLowerCase()));
+  const serve = Math.min(3, dati.length);
+  if (presenti.length >= serve) return [];
+  const mancano = dati.filter((d) => !presenti.includes(d)).slice(0, 4).map((d) => `«${d}»`).join(', ');
+  return [`la fonte ha dati pratici (repo, comandi, nomi esatti) che nelle slide non ci sono: ne servono almeno ${serve} scritti identici (mancano ${mancano}); non riassumerli in frasi generiche`];
+}
+
+// La data di una slide serve solo se è un riferimento temporale preciso e utile («13 novembre 2026», «Estate 2026», «1989»). L'anno corrente da solo («2026»)
+// e la stessa data ripetuta su più slide sono riempitivi: via (la prima occorrenza di una data non corrente resta).
+const SOLO_ANNO = /^\s*(?:19|20)\d\d\s*$/;
+/** Toglie le `data` riempitive (anno corrente da solo, data identica a quella di una slide precedente). Modifica la scaletta; restituisce quante ne ha tolte. */
+export function togliDateRiempitive(scaletta, annoCorrente = new Date().getFullYear()) {
+  const viste = new Set();
+  let tolte = 0;
+  for (const s of scaletta?.slide || []) {
+    if (!s?.data) continue;
+    const chiave = senzaAccenti(String(s.data)).replace(/\s+/g, ' ').trim();
+    if ((SOLO_ANNO.test(chiave) && Number(chiave) === annoCorrente) || viste.has(chiave)) { delete s.data; tolte++; continue; }
+    viste.add(chiave);
+  }
+  return tolte;
+}
+
+// Foto: lo stesso file non va su due pagine del carosello (Pixabay 1568556 era su 2 e 5). La chiave è il file (fonte + nome), non l'indirizzo: Pixabay cambia l'URL a ogni ricerca.
+export const chiaveFoto = (c) => `${String(c?.fonte || c?.fotoFonte || 'Commons').toLowerCase()}|${String(c?.titolo ?? c?.fotoFile ?? '').trim().toLowerCase()}`;
+
+/** Tiene ogni `fotoFile` su UNA sola pagina (la prima, la copertina vince) e toglie la foto dalle altre: restano pagine pulite. Modifica la scaletta; restituisce i numeri di pagina puliti. */
+export function togliFotoRipetute(scaletta) {
+  const viste = new Set(), tolte = [];
+  (scaletta?.slide || []).forEach((s, i) => {
+    if (!s?.immagine || !s.fotoFile) return;
+    const k = chiaveFoto({ fonte: s.fotoFonte, titolo: s.fotoFile });
+    if (viste.has(k)) { for (const c of ['immagine', 'credito', 'fotoFile', 'fotoFonte']) delete s[c]; tolte.push(i + 1); } else viste.add(k);
+  });
+  return tolte;
+}
+
+// Pagine per cui NON ha senso cercare una foto: lo dice il modello (`haFoto: false`) o ci sono repo, comandi o codice (software, tool, AI): Commons e stock darebbero solo tastiere e codice generico.
+/** La pagina va senza foto? (mai la copertina: lì la foto si cerca sempre) */
+export function senzaFotoUtile(slide) {
+  if (!slide || slide.layout === 'copertina') return false;
+  if (slide.haFoto === false) return true;
+  return datiPratici([slide.titolo, slide.testo, ...(slide.elenco || [])].filter(Boolean).join('\n')).length > 0;
+}
+
 /** Tutti i controlli di questo modulo, per validaScaletta. */
-export const erroriQualita = (scaletta) => [...fattiRipetuti(scaletta), ...dateIncoerenti(scaletta), ...erroriElenco(scaletta)];
+export const erroriQualita = (scaletta) => [...fattiRipetuti(scaletta), ...dateIncoerenti(scaletta), ...erroriElenco(scaletta), ...titoliAstratti(scaletta)];
