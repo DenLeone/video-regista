@@ -259,6 +259,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   tagliata) e i crediti foto con la testata. Il link finisce in `_editoriale-usati.json`.
 - Gli input dei workflow (tema, url, nota) si leggono dall'evento (`GITHUB_EVENT_PATH`), mai da `env:`: le env si
   vedono nell'intestazione del log pubblico.
+- **Area sicura (14/12, giro 49312248039):** la guardia di `render.mjs` ferma la pagina che esce dall'area sicura e nel messaggio
+  nomina l'elemento e di quanto sborda (`testo fuori area sicura in .elenco li n.3 (destra +12px)`). Le voci dell'`elenco`
+  si rimpiccioliscono guardando anche lo span (prima il `<li>` non vedeva il testo tagliato e il fit non partiva mai); la
+  voce è al massimo 48 caratteri. Se una pagina sfora: tentativo 1 = soglie minime un filo più basse (titolo 40 px, voci 20 px),
+  tentativo 2 = `compattaSlide` (Gemini, `genera.mjs`) accorcia solo il testo di QUELLA slide tenendo cifre, grassetti, parola
+  in oro e numero di voci (`compattaValida`); poi si rimisura. Dopo il secondo il carosello si ferma come prima. La slide
+  compattata porta `compatta: 1`, così l'animazione la rimisura con le stesse soglie.
 
 ## Editoriale Shop: carosello TikTok Shop da screenshot (8/12)
 - `editoriale/shop.mjs` (+ `estrai-frame-shop.mjs`, test in `shop.test.mjs`), workflow `editoriale-shop.yml`
