@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tagsPiatti } from './sorgenti.mjs';
+import { eseguiSyncConStderr } from './resilienza.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const run = (cmd, args, opts = {}) => String(execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28, ...opts }) ?? '');
@@ -17,16 +18,40 @@ const fps = (r) => {
 };
 
 export function probe(file) {
-  const j = JSON.parse(run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', file]));
-  const v = j.streams.find((s) => s.codec_type === 'video');
-  const a = j.streams.find((s) => s.codec_type === 'audio');
+  const raw = eseguiSyncConStderr('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', file]);
+  const j = JSON.parse(raw);
+  const v = (j.streams || []).find((s) => s.codec_type === 'video');
+  const a = (j.streams || []).find((s) => s.codec_type === 'audio');
   let w = v?.width ?? 0, h = v?.height ?? 0;
   const rot = Math.abs(Number(v?.tags?.rotate ?? v?.side_data_list?.find((s) => s.rotation !== undefined)?.rotation ?? 0));
   if (rot === 90 || rot === 270) [w, h] = [h, w];
   const colore = v ? { trc: v.color_transfer, primaries: v.color_primaries, matrix: v.color_space, pix: v.pix_fmt } : null;
   // fps reali: avg_frame_rate (r_frame_rate può essere il massimo di un file a fps variabili)
-  const f = v ? Math.round((fps(v.avg_frame_rate) || fps(v.r_frame_rate)) * 100) / 100 : 0;
-  return { durata: Number(j.format.duration), w, h, fps: f, audio: Boolean(a), video: Boolean(v), tags: tagsPiatti(j), colore };
+  const avgFps = v ? Math.round(fps(v.avg_frame_rate) * 100) / 100 : 0;
+  const rFps = v ? Math.round(fps(v.r_frame_rate) * 100) / 100 : 0;
+  const f = avgFps || rFps;
+  const scartoFps = rFps > 0 && avgFps > 0 ? Math.abs(rFps - avgFps) / Math.max(rFps, avgFps) : 0;
+  const vfr = Boolean((rFps > 0 && avgFps > 0 && scartoFps > 0.03) || (rFps > 120 && avgFps > 0 && avgFps <= 65));
+  const pix = String(v?.pix_fmt || '');
+  const bitDepth = Number(v?.bits_per_raw_sample) || (/10|p010/.test(pix) ? 10 : /12|p016/.test(pix) ? 12 : 8);
+  const byte = Number(j.format?.size) || 0;
+  return {
+    durata: Number(j.format?.duration),
+    w,
+    h,
+    fps: f,
+    avgFps,
+    rFps,
+    vfr,
+    bitDepth,
+    codec: String(v?.codec_name || ''),
+    audioCodec: String(a?.codec_name || ''),
+    byte,
+    audio: Boolean(a),
+    video: Boolean(v),
+    tags: tagsPiatti(j),
+    colore,
+  };
 }
 
 // HDR (iPhone in HLG/Dolby Vision, clip PQ) → Rec.709: senza conversione i colori escono slavati

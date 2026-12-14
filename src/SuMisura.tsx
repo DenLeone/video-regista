@@ -507,6 +507,10 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
       );
     });
 
+  if (piano.soloSottotitoli) {
+    return <SuMisuraSoloSottotitoli piano={piano} g={g} strati={strati} blocchi={blocchi} pezzi={pezzi} grandi={grandi} len={len} />;
+  }
+
   return (
     <AbsoluteFill style={{ backgroundColor: '#0B0B0B' }}>
       <SchedaEditorFondo piano={piano} sfx={sfx} />
@@ -605,3 +609,30 @@ export const SuMisura: React.FC<Piano> = (pianoIn) => {
     </AbsoluteFill>
   );
 };
+
+// Percorso dedicato a `solo_sottotitoli: true`: video/audio intatti al 100%, solo sottotitoli dello stile.
+const SuMisuraSoloSottotitoli: React.FC<{
+  piano: Piano;
+  g: GraficaStile;
+  strati: boolean;
+  blocchi: ReturnType<typeof blocchiParlato>;
+  pezzi: { at: number; fine: number; testo: string }[];
+  grandi: { at: number; fine: number; testo: string; ultima: boolean }[];
+  len: (a: number, b: number) => number;
+}> = ({ piano, g, strati, blocchi, pezzi, grandi, len }) => (
+  <AbsoluteFill style={{ backgroundColor: '#0B0B0B' }}>
+    <Clips piano={piano} fondo="#0B0B0B" />
+    {strati ? <BlocchiUltra blocchi={blocchi} g={g} mento={piano.mento} medie={piano.enfasiMedia} solo="tutte" menti={(da, a) => mentoSottotitoli(piano, da, a)} /> : <BlocchiMotion blocchi={blocchi} g={g} />}
+    {pezzi.map((p, i) => (
+      <Sequence key={`s${i}`} from={f(p.at)} durationInFrames={len(p.at, p.fine)}>
+        <Sottotitolo testo={p.testo} len={len(p.at, p.fine)} g={g} mento={mentoSottotitoli(piano, p.at, p.fine)} />
+      </Sequence>
+    ))}
+    {grandi.map((p, i) => (
+      <Sequence key={`g${i}`} from={f(p.at)} durationInFrames={len(p.at, p.fine)}>
+        <ParolaGrande testo={p.testo} len={len(p.at, p.fine)} ultima={p.ultima} g={g} />
+      </Sequence>
+    ))}
+  </AbsoluteFill>
+);
+
