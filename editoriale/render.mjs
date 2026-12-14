@@ -123,23 +123,34 @@ const ADATTA = `<script>
   await document.fonts.ready;
   await Promise.all([...document.images].map((im) => im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })));
   const SICURA = ${JSON.stringify(AREA_SICURA)};
+  const COMPATTA = Number(document.documentElement.dataset.compatta || 0); // 1 = secondo giro dopo uno sforamento: soglie minime un filo più basse (ancora leggibili)
   // misura i riquadri dei figli (scrollHeight conta anche i glifi oltre l'interlinea .9 e sbaglia)
   const entra = (box) => {
     const b = box.getBoundingClientRect();
     return [...box.children].every((c) => { const r = c.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
   };
   ${FUNZIONI_GUARDIA}
+  const largoVoce = (li) => largo(li) || [...li.children].some(largo); // il testo della voce sta in uno span che taglia (overflow:hidden): il li da solo non se ne accorge
+  // come si chiama l'elemento nel messaggio d'errore: la classe, se manca (le voci <li>) il genitore + tag + posizione («.elenco li n.3»)
+  const nomeEl = (el) => {
+    const classe = (e) => (e.getAttribute('class') || '').trim().split(/\s+/)[0];
+    if (classe(el)) return '.' + classe(el);
+    const pa = el.parentElement;
+    return (pa ? (classe(pa) ? '.' + classe(pa) : pa.tagName.toLowerCase()) + ' ' : '') + el.tagName.toLowerCase() + ' n.' + (pa ? [...pa.children].indexOf(el) + 1 : 1);
+  };
+  // di quanto il testo esce dall'area sicura, per lato («destra +12px»)
+  const sbordo = (r) => [['sinistra', SICURA.x0 - r.left], ['destra', r.right - SICURA.x1], ['alto', SICURA.y0 - r.top], ['basso', r.bottom - SICURA.y1]].filter(([, d]) => d > 2).map(([l, d]) => l + ' +' + Math.round(d) + 'px').join(', ');
   const fuoriX = (el) => { const r = riquadro(el); return r.width > 0 && (r.left < SICURA.x0 - 2 || r.right > SICURA.x1 + 2); };
   for (const box of document.querySelectorAll('.contenuto')) {
     for (const el of box.querySelectorAll('.titolo, .numero')) {
       const v = el.classList.contains('numero') ? '--fn' : '--fs';
       let fs = parseFloat(getComputedStyle(el).fontSize);
-      while (fs > 44 && (largo(el) || spezzate(el).length || !entra(box))) { fs *= 0.95; el.style.setProperty(v, fs + 'px'); }
+      while (fs > 44 - 4 * COMPATTA && (largo(el) || spezzate(el).length || !entra(box))) { fs *= 0.95; el.style.setProperty(v, fs + 'px'); }
     }
   }
   for (const el of document.querySelectorAll('.elenco li')) { // una riga per voce: il corpo scende finché entra
     let fs = parseFloat(getComputedStyle(el).fontSize);
-    while (fs > 22 && largo(el)) { fs *= 0.95; el.style.fontSize = fs + 'px'; }
+    while (fs > 22 - 2 * COMPATTA && largoVoce(el)) { fs *= 0.95; el.style.fontSize = fs + 'px'; }
   }
   for (const el of document.querySelectorAll('.barra .data')) { // la data sulla barra del tempo: mai fuori dai margini
     let fs = parseFloat(getComputedStyle(el).fontSize);
@@ -163,11 +174,11 @@ const ADATTA = `<script>
   // guardia: dopo il fit niente deve essere rotto (la parola decorativa di sfondo e le righe fisse sono escluse)
   const problemi = [];
   for (const el of document.querySelectorAll('.contenuto .titolo, .contenuto .kicker, .contenuto .testo, .contenuto .domanda, .contenuto .numero, .contenuto .data, .contenuto .elenco li')) {
-    const nome = el.className.split(' ')[0];
-    for (const w of spezzate(el)) problemi.push('parola spezzata in .' + nome + ': ' + w);
-    if (!el.classList.contains('data') && largo(el)) problemi.push('overflow orizzontale in .' + nome);
+    const nome = nomeEl(el);
+    for (const w of spezzate(el)) problemi.push('parola spezzata in ' + nome + ': ' + w);
+    if (!el.classList.contains('data') && (el.tagName === 'LI' ? largoVoce(el) : largo(el))) problemi.push('overflow orizzontale in ' + nome);
     const r = riquadro(el);
-    if (r.width > 0 && (r.left < SICURA.x0 - 2 || r.right > SICURA.x1 + 2 || r.top < SICURA.y0 - 2 || r.bottom > SICURA.y1 + 2)) problemi.push('testo fuori area sicura in .' + nome);
+    if (r.width > 0 && sbordo(r)) problemi.push('testo fuori area sicura in ' + nome + ' (' + sbordo(r) + ')');
   }
   for (const box of document.querySelectorAll('.contenuto')) if (!entra(box)) problemi.push('overflow verticale in .contenuto');
   window.__problemi = problemi;
@@ -277,14 +288,14 @@ function corpo(slide, i, n, variante = 0, deck = DECK_LIBERO) {
 export const variantePieno = (slide, i) => slide.slice(0, i).filter((s) => s.layout === 'ritaglio' && !comeDataUri(s.immagine)).length;
 
 // i = indice della pagina (da 0), n = pagine totali: una slide = una pagina 1080×1350
-export function htmlSlide(slide, i, n, variante = 0, deck = DECK_LIBERO) {
+export function htmlSlide(slide, i, n, variante = 0, deck = DECK_LIBERO, compatta = slide.compatta || 0) { // slide.compatta: la pagina è stata compattata (vale anche per l'animazione)
   const { classe, html } = corpo(slide, i, n, variante, deck);
   const crediti = slide.credito && !(slide.layout === 'ritaglio' && comeDataUri(slide.immagine)) ? `<div class="crediti">FOTO · ${esc(slide.credito)}</div>` : '';
   const marchio = `<div class="marchio">${esc(TEMA.marchio)}</div>`;
   // indicatore di scorrimento: su tutte le slide tranne l'ultima, mai su una sola
   const rimando = i < n - 1 ? '<div class="rimando"><span class="riga"></span><span class="freccia">→</span></div>' : '';
   const righe = `${marchio}<div class="contatore"><b>${due(i + 1)}</b>/${due(n)}</div>${rimando}`;
-  return `<!doctype html><html lang="it" data-stile="${TEMA.nome}"><head><meta charset="utf-8"><style>${css()}</style></head><body>
+  return `<!doctype html><html lang="it" data-stile="${TEMA.nome}" data-compatta="${compatta}"><head><meta charset="utf-8"><style>${css()}</style></head><body>
 <div class="slide ${classe}"><div class="carta-fondo"></div>${html}
 ${righe}${crediti}
 <div class="vignetta"></div>${GRANA}</div>${ADATTA}</body></html>`;
@@ -316,7 +327,8 @@ export async function apriBrowser({ args = [] } = {}) {
 }
 
 // scrive dir/01.png … e dir/jpg/01.jpg …; restituisce i nomi dei PNG
-export async function renderizza(scaletta, dir, { log = null } = {}) {
+// compatta(slide, problemi) → slide con il testo accorciato (o null): lo dà genera.mjs; senza, il secondo tentativo salta
+export async function renderizza(scaletta, dir, { log = null, compatta = null } = {}) {
   fs.mkdirSync(path.join(dir, 'jpg'), { recursive: true });
   const browser = await apriBrowser();
   const fatti = [];
@@ -328,12 +340,26 @@ export async function renderizza(scaletta, dir, { log = null } = {}) {
     const trattate = await preparaFoto(scaletta, pagina);
     if (log && trattate.foto) log(`foto: ${trattate.foto}${trattate.grigio ? ', deck misto → tutte in bianco e nero' : ''}${trattate.recuperate.length ? `, recuperate le scure: pagine ${trattate.recuperate.map((k) => k + 1).join(', ')}` : ''}`);
     const deck = contestoDeck(scaletta.slide);
-    for (const [i, s] of scaletta.slide.entries()) {
-      await pagina.setContent(htmlSlide(s, i, n, variantePieno(scaletta.slide, i), deck), { waitUntil: 'load' });
-      await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
-      // guardrail pre-export: dopo il fit automatico la pagina non deve avere parole spezzate, testo fuori area o overflow
-      const problemi = await pagina.evaluate(() => window.__problemi || []);
-      if (problemi.length) throw new Error(`pagina ${due(i + 1)} da non esportare: ${[...new Set(problemi)].join('; ')}`);
+    for (let i = 0; i < n; i++) {
+      // guardrail pre-export: dopo il fit automatico la pagina non deve avere parole spezzate, testo fuori area o overflow.
+      // Se sfora, prima di fermare il carosello due tentativi SOLO su questa pagina: 1) soglie minime un filo più basse,
+      // 2) il testo accorciato da `compatta` (LLM, se c'è); poi si rimisura. Dopo il secondo la pagina non si esporta.
+      let problemi = [];
+      for (let tentativo = 0; ; tentativo++) {
+        await pagina.setContent(htmlSlide(scaletta.slide[i], i, n, variantePieno(scaletta.slide, i), deck), { waitUntil: 'load' });
+        await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
+        problemi = [...new Set(await pagina.evaluate(() => window.__problemi || []))];
+        if (!problemi.length || tentativo >= 2) break;
+        if (tentativo === 0) scaletta.slide[i] = { ...scaletta.slide[i], compatta: 1 };
+        else {
+          let nuova = null;
+          try { nuova = compatta ? await compatta(scaletta.slide[i], problemi) : null; } catch (e) { log?.(`pagina ${due(i + 1)}: compattazione non riuscita (${String(e.message).split('\n')[0].slice(0, 120)})`); }
+          if (!nuova) break;
+          scaletta.slide[i] = { ...nuova, compatta: 1 };
+        }
+        log?.(`pagina ${due(i + 1)}: ${problemi.join('; ')} → tentativo ${tentativo + 1}/2 di compattazione`);
+      }
+      if (problemi.length) throw new Error(`pagina ${due(i + 1)} da non esportare: ${problemi.join('; ')}`);
       const nome = `${due(i + 1)}.png`;
       await pagina.screenshot({ path: path.join(dir, nome), type: 'png' });
       await pagina.screenshot({ path: path.join(dir, 'jpg', `${due(i + 1)}.jpg`), type: 'jpeg', quality: 92 });

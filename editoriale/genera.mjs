@@ -129,7 +129,7 @@ REGOLE
   ultima. "verdetto": la tesi netta in una frase (titolo) + "domanda": UNA sola domanda chiusa a bivio «X o Y?», l'unica domanda del carosello.
 - NIENTE DOPPIONI: fatti, nomi propri, titoli di opere e cifre compaiono in UNA sola slide. Due slide non possono ripetere gli stessi nomi o gli stessi fatti, nemmeno con parole diverse: ogni pagina aggiunge qualcosa che le altre non dicono.
 - DATE COERENTI: lo stesso fatto ha UNA data in tutto il carosello. Mai «novembre 2026» in una slide e «dicembre 2026» in un'altra per la stessa cosa; se non sei sicuro del mese, scrivi solo l'anno.
-- PROMESSA MANTENUTA: se copertina o tesi promettono una guida, una selezione, un elenco o «N titoli/punti», UNA slide di mezzo ("dato" o "ritaglio") ha il campo "elenco": da ${LIMITI.vociElencoMin} a ${LIMITI.vociElencoMax} voci secche, una riga ciascuna (massimo ${LIMITI.caratteriVoceElenco} caratteri, niente asterischi, es. «Endgame · il punto di partenza»), i titoli o i punti veri. In quella slide l'elenco prende il posto del "testo". Non basta commentare che la lista esiste: va scritta.
+- PROMESSA MANTENUTA: se copertina o tesi promettono una guida, una selezione, un elenco o «N titoli/punti», UNA slide di mezzo ("dato" o "ritaglio") ha il campo "elenco": da ${LIMITI.vociElencoMin} a ${LIMITI.vociElencoMax} voci secche, una riga ciascuna (massimo ${LIMITI.caratteriVoceElenco} caratteri IN TUTTO, titolo e nota compresi: il titolo della voce al massimo 24 e la nota il resto, niente asterischi, es. «Endgame · il punto di partenza»), i titoli o i punti veri. In quella slide l'elenco prende il posto del "testo". Non basta commentare che la lista esiste: va scritta.
 - Slide 2–${max - 1}: massimo ${LIMITI.paroleTesto} parole di testo, con ${LIMITI.grassettiMin}–${LIMITI.grassettiMax} parole chiave tra **doppi asterischi** (un nome, una data, una cifra): andranno in grassetto.
 - Racconta IL TEMA: se è «la storia di» una saga, un marchio o un prodotto, segui la sua storia dall'inizio (nascita, persone, svolte, numeri), non la trama di un singolo capitolo. Mai raccontare trame o finali (niente spoiler).
 - OGNI slide porta almeno un fatto concreto e verificabile: un nome di persona, una data, una cifra, un luogo, un titolo di opera. Il lettore deve imparare qualcosa a ogni pagina.
@@ -289,6 +289,46 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
   }
   throw new Error(`scaletta non valida dopo 3 tentativi (${errori.length} errori)`);
+}
+
+// ── 2 bis. pagina che sfora l'area sicura ──────────────────────────────────────────
+// Se dopo il fit automatico una pagina esce ancora dall'area sicura (render.mjs), il testo di QUELLA slide si accorcia con
+// Gemini senza toccare nomi, cifre, date, parole in grassetto e la parola in oro; le altre pagine restano com'erano.
+const CAMPI_COMPATTI = ['kicker', 'titolo', 'testo', 'domanda', 'elenco'];
+const testiDi = (s) => CAMPI_COMPATTI.flatMap((k) => (k === 'elenco' ? s?.elenco || [] : [s?.[k]])).map((t) => String(t ?? ''));
+const totaleCaratteri = (s) => testiDi(s).reduce((n, t) => n + t.length, 0);
+const numeriDi = (t) => (t.match(/\d+(?:[.,]\d+)*/g) || []).map((x) => x.replace(/[.,]/g, ''));
+const grassettiDi = (t) => (t.match(/\*\*[^*\n]+?\*\*/g) || []).map((x) => x.slice(2, -2).trim().toLowerCase());
+
+/** Il testo accorciato è valido se è davvero più corto, tiene tutte le cifre e le parole in grassetto, la parola in oro e il numero di voci. */
+export function compattaValida(orig, nuova) {
+  if (!nuova || typeof nuova !== 'object') return false;
+  if (Array.isArray(orig.elenco) && (!Array.isArray(nuova.elenco) || nuova.elenco.length !== orig.elenco.length)) return false;
+  if (!totaleCaratteri(nuova) || totaleCaratteri(nuova) >= totaleCaratteri(orig)) return false;
+  const prima = testiDi(orig).join('\n'), dopo = testiDi(nuova).join('\n').toLowerCase();
+  if (numeriDi(prima).some((n) => !numeriDi(dopo).includes(n))) return false; // una cifra persa = un dato perso
+  if (grassettiDi(prima).some((g) => !dopo.includes(g))) return false;
+  return !(orig.evidenzia || []).some((p) => !String(nuova.titolo ?? orig.titolo).toLowerCase().includes(String(p).toLowerCase()));
+}
+
+export async function compattaSlide(slide, problemi = [], { gemini: chiedi = gemini, ...opz } = {}) {
+  const campi = Object.fromEntries(CAMPI_COMPATTI.filter((k) => slide[k] != null && slide[k] !== '' && !(Array.isArray(slide[k]) && !slide[k].length)).map((k) => [k, slide[k]]));
+  const prompt = `Una slide di un carosello Instagram (1080×1350) esce dall'area sicura della pagina: ${problemi.join('; ')}.
+Accorcia SOLO il testo qui sotto, circa un quarto in meno, così entra. Regole:
+- tieni IDENTICI nomi propri, titoli di opere, cifre, date, comandi e codici; togli aggettivi, ripetizioni e giri di parole;
+- tieni le parole tra **doppi asterischi** e la parola in oro${slide.evidenzia?.length ? ` («${slide.evidenzia.join('», «')}»)` : ''} nel testo;
+- stessi campi, stesso numero di voci in "elenco"; titolo massimo ${LIMITI.caratteriTitolo} caratteri, kicker massimo ${LIMITI.caratteriKicker}, ogni voce dell'elenco massimo ${LIMITI.caratteriVoceElenco}; niente parole vietate, niente asterischi nuovi.
+Rispondi SOLO con il JSON degli stessi campi:
+${JSON.stringify(campi)}`;
+  const j = await chiedi(prompt, opz);
+  const nuova = { ...slide };
+  for (const k of CAMPI_COMPATTI) {
+    if (!(k in campi) || j?.[k] == null) continue;
+    nuova[k] = k === 'elenco'
+      ? (Array.isArray(j.elenco) ? j.elenco.map((v) => taglia(String(v ?? '').replace(/\*+/g, ''), LIMITI.caratteriVoceElenco)) : slide.elenco)
+      : k === 'titolo' ? taglia(j.titolo, LIMITI.caratteriTitolo) : k === 'kicker' ? taglia(j.kicker, LIMITI.caratteriKicker) : String(j[k]).replace(/\s+/g, ' ').trim();
+  }
+  return compattaValida(slide, nuova) ? nuova : null;
 }
 
 // ── 3. immagini ──────────────────────────────────────────────────────────────────────────────────────
@@ -767,7 +807,7 @@ async function main() {
   const cartella = `${PROVA ? 'Prova editoriale - ' + oggi + ' - ' : prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
   fs.rmSync(dir, { recursive: true, force: true });
-  const pagine = await renderizza(scaletta, dir, { log });
+  const pagine = await renderizza(scaletta, dir, { log, compatta: (s, problemi) => compattaSlide(s, problemi) });
   // copertina, dato e pagine senza foto fino al 70% in movimento (three.js); se qualcosa non va restano immagini
   let video = [];
   try { video = await animaPagine(scaletta, dir, { log }); } catch (e) { log(`animazioni saltate: ${String(e.message).split('\n')[0].slice(0, 160)}`); }

@@ -59,7 +59,7 @@ export const LIMITI = {
   caratteriData: 24,
   vociElencoMin: 3, // elenco concreto («guida», «selezione»): da 3 a 4 voci secche, una riga ciascuna
   vociElencoMax: 4,
-  caratteriVoceElenco: 56,
+  caratteriVoceElenco: 48, // misurato (12/12): 912 px di riga, titolo in maiuscolo condensato + nota in Inter; a 48 anche il caso peggiore resta sopra i 28 px (a 56 scendeva a 24 e a volte sforava)
   caratteriCaption: 600, // didascalia del carosello
   caratteriCaptionReelMin: 200, // didascalia dei Reel
   caratteriCaptionReelMax: 350,
