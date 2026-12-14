@@ -1,6 +1,6 @@
 // 🔎 Ricerca immagini mirata per slide (12/12, dal giro reale MCU: 4 slide su 5 nere perché le foto dell'articolo erano tutte scartate): quando le foto
 // disponibili non bastano si cerca per la singola slide, con query corte e visive ricavate dal suo soggetto. Moduli puri: li usa aggiungiImmagini.
-import { entitaTesto } from './qualita.mjs';
+import { entitaTesto, senzaFotoUtile } from './qualita.mjs';
 
 export const PAGINE_FOTO = ['copertina', 'ritaglio', 'dato', 'verdetto'];
 /** Quante pagine interne (non copertina, non «elenco») devono avere una foto vera quando esistono candidati validi. */
@@ -37,8 +37,8 @@ export function queryMirate(slide, tema, { copertina = false } = {}) {
   return ordine.map((q) => corta(q)).filter((q) => q && !viste.has(senzaAccenti(q)) && viste.add(senzaAccenti(q))).slice(0, 3);
 }
 
-/** Le pagine interne a cui serve una foto per la quota: dalla seconda in poi, con un layout da foto e senza «elenco». */
-export const pagineInterne = (scaletta) => (scaletta?.slide || []).map((s, i) => ({ s, i })).filter(({ s, i }) => i > 0 && PAGINE_FOTO.includes(s.layout) && !(s.elenco?.length));
+/** Le pagine interne a cui serve una foto per la quota: dalla seconda in poi, con un layout da foto, senza «elenco» e non marcate senza foto (`haFoto: false`, repo e comandi). */
+export const pagineInterne = (scaletta) => (scaletta?.slide || []).map((s, i) => ({ s, i })).filter(({ s, i }) => i > 0 && PAGINE_FOTO.includes(s.layout) && !(s.elenco?.length) && !senzaFotoUtile(s));
 
 /** Quante pagine interne devono avere la foto: la quota, ma mai più di quelle che possono averla. */
 export const quotaNecessaria = (scaletta) => Math.min(QUOTA_INTERNE, pagineInterne(scaletta).length);

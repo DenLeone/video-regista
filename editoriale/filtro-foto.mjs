@@ -40,12 +40,14 @@ export function creditoFoto(autore, licenza) {
   return `${a} · ${l}`;
 }
 
-// Le soglie del controllo visivo (punteggi 0–10 dati dal modello): la copertina deve evocare SUBITO il soggetto del titolo, le pagine interne basta
-// che siano del tema, la quota minima (fase 3 di aggiungiImmagini, per non lasciare le pagine tutte nere) accetta un po' meno.
+// Le soglie del controllo visivo (punteggi 0–10 dati dal modello): la copertina deve evocare SUBITO il soggetto del titolo, le pagine interne devono essere
+// davvero del tema. Dal 14/12 (caroselli «AI slop»: tastiere e codice generici su temi software) la quota minima NON allenta più la soglia: meglio una pagina
+// pulita senza foto che una foto stock debole.
+const INTERNA = { pertinenza: 6, riconoscibile: 5 };
 export const SOGLIE_FOTO = {
   copertina: { pertinenza: 7, riconoscibile: 7 },
-  interna: { pertinenza: 5, riconoscibile: 4 },
-  quota: { pertinenza: 4, riconoscibile: 3 },
+  interna: INTERNA,
+  quota: { ...INTERNA }, // stessi valori, oggetto a parte: i test e il rapporto distinguono la fase
 };
 
 export const MAX_IMMAGINI_CHIAMATA = 6; // immagini valutate da UNA sola richiesta a Gemini Vision (batch per slide)

@@ -54,6 +54,7 @@ export const LIMITI = {
   grassettiMin: 1, // prove (dato/ritaglio): da 1 a 3 parole chiave in **grassetto**
   grassettiMax: 3,
   caratteriTitolo: 70,
+  paroleTitolo: 12, // titoli parlati e concreti (14/12): al massimo 12 parole
   caratteriKicker: 48,
   caratteriNumero: 14,
   caratteriData: 24,
@@ -172,12 +173,12 @@ export const domandaSiNo = (d: string) => {
   return domandaChiusa(t) || (/\?$/.test(t) && (t.match(/\?/g) || []).length === 1 && !APERTE.test(t.replace(/^[^\p{L}]+/u, '')));
 };
 
-// La didascalia del carosello «Parte 2» (5 righe, ≤ 600 caratteri): 1. «Ieri il reel, oggi le prove.» + tesi;
+// La didascalia del carosello «Parte 2» (5 righe, ≤ 600 caratteri): 1. la tesi detta da creator (dal 14/12 niente «Ieri il reel, oggi le prove»);
 // 2. il numero chiave; 3. la domanda-bivio (uguale alla slide finale); 4. «Fonte: …» (una sola); 5. 5 hashtag.
 export function captionCarosello(c: { tesi?: string; numero?: string; domanda?: string; fonte?: string; hashtag?: string[] }): string {
   const riga = (s?: string) => senzaMarkdown(String(s || '')).replace(/\s+/g, ' ').trim();
   const tag = pulisciHashtag(c.hashtag).slice(0, LIMITI.hashtag).join(' ');
-  const righe = [`Ieri il reel, oggi le prove. ${riga(c.tesi)}`.trim(), riga(c.numero), riga(c.domanda), c.fonte ? `Fonte: ${riga(c.fonte).replace(/^fonte:\s*/i, '')}` : '', tag];
+  const righe = [riga(c.tesi), riga(c.numero), riga(c.domanda), c.fonte ? `Fonte: ${riga(c.fonte).replace(/^fonte:\s*/i, '')}` : '', tag];
   return righe.filter(Boolean).join('\n');
 }
 
