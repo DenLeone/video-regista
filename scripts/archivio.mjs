@@ -146,20 +146,40 @@ export function archiviaOriginali({ rclone, R, dir, nome, analisi, isMedia, log 
 // I file nelle sottocartelle prendono davanti il nome della sottocartella (niente nomi uguali).
 // La mappa collegamento → file va in <dir>/<nome>/_regista/archivio.json: a fine montaggio serve per ordinarli.
 export const MAPPA = '_regista/archivio.json';
-export function collegaDaArchivio({ rclone, R, sorgente, dir, nome, isMedia, scrivi, log = () => {} }) {
+// 🔄 da_zero (15/12, Denis: «ogni progetto in 05 sempre rilanciabile da zero»): il registro _archivio.json non conta (anche i file
+// già montati da altri video rientrano) e vale uno dei due layout, scelti da cosa c'è dentro la cartella:
+//   · video alla radice (+ B-roll/): la radice è il parlato; è il layout di prima e vince se ci sono video alla radice
+//   · alla radice niente video ma Parlato/ sì (a mano, 15/12): il parlato sta in Parlato/ (file diretti e Parlato/<progetto>/;
+//     se una sottocartella ha il nome di questo video si usa solo lei)
+// Le cartelle «_…» e B-roll/ non sono mai parlato. Restituisce { file, layout } (file = voci lsjson di rclone).
+export function scegliParlato(tutti, { nome, reg = {}, daZero = false, isMedia = () => true }) {
+  const dirsDi = (f) => f.Path.split('/').slice(0, -1);
+  const validi = tutti.filter((f) => isMedia(f) && !dirsDi(f).some((x) => x.startsWith('_') || x === BROLL));
+  if (!daZero) {
+    const file = validi.filter((f) => {
+      const dirs = dirsDi(f);
+      if (dirs[0] === PARLATO) return Boolean(dirs[1]) && stessoVideo(dirs[1], nome); // vecchio archivio
+      if (dirs.includes(PARLATO)) return false;
+      return !reg[f.Path]?.video || stessoVideo(reg[f.Path].video, nome);
+    });
+    return { file, layout: 'radice' };
+  }
+  const radice = validi.filter((f) => !dirsDi(f).includes(PARLATO) && dirsDi(f).length === 0);
+  if (radice.length) return { file: radice, layout: 'radice' };
+  const inParlato = validi.filter((f) => dirsDi(f)[0] === PARLATO && dirsDi(f).length <= 2);
+  const delVideo = inParlato.filter((f) => dirsDi(f)[1] && stessoVideo(dirsDi(f)[1], nome));
+  return { file: delVideo.length ? delVideo : inParlato, layout: 'Parlato' };
+}
+
+export function collegaDaArchivio({ rclone, R, sorgente, dir, nome, isMedia, scrivi, daZero = false, log = () => {} }) {
   const base = `${DIR_ARCHIVIO}/${sorgente}`;
   let tutti;
   try { tutti = JSON.parse(rclone('lsjson', `${R}:${base}`, '-R', '--files-only')); } catch { throw new Error('non riesco a leggere la cartella di 05'); }
-  const reg = leggiRegistro(rclone, R, sorgente);
-  const usabile = (f) => {
-    const dirs = f.Path.split('/').slice(0, -1);
-    if (dirs.some((x) => x.startsWith('_') || x === BROLL)) return false;
-    if (dirs[0] === PARLATO) return Boolean(dirs[1]) && stessoVideo(dirs[1], nome); // vecchio archivio
-    if (dirs.includes(PARLATO)) return false;
-    return !reg[f.Path]?.video || stessoVideo(reg[f.Path].video, nome);
-  };
-  const file = tutti.filter((f) => isMedia(f) && usabile(f));
-  if (!file.length) throw new Error('nella cartella di 05 non c\'è girato da montare (fuori da B-roll e dal parlato di altri video)');
+  const reg = daZero ? {} : leggiRegistro(rclone, R, sorgente);
+  const { file, layout } = scegliParlato(tutti, { nome, reg, daZero, isMedia });
+  if (!file.length) throw new Error(daZero ? 'nella cartella di 05 non c\'è nessun video da montare, né alla radice né in Parlato/ (i B-roll da soli non bastano)'
+    : 'nella cartella di 05 non c\'è girato da montare (fuori da B-roll e dal parlato di altri video)');
+  if (daZero) log(`da zero: parlato da ${layout === 'Parlato' ? 'Parlato/' : 'la radice'}, registro ignorato`);
   const mappa = [];
   const usati = new Set();
   // giro interrotto a metà: i collegamenti già fatti non si rifanno (Drive accetta due file con lo stesso nome)
@@ -174,7 +194,7 @@ export function collegaDaArchivio({ rclone, R, sorgente, dir, nome, isMedia, scr
     catch { throw new Error(`Drive non mi lascia creare i collegamenti in 01 (fatti ${mappa.length} su ${file.length})`); }
     mappa.push({ chi, file: `${base}/${f.Path}`, size: f.Size, ...(id ? { id } : {}) });
   }
-  scrivi(`${dir}/${nome}/${MAPPA}`, JSON.stringify({ sorgente, prodotto: sorgente, file: mappa }, null, 1));
+  scrivi(`${dir}/${nome}/${MAPPA}`, JSON.stringify({ sorgente, prodotto: sorgente, ...(daZero ? { daZero: true, layout } : {}), file: mappa }, null, 1));
   log(`lancio da 05: ${mappa.length} collegamenti`);
   return mappa.length;
 }
@@ -186,7 +206,8 @@ export function ordinaArchivio({ rclone, R, dir, nome, analisi, log = () => {} }
   try { m = JSON.parse(rclone('cat', `${R}:${dir}/${nome}/${MAPPA}`)); } catch { return null; }
   if (!m?.file?.length || !m.prodotto) return null;
   const { sposta, esito, fine } = archiviatore({ rclone, R, prodotto: m.prodotto, nome, analisi });
-  for (const f of m.file) sposta(f.file, f.chi, f.size, null, f.id);
+  // da_zero con Parlato/ fatto a mano: i file restano dove Denis li ha messi (niente spostamenti né registro)
+  for (const f of m.file) { if (m.daZero && m.layout === 'Parlato' && f.file.split('/').includes(PARLATO)) continue; sposta(f.file, f.chi, f.size, null, f.id); }
   fine();
   log(riassunto(esito));
   return esito;
@@ -376,7 +397,7 @@ if (process.argv[2] === 'collega' && process.argv[1] && path.resolve(process.arg
   // Se qualcosa non va non si ferma il rilancio: resta quello che c'era.
   if (process.env.SOLO_RILANCIO && !giaPronta) process.exit(0);
   if (giaPronta) console.log('la cartella c\'è già in 01 (rilancio): aggiungo solo i collegamenti mancanti');
-  const esceRilancio = (t) => { if (giaPronta) { console.log(`rilancio: ${t}; resta com'è`); process.exit(0); } esce(t); };
+  const esceRilancio = (t) => { if (giaPronta && !/^(1|true)$/i.test(process.env.DA_ZERO || '')) { console.log(`rilancio: ${t}; resta com'è`); process.exit(0); } esce(t); };
   // il nome della cartella di 05: simile basta (maiuscole, spazi, 2 lettere sbagliate), primo livello o uno sotto
   let in05 = [];
   try { in05 = JSON.parse(rclone('lsjson', `${R}:${DIR_ARCHIVIO}`, '--dirs-only')).map((x) => x.Name).filter((x) => !x.startsWith('_')); } catch { esceRilancio(`non riesco a leggere ${DIR_ARCHIVIO}`); }
@@ -398,7 +419,7 @@ if (process.argv[2] === 'collega' && process.argv[1] && path.resolve(process.arg
     rclone('copyto', tmp, `${R}:${dove}`);
     fs.rmSync(tmp, { force: true });
   };
-  try { collegaDaArchivio({ rclone, R, sorgente: daUsare, dir: DIR_EDITARE, nome, isMedia, scrivi, log: console.log }); }
+  try { collegaDaArchivio({ rclone, R, sorgente: daUsare, dir: DIR_EDITARE, nome, isMedia, scrivi, daZero: /^(1|true)$/i.test(process.env.DA_ZERO || ''), log: console.log }); }
   // repo pubblico: i messaggi di rclone contengono nomi di file, qui solo il nostro
   catch (e) { esceRilancio(/^(nella cartella di 05|non riesco|Drive non mi lascia)/.test(e.message) ? e.message : 'dall\'archivio: collegamenti non creati'); }
 }

@@ -372,6 +372,8 @@ function conFonti() {
 }
 const ID_DRIVE = new Map();
 const CHIAVE_CLIP = new Map(); // nome del file scaricato → chiave della cache unica per clip (MD5 di Drive, scripts/cache-clip.mjs) // nome del file scaricato → ID vero su Drive (3/12: rifai e varianti ritrovano il girato anche se spostato)
+// 🔄 da_zero (15/12): niente cache (frasi, regia, trascrizioni per clip): trascrizione, pause e ripetizioni si rifanno da capo
+const DA_ZERO = /^(1|true)$/i.test(process.env.DA_ZERO || '');
 let discorso = null;      // { sequenza, tolte, durata } della modalità discorso (per il prompt)
 // Soglie del taglio del giro (15/12, scripts/taglio.mjs): input `ritmo` del workflow (di base serrato) e richieste nel brief (note_regia)
 let PROFILO = profiloTaglio({ ritmo: process.env.RITMO, brief: process.env.BRIEF_EXTRA });
@@ -2945,7 +2947,7 @@ export async function analizza(nome, brief, cache) {
   const logRiconosciuti = [], logScuri = []; // clip I-Log riconosciute dai colori, clip I-Log sottoesposte
   // 🧠 cache unica per clip: lo stesso file già analizzato in un'altra cartella (o spostato in 05) non si ritrascrive
   const dirClip = path.join(WORK, 'cache-clip');
-  const clipCache = RIRENDER ? new Map() : scaricaCacheClip({ rclone, R: REMOTE, chiavi: [...CHIAVE_CLIP.values()], dir: dirClip });
+  const clipCache = RIRENDER || DA_ZERO ? new Map() : scaricaCacheClip({ rclone, R: REMOTE, chiavi: [...CHIAVE_CLIP.values()], dir: dirClip });
   const daClip = (file) => clipCache.get(CHIAVE_CLIP.get(path.basename(String(file || ''))))?.regista || null;
   if (clipCache.size) log(`cache per clip: ${clipCache.size} file già visti`);
   // 🦸 Hero Frame (4/12, scripts/hero-frame.mjs): sui B-roll i tratti nitidi e fermi per la regia; una volta per clip (cache).
@@ -3802,7 +3804,7 @@ async function main() {
       if (prova) await new Promise((r) => setTimeout(r, 5000));
       try {
         // solo i file della cache: la sottocartella kit (pezzi in piccolo, decine di MB) non serve al giro
-        rclone('copy', remote(SRC_DIR, nome, CACHE), path.join(WORK, 'cache'), '--max-depth', '1');
+        if (!DA_ZERO) rclone('copy', remote(SRC_DIR, nome, CACHE), path.join(WORK, 'cache'), '--max-depth', '1');
         const leggiCache = (nomeFile) => {
           try { return JSON.parse(fs.readFileSync(path.join(WORK, 'cache', nomeFile), 'utf8')); }
           catch { return null; }

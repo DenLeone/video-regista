@@ -394,3 +394,53 @@ test('leggiRegistri: errore che resta dopo le prove = errori (non silenzioso) e 
   assert.deepEqual(Object.keys(r.registri), ['A']);
   assert.ok(!JSON.stringify(Object.keys(r)).includes('Segreto'));
 });
+
+// 🔄 da_zero (15/12): ogni progetto di 05 si rilancia da zero, anche già montato e anche con Parlato/ fatto a mano
+const daZero = (files, nome = 'Nuovo') => {
+  const { d, rclone } = driveFinto(files);
+  const scrivi = (dove, testo) => d.set(dove, { size: testo.length, testo });
+  const n = collegaDaArchivio({ rclone, R: 'gdrive', sorgente: 'P', dir: '01', nome, isMedia, scrivi, daZero: true });
+  return { d, n, mappa: JSON.parse(d.get(`01/${nome}/${MAPPA}`).testo) };
+};
+
+test('da_zero: cartella già registrata in _archivio.json → rientra comunque tutto il parlato (senza da_zero era «girato da montare»)', () => {
+  const files = { '05 · Archivio/P/V1.mp4': { size: 9 }, '05 · Archivio/P/V2.mp4': { size: 8 },
+    [`05 · Archivio/P/${REGISTRO}`]: { size: 1, testo: JSON.stringify({ 'V1.mp4': { video: 'P video 1' }, 'V2.mp4': { video: 'P video 1' } }) } };
+  const senza = driveFinto(files);
+  assert.throws(() => collegaDaArchivio({ rclone: senza.rclone, R: 'gdrive', sorgente: 'P', dir: '01', nome: 'Nuovo', isMedia, scrivi: () => {} }), /girato da montare/);
+  const { n, d } = daZero(files);
+  assert.equal(n, 2);
+  assert.ok(d.has('01/Nuovo/V1.mp4') && d.has('01/Nuovo/V2.mp4'));
+});
+
+test('da_zero: video alla radice + B-roll/ → la radice è il parlato, il B-roll non si collega come parlato', () => {
+  const { n, d, mappa } = daZero({ '05 · Archivio/P/VOCE.mp4': { size: 9 }, '05 · Archivio/P/B-roll/BR_1.mp4': { size: 5 }, '05 · Archivio/P/_regista/x.mp4': { size: 1 } });
+  assert.equal(n, 1);
+  assert.ok(d.has('01/Nuovo/VOCE.mp4') && !d.has('01/Nuovo/B-roll - BR_1.mp4'));
+  assert.equal(mappa.layout, 'radice');
+});
+
+test('da_zero: Parlato/ fatto a mano (file diretti e Parlato/<progetto>/) quando la radice non ha video', () => {
+  const files = { '05 · Archivio/P/Parlato/DIRETTO.mp4': { size: 9 }, '05 · Archivio/P/Parlato/Altro/SUB.mp4': { size: 8 }, '05 · Archivio/P/B-roll/BR_1.mp4': { size: 5 } };
+  const r = daZero(files);
+  assert.equal(r.n, 2);
+  assert.ok(r.d.has('01/Nuovo/Parlato - DIRETTO.mp4') && r.d.has('01/Nuovo/Parlato - Altro - SUB.mp4'));
+  assert.deepEqual([r.mappa.layout, r.mappa.daZero], ['Parlato', true]);
+  // una sottocartella col nome di questo video vince sulle altre
+  const v = daZero({ ...files, '05 · Archivio/P/Parlato/Nuovo/MIO.mp4': { size: 7 } });
+  assert.equal(v.n, 1);
+  assert.ok(v.d.has('01/Nuovo/Parlato - Nuovo - MIO.mp4'));
+});
+
+test('da_zero: solo B-roll (o cartella vuota) → errore chiaro, mai B-roll come parlato', () => {
+  assert.throws(() => daZero({ '05 · Archivio/P/B-roll/BR_1.mp4': { size: 5 } }), /né alla radice né in Parlato\//);
+  assert.throws(() => daZero({ '05 · Archivio/P/Parlato/_doppioni/D.mp4': { size: 5 } }), /né alla radice né in Parlato\//);
+});
+
+test('da_zero con Parlato/ a mano: a fine montaggio i file non vengono spostati dall\'ordine di 05', () => {
+  const { d, rclone } = driveFinto({ '05 · Archivio/P/Parlato/DIRETTO.mp4': { size: 9 }, '05 · Archivio/P/VOCE.mp4': { size: 3 } });
+  d.set('01/Nuovo/_regista/archivio.json', { size: 1, testo: JSON.stringify({ prodotto: 'P', daZero: true, layout: 'Parlato', file: [{ chi: 'Parlato - DIRETTO.mp4', file: '05 · Archivio/P/Parlato/DIRETTO.mp4', size: 9 }] }) });
+  const e = ordinaArchivio({ rclone, R: 'gdrive', dir: '01', nome: 'Nuovo', analisi: { sorgenti: [] }, log: () => {} });
+  assert.ok(d.has('05 · Archivio/P/Parlato/DIRETTO.mp4'), 'il file resta dov\'è');
+  assert.equal(e.parlato, 0);
+});
