@@ -39,7 +39,7 @@ export const chiaveProfilo = (p) => (p ? `${p.id}:${p.pausaMax}:${p.attacco}:${p
 // ---------- salvaguardia: mai un montaggio fatto di soli B-roll ----------
 // B-roll: nome da B-roll (BR_…, «broll»), o file dentro «B-roll/» (05 · Archivio/<prodotto>/B-roll)
 const NOME_BROLL = /^BR_|(^|[^a-z])b[\s_-]?roll([^a-z]|$)/i;
-export const eBroll = (s) => [s?.file, s?.originale, s?.drive, s?.percorso].filter(Boolean).some((p) => {
+export const eBroll = (s) => [s?.id, s?.file, s?.originale, s?.drive, s?.percorso].filter(Boolean).some((p) => {
   const t = String(p);
   return /(^|[\\/])b-?roll[\\/]/i.test(t) || NOME_BROLL.test(t.split(/[\\/]/).pop());
 });
@@ -61,9 +61,11 @@ export function parlatoMancante(analisi, { brief = '', senzaVoceVoluto = false }
   return `🛑 Montaggio fermato: nel parlato non c'è nessuna parola trascritta (${voci.length ? `${voci.length} clip di voce, ${paroleVoci} parole` : 'nessuna clip di voce'}) ma in B-roll/ ci sono ${broll.length} file (${broll.slice(0, 3).map((s) => s.id).join(', ')}${broll.length > 3 ? '…' : ''}). Non li monto come video principale: controlla che il parlato sia nella cartella (05 · Archivio/<prodotto>, primo livello) o lancia «solo B-roll» / «senza voce» nel brief se è voluto.`;
 }
 // la timeline pronta ha almeno un pezzo con la voce e delle parole? Ultimo controllo prima del render (piano.clips[].audio
-// è la voce; i pezzi di solo B-roll senza frase non ce l'hanno)
-export function timelineSenzaParlato(piano, { brief = '', senzaVoceVoluto = false } = {}) {
+// è la voce; i pezzi di solo B-roll senza frase non ce l'hanno). Scatta solo se tra le sorgenti c'erano file da B-roll
+// (BR_… o B-roll/): i montaggi senza voce voluti (voce registrata dopo, beat, copia inquadrature) non hanno B-roll da archivio
+export function timelineSenzaParlato(piano, analisi, { brief = '', senzaVoceVoluto = false } = {}) {
   if (senzaVoceVoluto || SENZA_VOCE_NEL_BRIEF.test(brief)) return null;
+  if (!(analisi?.sorgenti || []).some((s) => s.tipo === 'video' && eBroll(s))) return null;
   const clips = piano?.clips || [];
   if (!clips.length || piano.beat) return null;
   const conVoce = clips.some((c) => c.audio?.file);

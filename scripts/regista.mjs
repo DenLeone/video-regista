@@ -65,7 +65,7 @@ import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { guardiaZone } from './guardia-zone.mjs';
 import { preparaMappe } from './mappe-verticali.mjs';
-import { correggiGancio } from './controlli-video.mjs';
+import { correggiGancio, pausaMassimaTraParole } from './controlli-video.mjs';
 import { vuoleHollywood } from './hollywood.mjs';
 import { LIVELLO_MUSICA, mixFinale } from './mix-finale.mjs';
 import { argomentiUnione, FINE_APERTURA, pianiAperture, vuoleMatrice } from './ganci-matrice.mjs';
@@ -375,6 +375,8 @@ const CHIAVE_CLIP = new Map(); // nome del file scaricato → chiave della cache
 let discorso = null;      // { sequenza, tolte, durata } della modalità discorso (per il prompt)
 // Soglie del taglio del giro (15/12, scripts/taglio.mjs): input `ritmo` del workflow (di base serrato) e richieste nel brief (note_regia)
 let PROFILO = profiloTaglio({ ritmo: process.env.RITMO, brief: process.env.BRIEF_EXTRA });
+// montaggi che non hanno la voce apposta: stile Beat (a tempo di musica) e «copia inquadratura per inquadratura» (stile con la «Sequenza dell'originale»)
+const senzaVoceVoluto = () => Boolean(stileSuMisura?.grafica.beat || /Sequenza dell'originale/i.test(stileSuMisura?.testoAI || ''));
 function impostaProfilo(brief = '') {
   PROFILO = profiloTaglio({ ritmo: process.env.RITMO, brief: [brief, process.env.BRIEF_EXTRA].filter(Boolean).join('\n') });
   log(`taglio ${PROFILO.id} (${PROFILO.da}): pause oltre ${Math.round(PROFILO.pausaMax * 1000)} ms tagliate, respiro ${Math.round(PROFILO.attacco * 1000)} ms prima / ${Math.round(PROFILO.coda * 1000)} ms dopo la voce`);
@@ -3871,7 +3873,7 @@ async function main() {
     let { stile, avviso: avvisoStile } = scegliStile([process.env.BRIEF_EXTRA || '', brief].join('\n'));
     stileCorrente = stile;
     // 🛑 mai un montaggio di soli B-roll (Anker, 15/12): se il parlato non c'è o non ha parole ma in B-roll/ ci sono file, il giro si ferma
-    { const stop = parlatoMancante(analisi, { brief: BRIEF_PIENO || brief, senzaVoceVoluto: Boolean(stileSuMisura?.grafica.beat || stileSuMisura?.testoAI?.includes('Sequenza dell\'originale')) });
+    { const stop = parlatoMancante(analisi, { brief: BRIEF_PIENO || brief, senzaVoceVoluto: senzaVoceVoluto() });
       if (stop) { log(stop); throw new Error(stop); } }
     { const sd = sceltaDurata(BRIEF_PIENO || brief, { stile: stileSuMisura?.testoAI || '', formula: formulaStile() });
       DURATA_BRIEF = sd.durata;
@@ -4043,8 +4045,12 @@ async function main() {
       log(`critico del gancio: ${g.prima.ok ? 'ok' : g.prima.problemi.join(', ')} → ${g.dopo.ok ? 'ok' : g.dopo.problemi.join(', ')} (cambi ${g.dopo.numeri.cambi}, fermo ${g.dopo.numeri.fermo} s, prima frase ${g.dopo.numeri.parole} parole, ${g.salti} micro-salti${g.anticipata ? ', grafica anticipata' : ''})`);
       if (g.dopo.problemi.includes('frase')) piano.note = [`🛑 la prima frase ha ${g.dopo.numeri.parole} parole (meglio 14 al massimo)`, piano.note].filter(Boolean).join(' · ');
     }
+    // ⏱️ pause di pensiero: la pausa più lunga tra due parole del piano finito (soglie in scripts/taglio.mjs)
+    { const limite = PROFILO.pausaMax + PROFILO.attacco + PROFILO.coda + 0.1, p = pausaMassimaTraParole(piano, { oltre: limite });
+      log(`pause tra le parole: la più lunga ${p.max.toFixed(2)} s${p.dove ? ` («${p.dove.da}» → «${p.dove.a}» a ${p.dove.at} s)` : ''}, ${p.n} sopra ${limite.toFixed(2)} s (taglio ${PROFILO.id})`);
+      if (p.n) piano.note = [`⚠️ ${p.n} pause oltre ${limite.toFixed(2)} s tra le parole (la più lunga ${p.max.toFixed(1)} s)`, piano.note].filter(Boolean).join(' · '); }
     if (!PROVA_SECONDI) { const n = chiusuraScoperta(piano); if (n) log(`chiusura a volto scoperto: ${n} tra card e schermate tolte o accorciate sull'ultima frase`); }
-    { const stop = timelineSenzaParlato(piano, { brief: BRIEF_PIENO, senzaVoceVoluto: Boolean(stileSuMisura?.grafica.beat) });
+    { const stop = timelineSenzaParlato(piano, analisiCorrente, { brief: BRIEF_PIENO, senzaVoceVoluto: senzaVoceVoluto() });
       if (stop) { log(stop); throw new Error(stop); } }
     if (PROVA_SECONDI) { troncaPiano(piano, PROVA_SECONDI, PROVA_DA); log(`render di prova: ${PROVA_DA ? `da ${PROVA_DA} s, ` : 'primi '}${PROVA_SECONDI} s (${piano.clips.length} tagli)`); }
     // i pezzi scelti, prima del render vero: la card dell'app distingue tagli e render

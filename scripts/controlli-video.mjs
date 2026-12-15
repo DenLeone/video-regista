@@ -143,3 +143,17 @@ export const BUCO_PAROLA = 0.8;
 export function parolaBuco(parole, { max = BUCO_PAROLA, lettere = 3 } = {}) {
   return parole.findIndex((w) => { const n = (String(w.w).match(/\p{L}/gu) || []).length; return n > 0 && n <= lettere && w.e - w.s > max; });
 }
+
+// ⏱️ Pausa più lunga tra due parole consecutive del piano finito (15/12, «pause di pensiero»): conta il vuoto tra una parola e la
+// successiva sulla timeline, tagli compresi. piano.parole = [{ at, dur, w }]. Serve a vedere se le soglie del taglio (taglio.mjs)
+// arrivano davvero fino al video, anche dopo J/L-cut, musica e stacchi sulla battuta.
+export function pausaMassimaTraParole(piano, { oltre = 0.4 } = {}) {
+  const w = (piano?.parole || []).filter((x) => Number.isFinite(x.at) && Number.isFinite(x.dur)).sort((a, b) => a.at - b.at);
+  let max = 0, dove = null, n = 0;
+  for (let i = 1; i < w.length; i++) {
+    const vuoto = w[i].at - (w[i - 1].at + w[i - 1].dur);
+    if (vuoto > oltre) n++;
+    if (vuoto > max) { max = vuoto; dove = { at: +(w[i - 1].at + w[i - 1].dur).toFixed(2), da: w[i - 1].w, a: w[i].w }; }
+  }
+  return { max: +max.toFixed(3), dove, n };
+}

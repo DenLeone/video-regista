@@ -161,23 +161,36 @@ export function risolviRegia(regia, analisi) {
   // stanno lontane nella regia (gancio messo in apertura apposta) non si tocca niente.
   if (!intatto) {
     const rip = ripetizioniDelParlato(analisi.frasi, { forte: true });
-    const posto = new Map(sequenza.map((it, i) => [normFrase(it.frase), i]));
+    const posto = new Map();
+    const ricalcola = () => { posto.clear(); sequenza.forEach((x, n) => { if (x.frase) posto.set(normFrase(x.frase), n); }); };
+    ricalcola();
+    // la versione che resta: segue la catena fino a una frase che non è a sua volta tolta
+    const versioneFinale = (id) => { for (let n = 0; n < 6 && rip.get(id)?.ripresa; n++) id = rip.get(id).ripresa; return id; };
     for (let i = sequenza.length - 1; i >= 0 && sequenza.length > 2; i--) {
       const id = normFrase(sequenza[i].frase), r = id && rip.get(id);
       if (!r) continue;
-      const dove = r.ripresa ? posto.get(r.ripresa) : null;
-      if (dove != null && Math.abs(dove - i) > 4) continue;
       const it = sequenza[i], f = frasi.get(id);
       if (it.da_parola || it.fino_a) continue; // l'AI l'ha già accorciata apposta
-      // quello che portava (B-roll, scheda…) passa alla frase che resta, se c'è nella regia e non ha già il suo
+      const finale = r.ripresa ? versioneFinale(id) : null;
+      const dove = finale ? posto.get(finale) : null;
+      if (dove != null && Math.abs(dove - i) > 4) continue; // le due versioni stanno lontane: scelta della regia
+      const tentativo = r.motivo.startsWith('ripetuta meglio');
+      // la versione buona non c'è nella regia (l'AI ha tenuto il primo tentativo e scartato il secondo): il concetto non
+      // sparisce, il primo tentativo è sostituito dalla versione buona, sullo stesso posto, con la stessa camera
+      if (dove == null && finale && tentativo && frasi.get(finale)) {
+        sequenza[i] = { ...it, frase: finale };
+        ricalcola();
+        avvisi.push(`✂️ ${id} «${String(f?.testo || '').slice(0, 60)}» sostituita con ${finale}: è ripetuta meglio lì`);
+        continue;
+      }
+      // quello che portava (B-roll) passa alla frase che resta, se c'è nella regia e non ha già il suo
       const resta = dove != null ? sequenza[dove] : null;
       if (resta && it.broll && !resta.broll) Object.assign(resta, { broll: it.broll, ...(it.da != null ? { da: it.da } : {}) });
       sequenza.splice(i, 1);
-      posto.clear(); sequenza.forEach((x, n) => posto.set(normFrase(x.frase), n));
+      ricalcola();
       avvisi.push(`✂️ ${id} «${String(f?.testo || '').slice(0, 60)}» tolta per ripetizione: ${r.motivo}`);
     }
   }
-
   for (let i = 0; !intatto && i < sequenza.length; i++) {
     const it = sequenza[i];
     const f = frasi.get(normFrase(it.frase));

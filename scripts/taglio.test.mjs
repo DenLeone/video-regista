@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { frasi, HOP } from './audio.mjs';
 import { riusoAnalisiIntera } from './cache-analisi.mjs';
 import { ripetizioniDelParlato, risolviRegia, sequenzaDiscorso } from './regia.mjs';
+import { pausaMassimaTraParole } from './controlli-video.mjs';
 import { chiaveProfilo, chiedeTaglioSerrato, PROFILI, parlatoMancante, profiloTaglio, timelineSenzaParlato } from './taglio.mjs';
 
 // ---------- soglie e ritmo ----------
@@ -162,9 +163,55 @@ test('guardia: con il parlato, senza B-roll o con «senza voce» voluto si monta
   assert.equal(parlatoMancante({ sorgenti: [brollB], frasi: [] }, { senzaVoceVoluto: true }), null, 'stile beat / copia inquadrature');
 });
 
-test('guardia sul render: timeline senza voce o senza parole → errore; con la voce passa', () => {
-  assert.match(timelineSenzaParlato({ clips: [{ file: 'b.mp4' }], parole: [] }), /solo B-roll/);
-  assert.match(timelineSenzaParlato({ clips: [{ file: 'a.mp4', audio: { file: 'a.wav' } }], parole: [] }), /solo B-roll/);
-  assert.equal(timelineSenzaParlato({ clips: [{ file: 'a.mp4', audio: { file: 'a.wav' } }], parole: [{ w: 'ciao' }] }), null);
-  assert.equal(timelineSenzaParlato({ clips: [{ file: 'b.mp4' }], parole: [] }, { senzaVoceVoluto: true }), null);
+test('guardia sul render: timeline senza voce o senza parole → errore (solo se c\'erano B-roll); con la voce passa', () => {
+  const an = { sorgenti: [voceA, brollB] };
+  assert.match(timelineSenzaParlato({ clips: [{ file: 'b.mp4' }], parole: [] }, an), /solo B-roll/);
+  assert.match(timelineSenzaParlato({ clips: [{ file: 'a.mp4', audio: { file: 'a.wav' } }], parole: [] }, an), /solo B-roll/);
+  assert.equal(timelineSenzaParlato({ clips: [{ file: 'a.mp4', audio: { file: 'a.wav' } }], parole: [{ w: 'ciao' }] }, an), null);
+  assert.equal(timelineSenzaParlato({ clips: [{ file: 'b.mp4' }], parole: [] }, an, { senzaVoceVoluto: true }), null);
+  // montaggi senza voce voluti (voce registrata dopo, Key air): nessun file da B-roll nell'archivio → non si ferma
+  assert.equal(timelineSenzaParlato({ clips: [{ file: 'k.mp4' }], parole: [] }, { sorgenti: [{ id: 'VID_0001', tipo: 'video', file: 'VID_0001.mp4' }] }), null);
+});
+
+test('eBroll: i file del caso Anker (BR_C1437, nessuna voce, 0 frasi) fermano il giro', () => {
+  const anker = { sorgenti: Array.from({ length: 9 }, (_, i) => ({ id: `BR_C14${37 + i}`, tipo: 'video', principale: false, parole: [] })), frasi: [] };
+  assert.match(parlatoMancante(anker), /9 file/);
+});
+
+test('regia: se l\'AI ha tenuto il primo tentativo e scartato la versione buona, la versione buona prende il suo posto (il concetto non sparisce)', () => {
+  const frase = (id, inizio, testo) => {
+    const w = testo.split(' ').map((x, i) => ({ w: x, s: +(inizio + 0.05 + i * 0.35).toFixed(2), e: +(inizio + 0.05 + i * 0.35 + 0.3).toFixed(2) }));
+    return { f: { id, principale: 'A', inizio, fine: +(w.at(-1).e + 0.05).toFixed(2), testo }, w };
+  };
+  const tutte = [frase('F001', 0, 'Il prezzo è ottimo.'), frase('F002', 3, 'Si ricarica in meno di un\'ora con il cavo.'), frase('F003', 6, 'In meno di un\'ora con il cavo si ricarica tutto.'), frase('F004', 10, 'Lo consiglio a tutti.')];
+  const an = { fps: 30, cartella: 'P', frasi: tutte.map((x) => ({ ...x.f })), taglio: PROFILI.serrato,
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 13, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w) }] };
+  const r = risolviRegia({ titolo: 'P', sequenza: [{ frase: 'F001', camera: 'A' }, { frase: 'F002', camera: 'A' }, { frase: 'F004', camera: 'A' }] }, an);
+  assert.equal(r.piano.clips.length, 3, 'tre pezzi: nessuno tolto');
+  assert.ok(r.avvisi.some((a) => /F002 .* sostituita con F003/.test(a)), r.avvisi.join(' | '));
+  assert.ok(Math.abs(r.piano.clips[1].start - 5.95) < 0.12, `parte da F003 (${r.piano.clips[1].start})`);
+  assert.ok(r.piano.parole.some((w) => w.w === 'tutto.'), 'il concetto buono è nel video');
+  assert.ok(!r.piano.parole.some((w) => w.w === 'cavo' && w.at < 3), 'il primo tentativo no');
+});
+
+test('controllo sul piano: la pausa più lunga tra due parole (anche attraverso i tagli)', () => {
+  const piano = { parole: [{ w: 'a', at: 0, dur: 0.3 }, { w: 'b', at: 0.4, dur: 0.3 }, { w: 'c', at: 2.0, dur: 0.3 }, { w: 'd', at: 2.4, dur: 0.3 }] };
+  const p = pausaMassimaTraParole(piano, { oltre: 0.4 });
+  assert.equal(p.max, 1.3);
+  assert.deepEqual(p.dove, { at: 0.7, da: 'b', a: 'c' });
+  assert.equal(p.n, 1);
+  assert.equal(pausaMassimaTraParole({ parole: [] }).max, 0);
+});
+
+test('piano vero: con il profilo serrato nessuna pausa tra le parole supera pausa massima + respiri', () => {
+  const frase = (id, inizio, testo) => {
+    const w = testo.split(' ').map((x, i) => ({ w: x, s: +(inizio + 0.05 + i * 0.35).toFixed(2), e: +(inizio + 0.05 + i * 0.35 + 0.3).toFixed(2) }));
+    return { f: { id, principale: 'A', inizio: +(inizio - 0.06).toFixed(2), fine: +(w.at(-1).e + 0.09).toFixed(2), testo }, w };
+  };
+  const tutte = [frase('F001', 1, 'Il prezzo è ottimo.'), frase('F002', 4, 'Il suono è pulito e naturale.'), frase('F003', 8, 'Lo consiglio a tutti.')];
+  const an = { fps: 30, cartella: 'P', frasi: tutte.map((x) => ({ ...x.f })), taglio: PROFILI.serrato,
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 11, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w) }] };
+  const { piano } = risolviRegia({ titolo: 'P', sequenza: ['F001', 'F002', 'F003'].map((frase) => ({ frase, camera: 'A' })) }, an);
+  const s = PROFILI.serrato, p = pausaMassimaTraParole(piano);
+  assert.ok(p.max <= s.attacco + s.coda + 0.2 + 0.05, `pausa più lunga ${p.max} s`);
 });
