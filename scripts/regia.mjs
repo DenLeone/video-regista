@@ -156,6 +156,28 @@ export function risolviRegia(regia, analisi) {
     avvisi.push(`${f.id}: falsa partenza ridetta in ${g.id}, tolta`);
     i--;
   }
+  // 🔁 ripetizioni e take iniziali incompleti (15/12, 6 montaggi con la stessa frase detta due volte): resta solo l'ultima
+  // esecuzione. Dopo tutte le correzioni sopra, che a volte rimettono le frasi (chiusura, «continuata con»). Se le due versioni
+  // stanno lontane nella regia (gancio messo in apertura apposta) non si tocca niente.
+  if (!intatto) {
+    const rip = ripetizioniDelParlato(analisi.frasi, { forte: true });
+    const posto = new Map(sequenza.map((it, i) => [normFrase(it.frase), i]));
+    for (let i = sequenza.length - 1; i >= 0 && sequenza.length > 2; i--) {
+      const id = normFrase(sequenza[i].frase), r = id && rip.get(id);
+      if (!r) continue;
+      const dove = r.ripresa ? posto.get(r.ripresa) : null;
+      if (dove != null && Math.abs(dove - i) > 4) continue;
+      const it = sequenza[i], f = frasi.get(id);
+      if (it.da_parola || it.fino_a) continue; // l'AI l'ha già accorciata apposta
+      // quello che portava (B-roll, scheda…) passa alla frase che resta, se c'è nella regia e non ha già il suo
+      const resta = dove != null ? sequenza[dove] : null;
+      if (resta && it.broll && !resta.broll) Object.assign(resta, { broll: it.broll, ...(it.da != null ? { da: it.da } : {}) });
+      sequenza.splice(i, 1);
+      posto.clear(); sequenza.forEach((x, n) => posto.set(normFrase(x.frase), n));
+      avvisi.push(`✂️ ${id} «${String(f?.testo || '').slice(0, 60)}» tolta per ripetizione: ${r.motivo}`);
+    }
+  }
+
   for (let i = 0; !intatto && i < sequenza.length; i++) {
     const it = sequenza[i];
     const f = frasi.get(normFrase(it.frase));
@@ -277,7 +299,7 @@ export function risolviRegia(regia, analisi) {
       let taglio = corta.f === intera ? fineTaglio.get(idx) || null : null;
       let f = respiroPrimaDelDato(corta.f, { prima: vocePrima, voce, frasiVoce: analisi.frasi, t });
       // ✂️ margini (Denis 4/12): mai una sillaba mozzata, né in testa né in coda (controlli-video.mjs, margini)
-      ({ f, taglio } = bordiVoce(f, taglio, voce, analisi.frasi, { testa: t === 0 ? TESTA_APERTURA : TESTA_PAROLA, coda: idx === ultimaVoce ? CODA_CHIUSURA : CODA_PAROLA }));
+      ({ f, taglio } = bordiVoce(f, taglio, voce, analisi.frasi, { testa: t === 0 ? TESTA_APERTURA : Math.min(TESTA_PAROLA, analisi.taglio?.testa ?? TESTA_PAROLA), coda: idx === ultimaVoce ? CODA_CHIUSURA : Math.min(CODA_PAROLA, analisi.taglio?.codaParola ?? CODA_PAROLA) }));
       vocePrima = { f, taglio, voce };
       const dur = q((taglio ? taglio.t : f.fine) - f.inizio);
       testo.push(taglio ? f.testo.trim().split(/\s+/).slice(0, -taglio.parole).join(' ') : f.testo);
@@ -980,21 +1002,25 @@ const esitazione = (f) => { const ws = paroleDi(f.testo); return ws.length > 0 &
 // uguale ("Ho fatto una scelta. Ho fatto una scelta difficile…" è un crescendo voluto e resta).
 // Un tema ripreso più avanti, o una frase ripetuta apposta dopo altro discorso, resta.
 // Restituisce l'indice della ripresa o null.
-function ripresaNelDiscorso(frasi, i) {
+// `forte` (15/12, 6 montaggi con ripetizioni rimaste): finestra più larga (6 frasi, 15 s) e, oltre allo stesso inizio, anche la
+// ripresa che riscrive la frase con parole quasi tutte uguali (≥ 80%); resta l'ultima esecuzione, la più completa.
+function ripresaNelDiscorso(frasi, i, { forte = false } = {}) {
   const f = frasi[i];
   const a = senzaAttacco(paroleDi(f.testo));
   if (a.length < 2) return null;
   const chiusa = finita(f.testo) && !/(\.\.\.|…)$/.test(f.testo.trim());
   const soglia = chiusa ? 0.85 : 0.6;
-  for (let k = i + 1; k < Math.min(frasi.length, i + 4); k++) {
+  const quante = forte ? 7 : 4, secondi = forte ? 15 : 8;
+  for (let k = i + 1; k < Math.min(frasi.length, i + quante); k++) {
     const h = frasi[k];
-    if (h.principale !== f.principale || h.inizio - f.fine > 8) return null;
+    if (h.principale !== f.principale || h.inizio - f.fine > secondi) return null;
     const b = senzaAttacco(paroleDi(h.testo));
     const n = Math.min(3, a.length);
-    if (b.length >= Math.max(n, a.length * 0.8) && (!chiusa || b.length <= a.length * 1.3) && a.slice(0, n).join(' ') === b.slice(0, n).join(' ')) {
-      const inH = new Set(b);
-      if (a.filter((w) => inH.has(w)).length / a.length >= soglia) return k;
-    }
+    const inH = new Set(b);
+    const comuni = a.filter((w) => inH.has(w)).length / a.length;
+    if (b.length >= Math.max(n, a.length * 0.8) && (!chiusa || b.length <= a.length * 1.3) && a.slice(0, n).join(' ') === b.slice(0, n).join(' ') && comuni >= soglia) return k;
+    // stessa frase riscritta (stesse parole, anche con l'inizio un po' diverso): tentativo da buttare, resta l'ultimo
+    if (forte && a.length >= 4 && b.length >= a.length * 0.8 && (!chiusa || b.length <= a.length * 1.3) && comuni >= 0.8) return k;
     if (successiva(frasi, frasi[k - 1]) !== h && !esitazione(h)) return null;
   }
   return null;
@@ -1016,19 +1042,25 @@ export function senzaBuchi(analisi) {
   return analisi;
 }
 
-export function sequenzaDiscorso(analisi, { tutte = false } = {}) {
-  const frasi = analisi.frasi;
+// frasi da togliere perché ripetute o false partenze: Map id → { motivo, ripresa } (ripresa = la frase che resta)
+export function ripetizioniDelParlato(frasi, { forte = true } = {}) {
   const tolte = new Map();
   frasi.forEach((f, i) => {
-    if (tutte || tolte.has(f.id)) return;
+    if (tolte.has(f.id)) return;
     const parole = paroleDi(f.testo);
-    if (parole.length && parole.every((w) => RIEMPITIVI.has(w))) { tolte.set(f.id, 'riempitivo'); return; }
-    const h = ripresaNelDiscorso(frasi, i);
+    if (parole.length && parole.every((w) => RIEMPITIVI.has(w))) { tolte.set(f.id, { motivo: 'riempitivo', ripresa: null }); return; }
+    const h = ripresaNelDiscorso(frasi, i, { forte });
     if (h == null) return;
-    tolte.set(f.id, `ripetuta meglio in ${frasi[h].id}`);
+    tolte.set(f.id, { motivo: `ripetuta meglio in ${frasi[h].id}`, ripresa: frasi[h].id });
     // in mezzo: il seguito del tentativo (stessa voce, senza punto) e le esitazioni escono con lui
-    for (let k = i + 1; k < h; k++) tolte.set(frasi[k].id, esitazione(frasi[k]) ? 'esitazione' : `parte della frase ripetuta in ${frasi[h].id}`);
+    for (let k = i + 1; k < h; k++) tolte.set(frasi[k].id, { motivo: esitazione(frasi[k]) ? 'esitazione' : `parte della frase ripetuta in ${frasi[h].id}`, ripresa: frasi[h].id });
   });
+  return tolte;
+}
+
+export function sequenzaDiscorso(analisi, { tutte = false, forte = false } = {}) {
+  const frasi = analisi.frasi;
+  const tolte = tutte ? new Map() : new Map([...ripetizioniDelParlato(frasi, { forte })].map(([id, x]) => [id, x.motivo]));
   return {
     sequenza: frasi.filter((f) => !tolte.has(f.id)).map((f) => ({ frase: f.id })),
     tolte: [...tolte.entries()].map(([id, motivo]) => ({ id, motivo })),

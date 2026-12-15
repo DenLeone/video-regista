@@ -72,6 +72,7 @@ import { argomentiUnione, FINE_APERTURA, pianiAperture, vuoleMatrice } from './g
 import { PROMPT_PROVE, stileConProve } from './prove-visive.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
 import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalisi } from './cache-analisi.mjs';
+import { chiaveProfilo, parlatoMancante, profiloTaglio, timelineSenzaParlato } from './taglio.mjs';
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
 import { allineaParole } from './allinea.mjs';
 import { heroFrame } from './hero-frame.mjs';
@@ -372,8 +373,15 @@ function conFonti() {
 const ID_DRIVE = new Map();
 const CHIAVE_CLIP = new Map(); // nome del file scaricato → chiave della cache unica per clip (MD5 di Drive, scripts/cache-clip.mjs) // nome del file scaricato → ID vero su Drive (3/12: rifai e varianti ritrovano il girato anche se spostato)
 let discorso = null;      // { sequenza, tolte, durata } della modalità discorso (per il prompt)
+// Soglie del taglio del giro (15/12, scripts/taglio.mjs): input `ritmo` del workflow (di base serrato) e richieste nel brief (note_regia)
+let PROFILO = profiloTaglio({ ritmo: process.env.RITMO, brief: process.env.BRIEF_EXTRA });
+function impostaProfilo(brief = '') {
+  PROFILO = profiloTaglio({ ritmo: process.env.RITMO, brief: [brief, process.env.BRIEF_EXTRA].filter(Boolean).join('\n') });
+  log(`taglio ${PROFILO.id} (${PROFILO.da}): pause oltre ${Math.round(PROFILO.pausaMax * 1000)} ms tagliate, respiro ${Math.round(PROFILO.attacco * 1000)} ms prima / ${Math.round(PROFILO.coda * 1000)} ms dopo la voce`);
+  return PROFILO;
+}
 function preparaDiscorso(analisi) {
-  const d = sequenzaDiscorso(analisi, { tutte: SENZA_TAGLI });
+  const d = sequenzaDiscorso(analisi, { tutte: SENZA_TAGLI, forte: true });
   const durata = d.sequenza.reduce((t, it) => { const f = analisi.frasi.find((x) => x.id === it.frase); return t + (f ? f.fine - f.inizio : 0); }, 0);
   // B-roll di Denis nella cartella (con i loro fogli provino): l'AI li mette sopra la voce
   const conBroll = analisi.sorgenti.some((s) => !s.principale && s.tipo === 'video' && s.fogli?.length);
@@ -2927,6 +2935,7 @@ export function fpsVideo(sorgenti) {
 }
 
 export async function analizza(nome, brief, cache) {
+  impostaProfilo(brief);
   const parolePrecedenti = (file) => (file ? (cache?.sorgenti || cache?.video || []).find((v) => v.file === file || v.voce === file)?.parole : undefined);
   const sorgenti = [];
   const foto = [];
@@ -3040,7 +3049,7 @@ export async function analizza(nome, brief, cache) {
   // (solo immagini sì/no) l'analisi vecchia non vale, perché sincronizzazione e voce vanno rifatte
   const ruoli = (lista) => (lista || []).filter((x) => x.tipo === 'video').map((x) => `${x.id}:${x.soloImmagini ? 1 : 0}`).sort().join('|');
   const stessiRuoli = !cache?.sorgenti || ruoli(cache.sorgenti) === ruoli(sorgenti);
-  const intera = riusoAnalisiIntera(cache, impronta, DISCORSO) && stessiRuoli;
+  const intera = riusoAnalisiIntera(cache, impronta, DISCORSO, chiaveProfilo(PROFILO)) && stessiRuoli;
   if ((CORREZIONE || (RIRENDER && cache?.frasi?.length) || intera) && cache?.frasi?.length) {
     for (const s of sorgenti) {
       const c = (CORREZIONE || RIRENDER)
@@ -3068,7 +3077,7 @@ export async function analizza(nome, brief, cache) {
     }
     return {
       cartella: nome, brief, sorgenti, frasi: cache.frasi, foto, fps: fpsVideo(sorgenti),
-      impronta, modoDiscorso: DISCORSO,
+      impronta, modoDiscorso: DISCORSO, taglio: PROFILO, chiaveTaglio: chiaveProfilo(PROFILO),
       ...(intera && !CORREZIONE && !RIRENDER ? { avvisi: cache.avvisi || [] } : {}),
     };
   }
@@ -3153,7 +3162,7 @@ export async function analizza(nome, brief, cache) {
     }
     // discorso: pezzi corti (un respiro l'uno), così l'AI può togliere un'autocorrezione o un giro di
     // parole in mezzo a una frase (10/11: «nel receiver, nel ricevitore» stava in un blocco solo)
-    for (const f of frasi(p.parole, db.get(p.id), p.durata, { ...(DISCORSO ? { pausaMax: 0.5, maxDur: 3, minDur: 0.6 } : {}), allineate: p.allineate })) tutteFrasi.push({ ...f, principale: p.id });
+    for (const f of frasi(p.parole, db.get(p.id), p.durata, { ...(DISCORSO ? { maxDur: 3, minDur: 0.6 } : {}), pausaMax: PROFILO.pausaMax, attacco: PROFILO.attacco, coda: PROFILO.coda, allineate: p.allineate })) tutteFrasi.push({ ...f, principale: p.id });
   }
   // clip "audio …" (stile reazione): cosa dice l'altro e quando, per scegliere il pezzo giusto da far sentire
   for (const s of sorgenti.filter((x) => x.audioClip && !x.testoClip)) {
@@ -3242,7 +3251,7 @@ export async function analizza(nome, brief, cache) {
     .map((s) => [CHIAVE_CLIP.get(path.basename(String(s.originale))), datiClip(s)]);
   const scritte = salvaCacheClip({ rclone, R: REMOTE, dir: dirClip, chi: 'regista', nuove, voci: clipCache });
   if (scritte) log(`cache per clip: ${scritte} file salvati`);
-  return { cartella: nome, brief, sorgenti, frasi: tutteFrasi, foto, avvisi, fps: fpsVideo(sorgenti), impronta, modoDiscorso: DISCORSO };
+  return { cartella: nome, brief, sorgenti, frasi: tutteFrasi, foto, avvisi, fps: fpsVideo(sorgenti), impronta, modoDiscorso: DISCORSO, taglio: PROFILO, chiaveTaglio: chiaveProfilo(PROFILO) };
 }
 
 // ---------- main ----------
@@ -3861,6 +3870,9 @@ async function main() {
     // lo stile chiesto al bot (input brief) vale più di quello scritto in brief.txt o nel giro precedente
     let { stile, avviso: avvisoStile } = scegliStile([process.env.BRIEF_EXTRA || '', brief].join('\n'));
     stileCorrente = stile;
+    // 🛑 mai un montaggio di soli B-roll (Anker, 15/12): se il parlato non c'è o non ha parole ma in B-roll/ ci sono file, il giro si ferma
+    { const stop = parlatoMancante(analisi, { brief: BRIEF_PIENO || brief, senzaVoceVoluto: Boolean(stileSuMisura?.grafica.beat || stileSuMisura?.testoAI?.includes('Sequenza dell\'originale')) });
+      if (stop) { log(stop); throw new Error(stop); } }
     { const sd = sceltaDurata(BRIEF_PIENO || brief, { stile: stileSuMisura?.testoAI || '', formula: formulaStile() });
       DURATA_BRIEF = sd.durata;
       if (sd.da) log(`durata: ${DURATA_BRIEF ? `${DURATA_BRIEF.join('–')} s` : 'libera'} (da ${sd.da})`); }
@@ -3881,6 +3893,7 @@ async function main() {
     if (DISCORSO && nuovaRegia && !CORREZIONE) {
       const d = preparaDiscorso(analisi), { durata } = d;
       log(`discorso: ${d.sequenza.length} frasi su ${analisi.frasi.length} (${durata.toFixed(0)} s)${d.tolte.length ? `, tolte ${d.tolte.map((x) => `${x.id} ${x.motivo}`).join(', ')}` : ''}`);
+      for (const x of d.tolte) log(`✂️ ${x.id} tolta (${x.motivo}): «${String(analisi.frasi.find((f) => f.id === x.id)?.testo || '').slice(0, 80)}»`);
       await fase(nome, `🎙️ Discorso: ${d.sequenza.length} frasi in ordine (${Math.round(durata)} s), tolgo pause e ripetizioni${daAccorciare(durata, DURATA_BRIEF) ? ` e lo accorcio a ${DURATA_BRIEF[0]}–${DURATA_BRIEF[1]} s come chiede il brief` : ''}`, 'regia');
     }
     const confronto = STILI_CONFRONTO.length >= 2 && nuovaRegia && !CORREZIONE && !RIRENDER;
@@ -4031,6 +4044,8 @@ async function main() {
       if (g.dopo.problemi.includes('frase')) piano.note = [`🛑 la prima frase ha ${g.dopo.numeri.parole} parole (meglio 14 al massimo)`, piano.note].filter(Boolean).join(' · ');
     }
     if (!PROVA_SECONDI) { const n = chiusuraScoperta(piano); if (n) log(`chiusura a volto scoperto: ${n} tra card e schermate tolte o accorciate sull'ultima frase`); }
+    { const stop = timelineSenzaParlato(piano, { brief: BRIEF_PIENO, senzaVoceVoluto: Boolean(stileSuMisura?.grafica.beat) });
+      if (stop) { log(stop); throw new Error(stop); } }
     if (PROVA_SECONDI) { troncaPiano(piano, PROVA_SECONDI, PROVA_DA); log(`render di prova: ${PROVA_DA ? `da ${PROVA_DA} s, ` : 'primi '}${PROVA_SECONDI} s (${piano.clips.length} tagli)`); }
     // i pezzi scelti, prima del render vero: la card dell'app distingue tagli e render
     await fase(nome, `✂️ Taglio ${piano.clips.length} pezzi`, 'tagli');

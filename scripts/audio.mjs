@@ -174,7 +174,9 @@ export const ATTACCO = 0.12, CODA = 0.18;
 // pausaMax: oltre questa pausa una frase non continua (0,8 s; nella modalità discorso 0,5 s, così i
 // silenzi tra un pensiero e l'altro escono dal video)
 // allineate (4/12, scripts/allinea.mjs): con le parole riagganciate all'audio i bordi si stringono verso le parole vere
-export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin = 0.1, pausaMax = 0.8, allineate = false } = {}) {
+// attacco/coda (15/12, scripts/taglio.mjs): respiro prima e dopo la voce al posto di ATTACCO/CODA (con le parole allineate
+// al posto di ATTACCO_ALLINEATO/CODA_ALLINEATA); senza, restano i valori di prima
+export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin = 0.1, pausaMax = 0.8, allineate = false, attacco, coda } = {}) {
   if (!parole.length) return [];
   const { fondo, voce } = sogliaVoce(db);
   const soglia = fondo + (voce - fondo) * 0.35;
@@ -267,16 +269,16 @@ export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin =
   //    Niente strette verso i tempi di Whisper: sbagliano proprio ai bordi e tornerebbero a mozzare le parole.
   return unite.map((gr, k) => {
     const primo = gr[0], ultimo = gr[gr.length - 1];
-    let inizio = Math.max(0, primo.da - Math.min(ATTACCO, (primo.prima.a - primo.prima.da) / 2));
+    let inizio = Math.max(0, primo.da - Math.min(attacco ?? ATTACCO, (primo.prima.a - primo.prima.da) / 2));
     // coda 0,18 s: le finali sussurrate di Denis stanno sotto la soglia della voce
-    let fine = Math.min(durata, ultimo.a + Math.min(CODA, (ultimo.dopo.a - ultimo.dopo.da) / 2));
+    let fine = Math.min(durata, ultimo.a + Math.min(coda ?? CODA, (ultimo.dopo.a - ultimo.dopo.da) / 2));
     // parole allineate: respiro 0,12 s prima e 0,15 s dopo, contati dal bordo più largo tra la voce
     // sopra soglia e la parola allineata (le finali sussurrate il modello le sente anche sotto la soglia): mai dentro una
     // parola, mai più largo di prima
     const p0 = gr[0].parole[0], pN = gr.at(-1).parole.at(-1);
     if (allineate && p0 && pN) {
-      inizio = Math.max(inizio, Math.max(0, Math.min(primo.da, p0.s) - ATTACCO_ALLINEATO));
-      fine = Math.min(fine, Math.min(durata, Math.max(ultimo.a, pN.e) + CODA_ALLINEATA));
+      inizio = Math.max(inizio, Math.max(0, Math.min(primo.da, p0.s) - (attacco ?? ATTACCO_ALLINEATO)));
+      fine = Math.min(fine, Math.min(durata, Math.max(ultimo.a, pN.e) + (coda ?? CODA_ALLINEATA)));
     }
     return {
       id: `F${String(k + 1).padStart(3, '0')}`,
