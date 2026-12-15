@@ -311,6 +311,19 @@ export function cartellaSimile(cercata, cartelle) {
 // Prima del montaggio: tutti i B-roll del prodotto (anche dei video vecchi) entrano nel materiale; l'AI sceglie.
 // Si saltano quelli che ci sono già (stesso nome nella cartella del video).
 // prodotto: dalla mappa del lancio da 05 (<dir>/<nome>/_regista/archivio.json), se c'è; se no dal nome del video
+// 🎞️ Quanti B-roll del prodotto si portano nel giro (15/12, Luna Ultra: 209 file, decine di GB, scaricati da «monta» e da tutti gli 8 pezzi: il giro restava fermo
+// in analisi per più di mezz'ora). I più recenti, al massimo `max` file e `maxByte` byte in tutto (di base 30 file e 4 GB; BROLL_MAX e BROLL_MAX_GB li cambiano).
+// Lo stesso ordine su ogni macchina: vedono tutte gli stessi file. Il resto resta in 05 e entra nei giri dopo.
+export function limitaBroll(file, { max = Number(process.env.BROLL_MAX) || 30, maxByte = (Number(process.env.BROLL_MAX_GB) || 4) * 1e9 } = {}) {
+  const ordinati = [...file].sort((a, b) => String(b.ModTime || '').localeCompare(String(a.ModTime || '')) || String(a.Name).localeCompare(String(b.Name)));
+  const tenuti = [];
+  let byte = 0;
+  for (const f of ordinati) {
+    if (tenuti.length >= max || byte + (Number(f.Size) || 0) > maxByte) continue;
+    tenuti.push(f); byte += Number(f.Size) || 0;
+  }
+  return tenuti;
+}
 export function scaricaBrollProdotto({ rclone, R, nome, dest, isMedia, dir, ids = null, log = () => {} }) {
   let prodotto = null;
   if (dir) try { prodotto = JSON.parse(rclone('cat', `${R}:${dir}/${nome}/${MAPPA}`)).prodotto || null; } catch { /* non lanciato da 05 */ }
@@ -320,7 +333,9 @@ export function scaricaBrollProdotto({ rclone, R, nome, dest, isMedia, dir, ids 
   let file;
   try { file = JSON.parse(rclone('lsjson', dove, '--files-only')).filter(isMedia); } catch { return 0; }
   const presenti = new Set(fs.readdirSync(dest));
-  const da = file.filter((f) => !presenti.has(f.Name) && !presenti.has(PREFISSO_BROLL + f.Name));
+  const tutti = file.filter((f) => !presenti.has(f.Name) && !presenti.has(PREFISSO_BROLL + f.Name));
+  const da = limitaBroll(tutti);
+  if (da.length < tutti.length) log(`B-roll del prodotto: ne porto ${da.length} su ${tutti.length} (i più recenti, tetto ${Math.round(da.reduce((t, f) => t + (Number(f.Size) || 0), 0) / 1e9 * 10) / 10} GB): il resto resta in 05`);
   if (!da.length) return 0;
   const tmp = path.join(dest, '_broll-archivio');
   fs.mkdirSync(tmp, { recursive: true });

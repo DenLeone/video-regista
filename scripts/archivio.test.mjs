@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { nomeDaZero, aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, leggiRegistri, idVero, MAPPA, nomeDelGiro, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
+import { limitaBroll, nomeDaZero, aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, leggiRegistri, idVero, MAPPA, nomeDelGiro, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
 
 // Drive finto: percorso → { size, link } (link = collegamento). Solo i comandi che usa archivio.mjs.
 function driveFinto(file = {}) {
@@ -461,4 +461,15 @@ test('nomeDaZero: una cartella di 01 che c\'è già non si riusa (tiene i colleg
   assert.equal(nomeDaZero({ nome: 'Luna Ultra', in01: ['Luna Ultra 2'], in02: ['Luna Ultra'] }), 'Luna Ultra 3');
   assert.equal(nomeDaZero({ nome: 'Luna Ultra', in01: ['luna ultra'], in02: [] }), 'Luna Ultra 2');
   assert.equal(nomeDaZero({ nome: 'Nuovo', in01: ['Altro'], in02: ['Vecchio'] }), 'Nuovo');
+});
+
+test('limitaBroll: al massimo 30 file e 4 GB, i più recenti, stesso ordine su ogni macchina (Luna Ultra: 209 B-roll)', () => {
+  const file = Array.from({ length: 209 }, (_, i) => ({ Name: `b${String(i).padStart(3, '0')}.mp4`, Size: 100e6, ModTime: new Date(Date.UTC(2026, 9, 1) + i * 3600_000).toISOString() }));
+  const l = limitaBroll(file);
+  assert.equal(l.length, 30);
+  assert.equal(l[0].Name, 'b208.mp4', 'il più recente per primo');
+  assert.deepEqual(limitaBroll([...file].reverse()).map((f) => f.Name), l.map((f) => f.Name), 'non dipende dall\'ordine dell\'elenco');
+  // il tetto in byte: file da 1 GB → 4
+  assert.equal(limitaBroll(file.map((f) => ({ ...f, Size: 1e9 }))).length, 4);
+  assert.equal(limitaBroll(file.slice(0, 5)).length, 5, 'pochi file: tutti');
 });
