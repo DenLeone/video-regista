@@ -3,6 +3,7 @@
 // cosa mostrare, i secondi li calcola questo file.
 
 import { rigaHero } from './hero-frame.mjs';
+import { topVisoKal } from './guardia-zone.mjs';
 import { iconeConcettoDa } from './icone-concetto.mjs';
 import { schedeEditorDa } from './scheda-editor.mjs';
 
@@ -54,8 +55,8 @@ export function risolviRegia(regia, analisi) {
   // (stessa voce, senza punto né pausa) aggiungo le frasi che servono ad arrivare a un punto,
   // al massimo 4 e 12 s in più; se il punto non arriva non aggiungo niente e lo segnalo
   const sequenza = [...(regia.sequenza || [])];
-  // 🖼️ immagini sulla frase sbagliata (Insta360 X5 3: «ripresa d'azione in moto» mentre Denis parla di sci e snowboard): un'immagine di Denis entra solo su
-  // una frase che nomina quello che mostra (stessa regola di usaTuttoIlMateriale, 10/11), anche quando l'ha scelta l'AI. Senza parole nel nome, resta
+  // 🖼️ immagini sulla frase sbagliata (Insta360 X5 3: «ripresa d'azione in moto» mentre Denis parla di sci e snowboard): vedi immaginePertinente.
+  // Vale anche per le immagini scelte dall'AI. Senza parole nel nome, resta
   if (!intatto && Array.isArray(analisi.immagini)) {
     const immagini = analisi.immagini.filter((im) => !im.icona);
     const tutte = immagini.map((x) => paroleChiaveNome(x.id));
@@ -64,8 +65,7 @@ export function risolviRegia(regia, analisi) {
       const im = it.inserto && immagini.find((x) => baseNome(x.id) === baseNome(String(it.inserto)));
       const f = im && frasi.get(normFrase(it.frase));
       if (!f) continue;
-      const chiavi = paroleChiaveNome(im.id).filter((k) => !comuni.has(k));
-      if (chiavi.length && votoImmagine(chiavi, f.testo) === 0) { avvisi.push(`🖼️ ${f.id}: immagine «${im.id}» tolta, la frase non parla di quello che mostra`); delete it.inserto; delete it.inserto_da; }
+      if (!immaginePertinente(im.id, f.testo, { brief: analisi.brief, comuni })) { avvisi.push(`🖼️ ${f.id}: immagine «${im.id}» tolta, la frase non parla di quello che mostra`); delete it.inserto; delete it.inserto_da; }
     }
   }
   if (!intatto) for (const id of ricuciTesto(sequenza, analisi.frasi, regia.testo_montato)) avvisi.push(`${id}: era nel testo montato ma non nei pezzi della regia, rimessa`);
@@ -718,6 +718,9 @@ export function risolviRegia(regia, analisi) {
 
   const sponsorAt = regia.sponsor && regia.sponsorFrase ? inizioFrase(regia.sponsorFrase) ?? 0 : 0;
 
+  // 🙂 titoli di Kal fuori dal viso (topViso; il viso è misurato una volta sulla sorgente, in analizza)
+  topVisoKal({ clips, keywords }, sorgenti);
+
   return {
     piano: {
       titolo: regia.titolo || analisi.cartella,
@@ -1267,6 +1270,29 @@ const VUOTE_NOME = new Set(['img', 'foto', 'immagine', 'image', 'screenshot', 's
 const radice = (w) => String(w).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '').slice(0, 5);
 export function paroleChiaveNome(id) {
   return [...new Set(String(id).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !VUOTE_NOME.has(w.toLowerCase())).map(radice))];
+}
+// 🖼️ Una foto di Denis sta su una frase solo se c'entra (15/12, Denis: «niente 0 card, niente attività fuori contesto»):
+//  · vista neutra del prodotto (vista frontale, primo piano, dettaglio, corpo, lente, schermo): va bene su qualunque frase;
+//  · mostra un'attività o un veicolo (moto, bici, auto, sub, barca…): solo se quel termine è nella frase o nel brief;
+//  · altrimenti il nome deve toccare la frase: una parola in comune, o un accostamento coerente (impermeabile/neve/acqua → immersione, custodia…).
+const NEUTRE = /\b(vista|front\w*|primo piano|dettagli\w*|corpo|lent[ei]|schermo|display|retro|lato|laterale)\b/i;
+const ATTIVITA = [['moto', /\b(moto|motocicletta|motorcycle|motorbike|scooter)\b/i, /\b(moto|motocicletta|motorcycle|motorbike|scooter)\w*/i],
+  ['bici', /\b(bici|bicicletta|bike|ciclismo|mtb)\b/i, /\b(bici|bicicletta|bike|ciclismo|mtb|pedal\w*)/i],
+  ['auto', /\b(auto|automobile|macchina|car|cruscotto)\b/i, /\b(auto|automobile|macchina|car|guida|cruscotto)\w*/i],
+  ['sub', /\b(sub|subacque\w*|immersione|diving|snorkel)\b/i, /\b(sub|subacque\w*|immersion\w*|diving|snorkel|sott'acqua|acqua|impermeabil\w*|waterproof|neve|sciand\w*|snowboard)\b/i],
+  ['barca', /\b(barca|boat|vela|kayak|jet ?ski)\b/i, /\b(barca|boat|vela|kayak|jet ?ski|mare)\b/i],
+  ['volo', /\b(drone|volo|parapendio|paracadut\w*|aereo)\b/i, /\b(drone|volo|volare|parapendio|paracadut\w*|aereo)\b/i]];
+const ACCOSTAMENTI = [[/\b(impermeabil\w*|waterproof|acqua|pioggia|neve|nuot\w*|mare)\b/i, /\b(immersione|subacque\w*|case|custodia)\b/i],
+  [/\b(accessori\w*|supporto|supporti|bastone|invisibile|montare|attacco|impugnatura|grip)\b/i, /\b(accessori\w*|custodia|impugnatura|grip|bundle|kit|bastone)\b/i],
+  [/\b(bundle|kit|pacchetto|confezione|scatola|dentro)\b/i, /\b(bundle|kit|accessori\w*|essenziale|confezione)\b/i]];
+export function immaginePertinente(nome, testo, { brief = '', comuni = new Set() } = {}) {
+  const n = String(nome).replace(/[_]+/g, ' '), t = String(testo || ''), tutto = `${t} ${brief || ''}`;
+  // un'attività che nessuno nomina (né la frase né il brief): fuori contesto; se la nomina qualcuno, va bene
+  for (const [, inNome, inTesto] of ATTIVITA) if (inNome.test(n)) return inTesto.test(tutto);
+  if (NEUTRE.test(n)) return true;
+  const chiavi = paroleChiaveNome(nome).filter((k) => !comuni.has(k));
+  if (!chiavi.length || votoImmagine(chiavi, t) > 0) return true;
+  return ACCOSTAMENTI.some(([dice, mostra]) => dice.test(t) && mostra.test(n));
 }
 export function votoImmagine(chiavi, testo) {
   const dette = new Set(String(testo).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4).map(radice));

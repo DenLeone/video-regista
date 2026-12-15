@@ -3062,7 +3062,7 @@ export async function analizza(nome, brief, cache) {
         : cacheSorgente(cache, s, opzioniCache);
       if (!c) continue;
       Object.assign(s, {
-        principale: c.principale, sync: c.sync, parlato: c.parlato, parole: c.parole, livello: c.livello, ...(c.silenzi ? { silenzi: c.silenzi } : {}),
+        principale: c.principale, sync: c.sync, parlato: c.parlato, parole: c.parole, livello: c.livello, ...(c.silenzi ? { silenzi: c.silenzi } : {}), ...(c.viso ? { viso: c.viso } : {}),
         ...(c.audioMuto ? { audioMuto: true } : {}),
         ...(c.provataVisiva ? { provataVisiva: true } : {}),
         ...(c.testoClip ? { testoClip: c.testoClip } : {}),
@@ -3154,6 +3154,16 @@ export async function analizza(nome, brief, cache) {
     p.parole = correggiNomi(parole || [], nomiDelVideo(brief, nome));
     // parole che Groq allunga sul silenzio: finiscono dove finisce il suono; e i silenzi veri per i tagli dentro la frase (15/12)
     if (db.get(p.id)) { p.parole = limitaParoleAlSuono(p.parole, db.get(p.id)); p.silenzi = silenziSorgente(db.get(p.id)); }
+    // 🙂 Kal (15/12): i titoli stanno fuori dal viso → il viso si misura una volta sola sulla sorgente verticale (YuNet ogni 0,5 s), qui in analisi, così
+    // ogni macchina del render trova gli stessi punti nel materiale salvato. Solo con stile Kal nel brief o nell'input: costa un po' di minuti.
+    if (/\bstile\s*:\s*kal\b/i.test(`${brief}\n${process.env.BRIEF_EXTRA || ''}`) && p.orient !== 'h' && !p.viso) {
+      try {
+        const { tracciaViso } = await import('./viso-zone.mjs');
+        const pt = tracciaViso(p.originale, fs.mkdtempSync(path.join(os.tmpdir(), 'viso-')));
+        if (pt?.length) { p.viso = pt.filter((x) => x.y != null).map((x) => [+x.t.toFixed(2), +x.x.toFixed(4), +x.y.toFixed(4), +x.s.toFixed(4)]); log(`viso sulla sorgente per i titoli di Kal: ${p.viso.length} misure`); }
+        else log('viso sulla sorgente non misurato: titoli di Kal al solito posto');
+      } catch (e) { log('viso sulla sorgente non misurato', String(e.message).split('\n')[0]); }
+    }
     // vento, musica, rumore scambiati per voce: meno di 10 parole al minuto = B-roll
     if (p.parole.length < Math.max(3, (p.durata / 60) * 10)) {
       log(`${p.id}: quasi nessuna parola trascritta (${p.parole.length}), la tratto come B-roll`);

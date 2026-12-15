@@ -418,3 +418,50 @@ test('un silenzio lungo non entra tutto nel pezzo: il taglio sta vicino alla par
   const r = accorciaFrase(f, { frase: 'F001', da_parola: 'tre quattro' }, { id: 'A', parole, silenzi });
   assert.ok(r.f.inizio >= 2.1 && r.f.inizio < 2.2, `parte a ${r.f.inizio}: non da metà del silenzio (1,6)`);
 });
+
+// ---------- 15/12, ultimi ritocchi: immagini pertinenti, titoli Kal fuori dal viso, sottotitoli sotto la card ----------
+import { immaginePertinente } from './regia.mjs';
+import { topVisoKal } from './guardia-zone.mjs';
+import { formaRiquadro, topSottotitoli } from '../src/kalLayout.ts';
+
+test('immagini: viste neutre del prodotto ovunque, accostamenti coerenti, attività/veicoli solo se nominati', () => {
+  const sciare = 'Quando state sciando o andando con lo snowboard riuscite a prendere tutto ciò che vi circonda';
+  assert.equal(immaginePertinente("BR_Insta360 X5 - vista frontale", sciare), true, 'vista neutra');
+  assert.equal(immaginePertinente('BR_Insta360 X5 - primo piano frontale', 'è un prodotto molto piccolo'), true);
+  assert.equal(immaginePertinente("BR_Insta360 X5 - ripresa d'azione in moto", sciare), false, 'moto non nominata: fuori contesto');
+  assert.equal(immaginePertinente("BR_Insta360 X5 - ripresa d'azione in moto", 'in moto la prendete benissimo'), true, 'moto nominata');
+  assert.equal(immaginePertinente("BR_Insta360 X5 - ripresa d'azione in moto", sciare, { brief: 'video sulla moto' }), true, 'nel brief');
+  assert.equal(immaginePertinente('BR_Insta360 X5 - kit immersione e case subacqueo', 'è completamente waterproof'), true, 'impermeabilità → kit immersione');
+  assert.equal(immaginePertinente('BR_Insta360 X5 - kit immersione e case subacqueo', 'per la neve è ultra resistente'), true);
+  assert.equal(immaginePertinente('BR_Insta360 X5 - kit immersione e case subacqueo', 'il prezzo è ottimo'), false);
+  assert.equal(immaginePertinente('BR_Insta360 X5 - bundle essenziale e accessori', 'potete usare il bastone invisibile'), true, 'accostamento accessori');
+  assert.equal(immaginePertinente('BR_Insta360 X5 - bundle essenziale e accessori', 'il prezzo è ottimo'), false);
+});
+
+test('titoli Kal: con un viso misurato sotto i 250 px il titolo sale sopra la testa o scende sotto il mento; senza viso resta a 250', () => {
+  // viso al centro, y 0,12–0,32 del fotogramma: capelli ≈ y 0,12 − 0,75·s … box su 1920: sotto i 250 px
+  const piano = () => ({ clips: [{ file: 'a.mp4', start: 10, end: 14 }], keywords: [{ at: 1, dur: 2, word: 'INSTA360 X5' }] });
+  const sorgenti = [{ file: 'a.mp4', viso: [[10, 0.5, 0.2, 0.08], [11, 0.5, 0.2, 0.08], [12, 0.5, 0.2, 0.08], [13, 0.5, 0.2, 0.08], [14, 0.5, 0.2, 0.08]] }];
+  const p = piano();
+  const r = topVisoKal(p, sorgenti);
+  assert.equal(r.spostati, 1);
+  assert.ok(p.keywords[0].topViso !== undefined && p.keywords[0].topViso !== 250, `topViso ${p.keywords[0].topViso}`);
+  const q = piano();
+  assert.equal(topVisoKal(q, []).spostati, 0);
+  assert.equal(q.keywords[0].topViso, undefined, 'senza viso resta a 250');
+  // viso lontano dai 250 px: niente da spostare
+  const lontano = piano();
+  topVisoKal(lontano, [{ file: 'a.mp4', viso: [[10, 0.5, 0.6, 0.06], [12, 0.5, 0.6, 0.06], [14, 0.5, 0.6, 0.06]] }]);
+  assert.equal(lontano.keywords[0].topViso, undefined);
+});
+
+test('Kal: i sottotitoli non stanno sopra la card — sotto la card se ci sta, sennò in fondo alla zona sicura', () => {
+  const Z = { w: 1080, sicura: { x0: 60, y1: 1530 }, tasti: { x0: 920 } };
+  const quadrata = formaRiquadro(Z, 1);
+  const sotto = topSottotitoli(Z, quadrata, 140, 1180 - 35);
+  assert.ok(sotto >= quadrata.top + quadrata.height, `sotto la card: ${sotto}`);
+  assert.ok(sotto + 140 <= 1530, 'dentro la zona sicura');
+  const alta = formaRiquadro(Z, null); // un video riempie tutto il riquadro: non c'è spazio sotto
+  assert.equal(topSottotitoli(Z, alta, 140, 1145), 1530 - 140);
+  assert.equal(topSottotitoli(Z, null, 140, 1145), 1145, 'senza card: il posto di sempre');
+});

@@ -47,6 +47,7 @@ export type Keyword = {
   tag?: string;    // A-01, N°1, MAT., ESITO
   filled?: boolean; // box pieno verde (sponsor, verdetto)
   top?: number;    // y del box, default 1330
+  topViso?: number; // Kal (15/12): y del titolo spostata fuori dal viso (scripts/guardia-zone.mjs topVisoKal); senza, 250
   gancio?: boolean; // la prima scritta, a schermo dal fotogramma 0 (scripts/regia.mjs, gancioAlZero)
   oro?: string;     // blackden-v1: la sola parola del titolo in oro #F5B041 (mai due)
   posto?: 'davanti' | 'dietro' | 'lato'; // Kal Orizzontale (8/12): dove sta la scritta crisp (src/crisp.ts)

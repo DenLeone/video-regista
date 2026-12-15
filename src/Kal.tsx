@@ -7,6 +7,7 @@ import { aMano, Clips, f, Icone, MusicaSotto, Sfx, Sottolineatura, SuoniScritte,
 import { Clip, durataClip, Keyword, Piano } from './piano';
 import { DEBOLI, dentro, norm, SICURA } from './testo';
 import { ZONA } from './zone';
+import { formaRiquadro, topSottotitoli, Y_SOTTOTITOLI } from './kalLayout';
 
 // Stile "Kal" (dai 3 esempi in 12 · Risorse/Kal, 10/11): persona seduta, inquadratura fissa, pochi tagli.
 // Una parola grande alla volta in maiuscolo stretto giallo senape nel terzo alto, a volte attraversata da
@@ -23,7 +24,6 @@ const BLU = '#1F4FE0';
 const MAT = '#1F5A45';
 const OMBRA = '0 4px 18px rgba(0,0,0,0.5), 0 1px 3px rgba(0,0,0,0.6)';
 const OMBRA_SOTTO = '0 0 2px rgba(0,0,0,0.75), 0 2px 8px rgba(0,0,0,0.55)';
-const Y_SOTTOTITOLI = 1180;
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
 // ---------- sottotitoli: gruppi di 3–4 parole, sempre ----------
@@ -60,13 +60,13 @@ export function gruppiKal(parole: Piano['parole'] = [], titoli: Keyword[] = []):
     .filter((g) => g.fine - g.at >= 0.1);
 }
 
-const Sottotitolo: React.FC<{ testo: string; len: number }> = ({ testo, len }) => {
+const Sottotitolo: React.FC<{ testo: string; len: number; forma: { top: number; height: number } | null }> = ({ testo, len, forma }) => {
   const fr = useCurrentFrame();
   const v = Math.min(interpolate(fr, [0, 3], [0, 1], clamp), interpolate(fr, [len - 2, len], [1, 0], clamp));
   // 58 (30/11, prima 50): a 50 sul telefono erano piccoli; i gruppi lunghi si stringono da soli per stare nella zona sicura
   const fs = dentro(testo, { famiglia: SOFIA, peso: 600 }, 58);
   return (
-    <div style={{ position: 'absolute', top: Y_SOTTOTITOLI - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
+    <div style={{ position: 'absolute', top: forma ? topSottotitoli(ZONA, forma, fs * 1.2 * (testo.length > 20 ? 2 : 1), Y_SOTTOTITOLI - fs * 0.6) : Y_SOTTOTITOLI - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
       fontFamily: SOFIA, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO, opacity: v }}>
       {testo}
     </div>
@@ -88,7 +88,7 @@ const Parola: React.FC<{ k: Keyword; len: number; sopraRiquadro: boolean }> = ({
   // la scritta a mano parte quando la parola è arrivata, e una parola lunga si scrive più piano
   const scrive = slancio(fr, 5, 8 + Math.min(4, Math.round(mano.length / 3)));
   const deriva = aMano(k.word); // 1/12: posata a occhio, non al centro esatto
-  const top = 250; // sempre in alto: l'AI a volte manda il top degli altri stili (in basso)
+  const top = k.topViso ?? 250; // sempre in alto (l'AI a volte manda il top degli altri stili: si ignora); fuori dal viso se misurato (topViso, 15/12)
   return (
     <AbsoluteFill style={{ opacity: esce }}>
       <div style={{ position: 'absolute', top, left: SICURA.lato - 40, right: SICURA.lato - 40, textAlign: 'center',
@@ -132,10 +132,6 @@ export const Tappetino: React.FC<{ larghezza?: number }> = ({ larghezza = 1080 }
 // Riquadro FISSO (Denis, 23/11: «mi abbassa la scheda prodotto nei tre quarti bassi»): stesso posto in ogni B-roll,
 // con o senza parola grande, tutto dentro zone.json. Finisce a y1 della zona sicura; scende sotto i tasti di Instagram
 // (y 970), quindi a destra si ferma a x 920 e, centrato (Denis, 23/11), a sinistra parte da x 160.
-const R_TOP = 420;
-const R_X = Math.max(ZONA.sicura.x0, ZONA.w - ZONA.tasti.x0);
-const R_W = ZONA.w - 2 * R_X;
-const R_H = ZONA.sicura.y1 - R_TOP;
 const Riquadro: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
   const fr = useCurrentFrame();
   const entra = slancio(fr, 0, 12);
@@ -144,8 +140,7 @@ const Riquadro: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
   // 1/12: una foto prende la sua forma (la più grande che sta nello spazio del riquadro, al centro): prima un quadrato
   // stava in un riquadro alto con due bande nere sopra e sotto
   const ar = immagine && ins?.ar && ins.ar > 0.3 && ins.ar < 3.4 ? ins.ar : null;
-  const fw = ar ? Math.round(Math.min(R_W, R_H * ar)) : R_W, fh = ar ? Math.round(fw / ar) : R_H;
-  const forma = { left: R_X + (R_W - fw) / 2, top: R_TOP + (R_H - fh) / 2, width: fw, height: fh };
+  const forma = formaRiquadro(ZONA, ar);
   // sotto la parola grande (in alto da 250): prima il riquadro partiva da 240 e la parola ci finiva sopra (banco, 11/11)
   // Il prodotto deve vedersi GRANDE (Denis, 13/11: «la finestra è piccola e in basso»)
   return (
@@ -164,6 +159,15 @@ const Riquadro: React.FC<{ clip: Clip; len: number }> = ({ clip, len }) => {
       </div>
     </AbsoluteFill>
   );
+};
+
+// la forma del riquadro (card o B-roll) visibile durante un gruppo di sottotitoli, o null: i sottotitoli le stanno sotto (kalLayout.ts)
+const formaDelGruppo = (g: Gruppo, riquadri: { c: Clip; da: number; len: number }[]) => {
+  const r = riquadri.find(({ da, len }) => f(g.at) < da + len && f(g.fine) > da);
+  if (!r) return null;
+  const ins = r.c.inserto;
+  const ar = ins?.tipo === 'immagine' && ins.ar && ins.ar > 0.3 && ins.ar < 3.4 ? ins.ar : null;
+  return formaRiquadro(ZONA, ar);
 };
 
 export const Kal: React.FC<Piano> = (piano) => {
@@ -190,7 +194,7 @@ export const Kal: React.FC<Piano> = (piano) => {
 
       {gruppi.map((g, i) => (
         <Sequence key={`s${i}`} from={f(g.at)} durationInFrames={Math.max(2, f(g.fine) - f(g.at))}>
-          <Sottotitolo testo={g.testo} len={Math.max(2, f(g.fine) - f(g.at))} />
+          <Sottotitolo testo={g.testo} len={Math.max(2, f(g.fine) - f(g.at))} forma={formaDelGruppo(g, riquadri)} />
         </Sequence>
       ))}
       {titoli.map((k, i) => {

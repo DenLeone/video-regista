@@ -37,3 +37,31 @@ export function guardiaZone(piano, { alto = ALTO_SCRITTA, conViso = true } = {})
   }
   return esito;
 }
+
+// 🙂 Titoli di Kal fuori dal viso (15/12: `src/Kal.tsx` li metteva sempre a 250 px, sopra la testa di chi parla). Kal legge `topViso` quando c'è.
+// Il viso si misura UNA volta sulla sorgente (analizza, `sorgente.viso` = [[t, x, y, s]] in secondi della sorgente) e la quota si calcola qui dal piano:
+// uguale su ogni macchina del render, anche con 8 pezzi. Per ogni titolo: i pezzi del piano che lo coprono → i tempi nella sorgente → il viso
+// in quei tempi → la quota libera più vicina a 250 (sopra la testa o sotto il mento). Senza viso misurato non si tocca niente (resta 250).
+export const TOP_KAL = 250, ALTO_TITOLO_KAL = 240;
+export function topVisoKal(piano, sorgenti) {
+  const out = { controllati: 0, spostati: 0 };
+  const perFile = new Map((sorgenti || []).filter((x) => x.viso?.length).map((x) => [x.file, x.viso.map(([t, x1, y, s]) => ({ t, x: x1, y, s }))]));
+  if (!perFile.size) return out;
+  const tratti = [];
+  let t = 0;
+  for (const c of piano?.clips || []) { const d = c.end - c.start; tratti.push({ c, da: t, a: t + d }); t += d; }
+  for (const k of piano?.keywords || []) {
+    out.controllati++;
+    let box = null;
+    for (const { c, da, a } of tratti) {
+      const punti = perFile.get(c.file);
+      if (!punti || a <= k.at || da >= k.at + k.dur) continue;
+      const s0 = c.start + Math.max(0, k.at - da), s1 = c.start + Math.min(a, k.at + k.dur) - da;
+      const b = visoNelTempo(punti, s0, Math.max(0.1, s1 - s0), ZONA.w, ZONA.h);
+      if (b) box = box ? { ...box, alto: Math.min(box.alto, b.alto), basso: Math.max(box.basso, b.basso) } : b;
+    }
+    const nuovo = Math.round(topLibero(TOP_KAL, ALTO_TITOLO_KAL, box));
+    if (box && nuovo !== TOP_KAL) { k.topViso = nuovo; out.spostati++; }
+  }
+  return out;
+}
