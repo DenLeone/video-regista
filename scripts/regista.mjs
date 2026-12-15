@@ -372,7 +372,8 @@ function conFonti() {
 }
 const ID_DRIVE = new Map();
 const CHIAVE_CLIP = new Map(); // nome del file scaricato → chiave della cache unica per clip (MD5 di Drive, scripts/cache-clip.mjs) // nome del file scaricato → ID vero su Drive (3/12: rifai e varianti ritrovano il girato anche se spostato)
-// 🔄 da_zero (15/12): niente cache (frasi, regia, trascrizioni per clip): trascrizione, pause e ripetizioni si rifanno da capo
+// 🔄 da_zero (15/12): niente cache (frasi, regia, trascrizioni per clip): trascrizione, pause e ripetizioni si rifanno da capo.
+// Le macchine dei pezzi (PEZZO) leggono invece la regia e l'analisi che la macchina «monta» ha appena salvato: sono di QUESTO giro
 const DA_ZERO = /^(1|true)$/i.test(process.env.DA_ZERO || '');
 let discorso = null;      // { sequenza, tolte, durata } della modalità discorso (per il prompt)
 // Soglie del taglio del giro (15/12, scripts/taglio.mjs): input `ritmo` del workflow (di base serrato) e richieste nel brief (note_regia)
@@ -3804,7 +3805,7 @@ async function main() {
       if (prova) await new Promise((r) => setTimeout(r, 5000));
       try {
         // solo i file della cache: la sottocartella kit (pezzi in piccolo, decine di MB) non serve al giro
-        if (!DA_ZERO) rclone('copy', remote(SRC_DIR, nome, CACHE), path.join(WORK, 'cache'), '--max-depth', '1');
+        if (!DA_ZERO || PEZZO) rclone('copy', remote(SRC_DIR, nome, CACHE), path.join(WORK, 'cache'), '--max-depth', '1');
         const leggiCache = (nomeFile) => {
           try { return JSON.parse(fs.readFileSync(path.join(WORK, 'cache', nomeFile), 'utf8')); }
           catch { return null; }
