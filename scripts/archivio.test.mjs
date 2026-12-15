@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, leggiRegistri, idVero, MAPPA, nomeDelGiro, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
+import { nomeDaZero, aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, leggiRegistri, idVero, MAPPA, nomeDelGiro, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
 
 // Drive finto: percorso → { size, link } (link = collegamento). Solo i comandi che usa archivio.mjs.
 function driveFinto(file = {}) {
@@ -455,4 +455,10 @@ test('ordinaArchivio: un file che l\'Archivista ha tipizzato «parlato» resta p
   assert.ok(d.has('05 · Archivio/P/C1437.MP4'), 'parlato: resta al primo livello');
   assert.ok(d.has('05 · Archivio/P/B-roll/C1438.MP4'), 'senza hint: B-roll come prima');
   assert.equal(e.broll, 1);
+});
+
+test('nomeDaZero: una cartella di 01 che c\'è già non si riusa (tiene i collegamenti vecchi): nome libero sia in 01 che in 02', () => {
+  assert.equal(nomeDaZero({ nome: 'Luna Ultra', in01: ['Luna Ultra 2'], in02: ['Luna Ultra'] }), 'Luna Ultra 3');
+  assert.equal(nomeDaZero({ nome: 'Luna Ultra', in01: ['luna ultra'], in02: [] }), 'Luna Ultra 2');
+  assert.equal(nomeDaZero({ nome: 'Nuovo', in01: ['Altro'], in02: ['Vecchio'] }), 'Nuovo');
 });

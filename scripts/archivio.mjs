@@ -284,6 +284,13 @@ export function nomeDelGiro({ nome, in01 = [], in02 = [] }) {
   return { nome: nuovo, rinomina: qui.includes(nome.toLowerCase()) && !qui.includes(nuovo.toLowerCase()) };
 }
 
+// 🔄 da_zero (15/12, «Luna Ultra 2» riusata): una cartella di 01 che c'è già tiene i collegamenti di prima (anche il vecchio C1395 da 3 GB): il
+// giro partiva con 2 file e si piantava per 40 minuti nell'aggancio dalle immagini. Da zero vuol dire una cartella NUOVA: il nome libero sia in 01 che in 02.
+export function nomeDaZero({ nome, in01 = [], in02 = [] }) {
+  const occupati = [...in01, ...in02];
+  return occupati.some((x) => String(x).toLowerCase() === nome.toLowerCase()) ? nomeLibero(nome, occupati) : nome;
+}
+
 export function nomeLibero(nome, occupati) {
   const presi = new Set(occupati.map((x) => String(x).toLowerCase()));
   if (!presi.has(nome.toLowerCase())) return nome;
@@ -382,7 +389,9 @@ if (process.argv[2] === 'collega' && process.argv[1] && path.resolve(process.arg
   if (!sorgente || !nome) esce('servono la cartella di 05 e il nome del video');
   const cartelle = (d) => { try { return JSON.parse(rclone('lsjson', `${R}:${d}`, '--dirs-only')).map((x) => x.Name.toLowerCase()); } catch { return []; } };
   // in 02 c'è già un video con questo nome: non si ferma, si usa «nome 2». Solo 02 conta: col tasto Riprova «nome 2» è già in 01 e il rilancio la riusa
-  const scelta = nomeDelGiro({ nome, in01: auto ? cartelle(DIR_EDITARE) : [], in02: cartelle(DIR_FATTI) });
+  const daZero = /^(1|true)$/i.test(process.env.DA_ZERO || '');
+  const scelta = daZero ? { nome: nomeDaZero({ nome, in01: cartelle(DIR_EDITARE), in02: cartelle(DIR_FATTI) }), rinomina: false }
+    : nomeDelGiro({ nome, in01: auto ? cartelle(DIR_EDITARE) : [], in02: cartelle(DIR_FATTI) });
   if (scelta.nome !== nome) {
     if (scelta.rinomina) {
       try { rclone('moveto', `${R}:${DIR_EDITARE}/${nome}`, `${R}:${DIR_EDITARE}/${scelta.nome}`); }
