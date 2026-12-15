@@ -3158,11 +3158,12 @@ export async function analizza(nome, brief, cache) {
     // ogni macchina del render trova gli stessi punti nel materiale salvato. Solo con stile Kal nel brief o nell'input: costa un po' di minuti.
     if (/\bstile\s*:\s*kal\b/i.test(`${brief}\n${process.env.BRIEF_EXTRA || ''}`) && p.orient !== 'h' && !p.viso) {
       try {
-        const { tracciaViso } = await import('./viso-zone.mjs');
-        const pt = tracciaViso(p.originale, fs.mkdtempSync(path.join(os.tmpdir(), 'viso-')));
-        if (pt?.length) { p.viso = pt.filter((x) => x.y != null).map((x) => [+x.t.toFixed(2), +x.x.toFixed(4), +x.y.toFixed(4), +x.s.toFixed(4)]); log(`viso sulla sorgente per i titoli di Kal: ${p.viso.length} misure`); }
-        else log('viso sulla sorgente non misurato: titoli di Kal al solito posto');
-      } catch (e) { log('viso sulla sorgente non misurato', String(e.message).split('\n')[0]); }
+        // 6 fotogrammi campione (ffmpeg -ss, 540 px, 8 bit), non tutto il file da GB (tracciaViso decodificava 3 minuti e falliva senza dire perché)
+        const { tracciaVisoCampioni } = await import('./viso-zone.mjs');
+        const r = tracciaVisoCampioni(p.originale, p.durata, fs.mkdtempSync(path.join(os.tmpdir(), 'viso-')));
+        if (r.punti?.length) { p.viso = r.punti.map((x) => [x.t, +x.x.toFixed(4), +x.y.toFixed(4), +x.s.toFixed(4)]); log(`viso sulla sorgente per i titoli di Kal: ${p.viso.length} misure da campioni in ${r.ms} ms`); }
+        else log(`viso sulla sorgente non misurato (${r.ms} ms): ${r.motivo || 'nessuna misura'}; titoli di Kal al posto sicuro in alto`);
+      } catch (e) { log('viso sulla sorgente non misurato: errore', String(e.message).split('\n')[0]); }
     }
     // vento, musica, rumore scambiati per voce: meno di 10 parole al minuto = B-roll
     if (p.parole.length < Math.max(3, (p.durata / 60) * 10)) {
@@ -3527,6 +3528,7 @@ async function rifinisciPiano(regia, risultato, analisi, avvisoStile) {
   if (!stileSuMisura?.grafica.beat) ({ regia, piano, avvisi } = await provaDiLettura(regia, piano, avvisi, analisi, briefPerAI(process.env.BRIEF_EXTRA || '')));
   if (DISCORSO) { Object.assign(regia, { sequenza: conFilo(conSequenza(regia)).sequenza, discorso: true }); fs.writeFileSync(path.join(WORK, 'regia.json'), JSON.stringify(regia, null, 1)); }
   if (avvisi.length) log('avvisi regia:', avvisi.join(' | '));
+  if (risultato.card) log(`card/immagini: mantenute ${risultato.card.mantenute.length ? risultato.card.mantenute.map((x) => `«${x}»`).join(', ') : 'nessuna'} · scartate ${risultato.card.tolte.length ? risultato.card.tolte.map((x) => `«${x}»`).join(', ') : 'nessuna'}`);
   if (avvisoStile) piano.note = [`⚠️ ${avvisoStile}`, piano.note].filter(Boolean).join(' · ');
   if (discorso) { if (discorso.troppo) logUnaVolta(`discorso: ${discorso.troppo}`); piano.note = [`🎙️ Discorso (un solo video): tenute ${discorso.tenute ?? discorso.sequenza.length} frasi su ${discorso.sequenza.length}, in ordine${discorso.riserva ? ' (testo NON ripulito: oggi ha risposto solo il modello di riserva di Gemini)' : ''}${discorso.tolte.length ? `, tolte ${discorso.tolte.length} tra false partenze e ripetizioni` : ''}`, discorso.troppo ? `⚠️ Discorso: ${discorso.troppo}` : '', piano.note].filter(Boolean).join(' · '); }
   { const nm = notaModello(consumi.ai?.modello, Boolean(discorso?.riserva)); if (nm) piano.note = [nm, piano.note].filter(Boolean).join(' · '); }

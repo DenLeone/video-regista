@@ -88,7 +88,7 @@ const Parola: React.FC<{ k: Keyword; len: number; sopraRiquadro: boolean }> = ({
   // la scritta a mano parte quando la parola è arrivata, e una parola lunga si scrive più piano
   const scrive = slancio(fr, 5, 8 + Math.min(4, Math.round(mano.length / 3)));
   const deriva = aMano(k.word); // 1/12: posata a occhio, non al centro esatto
-  const top = k.topViso ?? 250; // sempre in alto (l'AI a volte manda il top degli altri stili: si ignora); fuori dal viso se misurato (topViso, 15/12)
+  const top = k.topViso ?? ZONA.sicura.y0; // sempre in alto, al bordo alto della zona sicura (l'AI a volte manda il top degli altri stili: si ignora); fuori dal viso se misurato (topViso, 15/12)
   return (
     <AbsoluteFill style={{ opacity: esce }}>
       <div style={{ position: 'absolute', top, left: SICURA.lato - 40, right: SICURA.lato - 40, textAlign: 'center',

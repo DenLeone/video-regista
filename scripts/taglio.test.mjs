@@ -1,6 +1,10 @@
 // ✂️ 15/12: 6 montaggi con ripetizioni e pause di pensiero rimaste, Anker montato coi B-roll al posto del parlato.
 // Soglie di pausa e respiri (scripts/taglio.mjs → audio.mjs frasi, regia.mjs), deduplica dei take, ritmo/note_regia, guardia sul parlato.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { frasi, HOP } from './audio.mjs';
 import { riusoAnalisiIntera } from './cache-analisi.mjs';
@@ -464,4 +468,56 @@ test('Kal: i sottotitoli non stanno sopra la card — sotto la card se ci sta, s
   const alta = formaRiquadro(Z, null); // un video riempie tutto il riquadro: non c'è spazio sotto
   assert.equal(topSottotitoli(Z, alta, 140, 1145), 1530 - 140);
   assert.equal(topSottotitoli(Z, null, 140, 1145), 1145, 'senza card: il posto di sempre');
+});
+
+// ---------- 15/12, sera: buco in coda a «ma», viso da campioni, card mantenute nel log ----------
+import { stringiSuiSilenzi } from './regia.mjs';
+import { tempiCampione, tracciaVisoCampioni } from './viso-zone.mjs';
+
+test('silenzio in coda al pezzo (1,18 s dopo «registrare ma», run 49517702227): il pezzo finisce subito dopo la voce', () => {
+  // pezzo 22,51–26,83; la voce finisce a 25,65, silenzio 25,65–26,85
+  const r = stringiSuiSilenzi({ id: 'F008', inizio: 22.51, fine: 26.83 }, null, [[22.0, 22.5], [25.65, 26.85]], PROFILI.serrato);
+  assert.ok(r.f.fine <= 25.65 + PROFILI.serrato.coda + 1e-9 && r.f.fine >= 25.65, `fine ${r.f.fine}`);
+  assert.equal(r.f.inizio, 22.51, 'l\'inizio non cambia: il silenzio prima del pezzo non lo copre');
+  // silenzio in testa
+  const t = stringiSuiSilenzi({ id: 'F009', inizio: 10, fine: 14 }, null, [[9.8, 11.0]], PROFILI.serrato);
+  assert.ok(t.f.inizio >= 11.0 - PROFILI.serrato.attacco - 1e-9 && t.f.inizio < 11.0, `inizio ${t.f.inizio}`);
+  // apertura e chiusura del video tengono i loro margini
+  assert.equal(stringiSuiSilenzi({ inizio: 10, fine: 14 }, null, [[9.8, 11.0]], PROFILI.serrato, { apertura: true }).f.inizio, 10);
+  assert.equal(stringiSuiSilenzi({ inizio: 10, fine: 14 }, null, [[13.0, 14.5]], PROFILI.serrato, { chiusura: true }).f.fine, 14);
+  // con il taglio sulla ripresa (taglio.t) vale la sua fine
+  const c = stringiSuiSilenzi({ inizio: 10, fine: 14 }, { t: 13, parole: 2 }, [[12.0, 13.2]], PROFILI.serrato);
+  assert.ok(c.taglio.t <= 12.0 + PROFILI.serrato.coda + 1e-9);
+  // mai sotto 0,4 s
+  assert.equal(stringiSuiSilenzi({ inizio: 10, fine: 10.45 }, null, [[10.0, 10.4]], PROFILI.serrato).f.inizio, 10);
+});
+
+test('viso da fotogrammi campione: tempi dentro il video, e il motivo esatto quando non riesce (file inesistente, nessun viso)', () => {
+  assert.deepEqual(tempiCampione(60, 6), [5, 15, 25, 35, 45, 55]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'viso-campioni-'));
+  const r = tracciaVisoCampioni(path.join(dir, 'non-esiste.mp4'), 60, dir);
+  assert.equal(r.punti, null);
+  assert.match(r.motivo, /ffmpeg non estrae il fotogramma a 5 s/);
+  assert.ok(r.ms < 5000, `${r.ms} ms`);
+  assert.equal(tracciaVisoCampioni('x.mp4', 0, dir).motivo, 'durata non valida (0)');
+});
+
+test('viso da fotogrammi campione su un video vero senza facce: risponde in pochi secondi e dice «nessun viso»', { skip: spawnSync('ffmpeg', ['-version']).status !== 0 || spawnSync('python3', ['-c', 'import cv2, numpy']).status !== 0 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'viso-campioni-'));
+  const video = path.join(dir, 'prova.mp4');
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1080x1920:rate=25:duration=12', '-pix_fmt', 'yuv420p', video]).status, 0);
+  const r = tracciaVisoCampioni(video, 12, dir);
+  assert.equal(r.punti, null);
+  assert.match(r.motivo, /nessun viso nei 6 fotogrammi/);
+  assert.ok(r.ms < 8000, `${r.ms} ms`);
+});
+
+test('card nel log: le mantenute oltre alle scartate', () => {
+  const tutte = [fraseDi('F001', 0, 'Il prezzo è ottimo.'), fraseDi('F002', 3, 'Quando state sciando o andando con lo snowboard riuscite a prendere tutto.'), fraseDi('F003', 9, 'È completamente waterproof.'), fraseDi('F004', 15, 'Lo consiglio.')];
+  const immagini = ["BR_Insta360 X5 - ripresa d'azione in moto", 'BR_Insta360 X5 - kit immersione e case subacqueo', 'BR_Insta360 X5 - vista frontale'].map((id) => ({ id, file: `${id}.jpg` }));
+  const an = { fps: 30, cartella: 'P', taglio: PROFILI.serrato, frasi: tutte.map((x) => ({ ...x.f })), immagini,
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 20, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w) }] };
+  const r = risolviRegia({ titolo: 'P', sequenza: [{ frase: 'F001', inserto: immagini[2].id }, { frase: 'F002', inserto: immagini[0].id }, { frase: 'F003', inserto: immagini[1].id }, { frase: 'F004' }].map((x) => ({ ...x, camera: 'A' })) }, an);
+  assert.deepEqual(r.card.mantenute, ['F001 BR_Insta360 X5 - vista frontale', 'F003 BR_Insta360 X5 - kit immersione e case subacqueo']);
+  assert.deepEqual(r.card.tolte, ["F002 BR_Insta360 X5 - ripresa d'azione in moto"]);
 });

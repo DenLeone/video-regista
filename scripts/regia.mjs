@@ -57,6 +57,7 @@ export function risolviRegia(regia, analisi) {
   const sequenza = [...(regia.sequenza || [])];
   // 🖼️ immagini sulla frase sbagliata (Insta360 X5 3: «ripresa d'azione in moto» mentre Denis parla di sci e snowboard): vedi immaginePertinente.
   // Vale anche per le immagini scelte dall'AI. Senza parole nel nome, resta
+  const cardMantenute = [], cardTolte = []; // per il log: quali immagini restano e quali no (15/12)
   if (!intatto && Array.isArray(analisi.immagini)) {
     const immagini = analisi.immagini.filter((im) => !im.icona);
     const tutte = immagini.map((x) => paroleChiaveNome(x.id));
@@ -65,7 +66,8 @@ export function risolviRegia(regia, analisi) {
       const im = it.inserto && immagini.find((x) => baseNome(x.id) === baseNome(String(it.inserto)));
       const f = im && frasi.get(normFrase(it.frase));
       if (!f) continue;
-      if (!immaginePertinente(im.id, f.testo, { brief: analisi.brief, comuni })) { avvisi.push(`🖼️ ${f.id}: immagine «${im.id}» tolta, la frase non parla di quello che mostra`); delete it.inserto; delete it.inserto_da; }
+      if (!immaginePertinente(im.id, f.testo, { brief: analisi.brief, comuni })) { avvisi.push(`🖼️ ${f.id}: immagine «${im.id}» tolta, la frase non parla di quello che mostra`); cardTolte.push(`${f.id} ${im.id}`); delete it.inserto; delete it.inserto_da; }
+      else cardMantenute.push(`${f.id} ${im.id}`);
     }
   }
   if (!intatto) for (const id of ricuciTesto(sequenza, analisi.frasi, regia.testo_montato)) avvisi.push(`${id}: era nel testo montato ma non nei pezzi della regia, rimessa`);
@@ -374,6 +376,9 @@ export function risolviRegia(regia, analisi) {
       let f = respiroPrimaDelDato(corta.f, { prima: vocePrima, voce, frasiVoce: analisi.frasi, t });
       // ✂️ margini (Denis 4/12): mai una sillaba mozzata, né in testa né in coda (controlli-video.mjs, margini)
       ({ f, taglio } = bordiVoce(f, taglio, voce, analisi.frasi, { testa: t === 0 ? TESTA_APERTURA : Math.min(TESTA_PAROLA, analisi.taglio?.testa ?? TESTA_PAROLA), coda: idx === ultimaVoce ? CODA_CHIUSURA : Math.min(CODA_PAROLA, analisi.taglio?.codaParola ?? CODA_PAROLA) }));
+      // 🔇 silenzio ai bordi del pezzo (15/12, buco da 1,18 s in coda a «registrare ma»: la parola «ma» stirata da Groq teneva il pezzo aperto): un silenzio
+      // vero della traccia che copre l'inizio o la fine del pezzo si taglia, restano solo i respiri del profilo. L'apertura e la chiusura del video tengono i loro margini
+      if (voce?.silenzi?.length && analisi.taglio) ({ f, taglio } = stringiSuiSilenzi(f, taglio, voce.silenzi, analisi.taglio, { apertura: t === 0, chiusura: idx === ultimaVoce }));
       vocePrima = { f, taglio, voce };
       const dur = q((taglio ? taglio.t : f.fine) - f.inizio);
       testo.push(taglio ? f.testo.trim().split(/\s+/).slice(0, -taglio.parole).join(' ') : f.testo);
@@ -752,6 +757,7 @@ export function risolviRegia(regia, analisi) {
       ...(Array.isArray(regia.enfasi_media) && regia.enfasi_media.length ? { enfasiMedia: regia.enfasi_media.map(String).slice(0, 80) } : {}),
     },
     avvisi,
+    card: { mantenute: cardMantenute, tolte: cardTolte },
     durata: totale,
   };
 }
@@ -940,6 +946,19 @@ export function valleVicina(silenzi, t, { raggio = 0.35, da = -Infinity, a = Inf
   // senza lato il taglio sta dove era, dentro il silenzio. Così un silenzio lungo non entra tutto nel pezzo (15/12, buchi da 1,2 s rimasti)
   const punto = lato === 'inizio' ? meglio.hi - respiro : lato === 'fine' ? meglio.lo + respiro : t;
   return +Math.min(Math.max(punto, meglio.lo + 0.02), meglio.hi - 0.02).toFixed(3);
+}
+
+// ✂️ Un silenzio vero (silenzi = [[da, a]] della sorgente) che copre l'inizio o la fine di un pezzo: il pezzo parte appena prima della voce e finisce appena
+// dopo. Mai sotto 0,4 s. Restituisce { f, taglio } come prima.
+export function stringiSuiSilenzi(f, taglio, silenzi, profilo, { apertura = false, chiusura = false } = {}) {
+  const attacco = profilo.attacco ?? 0.06, coda = profilo.coda ?? 0.09;
+  let ini = f.inizio, fin = taglio ? taglio.t : f.fine;
+  for (const [x, y] of silenzi) {
+    if (!apertura && x <= ini + 0.05 && y > ini + attacco + 0.1) ini = Math.max(ini, +(y - attacco).toFixed(3));
+    if (!chiusura && y >= fin - 0.05 && x < fin - coda - 0.1) fin = Math.min(fin, +(x + coda).toFixed(3));
+  }
+  if (fin - ini < 0.4) return { f, taglio };
+  return taglio ? { f: { ...f, inizio: ini }, taglio: { ...taglio, t: fin } } : { f: { ...f, inizio: ini, fine: fin }, taglio };
 }
 
 export function accorciaFrase(f, it, voce) {
