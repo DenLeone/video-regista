@@ -378,7 +378,13 @@ export function risolviRegia(regia, analisi) {
       ({ f, taglio } = bordiVoce(f, taglio, voce, analisi.frasi, { testa: t === 0 ? TESTA_APERTURA : Math.min(TESTA_PAROLA, analisi.taglio?.testa ?? TESTA_PAROLA), coda: idx === ultimaVoce ? CODA_CHIUSURA : Math.min(CODA_PAROLA, analisi.taglio?.codaParola ?? CODA_PAROLA) }));
       // 🔇 silenzio ai bordi del pezzo (15/12, buco da 1,18 s in coda a «registrare ma»: la parola «ma» stirata da Groq teneva il pezzo aperto): un silenzio
       // vero della traccia che copre l'inizio o la fine del pezzo si taglia, restano solo i respiri del profilo. L'apertura e la chiusura del video tengono i loro margini
-      if (voce?.silenzi?.length && analisi.taglio) ({ f, taglio } = stringiSuiSilenzi(f, taglio, voce.silenzi, analisi.taglio, { apertura: t === 0, chiusura: idx === ultimaVoce }));
+      if (voce?.silenzi?.length && analisi.taglio) {
+        // fino a dove si può allargare: la fine del pezzo prima (stesso file) e l'inizio della frase dopo nel file
+        const fine0 = taglio ? taglio.t : f.fine;
+        const giu = vocePrima?.voce === voce ? (vocePrima.taglio ? vocePrima.taglio.t : vocePrima.f.fine) : -Infinity;
+        const su = analisi.frasi.filter((g) => g.principale === f.principale && g.id !== f.id && g.inizio >= fine0 - 0.01).reduce((x, g) => Math.min(x, g.inizio), Infinity);
+        ({ f, taglio } = stringiSuiSilenzi(f, taglio, voce.silenzi, analisi.taglio, { apertura: t === 0, chiusura: idx === ultimaVoce, min: giu, max: su }));
+      }
       vocePrima = { f, taglio, voce };
       const dur = q((taglio ? taglio.t : f.fine) - f.inizio);
       testo.push(taglio ? f.testo.trim().split(/\s+/).slice(0, -taglio.parole).join(' ') : f.testo);
@@ -949,15 +955,27 @@ export function valleVicina(silenzi, t, { raggio = 0.35, da = -Infinity, a = Inf
 }
 
 // ✂️ Un silenzio vero (silenzi = [[da, a]] della sorgente) che copre l'inizio o la fine di un pezzo: il pezzo parte appena prima della voce e finisce appena
-// dopo. Mai sotto 0,4 s. Restituisce { f, taglio } come prima.
-export function stringiSuiSilenzi(f, taglio, silenzi, profilo, { apertura = false, chiusura = false } = {}) {
+// dopo (il buco da 2 s dell'hook di Luna Ultra: «uso» di 0,3 s con 2 s di silenzio intorno, il pezzo ne teneva 2,28 e il vecchio minimo di 0,4 s lo lasciava stare).
+// Il contrario (15/12, «anche» e «questa» mozzate): un taglio che cade DENTRO la voce, cioè fuori da ogni silenzio, si allarga verso l'esterno fino al
+// silenzio più vicino, al massimo 0,5 s e mai oltre `min`/`max` (la fine del pezzo prima e l'inizio di quello dopo nel file). Mai sotto 0,2 s.
+export function stringiSuiSilenzi(f, taglio, silenzi, profilo, { apertura = false, chiusura = false, min = -Infinity, max = Infinity } = {}) {
   const attacco = profilo.attacco ?? 0.06, coda = profilo.coda ?? 0.09;
   let ini = f.inizio, fin = taglio ? taglio.t : f.fine;
   for (const [x, y] of silenzi) {
     if (!apertura && x <= ini + 0.05 && y > ini + attacco + 0.1) ini = Math.max(ini, +(y - attacco).toFixed(3));
     if (!chiusura && y >= fin - 0.05 && x < fin - coda - 0.1) fin = Math.min(fin, +(x + coda).toFixed(3));
   }
-  if (fin - ini < 0.4) return { f, taglio };
+  const inSilenzio = (t) => silenzi.some(([x, y]) => t >= x - 0.005 && t <= y + 0.005);
+  // taglio sulla voce: indietro (inizio) o avanti (fine) fino al silenzio vicino
+  if (!apertura && !inSilenzio(ini)) {
+    const prima = silenzi.filter(([, y]) => y <= ini && ini - y <= 0.5 && y >= min).at(-1);
+    if (prima) ini = Math.max(min, +(prima[1] - attacco).toFixed(3));
+  }
+  if (!chiusura && !inSilenzio(fin)) {
+    const dopo = silenzi.find(([x]) => x >= fin && x - fin <= 0.5 && x <= max);
+    if (dopo) fin = Math.min(max, +(dopo[0] + coda).toFixed(3));
+  }
+  if (fin - ini < 0.2) return { f, taglio };
   return taglio ? { f: { ...f, inizio: ini }, taglio: { ...taglio, t: fin } } : { f: { ...f, inizio: ini, fine: fin }, taglio };
 }
 

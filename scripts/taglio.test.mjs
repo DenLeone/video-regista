@@ -478,7 +478,7 @@ test('silenzio in coda al pezzo (1,18 s dopo «registrare ma», run 49517702227)
   // pezzo 22,51–26,83; la voce finisce a 25,65, silenzio 25,65–26,85
   const r = stringiSuiSilenzi({ id: 'F008', inizio: 22.51, fine: 26.83 }, null, [[22.0, 22.5], [25.65, 26.85]], PROFILI.serrato);
   assert.ok(r.f.fine <= 25.65 + PROFILI.serrato.coda + 1e-9 && r.f.fine >= 25.65, `fine ${r.f.fine}`);
-  assert.equal(r.f.inizio, 22.51, 'l\'inizio non cambia: il silenzio prima del pezzo non lo copre');
+  assert.ok(r.f.inizio >= 22.44 - 1e-9 && r.f.inizio <= 22.51, `inizio ${r.f.inizio}: al massimo si allarga di 0,07 s fino al silenzio`);
   // silenzio in testa
   const t = stringiSuiSilenzi({ id: 'F009', inizio: 10, fine: 14 }, null, [[9.8, 11.0]], PROFILI.serrato);
   assert.ok(t.f.inizio >= 11.0 - PROFILI.serrato.attacco - 1e-9 && t.f.inizio < 11.0, `inizio ${t.f.inizio}`);
@@ -488,7 +488,7 @@ test('silenzio in coda al pezzo (1,18 s dopo «registrare ma», run 49517702227)
   // con il taglio sulla ripresa (taglio.t) vale la sua fine
   const c = stringiSuiSilenzi({ inizio: 10, fine: 14 }, { t: 13, parole: 2 }, [[12.0, 13.2]], PROFILI.serrato);
   assert.ok(c.taglio.t <= 12.0 + PROFILI.serrato.coda + 1e-9);
-  // mai sotto 0,4 s
+  // mai sotto 0,2 s
   assert.equal(stringiSuiSilenzi({ inizio: 10, fine: 10.45 }, null, [[10.0, 10.4]], PROFILI.serrato).f.inizio, 10);
 });
 
@@ -520,4 +520,24 @@ test('card nel log: le mantenute oltre alle scartate', () => {
   const r = risolviRegia({ titolo: 'P', sequenza: [{ frase: 'F001', inserto: immagini[2].id }, { frase: 'F002', inserto: immagini[0].id }, { frase: 'F003', inserto: immagini[1].id }, { frase: 'F004' }].map((x) => ({ ...x, camera: 'A' })) }, an);
   assert.deepEqual(r.card.mantenute, ['F001 BR_Insta360 X5 - vista frontale', 'F003 BR_Insta360 X5 - kit immersione e case subacqueo']);
   assert.deepEqual(r.card.tolte, ["F002 BR_Insta360 X5 - ripresa d'azione in moto"]);
+});
+
+test('Luna Ultra, hook: «uso» di 0,36 s con 2 s di silenzio intorno non resta un pezzo da 2,28 s', () => {
+  const r = stringiSuiSilenzi({ id: 'F004', inizio: 7.09, fine: 9.37 }, null, [[7.0, 7.37], [7.58, 9.39]], PROFILI.serrato);
+  assert.ok(r.f.inizio >= 7.3 - 1e-9 && r.f.fine <= 7.58 + PROFILI.serrato.coda + 1e-9, `${r.f.inizio}–${r.f.fine}`);
+});
+
+test('Luna Ultra, parole mozzate: un taglio che cade in voce si allarga fino al silenzio vicino, mai oltre i vicini', () => {
+  // «anche»: la voce va da 32,55; il pezzo partiva a 32,877 (dentro la parola); silenzio fino a 32,49
+  const a = stringiSuiSilenzi({ id: 'F020', inizio: 32.877, fine: 36 }, null, [[32.1, 32.49], [35.9, 36.5]], PROFILI.serrato);
+  assert.ok(a.f.inizio <= 32.49 + 1e-9 && a.f.inizio >= 32.4, `inizio ${a.f.inizio}`);
+  // ma non oltre la fine del pezzo precedente (32.45)
+  const b = stringiSuiSilenzi({ id: 'F020', inizio: 32.877, fine: 36 }, null, [[32.1, 32.49], [35.9, 36.5]], PROFILI.serrato, { min: 32.45 });
+  assert.ok(b.f.inizio >= 32.45 - 1e-9, `inizio ${b.f.inizio}`);
+  // fine in voce: si allunga fino al silenzio successivo
+  const c = stringiSuiSilenzi({ id: 'F021', inizio: 10, fine: 12.3 }, null, [[9.5, 9.95], [12.45, 13]], PROFILI.serrato);
+  assert.ok(c.f.fine >= 12.45 && c.f.fine <= 12.45 + PROFILI.serrato.coda + 1e-9, `fine ${c.f.fine}`);
+  // silenzio troppo lontano (> 0,5 s): non si tocca
+  const d = stringiSuiSilenzi({ id: 'F022', inizio: 10, fine: 12 }, null, [[8.5, 9.0], [13, 14]], PROFILI.serrato);
+  assert.equal(d.f.inizio, 10);
 });
