@@ -444,3 +444,15 @@ test('da_zero con Parlato/ a mano: a fine montaggio i file non vengono spostati 
   assert.ok(d.has('05 · Archivio/P/Parlato/DIRETTO.mp4'), 'il file resta dov\'è');
   assert.equal(e.parlato, 0);
 });
+
+test('ordinaArchivio: un file che l\'Archivista ha tipizzato «parlato» resta parlato anche se il Regista l\'ha usato come B-roll (Anker, Fangxiang)', () => {
+  const { d, rclone } = driveFinto({ '05 · Archivio/P/C1437.MP4': { size: 9 }, '05 · Archivio/P/C1438.MP4': { size: 8 }, '01/Nuovo/C1437.MP4': { size: 9, link: 'x' } });
+  d.set('01/Nuovo/_regista/archivio.json', { size: 1, testo: JSON.stringify({ prodotto: 'P', file: [
+    { chi: 'C1437.MP4', file: '05 · Archivio/P/C1437.MP4', size: 9, tipo: 'parlato' }, { chi: 'C1438.MP4', file: '05 · Archivio/P/C1438.MP4', size: 8, tipo: 'broll' }] }) });
+  // il Regista ha visto tutti e due come B-roll (nessuna voce agganciata)
+  const analisi = { sorgenti: [{ tipo: 'video', originale: '/x/C1437.MP4' }, { tipo: 'video', originale: '/x/C1438.MP4' }] };
+  const e = ordinaArchivio({ rclone, R: 'gdrive', dir: '01', nome: 'Nuovo', analisi, log: () => {} });
+  assert.ok(d.has('05 · Archivio/P/C1437.MP4'), 'parlato: resta al primo livello');
+  assert.ok(d.has('05 · Archivio/P/B-roll/C1438.MP4'), 'senza hint: B-roll come prima');
+  assert.equal(e.broll, 1);
+});

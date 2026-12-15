@@ -99,8 +99,9 @@ function archiviatore({ rclone, R, prodotto, nome, analisi }) {
   const esito = { broll: 0, parlato: 0, doppioni: 0, senzaCollegamento: 0, falliti: 0, giaAPosto: 0, lasciati: 0 };
   // da = percorso del file su Drive; chi = nome con cui il Regista l'ha visto; size = peso
   // ignoti = PARLATO (file veri da togliere da 01) oppure null (girato di 05 non usato: resta dov'è)
-  const sposta = (da, chi, size, ignoti = PARLATO, id = null) => {
-    const t = tipo(chi) || ignoti;
+  // forzato (15/12): il tipo scritto da Den nella mappa (l'Archivista ha sentito parlato vero) vale più del giudizio del Regista
+  const sposta = (da, chi, size, ignoti = PARLATO, id = null, forzato = null) => {
+    const t = forzato || tipo(chi) || ignoti;
     if (!t) { esito.lasciati++; return null; }
     const nomeFile = da.split('/').pop();
     if (da.split('/').slice(0, -1).join('/') === cartelle[t]) { esito.giaAPosto++; if (t === PARLATO) registra(da, id); return null; }
@@ -207,7 +208,7 @@ export function ordinaArchivio({ rclone, R, dir, nome, analisi, log = () => {} }
   if (!m?.file?.length || !m.prodotto) return null;
   const { sposta, esito, fine } = archiviatore({ rclone, R, prodotto: m.prodotto, nome, analisi });
   // da_zero con Parlato/ fatto a mano: i file restano dove Denis li ha messi (niente spostamenti né registro)
-  for (const f of m.file) { if (m.daZero && m.layout === 'Parlato' && f.file.split('/').includes(PARLATO)) continue; sposta(f.file, f.chi, f.size, null, f.id); }
+  for (const f of m.file) { if (m.daZero && m.layout === 'Parlato' && f.file.split('/').includes(PARLATO)) continue; sposta(f.file, f.chi, f.size, null, f.id, f.tipo === 'parlato' ? PARLATO : null); }
   fine();
   log(riassunto(esito));
   return esito;
