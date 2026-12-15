@@ -42,26 +42,40 @@ export function guardiaZone(piano, { alto = ALTO_SCRITTA, conViso = true } = {})
 // Il viso si misura UNA volta sulla sorgente (analizza, `sorgente.viso` = [[t, x, y, s]] in secondi della sorgente) e la quota si calcola qui dal piano:
 // uguale su ogni macchina del render, anche con 8 pezzi. Per ogni titolo: i pezzi del piano che lo coprono → i tempi nella sorgente → il viso
 // in quei tempi → la quota libera più vicina a 250 (sopra la testa o sotto il mento). Senza viso misurato non si tocca niente (resta al bordo alto della zona sicura, 240).
+export const MIN_ALTO_KAL = 110; // sotto questo spazio sopra la testa il titolo va sotto il mento
 export const TOP_KAL = ZONA.sicura.y0, ALTO_TITOLO_KAL = 240; // 240: bordo alto della zona sicura (zone.json); sopra non si può, sono i tasti e la barra di Instagram
 export function topVisoKal(piano, sorgenti) {
-  const out = { controllati: 0, spostati: 0 };
+  const out = { controllati: 0, spostati: 0, punti: 0 };
   const perFile = new Map((sorgenti || []).filter((x) => x.viso?.length).map((x) => [x.file, x.viso.map(([t, x1, y, s]) => ({ t, x: x1, y, s }))]));
   if (!perFile.size) return out;
+  // 🙂 Luna Ultra 15/12: i campioni sono 6 su 3,6 GB, a ~22 s uno dall'altro: la finestra di ±0,5 s del viso non ne trovava quasi mai
+  // uno, e 5 titoli su 6 restavano sul viso. Chi parla sta fermo: ogni mezzo secondo del clip prende il campione più vicino.
+  // Sulla linea del tempo finale il risultato è anche piano.viso, quello che usano icone, loghi e badge (postoIcona).
   const tratti = [];
   let t = 0;
   for (const c of piano?.clips || []) { const d = c.end - c.start; tratti.push({ c, da: t, a: t + d }); t += d; }
+  const denso = [];
+  for (const { c, da, a } of tratti) {
+    const punti = perFile.get(c.file);
+    if (!punti) continue;
+    for (let tt = da; tt < a; tt += 0.5) {
+      const sorg = c.start + (tt - da);
+      const p = punti.reduce((m, x) => (Math.abs(x.t - sorg) < Math.abs(m.t - sorg) ? x : m));
+      denso.push({ t: +tt.toFixed(2), x: p.x, y: p.y, s: p.s });
+    }
+  }
+  out.punti = denso.length;
+  if (denso.length && !piano.viso?.length) piano.viso = denso.map((p) => [p.t, +p.x.toFixed(4), +p.y.toFixed(4), +p.s.toFixed(4)]);
   for (const k of piano?.keywords || []) {
     out.controllati++;
-    let box = null;
-    for (const { c, da, a } of tratti) {
-      const punti = perFile.get(c.file);
-      if (!punti || a <= k.at || da >= k.at + k.dur) continue;
-      const s0 = c.start + Math.max(0, k.at - da), s1 = c.start + Math.min(a, k.at + k.dur) - da;
-      const b = visoNelTempo(punti, s0, Math.max(0.1, s1 - s0), ZONA.w, ZONA.h);
-      if (b) box = box ? { ...box, alto: Math.min(box.alto, b.alto), basso: Math.max(box.basso, b.basso) } : b;
-    }
-    const nuovo = Math.round(topLibero(TOP_KAL, ALTO_TITOLO_KAL, box));
-    if (box && nuovo !== TOP_KAL) { k.topViso = nuovo; out.spostati++; }
+    const box = visoNelTempo(denso, k.at, k.dur, ZONA.w, ZONA.h);
+    if (!box) continue;
+    // sopra la testa ci sta il titolo a una riga? altrimenti sotto il mento, se no una riga più piccola nello spazio che resta
+    const spazio = box.alto - MARGINE - TOP_KAL;
+    if (spazio >= ALTO_TITOLO_KAL) { const nuovo = Math.round(topLibero(TOP_KAL, ALTO_TITOLO_KAL, box)); if (nuovo !== TOP_KAL) { k.topViso = nuovo; out.spostati++; } continue; }
+    const sotto = Math.round(box.basso + MARGINE);
+    if (spazio < MIN_ALTO_KAL && sotto + ALTO_TITOLO_KAL <= ZONA.sicura.y1) { k.topViso = sotto; k.altoMax = ALTO_TITOLO_KAL; out.spostati++; }
+    else { k.topViso = TOP_KAL; k.altoMax = Math.max(60, Math.round(spazio)); out.spostati++; }
   }
   return out;
 }

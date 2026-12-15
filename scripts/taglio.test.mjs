@@ -541,3 +541,85 @@ test('Luna Ultra, parole mozzate: un taglio che cade in voce si allarga fino al 
   const d = stringiSuiSilenzi({ id: 'F022', inizio: 10, fine: 12 }, null, [[8.5, 9.0], [13, 14]], PROFILI.serrato);
   assert.equal(d.f.inizio, 10);
 });
+
+test('Luna Ultra: il titolo «#1 SCATTO RAPIDO #1» non duplica il #1 (tag e nota uguali)', () => {
+  const frase = (id, inizio, testo) => {
+    const w = testo.split(' ').map((x, i) => ({ w: x, s: +(inizio + 0.05 + i * 0.35).toFixed(2), e: +(inizio + 0.05 + i * 0.35 + 0.3).toFixed(2) }));
+    return { f: { id, principale: 'A', inizio, fine: +(w.at(-1).e + 0.05).toFixed(2), testo }, w };
+  };
+  const tutte = [frase('F001', 0, 'Per scatto rapido è la numero uno davvero.'), frase('F002', 4, 'Lo consiglio a tutti.')];
+  const an = { fps: 30, cartella: 'P', frasi: tutte.map((x) => x.f), taglio: PROFILI.serrato,
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 8, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w) }] };
+  const r = risolviRegia({ titolo: 'P', sequenza: ['F001', 'F002'].map((frase) => ({ frase, camera: 'A' })),
+    keywords: [{ word: 'SCATTO RAPIDO', tag: '#1', note: '#1', frase: 'F001' }] }, an);
+  const k = r.piano.keywords.find((x) => /SCATTO/.test(x.word));
+  assert.ok(k, 'la scritta c\'è');
+  assert.equal(k.tag, '#1');
+  assert.equal(k.note, undefined, 'la nota uguale al tag esce');
+});
+
+import { paroleSimili } from './controlli-video.mjs';
+test('Luna Ultra: ripresa con parola troncata («color col-») o cambiata («dovendo → volendo»): esce il primo tentativo', () => {
+  const t = (txt) => txt.split(' ');
+  const tempi = (tk) => tk.map((_, i) => ({ s: i * 0.35 }));
+  const a = t('la possibilità poi di fare color col la possibilità poi di fare color correction io');
+  const r1 = ripresaInterna(a, { tempi: tempi(a) });
+  assert.ok(r1 && r1.da <= 1 && r1.n === 7, JSON.stringify(r1)); // resta «la possibilità poi di fare color correction io»
+  const b = t('e non dovendo e non volendo lasciare in auto');
+  assert.deepEqual(ripresaInterna(b, { tempi: tempi(b) }), { da: 0, n: 3 });
+  // lontano più di 5 s: resta (potrebbe essere un crescendo voluto)
+  const lento = t('e non dovendo e non volendo lasciare');
+  assert.equal(ripresaInterna(lento, { tempi: lento.map((_, i) => ({ s: i * 2 })) }), null);
+  // frasi diverse con la stessa apertura non sono una ripresa
+  const x = t('e non solo il prezzo e non dobbiamo ancora scegliere');
+  assert.equal(ripresaInterna(x, { tempi: tempi(x) }), null);
+  assert.ok(paroleSimili('col', 'correction') && paroleSimili('dovendo', 'volendo') && !paroleSimili('prezzo', 'batteria') && !paroleSimili('5.7k', '5.7m'));
+});
+
+test('Luna Ultra: con 6 campioni del viso lontani 22 s, ogni titolo evita comunque il viso (una riga più bassa) e piano.viso serve a icone e loghi', () => {
+  // capelli a y ≈ 481, mento ≈ 922 (misure vere del run 49546915729)
+  const viso = [5, 27, 49, 71, 93, 115].map((t) => [t, 0.5, 0.378, 0.17]);
+  const piano = { clips: [{ file: 'a.mp4', start: 0, end: 120 }], keywords: [{ at: 28.3, dur: 2, word: 'ND FILTERS ARANCIONI' }, { at: 101, dur: 2, word: 'MIGLIORI OPZIONI' }] };
+  const r = topVisoKal(piano, [{ file: 'a.mp4', viso }]);
+  assert.equal(r.controllati, 2);
+  for (const k of piano.keywords) {
+    assert.equal(k.topViso, 240, 'sopra la testa, bordo alto della zona sicura');
+    assert.ok(k.altoMax > 100 && k.altoMax < 240, `altoMax ${k.altoMax}`);
+    assert.ok(k.topViso + k.altoMax <= 481 - 30 + 1, 'finisce prima dei capelli');
+  }
+  assert.ok(piano.viso.length > 200 && piano.viso.every((p) => p[2] === 0.378), 'viso su tutta la timeline');
+  // testa molto in alto: il titolo scende sotto il mento
+  const alta = { clips: [{ file: 'a.mp4', start: 0, end: 10 }], keywords: [{ at: 2, dur: 2, word: 'PROVA' }] };
+  topVisoKal(alta, [{ file: 'a.mp4', viso: [[1, 0.5, 0.2, 0.1]] }]);
+  assert.ok(alta.keywords[0].topViso > 240 && alta.keywords[0].topViso + 240 <= 1530, `topViso ${alta.keywords[0].topViso}`);
+});
+
+import { brollPertinente } from './regia.mjs';
+test('Luna Ultra: un B-roll di libreria senza una parola della frase che lo giustifica non entra (resta il parlato)', () => {
+  assert.equal(brollPertinente('uomo in barca a pescare', 'ho scattato in acqua e in barca'), true);
+  assert.equal(brollPertinente('piazza cittadina', 'quando sono in giro uso la camera'), false);
+  assert.equal(brollPertinente(undefined, 'qualsiasi frase'), false);
+  const frase = (id, inizio, testo) => {
+    const w = testo.split(' ').map((x, i) => ({ w: x, s: +(inizio + 0.05 + i * 0.35).toFixed(2), e: +(inizio + 0.05 + i * 0.35 + 0.3).toFixed(2) }));
+    return { f: { id, principale: 'A', inizio, fine: +(w.at(-1).e + 0.05).toFixed(2), testo }, w };
+  };
+  const tutte = [frase('F001', 0, 'Quando sono in giro uso la camera tutti i giorni.'), frase('F002', 5, 'Lo consiglio a tutti davvero.')];
+  const an = { fps: 30, cartella: 'P', frasi: tutte.map((x) => x.f), taglio: PROFILI.serrato,
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 9, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w) },
+      { id: 'BR_piazza', file: 'BR_piazza.mp4', tipo: 'video', durata: 6, orient: 'v', soloImmagini: 'girato il 05/10' }] };
+  const r = risolviRegia({ titolo: 'P', sequenza: [{ frase: 'F001', camera: 'A', broll: 'BR_piazza', da: 1, broll_perche: 'piazza cittadina' }, { frase: 'F002', camera: 'A' }] }, an);
+  assert.ok(!r.piano.clips.some((c) => c.broll), 'nessun B-roll nel piano');
+  assert.ok(r.avvisi.some((a) => /BR_piazza.*scartato/.test(a)), r.avvisi.join(' | '));
+});
+
+import { nomiDelProgetto, nomiPerTrascrizione, proteggiNomi, applicaParole } from './regista.mjs';
+test('Luna Ultra: il nome del progetto va nel prompt di Whisper (senza il numero del giro) e l\'AI non lo «corregge» in altro', () => {
+  assert.deepEqual(nomiDelProgetto('Luna Ultra 5'), ['Luna', 'Ultra']);
+  assert.deepEqual(nomiPerTrascrizione('Prodotto: Insta360 X5', 'Luna Ultra 5'), ['Insta360', 'Luna', 'Ultra']);
+  proteggiNomi(nomiDelProgetto('Luna Ultra 5'));
+  const piano = { parole: [{ at: 1, dur: 0.3, w: 'Luna' }, { at: 2, dur: 0.3, w: 'muto' }] };
+  applicaParole(piano, {}, [{ sbagliata: 'Luna', giusta: 'Go 3' }, { sbagliata: 'muto', giusta: 'mute' }]);
+  assert.equal(piano.parole[0].w, 'Luna', 'nome del progetto protetto');
+  assert.equal(piano.parole[1].w, 'mute', 'le altre correzioni valgono');
+  proteggiNomi([]);
+});

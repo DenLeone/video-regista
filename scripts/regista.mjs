@@ -396,7 +396,7 @@ function preparaDiscorso(analisi) {
 // la sequenza del discorso vince su quella dell'AI (tiene solo le sue aggiunte di stile: "bn", e nel
 // Motion "fumo", "stock" e gli inserti); `discorso: true` dice a risolviRegia di alternare lo zoom solo
 // dove c'è un salto. Anche per correzioni e "Solo render" di un discorso (DISCORSO senza la sequenza nuova)
-const AGGIUNTE_DISCORSO = ['bn', 'fumo', 'stock', 'inserto', 'inserto_da', 'broll', 'da', 'lento', 'zoom', 'telefono', 'guarda', 'guarda_da', 'da_parola', 'fino_a'];
+const AGGIUNTE_DISCORSO = ['bn', 'fumo', 'stock', 'inserto', 'inserto_da', 'broll', 'broll_perche', 'da', 'lento', 'zoom', 'telefono', 'guarda', 'guarda_da', 'da_parola', 'fino_a'];
 const aggiunteDi = (x) => Object.fromEntries(AGGIUNTE_DISCORSO.filter((k) => (k === 'bn' || k === 'fumo' || k === 'lento' || k === 'zoom' || k === 'telefono' ? x[k] === true : x[k] != null && x[k] !== '')).map((k) => [k, x[k]]));
 // Dal 10/11 l'AI può anche TOGLIERE frasi dal discorso (ripetizioni, autocorrezioni, giri a vuoto: nel
 // mouse Ajazz «nel receiver, nel ricevitore» era rimasto tutto), mai riordinare o aggiungere. Se ne
@@ -1353,6 +1353,15 @@ export function nomiDellaCartella(nome) {
   if (!parole.some((w) => /\d/.test(w) && /\p{L}/u.test(w))) return [];
   return [...new Set(parole.filter((w) => w.length >= 3 && !/^\d+$/.test(w)))];
 }
+// 🏷️ Il nome del progetto («Luna Ultra 5»: Luna, Ultra) per il prompt di Whisper/Groq: «Luna Ultra» uscito «Insta 360 Link» (Luna Ultra 15/12). Il numero
+// finale della cartella («5») è del giro, non del prodotto. Solo suggerimento di trascrizione: le correzioni sui nomi restano a nomiDelVideo.
+export function nomiDelProgetto(cartella) {
+  return [...new Set((String(cartella || '').match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu) || []).filter((w) => w.length >= 3 && !/^\d+$/.test(w)))];
+}
+export const nomiPerTrascrizione = (brief, cartella) => [...new Set([...nomiDelBrief(brief), ...nomiDelProgetto(cartella)])];
+// nomi che l'AI di lettura non può «correggere» in altro («Luna» → «Go 3», Luna Ultra 15/12)
+let NOMI_PROTETTI = new Set();
+export const proteggiNomi = (nomi) => { NOMI_PROTETTI = new Set((nomi || []).map((n) => String(n).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ''))); };
 export const nomiDelVideo = (brief, cartella) => [...new Set([...nomiDelBrief(brief), ...nomiDellaCartella(cartella)])];
 const nucleo = (w) => String(w).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 function distanzaParole(a, b) {
@@ -2782,7 +2791,7 @@ const parolaIntera = (w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${
 // una correzione si può riapplicare quante volte si vuole: la parola giusta non contiene quella sbagliata
 const correzioneValida = (c) => {
   const da = String(c?.sbagliata || '').trim(), a = String(c?.giusta || '').trim();
-  return Boolean(da && a && !/\s/.test(da) && normParola(da) !== normParola(a) && a.length <= 30 && !parolaIntera(da).test(a));
+  return Boolean(da && a && !/\s/.test(da) && !NOMI_PROTETTI.has(normParola(da)) && normParola(da) !== normParola(a) && a.length <= 30 && !parolaIntera(da).test(a));
 };
 export function applicaParole(piano, regia, correzioni) {
   const fatte = [];
@@ -3140,8 +3149,9 @@ export async function analizza(nome, brief, cache) {
     if (cCache?.parole) log(`${p.id}: trascrizione dalla cache`);
     let allineate = Boolean(cCache?.parole && cCache.allineate);
     if (!parole && daClip(p.originale)?.parole?.length) { parole = daClip(p.originale).parole; allineate = Boolean(daClip(p.originale).allineate); log(`${p.id}: trascrizione dalla cache per clip${allineate ? ' (già allineata)' : ''}`); }
+    proteggiNomi(nomiDelProgetto(nome));
     if (!parole && process.env.GROQ_API_KEY) {
-      parole = await trascrivi(path.join(MEDIA, p.voce), 'it', nomiDelVideo(brief, nome));
+      parole = await trascrivi(path.join(MEDIA, p.voce), 'it', nomiPerTrascrizione(brief, nome));
       consumi.groqSec += p.durata;
     }
     // 🎯 allineamento forzato (4/12, scripts/allinea.mjs): una volta per clip, poi nella cache per clip; se non va, tempi di Groq

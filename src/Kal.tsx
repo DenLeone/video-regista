@@ -23,7 +23,9 @@ const TIFFANY = '#81D8D0';
 const BLU = '#1F4FE0';
 const MAT = '#1F5A45';
 const OMBRA = '0 4px 18px rgba(0,0,0,0.5), 0 1px 3px rgba(0,0,0,0.6)';
-const OMBRA_SOTTO = '0 0 2px rgba(0,0,0,0.75), 0 2px 8px rgba(0,0,0,0.55)';
+// 15/12 (Luna Ultra, pontile con sottotitolo bianco illeggibile su fondo chiaro): contorno scuro attorno alle lettere + ombra più piena
+const OMBRA_SOTTO = '0 0 3px rgba(0,0,0,0.95), 0 0 6px rgba(0,0,0,0.7), 0 2px 10px rgba(0,0,0,0.65)';
+export const CONTORNO_SOTTO = { WebkitTextStroke: '3px rgba(0,0,0,0.85)', paintOrder: 'stroke fill' } as const;
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
 // ---------- sottotitoli: gruppi di 3–4 parole, sempre ----------
@@ -67,7 +69,7 @@ const Sottotitolo: React.FC<{ testo: string; len: number; forma: { top: number; 
   const fs = dentro(testo, { famiglia: SOFIA, peso: 600 }, 58);
   return (
     <div style={{ position: 'absolute', top: forma ? topSottotitoli(ZONA, forma, fs * 1.2 * (testo.length > 20 ? 2 : 1), Y_SOTTOTITOLI - fs * 0.6) : Y_SOTTOTITOLI - fs * 0.6, left: SICURA.lato, right: SICURA.lato, textAlign: 'center',
-      fontFamily: SOFIA, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO, opacity: v }}>
+      fontFamily: SOFIA, fontWeight: 600, fontSize: fs, lineHeight: 1.2, color: '#FFFFFF', textShadow: OMBRA_SOTTO, ...CONTORNO_SOTTO, opacity: v }}>
       {testo}
     </div>
   );
@@ -81,8 +83,9 @@ const Parola: React.FC<{ k: Keyword; len: number; sopraRiquadro: boolean }> = ({
   const esce = interpolate(fr, [len - 5, len], [1, 0], clamp);
   const parola = k.word.toUpperCase();
   // sopra il riquadro di un B-roll: una riga sola e più piccola, deve stare tra 250 e l'inizio del riquadro
-  const righe = !sopraRiquadro && parola.length > 11 && parola.includes(' ') ? [parola.slice(0, parola.lastIndexOf(' ', Math.ceil(parola.length / 2) + 2)), parola.slice(parola.lastIndexOf(' ', Math.ceil(parola.length / 2) + 2) + 1)] : [parola];
-  const massimo = sopraRiquadro ? (k.tag ? 100 : 150) : 240;
+  const righe = !sopraRiquadro && !k.altoMax && parola.length > 11 && parola.includes(' ') ? [parola.slice(0, parola.lastIndexOf(' ', Math.ceil(parola.length / 2) + 2)), parola.slice(parola.lastIndexOf(' ', Math.ceil(parola.length / 2) + 2) + 1)] : [parola];
+  // altoMax (topVisoKal): poco spazio sopra la testa → una riga alta al massimo quanto lo spazio (meno il tag), senza scritta a mano che sconfina
+  const massimo = sopraRiquadro ? (k.tag ? 100 : 150) : k.altoMax ? Math.max(48, Math.min(240, Math.floor((k.altoMax - (k.tag ? 52 : 0)) / 0.95))) : 240;
   const fs = Math.min(massimo, ...righe.map((r) => dentro(r, { famiglia: ANTON, peso: 400 }, massimo)));
   const mano = (k.note || '').replace(/^\/\/\s*/, '').trim();
   // la scritta a mano parte quando la parola è arrivata, e una parola lunga si scrive più piano

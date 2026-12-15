@@ -37,6 +37,13 @@ export const fattoreLento = (b, fps = fpsRegia) => (b?.fps >= 48 ? +(b.fps / fps
 // la ricerca di un B-roll di repertorio come chiave (stessa ricerca = stesso video)
 export const chiaveStock = (q) => String(q || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
+// Una parola (almeno 4 lettere, stessa radice di 5) della spiegazione del B-roll compare nella frase
+export function brollPertinente(perche, testo) {
+  const radici = (t) => new Set((String(t || '').toLowerCase().match(/\p{L}{4,}/gu) || []).map((w) => w.slice(0, 5)));
+  const a = radici(perche), b = radici(testo);
+  return [...a].some((r) => b.has(r));
+}
+
 export function risolviRegia(regia, analisi) {
   fpsRegia = analisi.fps || 30;
   const avvisi = [];
@@ -403,6 +410,15 @@ export function risolviRegia(regia, analisi) {
           clip = { file: b.file, start: +da.toFixed(3), end: +(da + dur).toFixed(3), orient: b.orient, audio, broll: true, stock: String(it.stock) };
         } else if (analisi.stock) avvisi.push(`stock ${b ? 'troppo corto' : 'non trovato'} per ${f.id}: resta l'inquadratura`);
       }
+      // 🎞️ B-roll di libreria (Luna Ultra 15/12: piazza, pontile, uomo in barca su frasi che non c'entravano): entra solo se l'AI dice cosa si vede
+      // (`broll_perche`) e una parola di quella spiegazione è davvero nella frase; altrimenti si resta sul parlato
+      if (it.broll) {
+        const bl = trovaSorgente(it.broll);
+        if (bl && (bl.soloImmagini || /^BR_/.test(String(bl.id))) && !brollPertinente(it.broll_perche, f.testo)) {
+          avvisi.push(`B-roll ${it.broll} su ${f.id}: scartato, ${it.broll_perche ? `«${String(it.broll_perche).slice(0, 50)}» non è nella frase` : 'manca broll_perche'} (resta il parlato)`);
+          delete it.broll;
+        }
+      }
       if (it.broll) {
         const b = trovaSorgente(it.broll);
         const lento = it.lento ? fattoreLento(b) : 1;
@@ -587,7 +603,8 @@ export function risolviRegia(regia, analisi) {
     const nomi = [regia.soggetto, regia.titolo, regia.titolo_prodotto?.marca, regia.titolo_prodotto?.modello].filter(Boolean).join(' ');
     const [tag, note] = [k.tag, k.note].map((t) => (t && !/^#\d+$/.test(String(t).trim()) && !detto(String(t).replace(/^\/\/\s*/, ''), vicine, nomi) ? (avvisi.push(`scritta «${word}»: «${t}» non è detto da Denis, tolto`), undefined) : t));
     if (!k.gancio && !detto(word, vicine, nomi)) avvisi.push(`scritta «${word}»: non sono parole dette da Denis lì`);
-    keywords.push({ at, dur: q(dur), word, note, tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}),
+    // «#1 SCATTO RAPIDO #1» (Luna Ultra 15/12): tag e nota uguali → Kal li mostra tutti e due; la nota uguale al tag non serve
+    keywords.push({ at, dur: q(dur), word, note: note && tag && String(note).trim() === String(tag).trim() ? undefined : note, tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}),
       ...(parolaOro(word, k.oro) ? { oro: parolaOro(word, k.oro) } : {}),
       ...(['davanti', 'dietro', 'lato'].includes(k.posto) ? { posto: k.posto } : {}), ...(k.sfoca ? { sfoca: true } : {}) }); // senza top: quello dello stile
   }
@@ -730,10 +747,12 @@ export function risolviRegia(regia, analisi) {
   const sponsorAt = regia.sponsor && regia.sponsorFrase ? inizioFrase(regia.sponsorFrase) ?? 0 : 0;
 
   // 🙂 titoli di Kal fuori dal viso (topViso; il viso è misurato una volta sulla sorgente, in analizza)
-  topVisoKal({ clips, keywords }, sorgenti);
+  const pianoViso = { clips, keywords };
+  topVisoKal(pianoViso, sorgenti);
 
   return {
     piano: {
+      ...(pianoViso.viso ? { viso: pianoViso.viso } : {}),
       titolo: regia.titolo || analisi.cartella,
       tavola: regia.tavola || 'TAV. NUOVA',
       soggetto: regia.soggetto || String(analisi.cartella).toUpperCase(),
@@ -1262,7 +1281,7 @@ export function materialePerAI(analisi) {
         : 'CLIP DI UN ALTRO: solo come "inserto" (con "inserto_da"), muta; mai "broll" né "camera"');
       if (s.testoClip) parti.push(`cosa dice (secondi nella clip):\n${s.testoClip.split('\n').map((r) => `    ${r}`).join('\n')}`);
     } else if (s.schermo) parti.push('REGISTRAZIONE DELLO SCHERMO: usala come "inserto" (scheda sopra l\'inquadratura) mentre Denis parla di quello che mostra');
-    else if (s.soloImmagini) parti.push(`SOLO IMMAGINI (${s.soloImmagini}): usala solo come B-roll muto, la sua voce non entra mai nel montaggio`);
+    else if (s.soloImmagini) parti.push(`SOLO IMMAGINI (${s.soloImmagini}): usala solo come B-roll muto, la sua voce non entra mai nel montaggio; per usarla scrivi "broll_perche": cosa si vede e la parola della frase che lo giustifica (senza una parola vera della frase viene scartata)`);
     else if (s.tipo === 'video') parti.push(s.parlato ? 'ha parlato non sincronizzabile: usala solo come B-roll'
       : s.audioMuto ? 'audio muto, NON sincronizzata: solo B-roll, e mai nei momenti in cui si vede qualcuno parlare (il labiale non tornerebbe)'
         : 'B-roll (non sincronizzata): mettila sopra la voce con "broll" + "da"');

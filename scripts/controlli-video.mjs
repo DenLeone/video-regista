@@ -149,7 +149,30 @@ export function ripresaInterna(tokens, { min = 3, max = 6, tempi = null, secondi
       }
     }
   }
+  // 🔁 Ripresa ravvicinata (< 5 s) con l'ultima parola del primo tentativo cambiata o troncata (Luna Ultra 15/12):
+  // «fare color col- | fare color correction», «e non dovendo | e non volendo». Si tiene il secondo tentativo.
+  for (let n = max; n >= 2; n--) {
+    for (let i = 0; i + 2 * n <= tokens.length; i++) {
+      const j = i + n;
+      if (tempi && (tempi[j]?.s ?? 0) - (tempi[i]?.s ?? 0) > 5) continue;
+      const a = tokens.slice(i, i + n), b = tokens.slice(j, j + n);
+      if (n >= 3 ? !a.slice(0, -1).every((t, k) => t && t === b[k]) : !(a[0] && a[0] === b[0])) continue;
+      if (new Set(a).size < 2 || a.at(-1) === b.at(-1) || !paroleSimili(a.at(-1), b.at(-1))) continue;
+      return { da: i, n };
+    }
+  }
   return null;
+}
+// Una parola troncata o riscritta: stesse prime due lettere (la troncata è corta) oppure al massimo 2 lettere diverse su parole lunghe
+export function paroleSimili(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (a.length < 2 || b.length < 2 || /\d/.test(a + b)) return false;
+  const [c, l] = a.length <= b.length ? [a, b] : [b, a];
+  if (l.startsWith(c) || (c.length <= 4 && l.slice(0, 2) === c.slice(0, 2))) return true;
+  if (Math.abs(a.length - b.length) > 2 || l.length < 5) return false;
+  let d = 0; const m = Math.min(a.length, b.length);
+  for (let k = 0; k < m; k++) if (a[k] !== b[k]) d++;
+  return d + Math.abs(a.length - b.length) <= 2;
 }
 // Tra due pezzi vicini: il primo è solo l'inizio (2–5 parole) del secondo, che poi continua → il primo esce
 export function prefissoTroncato(a, b, { min = 2, max = 5 } = {}) {
