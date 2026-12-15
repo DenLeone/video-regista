@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 import { clipDelTratto, dividi, fotogrammiClip, sceltePerCopertina } from './pezzi.mjs';
 import { composizioneCopertina, cropCopertina916, filtroCopertina916, visoAlTempo } from './copertina.mjs';
 import path from 'node:path';
-import { audioMuto, frasi, inviluppo, silenziStanza, sincronizza, sogliaVoce } from './audio.mjs';
+import { audioMuto, frasi, inviluppo, limitaParoleAlSuono, silenziSorgente, silenziStanza, sincronizza, sogliaVoce } from './audio.mjs';
 import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
 import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
@@ -1204,7 +1204,11 @@ async function misuraViso(piano, solo = null) {
   // 1/12: anche sotto i titoli (gancio compreso), che col viso misurato vanno sopra la testa o sotto il mento
   // 4/12: anche sotto le icone, che col viso misurato si spostano fuori dalla faccia (src/viso.ts postoIcona), e sotto le
   // schermate (src/SchermateSopra.tsx postoSchermata: sopra la testa o a tutto schermo)
-  const titoli = [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || []).map((s) => ({ at: s.at, dur: s.dur || 3 }))].map((k) => [k.at, k.at + k.dur]);
+  // Kal (15/12, «titoli sopra la faccia» in Insta360 X5 3): le schede non si spostano (coprono tutto col tappetino) ma i titoli con una quota (top)
+  // sì: il viso si misura sotto di loro, così guardiaZone li porta sopra la testa o sotto il mento
+  const kalTitoli = /^Kal/.test(stileCorrente) && stileCorrente !== 'KalOrizzontale';
+  const titoli = (kalTitoli ? (piano.keywords || []).filter((k) => Number.isFinite(k.top))
+    : [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || []).map((s) => ({ at: s.at, dur: s.dur || 3 }))]).map((k) => [k.at, k.at + k.dur]);
   let t1 = 0;
   // Kal Orizzontale (9/12, Denis: blocchi «destra e sinistra, soprattutto in base a dove sono io»): viso su tutto il video,
   // anche sulle clip orizzontali; i sottotitoli a blocchi vanno dal lato libero (src/crisp.ts latiBlocchi)
@@ -1213,8 +1217,8 @@ async function misuraViso(piano, solo = null) {
   // si misurano le clip orizzontali (quelle a tutto schermo), nel 9:16 le verticali
   const param = stileCorrente === 'ParametricReel';
   const orizz = param && formatoDalBrief(BRIEF_PIENO) !== '9:16'; // 16:9 e 4:3 (4:3: stesse clip orizzontali, ritagliate dopo)
-  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || param || Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
-  if ((/^Kal/.test(stileCorrente) && !kalO) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
+  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || param || (!kalTitoli && Boolean(c.inserto)) || titoli.some(([a, b]) => a < t1 && b > da); });
+  if ((kalTitoli && !titoli.length) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
   try {
     const { tracciaViso } = await import('./viso-zone.mjs');
     const punti = [];
@@ -3062,7 +3066,7 @@ export async function analizza(nome, brief, cache) {
         : cacheSorgente(cache, s, opzioniCache);
       if (!c) continue;
       Object.assign(s, {
-        principale: c.principale, sync: c.sync, parlato: c.parlato, parole: c.parole, livello: c.livello,
+        principale: c.principale, sync: c.sync, parlato: c.parlato, parole: c.parole, livello: c.livello, ...(c.silenzi ? { silenzi: c.silenzi } : {}),
         ...(c.audioMuto ? { audioMuto: true } : {}),
         ...(c.provataVisiva ? { provataVisiva: true } : {}),
         ...(c.testoClip ? { testoClip: c.testoClip } : {}),
@@ -3152,6 +3156,8 @@ export async function analizza(nome, brief, cache) {
     }
     p.allineate = allineate;
     p.parole = correggiNomi(parole || [], nomiDelVideo(brief, nome));
+    // parole che Groq allunga sul silenzio: finiscono dove finisce il suono; e i silenzi veri per i tagli dentro la frase (15/12)
+    if (db.get(p.id)) { p.parole = limitaParoleAlSuono(p.parole, db.get(p.id)); p.silenzi = silenziSorgente(db.get(p.id)); }
     // vento, musica, rumore scambiati per voce: meno di 10 parole al minuto = B-roll
     if (p.parole.length < Math.max(3, (p.durata / 60) * 10)) {
       log(`${p.id}: quasi nessuna parola trascritta (${p.parole.length}), la tratto come B-roll`);

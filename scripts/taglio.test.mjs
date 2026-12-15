@@ -242,9 +242,10 @@ test('coda morta all\'inizio del pezzo: suono non trascritto di 0,7 s con un sil
   const con = frasi(par, dbB, 2, { pausaMax: s.pausaMax, attacco: s.attacco, coda: s.coda, tagliaPause: true });
   assert.ok(senza[0].inizio < 0.2, `senza: ${senza[0].inizio}`);
   assert.ok(con[0].inizio >= 0.78 && con[0].inizio < 0.85, `con: ${con[0].inizio}`);
-  // suono continuo fino alla parola, nessun silenzio: niente da tagliare (non si rischia di mozzare una consonante)
   const dbC = Array.from({ length: Math.round(2 / HOP) }, (_, i) => ((i * HOP >= 0.2 && i * HOP < 1.6) ? -20 : -60));
-  assert.equal(frasi(par, dbC, 2, { pausaMax: s.pausaMax, attacco: s.attacco, coda: s.coda, tagliaPause: true })[0].inizio, frasi(par, dbC, 2, { pausaMax: s.pausaMax, attacco: s.attacco, coda: s.coda })[0].inizio);
+  // suono continuo fino alla parola, nessun silenzio in mezzo: non si taglia dentro il suono (al massimo si parte dall'attacco della voce)
+  const continuo = frasi(par, dbC, 2, { pausaMax: s.pausaMax, attacco: s.attacco, coda: s.coda, tagliaPause: true });
+  assert.ok(continuo[0].inizio <= 0.2 + 1e-9, `parte a ${continuo[0].inizio}: dentro il suono continuo che comincia a 0,2`);
 });
 
 test('ripetizione di 3–6 parole nella stessa frase: il primo tentativo esce, resta la ripresa', () => {
@@ -271,7 +272,7 @@ test('regia: ripresa nella STESSA frase (l\'ho portata più di una volta … se 
   assert.ok(r.avvisi.some((a) => /F002: tolta la parte detta due volte «l'ho portata più di una volta su questo mio canale se»/.test(a)), r.avvisi.join(' | '));
   const testo = r.piano.parole.map((w) => w.w).join(' ');
   assert.equal((testo.match(/portata/g) || []).length, 1, testo);
-  assert.ok(/ferie/.test(testo) && /Ma/.test(testo), 'le parole prima e dopo restano');
+  assert.ok(/ferie/.test(testo), 'le parole dopo restano (la testa «Ma», troppo corta da sola, esce con il tentativo)');
 });
 
 test('regia: il primo tentativo in fondo alla frase prima, ripreso all\'inizio della frase dopo (anche con altre parole in mezzo): esce dalla frase prima', () => {
@@ -281,4 +282,74 @@ test('regia: il primo tentativo in fondo alla frase prima, ripreso all\'inizio d
   const testo = r.piano.parole.map((w) => w.w).join(' ');
   assert.equal((testo.match(/portata/g) || []).length, 1, testo);
   assert.ok(/circonda/.test(testo), 'quello che c\'era prima del tentativo resta');
+});
+
+// ---------- 15/12, sera: i casi veri di «Insta360 X5 3» ----------
+import { limitaParoleAlSuono, silenziSorgente } from './audio.mjs';
+import { accorciaFrase, valleVicina } from './regia.mjs';
+import { parolaBuco } from './controlli-video.mjs';
+
+test('buco di 2,5 s dopo «anche» (00:17–00:20): Groq allunga la parola sul silenzio, la parola finisce dove finisce il suono', () => {
+  // voce [0,5–0,9] «anche», silenzio da 0,9 a 3,4; Groq: «anche» 0,5 → 3,0 (2,5 s)
+  const dbS = Array.from({ length: Math.round(4 / HOP) }, (_, i) => (i * HOP >= 0.5 && i * HOP < 0.9 ? -20 : -60));
+  const [w] = limitaParoleAlSuono([{ w: 'anche', s: 0.5, e: 3.0 }], dbS);
+  assert.ok(w.e <= 0.95 && w.e >= 0.85, `fine ${w.e}`);
+  // parlato continuo (voce per tutta la parola, anche non trascritta): resta com'è
+  const dbV = Array.from({ length: Math.round(4 / HOP) }, (_, i) => (i * HOP >= 0.5 && i * HOP < 3 ? -20 : -60));
+  assert.equal(limitaParoleAlSuono([{ w: 'e', s: 0.5, e: 2.0 }], dbV)[0].e, 2.0);
+  assert.deepEqual(silenziSorgente(dbS), [[0, 0.5], [0.9, 4]]);
+});
+
+test('con la parola ristretta il pezzo non si allarga più sul silenzio (margini minimi di regia)', () => {
+  const frase = (id, inizio, testo, e0) => { const w = testo.split(' ').map((x, i) => ({ w: x, s: +(inizio + 0.05 + i * 0.35).toFixed(2), e: +(inizio + 0.05 + i * 0.35 + 0.3).toFixed(2) })); if (e0) w.at(-1).e = e0; return { f: { id, principale: 'A', inizio, fine: +(inizio + 0.05 + (w.length - 1) * 0.35 + 0.35).toFixed(2), testo }, w }; };
+  const prova = (stirata) => {
+    const tutte = [frase('F001', 0, 'Il prezzo è ottimo.'), frase('F002', 3, 'Si ricarica perché anche', stirata ? 6.5 : 0), frase('F003', 12, 'Lo consiglio.')];
+    return risolviRegia({ titolo: 'P', sequenza: ['F001', 'F002', 'F003'].map((f) => ({ frase: f, camera: 'A' })) }, { fps: 30, cartella: 'P', taglio: PROFILI.serrato, frasi: tutte.map((x) => ({ ...x.f })),
+      sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 20, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w) }] }).piano.clips[1];
+  };
+  const stirata = prova(true), giusta = prova(false);
+  assert.ok(stirata.end - stirata.start > giusta.end - giusta.start + 1, `con la fine stirata a 6,5 s il pezzo dura ${(stirata.end - stirata.start).toFixed(2)} s (giusto ${(giusta.end - giusta.start).toFixed(2)}): è il buco di 2,5 s`);
+});
+
+test('«5.7k», «x5», «360»: numeri e sigle lunghi non sono «ripetizioni nascoste da Whisper» e non si tolgono', () => {
+  assert.equal(parolaBuco([{ w: '5.7k', s: 0, e: 1.4 }, { w: 'a', s: 1.5, e: 1.6 }]), -1);
+  assert.equal(parolaBuco([{ w: 'x5', s: 0, e: 1.3 }]), -1);
+  assert.equal(parolaBuco([{ w: 'E', s: 0, e: 1.5 }]), 0, 'la «E» di Gita (parola corta senza cifre, lunga) resta riconosciuta');
+});
+
+test('i tagli dentro la frase cadono solo in un silenzio vero: mai dove c\'è voce («Insta tresse-s…», «…o in [silenzio] K a 60»)', () => {
+  // Whisper dice che «insta360» finisce a 1,0 ma la voce continua fino a 1,3 (poi silenzio 1,3–1,5); il punto di mezzo (1,05) è dentro la parola
+  const silenzi = [[0.0, 0.2], [1.3, 1.5], [2.4, 2.6]];
+  assert.ok(valleVicina(silenzi, 1.05) >= 1.3 && valleVicina(silenzi, 1.05) <= 1.5, 'il taglio va nel silenzio più vicino');
+  assert.equal(valleVicina(silenzi, 1.9), null, 'a più di 0,35 s da ogni silenzio: niente taglio');
+  assert.equal(valleVicina([], 1.9), 1.9, 'senza silenzi misurati (analisi vecchia) resta come prima');
+  // accorciaFrase: da_parola con tempi di Whisper sbagliati
+  const f = { id: 'F001', principale: 'A', inizio: 0.2, fine: 3, testo: 'questa è la insta360 x5 una videocamera' };
+  const parole = [['questa', 0.3, 0.6], ['è', 0.6, 0.75], ['la', 0.75, 0.9], ['insta360', 0.9, 1.0], ['x5', 1.55, 1.9], ['una', 1.95, 2.2], ['videocamera', 2.25, 2.9]].map(([w, s, e]) => ({ w, s, e }));
+  const voce = { id: 'A', parole, silenzi };
+  const it = { frase: 'F001', da_parola: 'x5 una videocamera' };
+  const r = accorciaFrase(f, it, voce);
+  assert.ok(r.f.inizio >= 1.3 && r.f.inizio <= 1.5, `parte da ${r.f.inizio}: nel silenzio, non dentro «insta360»`);
+  // senza silenzio vicino: il taglio non si fa
+  const lontano = accorciaFrase(f, it, { ...voce, silenzi: [[0, 0.2], [2.4, 2.6]] });
+  assert.equal(lontano.f, f);
+  assert.match(lontano.avviso, /nessun silenzio vero vicino/);
+});
+
+test('moncone: «una» da sola, senza punto, prima di «una cosa che non ho mai detto» → esce', () => {
+  const fr = [F('F001', 0, 2, 'Ho sempre usato la camera per registrare ma'), F('F002', 2.4, 2.9, 'una'), F('F003', 3.2, 6, 'una cosa che non ho mai detto.'), F('F004', 8, 10, 'Lo consiglio.')];
+  const t = ripetizioniDelParlato(fr, { forte: true });
+  assert.equal(t.get('F002')?.ripresa, 'F003');
+  assert.ok(!t.has('F004') && !t.has('F003'));
+});
+
+test('immagine sulla frase sbagliata: «ripresa d\'azione in moto» mentre si parla di sci e snowboard → tolta; sulla frase che la nomina resta', () => {
+  const frase = (id, inizio, testo) => fraseDi(id, inizio, testo);
+  const tutte = [frase('F001', 0, 'Il prezzo è ottimo.'), frase('F002', 3, 'Quando state sciando o andando con lo snowboard riuscite a prendere tutto.'), frase('F003', 9, 'La moto la riprendete benissimo.'), frase('F004', 15, 'Lo consiglio.')];
+  const immagini = ['BR_Insta360 X5 - ripresa d\'azione in moto', 'BR_Insta360 X5 - kit immersione e case subacqueo', 'BR_Insta360 X5 - vista frontale'].map((id) => ({ id, file: `${id}.jpg` }));
+  const an = { fps: 30, cartella: 'P', taglio: PROFILI.serrato, frasi: tutte.map((x) => ({ ...x.f })), immagini,
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 20, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w) }] };
+  const r = risolviRegia({ titolo: 'P', sequenza: [{ frase: 'F001' }, { frase: 'F002', inserto: immagini[0].id }, { frase: 'F003', inserto: immagini[0].id }, { frase: 'F004' }].map((x) => ({ ...x, camera: 'A' })) }, an);
+  assert.ok(r.avvisi.some((a) => /F002: immagine «BR_Insta360 X5 - ripresa d'azione in moto» tolta/.test(a)), r.avvisi.join(' | '));
+  assert.ok(!r.avvisi.some((a) => /F003: immagine/.test(a)), 'sulla frase che parla di moto resta');
 });

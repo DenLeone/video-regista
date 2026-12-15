@@ -54,6 +54,20 @@ export function risolviRegia(regia, analisi) {
   // (stessa voce, senza punto né pausa) aggiungo le frasi che servono ad arrivare a un punto,
   // al massimo 4 e 12 s in più; se il punto non arriva non aggiungo niente e lo segnalo
   const sequenza = [...(regia.sequenza || [])];
+  // 🖼️ immagini sulla frase sbagliata (Insta360 X5 3: «ripresa d'azione in moto» mentre Denis parla di sci e snowboard): un'immagine di Denis entra solo su
+  // una frase che nomina quello che mostra (stessa regola di usaTuttoIlMateriale, 10/11), anche quando l'ha scelta l'AI. Senza parole nel nome, resta
+  if (!intatto && Array.isArray(analisi.immagini)) {
+    const immagini = analisi.immagini.filter((im) => !im.icona);
+    const tutte = immagini.map((x) => paroleChiaveNome(x.id));
+    const comuni = new Set(tutte.length >= 3 ? tutte.flat().filter((k, _, a) => a.filter((y) => y === k).length > tutte.length / 2) : []);
+    for (const it of sequenza) {
+      const im = it.inserto && immagini.find((x) => baseNome(x.id) === baseNome(String(it.inserto)));
+      const f = im && frasi.get(normFrase(it.frase));
+      if (!f) continue;
+      const chiavi = paroleChiaveNome(im.id).filter((k) => !comuni.has(k));
+      if (chiavi.length && votoImmagine(chiavi, f.testo) === 0) { avvisi.push(`🖼️ ${f.id}: immagine «${im.id}» tolta, la frase non parla di quello che mostra`); delete it.inserto; delete it.inserto_da; }
+    }
+  }
   if (!intatto) for (const id of ricuciTesto(sequenza, analisi.frasi, regia.testo_montato)) avvisi.push(`${id}: era nel testo montato ma non nei pezzi della regia, rimessa`);
   const ultimo = sequenza.map((it) => Boolean(it.frase)).lastIndexOf(true);
   // una frase chiude il discorso se ha il punto, oppure se dopo non c'è altro detto di seguito
@@ -238,7 +252,9 @@ export function risolviRegia(regia, analisi) {
     }
     if (!trovato) return;
     const prima = parole[trovato.i], k = tf.length - trovato.i;
-    const taglio = Math.max(f.inizio + 0.4, prima.s - 0.02);
+    let taglio = Math.max(f.inizio + 0.4, prima.s - 0.02);
+    const sil = sorgenti.find((x) => x.id === f.principale)?.silenzi;
+    if (sil?.length) { const v = valleVicina(sil, taglio, { da: parole[Math.max(0, trovato.i - 1)].s, a: prima.e }); if (v == null) return; taglio = Math.max(f.inizio + 0.4, v); }
     if (taglio < f.fine - 0.1) { fineTaglio.set(idx, { t: taglio, parole: k }); avvisi.push(`${f.id}: tolto "${parole.slice(trovato.i).map((w) => w.w).join(' ')}" ripetuto all'inizio di ${g.id}`); }
   });
 
@@ -867,6 +883,22 @@ const finita = (t) => /[.!?…]["»”)]?$/.test(String(t).trim());
 // tolgono. L'AI indica da quale parola far partire il pezzo ("da_parola") o fino a quale tenerlo
 // ("fino_a"); il taglio cade tra due parole di Whisper. Se le parole non si trovano o resterebbe
 // meno di mezzo secondo, il pezzo resta intero.
+// 🔇 Un taglio dentro la frase cade solo in un silenzio vero della traccia (15/12, «Insta tresse-s…», «…o in [silenzio] K a 60»): i tempi di Whisper/Groq
+// sbagliano anche di 0,3 s e il punto di mezzo tra due parole finiva dentro una parola. `silenzi` = [[da, a]] della sorgente (audio.mjs silenziSorgente);
+// cerca il silenzio più vicino a `t` entro `raggio`, dentro [da, a], e dà il suo punto di mezzo; null se non c'è (allora non si taglia).
+// Senza `silenzi` (analisi vecchie) ridà `t`: come prima.
+export function valleVicina(silenzi, t, { raggio = 0.35, da = -Infinity, a = Infinity } = {}) {
+  if (!Array.isArray(silenzi) || !silenzi.length) return t;
+  let meglio = null;
+  for (const [x, y] of silenzi) {
+    const lo = Math.max(x, da), hi = Math.min(y, a);
+    if (hi - lo < 0.03) continue;
+    const dist = t < lo ? lo - t : t > hi ? t - hi : 0;
+    if (dist <= raggio && (!meglio || dist < meglio.dist || (dist === meglio.dist && hi - lo > meglio.hi - meglio.lo))) meglio = { dist, lo, hi };
+  }
+  return meglio ? +Math.min(Math.max(t, meglio.lo + 0.02), meglio.hi - 0.02).toFixed(3) : null;
+}
+
 export function accorciaFrase(f, it, voce) {
   if (!it?.da_parola && !it?.fino_a && it?.daIdx == null && it?.aIdx == null) return { f };
   const w = paroleFrase(voce, f, null);
@@ -896,8 +928,13 @@ export function accorciaFrase(f, it, voce) {
   if (it.daIdx != null) da = it.daIdx;
   if (it.aIdx != null) a = it.aIdx;
   if (da > a) return { f, avviso: `${f.id}: taglio dentro la frase vuoto, pezzo intero` };
-  const inizio = da > 0 ? Math.max(f.inizio, Math.min(w[da].s - 0.03, (w[da - 1].e + w[da].s) / 2)) : f.inizio;
-  const fine = a < w.length - 1 ? Math.min(f.fine, Math.max(w[a].s + 0.1, w[a + 1].s - 0.02)) : f.fine;
+  let inizio = da > 0 ? Math.max(f.inizio, Math.min(w[da].s - 0.03, (w[da - 1].e + w[da].s) / 2)) : f.inizio;
+  let fine = a < w.length - 1 ? Math.min(f.fine, Math.max(w[a].s + 0.1, w[a + 1].s - 0.02)) : f.fine;
+  // i due tagli cadono in un silenzio vero della traccia; se vicino non ce n'è, il taglio non si fa (mai dove c'è voce)
+  if (voce?.silenzi?.length) {
+    if (da > 0) { const v = valleVicina(voce.silenzi, inizio, { da: w[da - 1].s, a: w[da].e }); if (v == null) return { f, avviso: `${f.id}: taglio dentro la frase non applicato (nessun silenzio vero vicino: ci sarebbe voce)` }; inizio = Math.max(f.inizio, v); }
+    if (a < w.length - 1) { const v = valleVicina(voce.silenzi, fine, { da: w[a].s, a: w[a + 1].e }); if (v == null) return { f, avviso: `${f.id}: taglio dentro la frase non applicato (nessun silenzio vero vicino: ci sarebbe voce)` }; fine = Math.min(f.fine, v); }
+  }
   if (fine - inizio < 0.5) return { f, avviso: `${f.id}: taglio dentro la frase troppo corto, pezzo intero` };
   const tolte = [...testo.slice(0, da), ...testo.slice(a + 1)].join(' ');
   return { f: { ...f, inizio: +inizio.toFixed(3), fine: +fine.toFixed(3), testo: testo.slice(da, a + 1).join(' ') }, avviso: `${f.id}: tolto «${tolte}»` };
@@ -1077,6 +1114,16 @@ export function ripetizioniDelParlato(frasi, { forte = true } = {}) {
     tolte.set(f.id, { motivo: `ripetuta meglio in ${frasi[h].id}`, ripresa: frasi[h].id });
     // in mezzo: il seguito del tentativo (stessa voce, senza punto) e le esitazioni escono con lui
     for (let k = i + 1; k < h; k++) tolte.set(frasi[k].id, { motivo: esitazione(frasi[k]) ? 'esitazione' : `parte della frase ripetuta in ${frasi[h].id}`, ripresa: frasi[h].id });
+  });
+  // 🪵 monconi (15/12, «…per registrare ma cosa — Una cosa che non ho mai detto»): una frase di 1–3 parole senza punto, subito prima di una frase che
+  // ricomincia con la stessa parola (o che finisce su un attacco: «ma», «e», «quindi»), è un avvio buttato: esce, resta la frase nuova
+  frasi.forEach((f, i) => {
+    const g = frasi[i + 1];
+    if (tolte.has(f.id) || !g || g.principale !== f.principale || g.inizio - f.fine > 1.5 || finita(f.testo)) return;
+    const a = paroleDi(f.testo), b = paroleDi(g.testo);
+    if (!a.length || a.length > 3 || b.length < 3) return;
+    const stessoInizio = a[0] === b[0] || (a.length > 1 && a.every((w) => b.slice(0, 4).includes(w)));
+    if (stessoInizio || ATTACCHI.has(a[a.length - 1])) tolte.set(f.id, { motivo: `moncone ripreso in ${g.id}`, ripresa: g.id });
   });
   return tolte;
 }

@@ -161,7 +161,8 @@ export function prefissoTroncato(a, b, { min = 2, max = 5 } = {}) {
 // Parola corta = al massimo 3 lettere. Indice della prima parola così, o -1.
 export const BUCO_PAROLA = 0.8;
 export function parolaBuco(parole, { max = BUCO_PAROLA, lettere = 3 } = {}) {
-  return parole.findIndex((w) => { const n = (String(w.w).match(/\p{L}/gu) || []).length; return n > 0 && n <= lettere && w.e - w.s > max; });
+  // numeri e sigle («5.7k», «x5», «360») si dicono piano e sono lunghi: non nascondono parlato (Insta360 X5 3: «5.7k» tolta per sbaglio)
+  return parole.findIndex((w) => { const n = (String(w.w).match(/\p{L}/gu) || []).length; return n > 0 && n <= lettere && !/\d/.test(String(w.w)) && w.e - w.s > max; });
 }
 
 // ⏱️ Pausa più lunga tra due parole consecutive del piano finito (15/12, «pause di pensiero»): conta il vuoto tra una parola e la

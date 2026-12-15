@@ -182,6 +182,26 @@ function silenziIn(db, soglia, a, b, min = 0.06) {
   return out;
 }
 
+// 🎚️ Whisper/Groq allungano la fine di una parola fino alla successiva: «anche» di 0,3 s risultava lunga 2,56 s e il pezzo si allargava
+// su 2 s di silenzio (Insta360 X5 3, 15/12). Ogni parola più lunga di 0,45 s finisce dove la traccia diventa silenziosa (almeno 0,15 s sotto
+// soglia): se non c'è silenzio (parlato continuo, anche non trascritto) resta com'è. Non tocca l'inizio.
+export function limitaParoleAlSuono(parole, db, { lunga = 0.45, silenzio = 0.15 } = {}) {
+  if (!parole?.length || !db?.length) return parole;
+  const { fondo, voce } = sogliaVoce(db);
+  const soglia = fondo + (voce - fondo) * 0.35;
+  return parole.map((w) => {
+    if (!(w.e - w.s > lunga)) return w;
+    const sil = silenziIn(db, soglia, w.s + 0.05, w.e, silenzio)[0];
+    return sil && sil.da - w.s >= 0.05 ? { ...w, e: +Math.max(w.s + 0.05, sil.da + 0.02).toFixed(3) } : w;
+  });
+}
+// i silenzi veri della sorgente [[da, a]] (almeno 40 ms sotto soglia), per tagliare solo dove non c'è voce (regia.mjs valleVicina)
+export function silenziSorgente(db) {
+  if (!db?.length) return [];
+  const { fondo, voce } = sogliaVoce(db);
+  return silenziIn(db, fondo + (voce - fondo) * 0.35, 0, db.length * HOP, 0.04).map((x) => [+x.da.toFixed(2), +x.a.toFixed(2)]);
+}
+
 // ✂️ pause dentro la frase e code morte ai bordi (15/12, «Insta360 X5 3»: 4 pause da 0,6–0,7 s rimaste, tutte all'inizio di un pezzo).
 // I gruppi si fermano solo sulle pause di almeno 0,1 s sotto soglia: una frase poteva restare con mezzo secondo di suoni non trascritti
 // (respiri, «ehm», parole che Whisper mette in ritardo) prima della prima parola, o tra due parole. Qui, se tra due parole di Whisper c'è
