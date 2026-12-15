@@ -922,7 +922,7 @@ const finita = (t) => /[.!?…]["»”)]?$/.test(String(t).trim());
 // sbagliano anche di 0,3 s e il punto di mezzo tra due parole finiva dentro una parola. `silenzi` = [[da, a]] della sorgente (audio.mjs silenziSorgente);
 // cerca il silenzio più vicino a `t` entro `raggio`, dentro [da, a], e dà il suo punto di mezzo; null se non c'è (allora non si taglia).
 // Senza `silenzi` (analisi vecchie) ridà `t`: come prima.
-export function valleVicina(silenzi, t, { raggio = 0.35, da = -Infinity, a = Infinity } = {}) {
+export function valleVicina(silenzi, t, { raggio = 0.35, da = -Infinity, a = Infinity, lato = null, respiro = 0.08 } = {}) {
   if (!Array.isArray(silenzi) || !silenzi.length) return t;
   let meglio = null;
   for (const [x, y] of silenzi) {
@@ -932,7 +932,11 @@ export function valleVicina(silenzi, t, { raggio = 0.35, da = -Infinity, a = Inf
     // il silenzio più lungo nella finestra (una chiusura di consonante dentro una parola è breve), a parità il più vicino
     if (dist <= raggio && (!meglio || hi - lo > meglio.hi - meglio.lo + 0.02 || (Math.abs(hi - lo - (meglio.hi - meglio.lo)) <= 0.02 && dist < meglio.dist))) meglio = { dist, lo, hi };
   }
-  return meglio ? +Math.min(Math.max(t, meglio.lo + 0.02), meglio.hi - 0.02).toFixed(3) : null;
+  if (!meglio) return null;
+  // lato «inizio»: il pezzo parte vicino alla parola che resta (dopo il silenzio), «fine»: finisce vicino alla parola che resta (prima del silenzio);
+  // senza lato il taglio sta dove era, dentro il silenzio. Così un silenzio lungo non entra tutto nel pezzo (15/12, buchi da 1,2 s rimasti)
+  const punto = lato === 'inizio' ? meglio.hi - respiro : lato === 'fine' ? meglio.lo + respiro : t;
+  return +Math.min(Math.max(punto, meglio.lo + 0.02), meglio.hi - 0.02).toFixed(3);
 }
 
 export function accorciaFrase(f, it, voce) {
@@ -968,8 +972,8 @@ export function accorciaFrase(f, it, voce) {
   let fine = a < w.length - 1 ? Math.min(f.fine, Math.max(w[a].s + 0.1, w[a + 1].s - 0.02)) : f.fine;
   // i due tagli cadono in un silenzio vero della traccia; se vicino non ce n'è, il taglio non si fa (mai dove c'è voce)
   if (voce?.silenzi?.length) {
-    if (da > 0) { const v = valleVicina(voce.silenzi, inizio, { da: w[da - 1].s, a: w[da].e }); if (v == null) return { f, avviso: `${f.id}: taglio dentro la frase non applicato (nessun silenzio vero vicino: ci sarebbe voce)` }; inizio = Math.max(f.inizio, v); }
-    if (a < w.length - 1) { const v = valleVicina(voce.silenzi, fine, { da: w[a].s, a: w[a + 1].e }); if (v == null) return { f, avviso: `${f.id}: taglio dentro la frase non applicato (nessun silenzio vero vicino: ci sarebbe voce)` }; fine = Math.min(f.fine, v); }
+    if (da > 0) { const v = valleVicina(voce.silenzi, inizio, { da: w[da - 1].s, a: w[da].e, lato: 'inizio' }); if (v == null) return { f, avviso: `${f.id}: taglio dentro la frase non applicato (nessun silenzio vero vicino: ci sarebbe voce)` }; inizio = Math.max(f.inizio, v); }
+    if (a < w.length - 1) { const v = valleVicina(voce.silenzi, fine, { da: w[a].s, a: w[a + 1].e, lato: 'fine' }); if (v == null) return { f, avviso: `${f.id}: taglio dentro la frase non applicato (nessun silenzio vero vicino: ci sarebbe voce)` }; fine = Math.min(f.fine, v); }
   }
   if (fine - inizio < 0.5) return { f, avviso: `${f.id}: taglio dentro la frase troppo corto, pezzo intero` };
   const tolte = [...testo.slice(0, da), ...testo.slice(a + 1)].join(' ');

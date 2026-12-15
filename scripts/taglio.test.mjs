@@ -407,3 +407,14 @@ test('«ma» lungo 1,4 s che nasconde «cosa» (parlato dopo il silenzio) non si
 test('valleVicina: tra un dip di 50 ms e un silenzio di 200 ms alla stessa distanza sceglie il lungo', () => {
   assert.ok(valleVicina([[1.0, 1.05], [1.2, 1.4]], 1.1) >= 1.2);
 });
+
+test('un silenzio lungo non entra tutto nel pezzo: il taglio sta vicino alla parola che resta (buchi da 1,2 s rimasti nel run 49514111005)', () => {
+  const silenzi = [[1.0, 2.2]];
+  assert.ok(valleVicina(silenzi, 1.6, { lato: 'inizio' }) >= 2.1, 'il pezzo parte appena prima della parola');
+  assert.ok(valleVicina(silenzi, 1.6, { lato: 'fine' }) <= 1.1, 'il pezzo finisce appena dopo la parola');
+  assert.equal(valleVicina(silenzi, 1.6), 1.6, 'senza lato: dove era');
+  const f = { id: 'F001', principale: 'A', inizio: 0.2, fine: 4, testo: 'uno due tre quattro' };
+  const parole = [['uno', 0.3, 0.6], ['due', 0.7, 1.0], ['tre', 2.2, 2.5], ['quattro', 2.6, 3.0]].map(([w, s, e]) => ({ w, s, e }));
+  const r = accorciaFrase(f, { frase: 'F001', da_parola: 'tre quattro' }, { id: 'A', parole, silenzi });
+  assert.ok(r.f.inizio >= 2.1 && r.f.inizio < 2.2, `parte a ${r.f.inizio}: non da metà del silenzio (1,6)`);
+});
