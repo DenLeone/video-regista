@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { frasi, HOP } from './audio.mjs';
 import { riusoAnalisiIntera } from './cache-analisi.mjs';
 import { ripetizioniDelParlato, risolviRegia, sequenzaDiscorso } from './regia.mjs';
-import { pausaMassimaTraParole } from './controlli-video.mjs';
+import { pausaMassimaTraParole, ripresaInterna } from './controlli-video.mjs';
 import { chiaveProfilo, chiedeTaglioSerrato, PROFILI, parlatoMancante, profiloTaglio, timelineSenzaParlato } from './taglio.mjs';
 
 // ---------- soglie e ritmo ----------
@@ -214,4 +214,71 @@ test('piano vero: con il profilo serrato nessuna pausa tra le parole supera paus
   const { piano } = risolviRegia({ titolo: 'P', sequenza: ['F001', 'F002', 'F003'].map((frase) => ({ frase, camera: 'A' })) }, an);
   const s = PROFILI.serrato, p = pausaMassimaTraParole(piano);
   assert.ok(p.max <= s.attacco + s.coda + 0.2 + 0.05, `pausa più lunga ${p.max} s`);
+});
+
+// ---------- 15/12: pause dentro la frase e ripetizioni nella stessa frase («Insta360 X5 3») ----------
+test('pausa > 280 ms dentro la frase, con un silenzio vero in mezzo: si taglia nel silenzio; senza silenzio (suono continuo) non si taglia niente', () => {
+  // voce [0,5–1,2], silenzio 1,2–1,95 (0,75 s), voce [1,95–2,8]; Whisper: due parole
+  const dbA = Array.from({ length: Math.round(3.2 / HOP) }, (_, i) => ((i * HOP >= 0.5 && i * HOP < 1.2) || (i * HOP >= 1.95 && i * HOP < 2.8) ? -20 : -60));
+  const par = [{ w: 'completamente', s: 0.55, e: 1.15 }, { w: 'tutto', s: 2.0, e: 2.75 }];
+  // pausaMax grande: i gruppi si unirebbero in una frase sola (pausa 0,75 < 0,8) e il silenzio resterebbe tutto
+  const prima = frasi(par, dbA, 3.2, {});
+  assert.equal(prima.length, 1);
+  assert.ok(prima[0].fine - prima[0].inizio > 2.3, 'prima: dentro c\'è tutto il silenzio');
+  // tagliaPause con la soglia del profilo: due pezzi, il silenzio sparisce tranne il respiro
+  const s = PROFILI.serrato;
+  const g = frasi(par, dbA, 3.2, { pausaMax: s.pausaMax, attacco: s.attacco, coda: s.coda, tagliaPause: true });
+  assert.deepEqual(g.map((x) => x.testo), ['completamente', 'tutto']);
+  assert.ok(g[1].inizio - g[0].fine >= 0.5, `tolti ${(g[1].inizio - g[0].fine).toFixed(2)} s su 0,75`);
+  assert.ok(g[0].fine >= 1.2 && g[1].inizio <= 1.95, 'i tagli stanno nel silenzio: nessuna parola mozzata');
+});
+
+test('coda morta all\'inizio del pezzo: suono non trascritto di 0,7 s con un silenzio prima della parola → il pezzo parte dal silenzio, non dal suono', () => {
+  // rumore (sopra soglia) 0,2–0,78, silenzio breve 0,78–0,85 (70 ms: sotto i 100 ms il gruppo non si ferma), voce 0,85–1,6: Whisper mette la parola a 0,85
+  const dbB = Array.from({ length: Math.round(2 / HOP) }, (_, i) => { const t = i * HOP; return (t >= 0.2 && t < 0.78) || (t >= 0.85 && t < 1.6) ? -20 : -60; });
+  const par = [{ w: 'tutto', s: 0.85, e: 1.55 }];
+  const s = PROFILI.serrato;
+  const senza = frasi(par, dbB, 2, { pausaMax: s.pausaMax, attacco: s.attacco, coda: s.coda });
+  const con = frasi(par, dbB, 2, { pausaMax: s.pausaMax, attacco: s.attacco, coda: s.coda, tagliaPause: true });
+  assert.ok(senza[0].inizio < 0.2, `senza: ${senza[0].inizio}`);
+  assert.ok(con[0].inizio >= 0.78 && con[0].inizio < 0.85, `con: ${con[0].inizio}`);
+  // suono continuo fino alla parola, nessun silenzio: niente da tagliare (non si rischia di mozzare una consonante)
+  const dbC = Array.from({ length: Math.round(2 / HOP) }, (_, i) => ((i * HOP >= 0.2 && i * HOP < 1.6) ? -20 : -60));
+  assert.equal(frasi(par, dbC, 2, { pausaMax: s.pausaMax, attacco: s.attacco, coda: s.coda, tagliaPause: true })[0].inizio, frasi(par, dbC, 2, { pausaMax: s.pausaMax, attacco: s.attacco, coda: s.coda })[0].inizio);
+});
+
+test('ripetizione di 3–6 parole nella stessa frase: il primo tentativo esce, resta la ripresa', () => {
+  assert.deepEqual(ripresaInterna(['lho', 'portata', 'piu', 'di', 'una', 'volta', 'su', 'questo', 'mio', 'canale', 'se', 'lho', 'portata', 'piu', 'di', 'una', 'volta', 'perche']), { da: 0, n: 11 });
+  assert.deepEqual(ripresaInterna(['a', 'b', 'lho', 'portata', 'piu', 'su', 'canale', 'lho', 'portata', 'piu', 'di']), { da: 2, n: 5 });
+  assert.equal(ripresaInterna(['ho', 'fatto', 'una', 'scelta', 'e', 'poi', 'ho', 'fatto', 'un', 'altro']), null, 'due parole uguali non bastano');
+  assert.equal(ripresaInterna(['si', 'si', 'si', 'si', 'si', 'si']), null, 'la stessa parola ripetuta non è un tentativo');
+  // oltre 8 secondi non conta
+  const tempi = ['uno', 'due', 'tre', 'x', 'y', 'uno', 'due', 'tre'].map((_, i) => ({ s: i * 2 }));
+  assert.equal(ripresaInterna(['uno', 'due', 'tre', 'x', 'y', 'uno', 'due', 'tre'], { tempi }), null);
+  assert.deepEqual(ripresaInterna(['uno', 'due', 'tre', 'x', 'y', 'uno', 'due', 'tre'], { tempi: tempi.map((t) => ({ s: t.s / 4 })) }), { da: 0, n: 5 });
+});
+
+const fraseDi = (id, inizio, testo, passo = 0.35) => {
+  const w = testo.split(' ').map((x, i) => ({ w: x, s: +(inizio + 0.05 + i * passo).toFixed(2), e: +(inizio + 0.05 + i * passo + 0.3).toFixed(2) }));
+  return { f: { id, principale: 'A', inizio, fine: +(w.at(-1).e + 0.05).toFixed(2), testo }, w };
+};
+const regiaDi = (tutte, ids, durata = 20) => risolviRegia({ titolo: 'P', sequenza: ids.map((frase) => ({ frase, camera: 'A' })) }, { fps: 30, cartella: 'P', taglio: PROFILI.serrato, frasi: tutte.map((x) => ({ ...x.f })),
+  sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w) }] });
+
+test('regia: ripresa nella STESSA frase (l\'ho portata più di una volta … se l\'ho portata più di una volta): resta solo la ripresa', () => {
+  const tutte = [fraseDi('F001', 0, 'Il prezzo è ottimo.'), fraseDi('F002', 3, "Ma l'ho portata più di una volta su questo mio canale se l'ho portata più di una volta perché anche in ferie."), fraseDi('F003', 12, 'Lo consiglio.')];
+  const r = regiaDi(tutte, ['F001', 'F002', 'F003']);
+  assert.ok(r.avvisi.some((a) => /F002: tolta la parte detta due volte «l'ho portata più di una volta su questo mio canale se»/.test(a)), r.avvisi.join(' | '));
+  const testo = r.piano.parole.map((w) => w.w).join(' ');
+  assert.equal((testo.match(/portata/g) || []).length, 1, testo);
+  assert.ok(/ferie/.test(testo) && /Ma/.test(testo), 'le parole prima e dopo restano');
+});
+
+test('regia: il primo tentativo in fondo alla frase prima, ripreso all\'inizio della frase dopo (anche con altre parole in mezzo): esce dalla frase prima', () => {
+  const tutte = [fraseDi('F001', 0, 'Il prezzo è ottimo.'), fraseDi('F002', 3, "Poi tutto il campo che lo circonda l'ho portata più di una volta su questo mio canale se"), fraseDi('F003', 10, "l'ho portata più di una volta perché anche in ferie."), fraseDi('F004', 16, 'Lo consiglio.')];
+  const r = regiaDi(tutte, ['F001', 'F002', 'F003', 'F004']);
+  assert.ok(r.avvisi.some((a) => /F002: tolto "l'ho portata più di una volta su questo mio canale se" ripetuto all'inizio di F003/.test(a)), r.avvisi.join(' | '));
+  const testo = r.piano.parole.map((w) => w.w).join(' ');
+  assert.equal((testo.match(/portata/g) || []).length, 1, testo);
+  assert.ok(/circonda/.test(testo), 'quello che c\'era prima del tentativo resta');
 });

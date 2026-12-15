@@ -164,6 +164,61 @@ function trovaPause(db, soglia, min) {
 }
 
 const finePeriodo = (testo) => /[.!?…]$/.test(testo);
+
+// 🔇 silenzi veri dentro una finestra [a, b] (s): tratti sotto `soglia` lunghi almeno `min` s (un picco di 30 ms non li interrompe)
+function silenziIn(db, soglia, a, b, min = 0.06) {
+  const toll = Math.round(0.03 / HOP);
+  const da = Math.max(0, Math.round(a / HOP)), fin = Math.min(db.length - 1, Math.round(b / HOP));
+  const out = [];
+  let ini = -1, ultimo = -1;
+  for (let i = da; i <= fin + 1; i++) {
+    const sil = i <= fin && db[i] <= soglia;
+    if (sil) { if (ini < 0) ini = i; ultimo = i; continue; }
+    if (ini >= 0 && (i > fin || i - ultimo > toll)) {
+      if ((ultimo - ini + 1) * HOP >= min) out.push({ da: ini * HOP, a: (ultimo + 1) * HOP });
+      ini = -1;
+    }
+  }
+  return out;
+}
+
+// ✂️ pause dentro la frase e code morte ai bordi (15/12, «Insta360 X5 3»: 4 pause da 0,6–0,7 s rimaste, tutte all'inizio di un pezzo).
+// I gruppi si fermano solo sulle pause di almeno 0,1 s sotto soglia: una frase poteva restare con mezzo secondo di suoni non trascritti
+// (respiri, «ehm», parole che Whisper mette in ritardo) prima della prima parola, o tra due parole. Qui, se tra due parole di Whisper c'è
+// più di `pausaMax` e nel mezzo c'è un silenzio vero (sotto soglia, almeno 60 ms: le chiusure di t, p, c dentro una parola sono più corte), si taglia IN QUEL SILENZIO: mai dentro una parola,
+// mai nelle consonanti (si guarda la traccia, non i tempi di Whisper). Senza silenzio nel mezzo non si taglia niente.
+// Restituisce i pezzi { inizio, fine, parole }.
+export function stringiPause({ inizio, fine, parole }, db, soglia, { pausaMax, attacco, coda }) {
+  if (!parole.length) return [{ inizio, fine, parole }];
+  const pezzi = [];
+  let da = 0;
+  const chiudi = (a, b, cutDa, cutA) => { pezzi.push({ inizio: cutDa ?? inizio, fine: cutA ?? fine, parole: parole.slice(a, b) }); };
+  let ini = inizio;
+  for (let i = 1; i < parole.length; i++) {
+    const vuoto = parole[i].s - parole[i - 1].e;
+    if (vuoto <= pausaMax) continue;
+    const sil = silenziIn(db, soglia, parole[i - 1].e, parole[i].s).sort((x, y) => (y.a - y.da) - (x.a - x.da))[0];
+    if (!sil) continue;
+    const meta = (sil.da + sil.a) / 2;
+    const f1 = Math.min(sil.da + coda, meta), i2 = Math.max(sil.a - attacco, meta);
+    pezzi.push({ inizio: ini, fine: +f1.toFixed(3), parole: parole.slice(da, i) });
+    ini = +i2.toFixed(3); da = i;
+  }
+  pezzi.push({ inizio: ini, fine, parole: parole.slice(da) });
+  // code morte ai bordi di ogni pezzo: l'ultimo silenzio prima della prima parola e il primo dopo l'ultima
+  for (const z of pezzi) {
+    const p0 = z.parole[0], pN = z.parole.at(-1);
+    if (p0 && p0.s - z.inizio > pausaMax) {
+      const sil = silenziIn(db, soglia, z.inizio, p0.s).at(-1);
+      if (sil) z.inizio = Math.max(z.inizio, +Math.max(sil.a - attacco, (sil.da + sil.a) / 2).toFixed(3));
+    }
+    if (pN && z.fine - pN.e > pausaMax) {
+      const sil = silenziIn(db, soglia, pN.e, z.fine)[0];
+      if (sil) z.fine = Math.min(z.fine, +Math.min(sil.da + coda, (sil.da + sil.a) / 2).toFixed(3));
+    }
+  }
+  return pezzi;
+}
 // 11/12 (motore unico, «niente tagli mozzati senza fiato»): cuscinetto naturale di 120–180 ms intorno alla voce. Prima
 // 0,04/0,08 s con le parole allineate (4/12, tagli stretti) e 0,1/0,2 s senza. Sempre al massimo metà della pausa vicina
 export const ATTACCO_ALLINEATO = 0.12, CODA_ALLINEATA = 0.15;
@@ -175,8 +230,9 @@ export const ATTACCO = 0.12, CODA = 0.18;
 // silenzi tra un pensiero e l'altro escono dal video)
 // allineate (4/12, scripts/allinea.mjs): con le parole riagganciate all'audio i bordi si stringono verso le parole vere
 // attacco/coda (15/12, scripts/taglio.mjs): respiro prima e dopo la voce al posto di ATTACCO/CODA (con le parole allineate
-// al posto di ATTACCO_ALLINEATO/CODA_ALLINEATA); senza, restano i valori di prima
-export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin = 0.1, pausaMax = 0.8, allineate = false, attacco, coda } = {}) {
+// al posto di ATTACCO_ALLINEATO/CODA_ALLINEATA); senza, restano i valori di prima.
+// tagliaPause (15/12): taglia anche le pause oltre pausaMax dentro la frase e le code morte ai bordi (stringiPause), solo dove c'è un silenzio vero
+export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin = 0.1, pausaMax = 0.8, allineate = false, attacco, coda, tagliaPause = false } = {}) {
   if (!parole.length) return [];
   const { fondo, voce } = sogliaVoce(db);
   const soglia = fondo + (voce - fondo) * 0.35;
@@ -280,12 +336,13 @@ export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin =
       inizio = Math.max(inizio, Math.max(0, Math.min(primo.da, p0.s) - (attacco ?? ATTACCO_ALLINEATO)));
       fine = Math.min(fine, Math.min(durata, Math.max(ultimo.a, pN.e) + (coda ?? CODA_ALLINEATA)));
     }
-    return {
-      id: `F${String(k + 1).padStart(3, '0')}`,
-      inizio: +inizio.toFixed(3), fine: +fine.toFixed(3),
-      testo: gr.flatMap((g) => g.parole.map((x) => x.w)).join(' '),
-    };
-  });
+    return { inizio: +inizio.toFixed(3), fine: +fine.toFixed(3), parole: gr.flatMap((g) => g.parole), testo: gr.flatMap((g) => g.parole.map((x) => x.w)).join(' ') };
+  }).flatMap((f) => {
+    // pause dentro la frase e code morte: solo con un limite scelto da chi chiama (profilo di taglio); senza, resta tutto com'era
+    if (!tagliaPause) return [f];
+    return stringiPause(f, db, soglia, { pausaMax, attacco: attacco ?? ATTACCO, coda: coda ?? CODA })
+      .map((z) => ({ inizio: z.inizio, fine: z.fine, testo: z.parole.map((x) => x.w).join(' ') }));
+  }).map((f, k) => ({ id: `F${String(k + 1).padStart(3, '0')}`, inizio: f.inizio, fine: f.fine, testo: f.testo }));
 }
 
 // 🌫️ Fondo della stanza (room tone, 3/12): i silenzi veri tra una frase e l'altra della voce principale (almeno `minimo` s,

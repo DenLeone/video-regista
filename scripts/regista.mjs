@@ -3167,7 +3167,7 @@ export async function analizza(nome, brief, cache) {
     }
     // discorso: pezzi corti (un respiro l'uno), così l'AI può togliere un'autocorrezione o un giro di
     // parole in mezzo a una frase (10/11: «nel receiver, nel ricevitore» stava in un blocco solo)
-    for (const f of frasi(p.parole, db.get(p.id), p.durata, { ...(DISCORSO ? { maxDur: 3, minDur: 0.6 } : {}), pausaMax: PROFILO.pausaMax, attacco: PROFILO.attacco, coda: PROFILO.coda, allineate: p.allineate })) tutteFrasi.push({ ...f, principale: p.id });
+    for (const f of frasi(p.parole, db.get(p.id), p.durata, { ...(DISCORSO ? { maxDur: 3, minDur: 0.6 } : {}), pausaMax: PROFILO.pausaMax, attacco: PROFILO.attacco, coda: PROFILO.coda, tagliaPause: true, allineate: p.allineate })) tutteFrasi.push({ ...f, principale: p.id });
   }
   // clip "audio …" (stile reazione): cosa dice l'altro e quando, per scegliere il pezzo giusto da far sentire
   for (const s of sorgenti.filter((x) => x.audioClip && !x.testoClip)) {

@@ -10,7 +10,7 @@ import { schedeEditorDa } from './scheda-editor.mjs';
 let fpsRegia = 30;
 import { proveDaSequenza } from './prove-visive.mjs';
 import { attiDaRegia, vuotoFinale } from './hollywood.mjs';
-import { CODA_CHIUSURA, CODA_PAROLA, falsaPartenza as paroleRidette, margini, parolaBuco, prefissoTroncato, TESTA_APERTURA, TESTA_PAROLA } from './controlli-video.mjs';
+import { CODA_CHIUSURA, CODA_PAROLA, falsaPartenza as paroleRidette, ripresaInterna, margini, parolaBuco, prefissoTroncato, TESTA_APERTURA, TESTA_PAROLA } from './controlli-video.mjs';
 const q = (s) => +(Math.round(s * fpsRegia) / fpsRegia).toFixed(4);
 
 export const normFrase = (id) => {
@@ -199,14 +199,19 @@ export function risolviRegia(regia, analisi) {
     const w = paroleFrase(voce, f, null);
     if (w.length < 4 || w.length !== f.testo.trim().split(/\s+/).length) continue;
     // 🕳️ oppure una parola corta lunga più di 0,8 s: lì dentro c'è parlato che Whisper non ha scritto (Gita, 4/12)
-    const ridette = paroleRidette(w.map((x) => paroleDi(x.w).join('')));
+    const tokens = w.map((x) => paroleDi(x.w).join(''));
+    // false partenze subito ridette (2–5 parole) oppure la ripresa di 3–6 parole entro 8 s nella stessa frase (15/12): il primo tentativo esce
+    const subito = paroleRidette(tokens);
+    const ridette = subito || ripresaInterna(tokens, { tempi: w });
     const buco = ridette ? -1 : parolaBuco(w);
     const r = ridette || (buco >= 0 ? { da: buco, n: 1 } : null);
     if (!r) continue;
     const tolte = w.slice(r.da, r.da + r.n).map((x) => x.w).join(' ');
-    const cosa = ridette ? `la falsa partenza «${tolte}»` : `«${tolte}» lunga ${(w[buco].e - w[buco].s).toFixed(1)} s (ripetizione nascosta da Whisper)`;
+    const cosa = ridette ? (subito ? `la falsa partenza «${tolte}»` : `la parte detta due volte «${tolte}» (resta la ripresa)`) : `«${tolte}» lunga ${(w[buco].e - w[buco].s).toFixed(1)} s (ripetizione nascosta da Whisper)`;
     const dopo = r.da + r.n < w.length ? { frase: it.frase, ...(it.camera ? { camera: it.camera } : {}), daIdx: r.da + r.n } : null;
-    const prima = r.da > 0 ? { ...it, aIdx: r.da - 1 } : null;
+    let prima = r.da > 0 ? { ...it, aIdx: r.da - 1 } : null;
+    // la testa che resterebbe prima del tentativo è una parola o due («Ma …»: troppo corta per stare da sola): esce anche lei
+    if (prima && !subito && accorciaFrase(f, prima, voce).f === f) prima = null;
     // se un pezzo resterebbe troppo corto (accorciaFrase lo rimetterebbe intero) non si tocca: niente audio doppio
     if ((dopo && accorciaFrase(f, dopo, voce).f === f) || (prima && accorciaFrase(f, prima, voce).f === f)) { avvisi.push(`${f.id}: ${cosa} lasciata (pezzo troppo corto)`); continue; }
     if (prima && dopo) { sequenza.splice(i, 1, prima, dopo); i++; } else sequenza[i] = prima || { ...it, daIdx: r.da + r.n };
@@ -222,14 +227,19 @@ export function risolviRegia(regia, analisi) {
     const f = frasi.get(normFrase(it.frase)), g = frasi.get(normFrase(sequenza[idx + 1]?.frase));
     if (intatto || !f || !g || f.principale !== g.principale) return;
     const pf = paroleDi(f.testo), pg = paroleDi(g.testo);
-    let k = 0;
-    for (let n = Math.min(5, pf.length - 2, pg.length - 1); n >= 3; n--) if (pf.slice(-n).join(' ') === pg.slice(0, n).join(' ')) { k = n; break; }
-    if (!k) return;
+    // la ripresa all'inizio della frase dopo (3–6 parole): il primo tentativo, da dove comincia in questa frase (anche se dopo c'è altro: «…su questo
+    // mio canale se») fino alla fine, esce. Prima valeva solo se le parole ripetute erano le ultime della frase (15/12)
+    if (g.inizio - f.fine > 8) return;
     const parole = (sorgenti.find((x) => x.id === f.principale)?.parole || []).filter((w) => w.s >= f.inizio - 0.3 && w.s < f.fine);
-    const prima = parole[parole.length - k];
-    if (!prima || paroleDi(prima.w)[0] !== pf[pf.length - k]) return;
+    const tf = parole.map((w) => paroleDi(w.w).join('')), tg = (sorgenti.find((x) => x.id === g.principale)?.parole || []).filter((w) => w.s >= g.inizio - 0.3 && w.s < g.fine).map((w) => paroleDi(w.w).join(''));
+    let trovato = null;
+    for (let n = Math.min(6, tf.length - 1, tg.length - 1); n >= 3 && !trovato; n--) {
+      for (let i = tf.length - n; i >= 2; i--) if (tf.slice(i, i + n).join(' ') === tg.slice(0, n).join(' ') && new Set(tg.slice(0, n)).size >= 2) { trovato = { i, n }; break; }
+    }
+    if (!trovato) return;
+    const prima = parole[trovato.i], k = tf.length - trovato.i;
     const taglio = Math.max(f.inizio + 0.4, prima.s - 0.02);
-    if (taglio < f.fine - 0.1) { fineTaglio.set(idx, { t: taglio, parole: k }); avvisi.push(`${f.id}: tolto "${pf.slice(-k).join(' ')}" ripetuto all'inizio di ${g.id}`); }
+    if (taglio < f.fine - 0.1) { fineTaglio.set(idx, { t: taglio, parole: k }); avvisi.push(`${f.id}: tolto "${parole.slice(trovato.i).map((w) => w.w).join(' ')}" ripetuto all'inizio di ${g.id}`); }
   });
 
   // stacco: { dopo: "<parola detta>", broll: "<id>", da: <s> } oppure { dopo, camera: "<id>" }, o una

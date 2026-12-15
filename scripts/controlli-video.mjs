@@ -131,6 +131,26 @@ export function falsaPartenza(tokens, { min = 2, max = 5 } = {}) {
   }
   return null;
 }
+// 🔁 Ripresa dentro la stessa frase (15/12, «l'ho portata più di una volta su questo mio canale se l'ho portata più di una volta perché…»):
+// una sequenza di 3–6 parole uguali (o quasi: una sola diversa da 5 parole in su) che ricompare entro `secondi` secondi → il primo tentativo
+// esce, parole comprese tra le due volte, e resta la ripresa. { da, n }: da togliere le parole da … da+n-1. `tempi` = [{ s }] delle parole
+// (per il limite di secondi); senza, conta solo la distanza in parole (al massimo 30). Più lunga vince, a parità la prima.
+export function ripresaInterna(tokens, { min = 3, max = 6, tempi = null, secondi = 8 } = {}) {
+  const uguali = (a, b, n) => { let d = 0; for (let k = 0; k < n; k++) if (!a[k] || a[k] !== b[k]) d++; return d <= (n >= 5 ? 1 : 0); };
+  // prima le ripetizioni esatte (non si toglie una parola in più), poi quelle con una parola diversa
+  for (const tolleranza of [0, 1]) {
+    for (let n = max; n >= min; n--) {
+      for (let i = 0; i + 2 * n <= tokens.length; i++) {
+        for (let j = i + n; j + n <= tokens.length; j++) {
+          if (tempi ? (tempi[j]?.s ?? 0) - (tempi[i]?.s ?? 0) > secondi : j - i > 30) break;
+          if (new Set(tokens.slice(i, i + n)).size < 2) continue; // niente «sì sì sì»
+          if (uguali(tokens.slice(i, i + n), tokens.slice(j, j + n), n) && (tolleranza > 0 || tokens.slice(i, i + n).every((t, k) => t === tokens[j + k]))) return { da: i, n: j - i };
+        }
+      }
+    }
+  }
+  return null;
+}
 // Tra due pezzi vicini: il primo è solo l'inizio (2–5 parole) del secondo, che poi continua → il primo esce
 export function prefissoTroncato(a, b, { min = 2, max = 5 } = {}) {
   return a.length >= min && a.length <= max && b.length > a.length && a.every((t, k) => t && t === b[k]);
