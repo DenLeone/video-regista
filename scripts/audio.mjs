@@ -192,14 +192,19 @@ export function limitaParoleAlSuono(parole, db, { lunga = 0.45, silenzio = 0.15 
   return parole.map((w) => {
     if (!(w.e - w.s > lunga)) return w;
     const sil = silenziIn(db, soglia, w.s + 0.05, w.e, silenzio)[0];
-    return sil && sil.da - w.s >= 0.05 ? { ...w, e: +Math.max(w.s + 0.05, sil.da + 0.02).toFixed(3) } : w;
+    if (!sil || sil.da - w.s < 0.05) return w;
+    // parola corta (≤ 3 lettere, senza cifre) lunga e con altro suono DOPO il silenzio: dentro c'è parlato che Whisper non ha scritto (la «E» di Gita,
+    // il «ma» che nascondeva «cosa»): non si accorcia, la riconosce parolaBuco (controlli-video.mjs)
+    const lettere = (String(w.w).match(/\p{L}/gu) || []).length;
+    if (lettere > 0 && lettere <= 3 && !/\d/.test(String(w.w)) && db.slice(Math.round(sil.a / HOP), Math.round(w.e / HOP)).some((x) => x > soglia)) return w;
+    return { ...w, e: +Math.max(w.s + 0.05, sil.da + 0.02).toFixed(3) };
   });
 }
-// i silenzi veri della sorgente [[da, a]] (almeno 40 ms sotto soglia), per tagliare solo dove non c'è voce (regia.mjs valleVicina)
+// i silenzi veri della sorgente [[da, a]] (almeno 80 ms sotto soglia: le chiusure di t, p, c dentro una parola sono più corte), per tagliare solo dove non c'è voce (regia.mjs valleVicina)
 export function silenziSorgente(db) {
   if (!db?.length) return [];
   const { fondo, voce } = sogliaVoce(db);
-  return silenziIn(db, fondo + (voce - fondo) * 0.35, 0, db.length * HOP, 0.04).map((x) => [+x.da.toFixed(2), +x.a.toFixed(2)]);
+  return silenziIn(db, fondo + (voce - fondo) * 0.35, 0, db.length * HOP, 0.08).map((x) => [+x.da.toFixed(2), +x.a.toFixed(2)]);
 }
 
 // ✂️ pause dentro la frase e code morte ai bordi (15/12, «Insta360 X5 3»: 4 pause da 0,6–0,7 s rimaste, tutte all'inizio di un pezzo).

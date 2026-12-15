@@ -178,3 +178,25 @@ export function pausaMassimaTraParole(piano, { oltre = 0.4 } = {}) {
   }
   return { max: +max.toFixed(3), dove, n };
 }
+
+// 🔇 Il silenzio più lungo DENTRO i pezzi del piano, misurato sulla traccia (15/12: la pausa tra i tempi di Whisper diceva 0,70 s mentre nel video
+// c'erano buchi di 2,5 s dentro parole che Groq aveva allungato). Per ogni pezzo con la voce, l'intervallo [audio.start, audio.start + durata]
+// si interseca con i silenzi veri della sorgente (`silenzi` di materiale.json). Dà { max, dove: { at, file }, n } con n = pezzi con un silenzio > oltre.
+// Prima dei tagli (clip.audio.start in secondi della sorgente). Senza silenzi misurati → null.
+export function silenzioPiuLungoNeiPezzi(piano, silenziPerVoce, { oltre = 0.4 } = {}) {
+  let max = 0, dove = null, n = 0, t = 0, misurati = 0;
+  for (const c of piano?.clips || []) {
+    const dur = c.end - c.start;
+    const sil = c.audio?.file ? silenziPerVoce?.[c.audio.file] : null;
+    if (sil?.length) {
+      misurati++;
+      const a0 = c.audio.start, a1 = a0 + dur;
+      let lungo = 0, doveC = 0;
+      for (const [x, y] of sil) { const lo = Math.max(x, a0), hi = Math.min(y, a1); if (hi - lo > lungo) { lungo = hi - lo; doveC = lo; } }
+      if (lungo > oltre) n++;
+      if (lungo > max) { max = lungo; dove = { at: +(t + doveC - a0).toFixed(2), file: c.audio.file }; }
+    }
+    t += dur;
+  }
+  return misurati ? { max: +max.toFixed(3), dove, n } : null;
+}

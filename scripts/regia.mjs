@@ -205,6 +205,41 @@ export function risolviRegia(regia, analisi) {
       avvisi.push(`✂️ ${id} «${String(f?.testo || '').slice(0, 60)}» tolta per ripetizione: ${r.motivo}`);
     }
   }
+  // 🔁 ripresa tra frasi vicine (15/12, «…circonda l'ho | portata più di una volta su questo mio canale | se l'ho portata più di una volta perché…»): le
+  // parole di 2–3 pezzi di fila (stessa voce, al massimo 3 s di stacco) si leggono come un solo discorso; se 3–6 parole ricompaiono entro 8 s, il primo
+  // tentativo esce (anche i pezzi in mezzo) e resta la ripresa. Il taglio cade comunque in un silenzio vero (accorciaFrase): se non si può, non si fa nulla.
+  for (let i = 0; !intatto && i + 1 < sequenza.length; i++) {
+    const blocco = [];
+    for (let k = i; k < sequenza.length && blocco.length < 3; k++) {
+      const it = sequenza[k], f = frasi.get(normFrase(it.frase));
+      if (!f || it.da_parola || it.fino_a || it.stacco || it.daIdx != null || it.aIdx != null) break;
+      if (blocco.length && (f.principale !== blocco[0].f.principale || f.inizio - blocco.at(-1).f.fine > 3)) break;
+      const voce = sorgenti.find((x) => x.id === f.principale);
+      const w = paroleFrase(voce, f, null);
+      if (w.length !== f.testo.trim().split(/\s+/).length) break;
+      blocco.push({ k, it, f, voce, w });
+    }
+    if (blocco.length < 2) continue;
+    const parole = blocco.flatMap((b, bi) => b.w.map((x, wi) => ({ ...x, bi, wi })));
+    const r = ripresaInterna(parole.map((x) => paroleDi(x.w).join('')), { tempi: parole });
+    if (!r) continue;
+    const a = parole[r.da], z = parole[r.da + r.n];
+    if (!z || a.bi === z.bi) continue; // dentro un solo pezzo ci pensa il passaggio dopo
+    const nuovi = [];
+    let ok = true;
+    const primo = blocco[a.bi], ultimo = blocco[z.bi];
+    if (a.wi > 0) {
+      const testa = { ...primo.it, aIdx: a.wi - 1 };
+      if (accorciaFrase(primo.f, testa, primo.voce).f === primo.f) ok = false; else nuovi.push(testa);
+    }
+    const coda = z.wi > 0 ? { ...ultimo.it, daIdx: z.wi } : ultimo.it;
+    if (z.wi > 0 && accorciaFrase(ultimo.f, coda, ultimo.voce).f === ultimo.f) ok = false;
+    if (!ok) { avvisi.push(`${primo.f.id}: ripresa in ${ultimo.f.id} non tolta (nessun silenzio vero vicino o pezzo troppo corto)`); continue; }
+    nuovi.push(coda);
+    sequenza.splice(primo.k, ultimo.k - primo.k + 1, ...nuovi);
+    avvisi.push(`${blocco.slice(a.bi, z.bi + 1).map((b) => b.f.id).join('+')}: tolto «${parole.slice(r.da, r.da + r.n).map((x) => x.w).join(' ')}» (primo tentativo, ripreso in ${ultimo.f.id})`);
+  }
+
   for (let i = 0; !intatto && i < sequenza.length; i++) {
     const it = sequenza[i];
     const f = frasi.get(normFrase(it.frase));
@@ -894,7 +929,8 @@ export function valleVicina(silenzi, t, { raggio = 0.35, da = -Infinity, a = Inf
     const lo = Math.max(x, da), hi = Math.min(y, a);
     if (hi - lo < 0.03) continue;
     const dist = t < lo ? lo - t : t > hi ? t - hi : 0;
-    if (dist <= raggio && (!meglio || dist < meglio.dist || (dist === meglio.dist && hi - lo > meglio.hi - meglio.lo))) meglio = { dist, lo, hi };
+    // il silenzio più lungo nella finestra (una chiusura di consonante dentro una parola è breve), a parità il più vicino
+    if (dist <= raggio && (!meglio || hi - lo > meglio.hi - meglio.lo + 0.02 || (Math.abs(hi - lo - (meglio.hi - meglio.lo)) <= 0.02 && dist < meglio.dist))) meglio = { dist, lo, hi };
   }
   return meglio ? +Math.min(Math.max(t, meglio.lo + 0.02), meglio.hi - 0.02).toFixed(3) : null;
 }

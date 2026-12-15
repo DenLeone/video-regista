@@ -65,7 +65,7 @@ import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { guardiaZone } from './guardia-zone.mjs';
 import { preparaMappe } from './mappe-verticali.mjs';
-import { correggiGancio, pausaMassimaTraParole } from './controlli-video.mjs';
+import { correggiGancio, pausaMassimaTraParole, silenzioPiuLungoNeiPezzi } from './controlli-video.mjs';
 import { vuoleHollywood } from './hollywood.mjs';
 import { LIVELLO_MUSICA, mixFinale } from './mix-finale.mjs';
 import { argomentiUnione, FINE_APERTURA, pianiAperture, vuoleMatrice } from './ganci-matrice.mjs';
@@ -1204,11 +1204,7 @@ async function misuraViso(piano, solo = null) {
   // 1/12: anche sotto i titoli (gancio compreso), che col viso misurato vanno sopra la testa o sotto il mento
   // 4/12: anche sotto le icone, che col viso misurato si spostano fuori dalla faccia (src/viso.ts postoIcona), e sotto le
   // schermate (src/SchermateSopra.tsx postoSchermata: sopra la testa o a tutto schermo)
-  // Kal (15/12, «titoli sopra la faccia» in Insta360 X5 3): le schede non si spostano (coprono tutto col tappetino) ma i titoli con una quota (top)
-  // sì: il viso si misura sotto di loro, così guardiaZone li porta sopra la testa o sotto il mento
-  const kalTitoli = /^Kal/.test(stileCorrente) && stileCorrente !== 'KalOrizzontale';
-  const titoli = (kalTitoli ? (piano.keywords || []).filter((k) => Number.isFinite(k.top))
-    : [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || []).map((s) => ({ at: s.at, dur: s.dur || 3 }))]).map((k) => [k.at, k.at + k.dur]);
+  const titoli = [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || []).map((s) => ({ at: s.at, dur: s.dur || 3 }))].map((k) => [k.at, k.at + k.dur]);
   let t1 = 0;
   // Kal Orizzontale (9/12, Denis: blocchi «destra e sinistra, soprattutto in base a dove sono io»): viso su tutto il video,
   // anche sulle clip orizzontali; i sottotitoli a blocchi vanno dal lato libero (src/crisp.ts latiBlocchi)
@@ -1217,8 +1213,8 @@ async function misuraViso(piano, solo = null) {
   // si misurano le clip orizzontali (quelle a tutto schermo), nel 9:16 le verticali
   const param = stileCorrente === 'ParametricReel';
   const orizz = param && formatoDalBrief(BRIEF_PIENO) !== '9:16'; // 16:9 e 4:3 (4:3: stesse clip orizzontali, ritagliate dopo)
-  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || param || (!kalTitoli && Boolean(c.inserto)) || titoli.some(([a, b]) => a < t1 && b > da); });
-  if ((kalTitoli && !titoli.length) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
+  const sotto = piano.clips.map((c) => { const da = t1; t1 += c.end - c.start; return kalO || param || Boolean(c.inserto) || titoli.some(([a, b]) => a < t1 && b > da); });
+  if ((/^Kal/.test(stileCorrente) && !kalO) || !piano.clips.some((c, i) => sotto[i] && !c.broll)) return;
   try {
     const { tracciaViso } = await import('./viso-zone.mjs');
     const punti = [];
@@ -4055,6 +4051,10 @@ async function main() {
       if (g.dopo.problemi.includes('frase')) piano.note = [`🛑 la prima frase ha ${g.dopo.numeri.parole} parole (meglio 14 al massimo)`, piano.note].filter(Boolean).join(' · ');
     }
     // ⏱️ pause di pensiero: la pausa più lunga tra due parole del piano finito (soglie in scripts/taglio.mjs)
+    // la stessa cosa misurata sulla traccia: i buchi dentro i pezzi (parole allungate da Groq) non si vedono dai tempi di Whisper
+    { const voci = Object.fromEntries((analisiCorrente?.sorgenti || []).filter((x) => x.voce && x.silenzi?.length).map((x) => [x.voce, x.silenzi]));
+      const limite = PROFILO.pausaMax + PROFILO.attacco + PROFILO.coda + 0.1, a = silenzioPiuLungoNeiPezzi(piano, voci, { oltre: limite });
+      if (a) { log(`silenzio nei pezzi (sulla traccia): il più lungo ${a.max.toFixed(2)} s${a.dove ? ` a ${a.dove.at} s` : ''}, ${a.n} pezzi sopra ${limite.toFixed(2)} s`); if (a.n) piano.note = [`⚠️ ${a.n} pezzi con un silenzio oltre ${limite.toFixed(2)} s (il più lungo ${a.max.toFixed(1)} s)`, piano.note].filter(Boolean).join(' · '); } }
     { const limite = PROFILO.pausaMax + PROFILO.attacco + PROFILO.coda + 0.1, p = pausaMassimaTraParole(piano, { oltre: limite });
       log(`pause tra le parole: la più lunga ${p.max.toFixed(2)} s${p.dove ? ` («${p.dove.da}» → «${p.dove.a}» a ${p.dove.at} s)` : ''}, ${p.n} sopra ${limite.toFixed(2)} s (taglio ${PROFILO.id})`);
       if (p.n) piano.note = [`⚠️ ${p.n} pause oltre ${limite.toFixed(2)} s tra le parole (la più lunga ${p.max.toFixed(1)} s)`, piano.note].filter(Boolean).join(' · '); }

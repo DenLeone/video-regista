@@ -34,7 +34,8 @@ export function profiloTaglio({ ritmo = '', brief = '' } = {}) {
   return { ...PROFILI[serrato ? 'serrato' : 'normale'], da };
 }
 // l'analisi in cache vale solo con gli stessi parametri (le frasi sono già tagliate con quelli)
-export const chiaveProfilo = (p) => (p ? `${p.id}:${p.pausaMax}:${p.attacco}:${p.coda}` : '');
+// v2 (15/12): frasi con pause dentro la frase, parole al suono e silenzi della sorgente; una cache di prima si ritaglia
+export const chiaveProfilo = (p) => (p ? `v2:${p.id}:${p.pausaMax}:${p.attacco}:${p.coda}` : '');
 
 // ---------- salvaguardia: mai un montaggio fatto di soli B-roll ----------
 // B-roll: nome da B-roll (BR_…, «broll»), o file dentro «B-roll/» (05 · Archivio/<prodotto>/B-roll)

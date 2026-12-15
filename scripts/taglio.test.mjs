@@ -353,3 +353,57 @@ test('immagine sulla frase sbagliata: «ripresa d\'azione in moto» mentre si pa
   assert.ok(r.avvisi.some((a) => /F002: immagine «BR_Insta360 X5 - ripresa d'azione in moto» tolta/.test(a)), r.avvisi.join(' | '));
   assert.ok(!r.avvisi.some((a) => /F003: immagine/.test(a)), 'sulla frase che parla di moto resta');
 });
+
+// ---------- stessi pezzi del video vero: F005 «…l'ho» | F006 «portata più di una volta su questo sul mio canale» | F007 «se l'ho portata più di una volta perché anche» ----------
+import { silenzioPiuLungoNeiPezzi } from './controlli-video.mjs';
+
+const conSilenzi = (tutte, durata) => {
+  const w = tutte.flatMap((x) => x.w).sort((a, b) => a.s - b.s);
+  const sil = [];
+  for (let i = 1; i < w.length; i++) if (w[i].s - w[i - 1].e >= 0.1) sil.push([+w[i - 1].e.toFixed(2), +w[i].s.toFixed(2)]);
+  return { silenzi: sil, durata };
+};
+const pezzo = (id, inizio, testo) => { const x = fraseDi(id, inizio, testo, 0.45); return { f: { ...x.f, fine: +(x.w.at(-1).e + 0.1).toFixed(2) }, w: x.w }; };
+
+test('ripresa tra tre pezzi di fila (il caso vero): tolti «l\'ho», tutto F006 e «se»; resta «l\'ho portata più di una volta perché…»', () => {
+  const tutte = [pezzo('F004', 0, 'vedete dalla forma riesce a prendere tutto'), pezzo('F005', 4, "il campo che lo circonda l'ho"), pezzo('F006', 8, 'portata più di una volta su questo mio canale'), pezzo('F007', 12.5, "se l'ho portata più di una volta perché anche in ferie"), pezzo('F008', 19, 'Lo consiglio.')];
+  const { silenzi } = conSilenzi(tutte);
+  const an = { fps: 30, cartella: 'P', taglio: PROFILI.serrato, frasi: tutte.map((x) => ({ ...x.f })),
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 24, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w), silenzi }] };
+  const r = risolviRegia({ titolo: 'P', sequenza: ['F004', 'F005', 'F006', 'F007', 'F008'].map((frase) => ({ frase, camera: 'A' })) }, an);
+  assert.ok(r.avvisi.some((a) => /F005\+F006\+F007: tolto «l'ho portata più di una volta su questo mio canale se»/.test(a)), r.avvisi.join(' | '));
+  const testo = r.piano.parole.map((w) => w.w).join(' ');
+  assert.equal((testo.match(/portata/g) || []).length, 1, testo);
+  assert.ok(/circonda/.test(testo) && /ferie/.test(testo) && /l'ho portata più di una volta perché/.test(testo), testo);
+});
+
+test('senza un silenzio vero vicino al punto di taglio la ripresa NON si taglia (mai dentro la voce): resta tutto e lo dice', () => {
+  const tutte = [pezzo('F005', 4, "il campo che lo circonda l'ho"), pezzo('F006', 8, 'portata più di una volta su questo mio canale'), pezzo('F007', 12.5, "se l'ho portata più di una volta perché anche in ferie"), pezzo('F008', 19, 'Lo consiglio.')];
+  const an = { fps: 30, cartella: 'P', taglio: PROFILI.serrato, frasi: tutte.map((x) => ({ ...x.f })),
+    sorgenti: [{ id: 'A', file: 'a.mp4', principale: true, tipo: 'video', durata: 24, orient: 'v', voce: 'a.wav', parole: tutte.flatMap((x) => x.w), silenzi: [[0, 0.1], [22, 24]] }] };
+  const r = risolviRegia({ titolo: 'P', sequenza: ['F005', 'F006', 'F007', 'F008'].map((frase) => ({ frase, camera: 'A' })) }, an);
+  assert.ok(r.avvisi.some((a) => /ripresa in F007 non tolta \(nessun silenzio vero vicino/.test(a)), r.avvisi.join(' | '));
+});
+
+test('silenzio dentro i pezzi misurato sulla traccia: il buco di 2,4 s dopo «anche» si vede anche se i tempi di Whisper non lo mostrano', () => {
+  const piano = { clips: [{ start: 18.41, end: 22.5, audio: { file: 'v.wav', start: 18.41 } }, { start: 22.48, end: 25.74, audio: { file: 'v.wav', start: 22.48 } }] };
+  const sil = { 'v.wav': [[19.9, 22.4], [25.8, 26.4]] };
+  const r = silenzioPiuLungoNeiPezzi(piano, sil, { oltre: 0.53 });
+  assert.equal(r.n, 1);
+  assert.ok(r.max > 2.4 && r.max <= 2.5, String(r.max));
+  assert.equal(silenzioPiuLungoNeiPezzi(piano, {}), null, 'senza silenzi misurati non dice niente');
+});
+
+test('«ma» lungo 1,4 s che nasconde «cosa» (parlato dopo il silenzio) non si accorcia: parolaBuco lo vede ancora', () => {
+  // «ma» 0,5–1,9 per Groq; la voce vera: «ma» 0,5–0,7, silenzio 0,7–1,0, «cosa» 1,0–1,5
+  const dbM = Array.from({ length: Math.round(3 / HOP) }, (_, i) => { const t = i * HOP; return (t >= 0.5 && t < 0.7) || (t >= 1.0 && t < 1.5) ? -20 : -60; });
+  const [w] = limitaParoleAlSuono([{ w: 'ma', s: 0.5, e: 1.9 }], dbM);
+  assert.equal(w.e, 1.9);
+  assert.equal(parolaBuco([w]), 0);
+  // la stessa parola lunga ma con il silenzio DOPO e nient'altro: si accorcia
+  assert.ok(limitaParoleAlSuono([{ w: 'ma', s: 0.5, e: 1.9 }], Array.from({ length: Math.round(3 / HOP) }, (_, i) => (i * HOP >= 0.5 && i * HOP < 0.7 ? -20 : -60)))[0].e < 0.8);
+});
+
+test('valleVicina: tra un dip di 50 ms e un silenzio di 200 ms alla stessa distanza sceglie il lungo', () => {
+  assert.ok(valleVicina([[1.0, 1.05], [1.2, 1.4]], 1.1) >= 1.2);
+});
