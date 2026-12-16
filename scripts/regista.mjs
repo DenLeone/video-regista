@@ -1187,7 +1187,75 @@ const RITAGLI_INSIEME = Math.max(1, Math.min(3, os.availableParallelism() - 1));
 // (scripts/viso-zone.mjs, lo stesso di Ultron) sui pezzi già tagliati; in piano.viso [t, x, y, s] sulla linea del tempo finale.
 // Le schede vanno nel posto libero più grande intorno alla testa (src/viso.ts). Kal no: lì la scheda copre tutto col tappetino.
 // Se non riesce, le schede restano dove stavano.
+// 🔠 Sottotitoli a 3 livelli (gerarchia-3, 16/12): stile con `subtitles.displayMode: "gerarchia-3"` nel 9:16.
+// Prima del ritaglio: viso (dove sta la persona), luce dei B-roll (parola gigante nella zona più scura) e, se c'è una
+// chiave Gemini, la classificazione delle parole per blocco (se no o se sbaglia: quella deterministica di stili/gerarchia.ts).
+const MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts';
+const visoGiaMisurato = new WeakSet();
+let gerarchiaCache = { slug: undefined, attiva: false };
+async function gerarchiaAttiva() {
+  if (stileCorrente !== 'ParametricReel' || !stileParametrico || formatoGiro() !== '9:16') return false;
+  if (gerarchiaCache.slug !== stileParametrico) {
+    let attiva = false;
+    try { const { caricaStileProduzione, eStileGerarchia } = await import(MOD_ADATTA); attiva = eStileGerarchia(caricaStileProduzione(stileParametrico).style); } catch { /* stile non leggibile: niente gerarchia */ }
+    gerarchiaCache = { slug: stileParametrico, attiva };
+  }
+  return gerarchiaCache.attiva;
+}
+async function finestreDellaGerarchia(piano) {
+  const { contestoGerarchia } = await import(MOD_ADATTA);
+  const { finestreMaschera } = await import(MOD_GERARCHIA);
+  const { words, ctx } = contestoGerarchia(piano);
+  return words.length ? finestreMaschera(words, ctx) : [];
+}
+// luce media di un B-roll in una griglia 6×10 (0–255), sul fotogramma a metà, ritagliato a 9:16 come nel render
+export function luceDelFotogramma(file, t) {
+  const buf = execFileSync('ffmpeg', ['-v', 'error', '-ss', t.toFixed(3), '-i', file, '-frames:v', '1',
+    '-vf', "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=6:10:flags=area,format=gray", '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 });
+  if (buf.length < 60) throw new Error('fotogramma vuoto');
+  return { righe: 10, colonne: 6, valori: [...buf.subarray(0, 60)] };
+}
+async function classificaGerarchiaAI(piano) {
+  const chiave = process.env.GEMINI_API_KEY_GRATIS || process.env.GEMINI_API_KEY;
+  if (!chiave) return;
+  const { contestoGerarchia } = await import(MOD_ADATTA);
+  const { promptClassificazione } = await import(MOD_GERARCHIA);
+  const { blocchi } = contestoGerarchia(piano);
+  if (!blocchi.length) return;
+  const headers = { 'content-type': 'application/json', 'x-goog-api-key': chiave };
+  const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: promptClassificazione(blocchi) }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } });
+  const scadenza = Date.now() + 30000;
+  const modelli = process.env.GEMINI_API_KEY_GRATIS ? (await modelliGemini(headers)).filter((m) => /lite/.test(m) && !quotaGiornoFinita(m)).slice(0, 2) : ['gemini-flash-lite-latest'];
+  for (const modello of modelli.length ? modelli : ['gemini-flash-lite-latest']) {
+    if (Date.now() >= scadenza) break;
+    const t = Date.now();
+    const esito = await chiamaGemini(modello, body, headers, { scadenza });
+    segnaAttesaAI({ fase: 'gerarchia', modello, esito: esito.risposta ? 'ok' : esitoDaMotivo(esito.motivo), ms: Date.now() - t, motivo: esito.motivo });
+    if (!esito.risposta) continue;
+    try {
+      const j = await esito.risposta.json();
+      const out = JSON.parse((j.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('').replace(/^```(?:json)?\s*|\s*```$/g, ''));
+      if (Array.isArray(out?.blocchi) && out.blocchi.length === blocchi.length) { piano.gerarchiaAI = out.blocchi; break; }
+    } catch { /* risposta non usabile: provo il modello dopo */ }
+  }
+  // nel log solo i numeri (repo pubblico): quanti blocchi ha classificato l'AI, il resto va col metodo fisso
+  log(`sottotitoli a 3 livelli: ${blocchi.length} blocchi, ${piano.gerarchiaAI ? 'classificati dall\'AI' : 'classificazione fissa'}`);
+}
+async function preparaGerarchia(piano, solo = null) {
+  if (!(await gerarchiaAttiva())) return;
+  await misuraViso(piano, solo);
+  visoGiaMisurato.add(piano);
+  let n = 0;
+  for (const [i, c] of piano.clips.entries()) {
+    if (!c.broll || c.luce || (solo && !solo.has(i))) continue;
+    try { c.luce = luceDelFotogramma(path.join(MEDIA, c.file), (c.start + c.end) / 2); n++; } catch { /* senza luce: riga in basso, come sempre */ }
+  }
+  if (n) log(`sottotitoli a 3 livelli: luce misurata su ${n} B-roll`);
+  try { await classificaGerarchiaAI(piano); } catch (e) { log('sottotitoli a 3 livelli: classificazione AI non riuscita, uso quella fissa', String(e.message).split('\n')[0]); }
+}
+
 async function misuraViso(piano, solo = null) {
+  if (visoGiaMisurato.has(piano)) return; // gerarchia-3: misurato prima del ritaglio (preparaGerarchia)
   // 1/12: anche sotto i titoli (gancio compreso), che col viso misurato vanno sopra la testa o sotto il mento
   // 4/12: anche sotto le icone, che col viso misurato si spostano fuori dalla faccia (src/viso.ts postoIcona), e sotto le
   // schermate (src/SchermateSopra.tsx postoSchermata: sopra la testa o a tutto schermo)
@@ -1230,8 +1298,10 @@ async function ritagliPersona(piano, solo = null) {
   // Kal Orizzontale (8/12): le scritte crisp «dietro» passano dietro la testa, anche sulle clip orizzontali
   const kalO = stileCorrente === 'KalOrizzontale';
   const dietroKal = kalO ? piano.keywords.filter((k) => k.posto === 'dietro') : [];
-  if (!g?.dietro && !reazione && !focus && !dietroKal.length) return;
-  const intervalli = dietroKal.map((k) => [k.at, k.at + k.dur]);
+  // gerarchia-3 (16/12): la persona serve solo dove la parola gigante è visibile e le passa dietro (stili/gerarchia.ts)
+  const finestreGerarchia = (await gerarchiaAttiva()) ? await finestreDellaGerarchia(piano) : [];
+  if (!g?.dietro && !reazione && !focus && !dietroKal.length && !finestreGerarchia.length) return;
+  const intervalli = [...dietroKal.map((k) => [k.at, k.at + k.dur]), ...finestreGerarchia];
   // Focus: le parole grandi arrivano ogni 2–3 s (src/Focus.tsx riempie i buchi dal parlato), quindi la persona
   // va ritagliata per tutto il video, non solo sulle parole chiave della regia
   if (focus) intervalli.push([0, piano.clips.reduce((t, c) => t + (c.end - c.start), 0)]);
@@ -1270,7 +1340,7 @@ async function ritagliPersona(piano, solo = null) {
         const da = Math.min(...sovrapposti.map(([a]) => a)) - t, a = Math.max(...sovrapposti.map(([, b]) => b)) - t;
         const out = `rit_${String(i).padStart(3, '0')}.webm`;
         lavori.push(async () => {
-          await eseguiUno(py, [path.join(ROOT, 'scripts', 'ritaglio.py'), path.join(MEDIA, c.file), path.join(MEDIA, out), modello, (a - da).toFixed(3), da.toFixed(3)]);
+          await eseguiUno(py, [path.join(ROOT, 'scripts', 'ritaglio.py'), path.join(MEDIA, c.file), path.join(MEDIA, out), modello, (a - da).toFixed(3), da.toFixed(3), ...(finestreGerarchia.length ? ['morbido'] : [])]);
           c.ritaglio = { file: out, da: +da.toFixed(3), dur: +(a - da).toFixed(3) };
           // dove sono la testa e il mento: le parole dell'Elaborato si mettono sotto il mento (scripts/persona-misure.mjs)
           try { const m = JSON.parse(fs.readFileSync(path.join(MEDIA, `${out}.mento.json`), 'utf8')); if (m.campioni?.length) c.ritaglio.misure = m.campioni; } catch { /* nessuna misura: quota fissa */ }
@@ -3579,6 +3649,7 @@ async function confrontaStili(nome, analisi, testoMateriale, fogliUsati) {
       await fase(nome, `✂️ Taglio dei primi 10 s · ${uno.nomeStile}`, 'tagli');
       await tagliaSegmenti(copia, analisi);
       await risaltoPersona(copia);
+      await preparaGerarchia(copia);
       await ritagliPersona(copia);
       await misuraViso(copia);
       fs.writeFileSync(path.join(WORK, 'piano.json'), JSON.stringify(copia, null, 1));
@@ -4073,6 +4144,7 @@ async function main() {
     tappa('risalto persona');
     if (!pezzi) await risaltoPersona(piano, solo);
     tappa('ritagli persona');
+    if (!pezzi) await preparaGerarchia(piano, solo);
     if (!pezzi) await ritagliPersona(piano, solo);
     if (!pezzi) await misuraViso(piano, solo);
     // 🖼️ foto e screenshot a tutto schermo in 3D (7/12): se una scena non riesce resta la scheda 2D
