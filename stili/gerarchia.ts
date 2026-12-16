@@ -401,7 +401,7 @@ export function impaginaRiga(parole: { testo: string; livello: Livello }[], viso
         const sx = viso.sx - G.margineViso - x0, dx = x1 - (viso.dx + G.margineViso);
         if (sx >= dx) x1 = Math.min(x1, viso.sx - G.margineViso); else x0 = Math.max(x0, viso.dx + G.margineViso);
       }
-      const spazio = f3 * 0.27;
+      const spazio = f3 * 0.33;
       const out: ParolaRiga[] = [];
       let x = x0, riga = 0, ok = x1 - x0 > 120 && y0 >= G.cimaMin;
       for (const p of ok ? items : []) {
