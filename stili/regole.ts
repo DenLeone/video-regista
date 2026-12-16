@@ -11,6 +11,7 @@ export const CAPTION_FLOW_MODES = [
   'active-pill',
   'kinetic-stack',
   'word-pop',
+  'gerarchia-3',
 ] as const;
 
 export type OpeningMechanic = (typeof OPENING_MECHANICS)[number];

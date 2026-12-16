@@ -55,6 +55,8 @@ export const SubtitleDisplayModeSchema = z.enum([
   'active-pill',
   'kinetic-stack',
   'word-pop',
+  // 16/12 (blackden-gerarchia-v1, opt-in): 3 livelli tipografici, parola gigante dietro la persona (stili/gerarchia.ts)
+  'gerarchia-3',
 ]);
 export type SubtitleDisplayMode = z.infer<typeof SubtitleDisplayModeSchema>;
 
