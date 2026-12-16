@@ -48,7 +48,7 @@ export const AZZURRO_TECH = '#7EC8F7';
 export const BIANCO = '#FFFFFF';
 // Proporzioni di Inter (unità em): altezza delle maiuscole, ascendenti (l, d, b, h, k) e discendenti (g, p, q, y)
 export const INTER_CAP = 0.727;
-const INTER_ASC = 0.757;
+const INTER_ASC = 0.77; // ascendente misurato (0,757) + margine per l’antialiasing: la «l» restava 2 px sopra y 240
 const INTER_DISC = 0.24;
 
 export type Livello = 1 | 2 | 3;
