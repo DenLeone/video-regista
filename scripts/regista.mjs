@@ -4064,7 +4064,9 @@ async function main() {
     }
     // Montaggio su più macchine: qui la prima si ferma e passa la mano. Solo per il video intero senza
     // correzioni, prove o confronto; se la regia o gli originali non sono su Drive si va avanti qui, da soli.
-    if (PREPARA && regiaSalvata && !CORREZIONE && !PROVA_SECONDI && !confronto && !stileSuMisura?.grafica.beat && process.env.AZIONE !== 'kit' && process.env.GITHUB_OUTPUT) {
+    // gerarchia-3 (16/12): mai a pezzi, perché viso, luce dei B-roll, maschera e classificazione AI valgono per blocchi interi
+    // e otto macchine le calcolerebbero ognuna per conto suo (blocchi diversi a cavallo dei pezzi, 8 chiamate a Gemini)
+    if (PREPARA && regiaSalvata && !CORREZIONE && !PROVA_SECONDI && !confronto && !stileSuMisura?.grafica.beat && !(await gerarchiaAttiva()) && process.env.AZIONE !== 'kit' && process.env.GITHUB_OUTPUT) {
       let originali = true;
       if (copiaOriginali) {
         try { await copiaOriginali; if (DA_R2) cancellaR2(R2_ID); copiaOriginali = null; }
