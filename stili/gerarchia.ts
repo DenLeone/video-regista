@@ -481,6 +481,12 @@ export type ContestoBlocco = {
 };
 
 /** Dal parlato ai blocchi pronti per il render (posizioni, colori, tempi). */
+// la persona c'è fino al primo taglio verso un B-roll: oltre, la parola gigante non ha niente davanti
+function finePersona(ctx: Pick<ContestoBlocco, 'tagli' | 'eBroll'>, a: number, b: number): number {
+  const t = ctx.tagli.filter((x) => x > a && x < b && ctx.eBroll(x + 0.01)).sort((x, y) => x - y)[0];
+  return t ?? b;
+}
+
 export function costruisciGerarchia(words: ParolaIn[], ctx: ContestoBlocco, opz: { max?: number } = {}): BloccoOut[] {
   const blocchi = dividiInBlocchi(words, { max: opz.max });
   const col = { arancione: ctx.colori.arancione, azzurro: ctx.colori.azzurro ?? AZZURRO_TECH, bianco: ctx.colori.bianco ?? BIANCO };
@@ -514,7 +520,7 @@ export function costruisciGerarchia(words: ParolaIn[], ctx: ContestoBlocco, opz:
       riga = impaginaRiga(livelli, viso, 'basso');
       const p0 = postoL1(testoL1, soggetto, true);
       const tocca = soggetto ? interseca(p0.rect, daBox(soggetto)) : false;
-      maschera = tocca && ctx.mascheraTra(l1Start, resetSec);
+      maschera = tocca && ctx.mascheraTra(l1Start, finePersona(ctx, l1Start, resetSec));
       posto = maschera ? p0 : postoL1(testoL1, soggetto, false);
     }
     return {
@@ -546,5 +552,5 @@ function postoL1BrollSotto(testo: string, luce: Luce | null, rigaY1: number) {
 /** Finestre in cui serve il ritaglio della persona (livello 1 visibile e sopra il soggetto), per regista → ritaglio.py. */
 export function finestreMaschera(words: ParolaIn[], ctx: Omit<ContestoBlocco, 'mascheraTra' | 'colori'> & { colori?: ContestoBlocco['colori'] }): [number, number][] {
   const blocchi = costruisciGerarchia(words, { ...ctx, colori: ctx.colori ?? { arancione: '#FF6A13' }, mascheraTra: () => true });
-  return blocchi.filter((b) => b.maschera).map((b) => [b.l1.startSec, b.resetSec]);
+  return blocchi.filter((b) => b.maschera).map((b) => [b.l1.startSec, finePersona(ctx, b.l1.startSec, b.resetSec)]);
 }

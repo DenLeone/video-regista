@@ -352,3 +352,42 @@ test('alternanza: pile e word-pop dentro le zone di zone.json, in 9:16 e in 16:9
     }
   }
 });
+
+// 16/12 sottotitoli a 3 livelli: blackden-gerarchia-v1 porta i blocchi già impaginati, gli altri stili non hanno la chiave
+test('gerarchia-3: blocchi nei props, arancione da brand.js, maschera solo con ritaglio e viso, niente chiave negli altri stili', async () => {
+  const { arancioneBrand, contestoGerarchia } = await import('./adatta-regia.mjs');
+  const brand = fs.readFileSync(new URL('../../motion/bdm/brand.js', import.meta.url), 'utf8');
+  assert.equal(arancioneBrand(), brand.match(/accent:\s*'(#[0-9A-Fa-f]{6})'/)[1]);
+  const testo = 'oggi vi mostro questo microfono da 49 euro che suona incredibile davvero';
+  const parole = testo.split(' ').map((w, i) => ({ w, at: 0.3 + i * 0.4, dur: 0.3 }));
+  const piano = {
+    clips: [
+      { file: 'a.mp4', start: 0, end: 3.2, ritaglio: { file: 'rit_000.webm', da: 0, dur: 3.2 } },
+      { file: 'b.mp4', start: 0, end: 2.4, broll: true, luce: { righe: 2, colonne: 1, valori: [240, 30] } },
+    ],
+    parole,
+    viso: [0, 0.5, 1, 1.5, 2, 2.5, 3].map((t) => [t, 0.5, 0.33, 0.14]),
+  };
+  const { style } = caricaStileProduzione('blackden-gerarchia-v1');
+  const out = adattaRegiaAParametricReel({ piano, style }).props;
+  assert.ok(out.gerarchia?.blocchi?.length >= 1);
+  assert.deepEqual(out.gerarchia.ritagli, [{ file: 'rit_000.webm', fromSec: 0, toSec: 3.2 }]);
+  for (const b of out.gerarchia.blocchi) {
+    assert.ok([arancioneBrand(), '#FFFFFF', '#7EC8F7'].includes(b.l1.colore));
+    assert.ok(b.parole.filter((p) => p.colore !== '#FFFFFF').length <= 1);
+  }
+  const primo = out.gerarchia.blocchi[0];
+  assert.equal(primo.broll, false);
+  assert.equal(primo.maschera, true, 'parola gigante sopra la testa e ritaglio presente: va dietro');
+  // senza ritaglio: niente maschera, la parola si sposta (fallback)
+  const senza = adattaRegiaAParametricReel({ piano: { ...piano, clips: piano.clips.map(({ ritaglio, ...c }) => c) }, style }).props;
+  assert.ok(senza.gerarchia.blocchi.every((b) => !b.maschera));
+  // tagli: l'inizio della seconda clip; B-roll riconosciuto
+  const { ctx } = contestoGerarchia(piano);
+  assert.deepEqual(ctx.tagli, [3.2]);
+  assert.equal(ctx.eBroll(4), true);
+  assert.deepEqual(ctx.luceA(4).valori, [240, 30]);
+  // blackden-v1 resta com'era
+  const v1 = adattaRegiaAParametricReel({ piano, style: caricaStileProduzione('blackden-v1').style }).props;
+  assert.equal('gerarchia' in v1, false);
+});
