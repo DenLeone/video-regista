@@ -571,8 +571,15 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
       : { style: parsedStyle, modifiche: [] };
 
   const validatedStyle = StylePackSchema.parse(prodStyle);
+  const soloSottotitoli = Boolean(piano.soloSottotitoli);
   // 🎥 «camera fissa» nel brief (piano.microPush = false): niente avanzamento continuo
   if (piano.microPush === false && validatedStyle.motion.pushInZoom != null) validatedStyle.motion.pushInZoom = 1;
+  if (soloSottotitoli) {
+    // Video e audio già editati intatti al 100%: zero zoom, zero push-in, zero jump-cut zoom.
+    validatedStyle.motion.pushInZoom = 1;
+    validatedStyle.motion.punchInZoom = 1;
+    validatedStyle.motion.jumpCutZooms = [1, 1];
+  }
   const fps = piano.fps && piano.fps >= 10 && piano.fps <= 60 ? piano.fps : validatedStyle.canvas.fps || 30;
 
   let cursor = 0;
@@ -590,22 +597,56 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
       end: Number(end.toFixed(4)),
       fromSec: Number(cursor.toFixed(4)),
       durSec: Number(durSec.toFixed(4)),
-      punch: Boolean(c.punch),
+      punch: soloSottotitoli ? false : Boolean(c.punch),
       orient: c.orient === 'h' ? 'h' : 'v',
-      audio: c.audio ? { file: c.audio.file, start: Number(c.audio.start) || 0 } : null,
-      muto: Boolean(c.muto),
-      broll: Boolean(c.broll),
-      volume: typeof c.volume === 'number' ? c.volume : 1,
-      jl: c.jl ? { inizio: Number(c.jl.inizio) || 0, fine: Number(c.jl.fine) || 0 } : null,
-      inserto: c.inserto || null,
+      audio: soloSottotitoli ? null : (c.audio ? { file: c.audio.file, start: Number(c.audio.start) || 0 } : null),
+      muto: soloSottotitoli ? false : Boolean(c.muto),
+      broll: soloSottotitoli ? false : Boolean(c.broll),
+      volume: soloSottotitoli ? 1 : (typeof c.volume === 'number' ? c.volume : 1),
+      jl: soloSottotitoli ? null : (c.jl ? { inizio: Number(c.jl.inizio) || 0, fine: Number(c.jl.fine) || 0 } : null),
+      inserto: soloSottotitoli ? null : (c.inserto || null),
     });
     cursor += durSec;
   }
 
   const durationSec = Number(Math.max(1.0, cursor > 0 ? cursor : 8.0).toFixed(3));
   const regole = risolviRegole(validatedStyle);
-  const hookGrezzo = regole.usesHookTitle ? estraiHook(piano, regia) : null;
   const formato = formatoValido(formatoIn);
+
+  if (soloSottotitoli) {
+    const { words } = applicaRegoleRegia(regole, {
+      hook: null,
+      words: estraiParole(piano, durationSec),
+      cards: [],
+      lockupSec: 0,
+      suggerite: [],
+    });
+    return {
+      props: {
+        style: validatedStyle,
+        fps,
+        formato,
+        moduli: [],
+        durationSec,
+        clips,
+        ambiente: null,
+        musica: null,
+        hook: null,
+        words,
+        cards: [],
+        punchIns: [],
+        sfxEnabled: false,
+        sfxVolumeScale: 0,
+      },
+      safeZoneModifiche,
+      regole,
+      moduliScartati: [],
+      cardScartate: [],
+      cropAvvisi: [],
+    };
+  }
+
+  const hookGrezzo = regole.usesHookTitle ? estraiHook(piano, regia) : null;
   // 11/12: push-in e punch-in si ancorano agli occhi misurati (piano.viso [t, x, y, s]: centro del viso − 0,1 della sua
   // altezza), così la testa non salta in verticale quando cambia la scala; senza misura il motore usa 50% 35%
   const mediana = (a) => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)];

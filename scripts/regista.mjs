@@ -77,11 +77,34 @@ import { allineaParole } from './allinea.mjs';
 import { heroFrame } from './hero-frame.mjs';
 import { chiedeVoceBroadcast, pulisciVoceAsync, vocePulitaAttiva, volumeFinale } from './voce-pulita.mjs';
 import { fileMusicaGiro, generaMusica, musicaDelGiro, trascriviElevenLabs } from './sfx-cloud.mjs';
+import {
+  calcolaConcorrenzaFfmpeg,
+  calcolaConcorrenzaRemotion,
+  eErroreTransitorioDrive,
+  eseguiConStderr,
+  eseguiSyncConStderr,
+  ispezionaMediaPreventivo,
+  LIMITE_GROQ_AUDIO_BYTE,
+  leggiCheckpoint,
+  memoriaProcessoMb,
+  pulisciCheckpoint,
+  pulisciTemporanei,
+  ritentaConBackoff,
+  ritentaSyncConBackoff,
+  salvaCheckpoint,
+} from './resilienza.mjs';
+import {
+  comandiVideoSoloSottotitoli,
+  costruisciPianoSoloSottotitoli,
+  isSoloSottotitoli,
+  sanitizzaGraficaSoloSottotitoli,
+} from './solo-sottotitoli.mjs';
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
 const IN_DIR = DIR_EDITARE;
 const OUT_DIR = DIR_FATTI;
 const CORREZIONE = (process.env.CORREZIONE || '').trim();
+const SOLO_SOTTOTITOLI = isSoloSottotitoli(process.env);
 // ✏️ correzione che tocca solo scritte, titoli, card, schermate o sottotitoli: tagli e durata restano quelli di prima (3/12)
 const SOLO_GRAFICA = Boolean(CORREZIONE) && correzioneSoloGrafica(CORREZIONE);
 const RIRENDER = process.env.AZIONE === 'render' || process.env.AZIONE === 'kit'; // rifà solo il render con la regia salvata (origine 98)
@@ -158,8 +181,23 @@ const SCARICO = process.env.REGISTA_SCARICO || path.join(WORK, 'in');
 
 const log = (...a) => console.log('[regista]', ...a);
 // con stdio 'inherit' execFileSync restituisce null: non va trattato come errore
-const run = (cmd, args, opts = {}) => String(execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28, ...opts }) ?? '');
-const rclone = (...args) => run('rclone', args);
+// Per ffmpeg/ffprobe catturiamo lo stderr così ogni errore espone il motivo reale nei log e su Telegram.
+const run = (cmd, args, opts = {}) => {
+  if ((cmd === 'ffmpeg' || cmd === 'ffprobe') && !opts.stdio) {
+    return eseguiSyncConStderr(cmd, args, opts);
+  }
+  return String(execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28, ...opts }) ?? '');
+};
+const rclone = (...args) => ritentaSyncConBackoff(
+  () => eseguiSyncConStderr('rclone', args),
+  {
+    tentativi: 4,
+    baseMs: 1500,
+    maxMs: 15000,
+    ritentaSe: eErroreTransitorioDrive,
+    onRetry: (e, n, ms) => log(`rclone ${args[0] || ''} fallito (${String(e.message).split('\n')[0].slice(0, 140)}), riprovo ${n}/3 tra ${(ms / 1000).toFixed(1)} s`),
+  },
+);
 function assicuraRemoteR2() {
   const dir = path.join(os.homedir(), '.config', 'rclone');
   fs.mkdirSync(dir, { recursive: true });
@@ -224,14 +262,20 @@ async function fetchRiprova(url, opts = {}, tentativi = 4) {
   for (let i = 1; ; i++) {
     try {
       const r = await fetch(url, { ...opts, headers: { connection: 'close', ...(opts.headers || {}) }, signal: AbortSignal.timeout(5 * 60 * 1000) });
-      if (r.status >= 500 || r.status === 429) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      if (r.status >= 500 || r.status === 429) {
+        const ra = Number(r.headers?.get?.('retry-after'));
+        const err = new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+        if (Number.isFinite(ra) && ra > 0) err.retryAfterMs = Math.min(60000, ra * 1000);
+        throw err;
+      }
       return r;
     } catch (e) {
       const causa = e.cause ? ` (${e.cause.code || e.cause.message || e.cause})` : '';
       if (i >= tentativi) throw new Error(`${new URL(url).host}: ${e.message}${causa}`);
-      log(`chiamata a ${new URL(url).host} fallita (${e.message}${causa}), riprovo ${i}/${tentativi - 1}`);
-      // attesa crescente (5, 10, 20, 40 s…): un servizio sovraccarico di solito si libera in un paio di minuti
-      await new Promise((ok) => setTimeout(ok, Math.min(60000, 5000 * 2 ** (i - 1))));
+      const attesaMs = e.retryAfterMs || Math.min(60000, 5000 * 2 ** (i - 1));
+      log(`chiamata a ${new URL(url).host} fallita (${e.message}${causa}), riprovo ${i}/${tentativi - 1} tra ${(attesaMs / 1000).toFixed(0)} s`);
+      // attesa crescente (5, 10, 20, 40 s… o Retry-After): un servizio sovraccarico di solito si libera in un paio di minuti
+      await new Promise((ok) => setTimeout(ok, attesaMs));
     }
   }
 }
@@ -713,16 +757,13 @@ export function comandiTaglio(s, start, dur, out, conAudio, senzaLook = false, z
   }
   return ['-y', '-v', 'error', '-ss', start.toFixed(3), '-i', s.originale, '-t', (rampa ? dur + 0.03 : dur * lento + 0.1).toFixed(3),
     '-vf', `${rallenta}${ritaglio}scale='if(gt(iw,ih),1920,1080)':-2:flags=lanczos,${senzaLook ? filtroTecnico(s.colore) : filtroColore(s.colore, curva, filmDi(s))},fps=${fps},setpts=PTS-STARTPTS`,
+    '-max_muxing_queue_size', '1024',
     '-threads', '2',
     '-c:v', 'libx264', '-preset', QUALITA.masterPreset, '-crf', QUALITA.masterCrf, '-pix_fmt', 'yuv420p', ...TAG_709,
     ...(conAudio && lento === 1 && !rampa ? ['-c:a', 'aac', '-b:a', QUALITA.masterAudio] : ['-an']), '-movflags', '+faststart', out];
 }
 function eseguiUno(cmd, args) {
-  return new Promise((ok, ko) => {
-    const c = spawn(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'] });
-    c.on('error', ko);
-    c.on('close', (code) => (code === 0 ? ok() : ko(new Error(`${cmd} terminato con codice ${code}`))));
-  });
+  return eseguiConStderr(cmd, args, { log });
 }
 async function pool(lavori, lavoratori) {
   let i = 0;
@@ -992,8 +1033,9 @@ async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
   });
   if (AVVISI_FILM.length) piano.note = [...AVVISI_FILM.map((a) => `⚠️ ${a}`), piano.note].filter(Boolean).join(' · ');
   const nJL = jl.filter((x) => x?.inizio).length;
-  log(`taglio di ${solo ? `${solo.size} clip su ${piano.clips.length}` : `${lavori.length} pezzi`}, ${Math.min(TAGLI_INSIEME, lavori.length)} alla volta${nJL ? `, ${nJL} J/L-cut` : ''}`);
-  await pool(lavori, TAGLI_INSIEME);
+  const concorrenza = calcolaConcorrenzaFfmpeg(analisi.sorgenti, { defaultLavoratori: TAGLI_INSIEME });
+  log(`taglio di ${solo ? `${solo.size} clip su ${piano.clips.length}` : `${lavori.length} pezzi`}, ${Math.min(concorrenza, lavori.length)} alla volta${concorrenza < TAGLI_INSIEME ? ' (ridotto per file pesanti/RAM)' : ''}${nJL ? `, ${nJL} J/L-cut` : ''}`);
+  await pool(lavori, concorrenza);
 }
 
 // icona (logo di un'app o di una marca): PNG con trasparenza, oppure quadrata e piccola. Le icone
@@ -1365,33 +1407,44 @@ async function ritagliPersona(piano, solo = null) {
 // nomi: marchi e prodotti del brief ("Prodotto: Ajazz AK980"), suggeriti a Whisper per scriverli giusti
 async function trascrivi(file, lingua = 'it', nomi = []) {
   const mp3 = path.join(WORK, `${path.parse(file).name}.trascrizione.mp3`);
-  run('ffmpeg', ['-y', '-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', mp3]);
-  for (const modello of ['whisper-large-v3', 'whisper-large-v3-turbo']) {
-    const form = new FormData();
-    form.append('file', new Blob([fs.readFileSync(mp3)]), path.basename(mp3));
-    form.append('model', modello);
-    if (lingua) form.append('language', lingua);
-    if (nomi.length) form.append('prompt', nomi.join(', '));
-    form.append('response_format', 'verbose_json');
-    form.append('timestamp_granularities[]', 'word');
-    try {
-      const res = await fetchRiprova(process.env.GROQ_URL || 'https://api.groq.com/openai/v1/audio/transcriptions', {
-        method: 'POST', headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }, body: form,
-      }, 3);
-      if (!res.ok) throw new Error(`Groq ${res.status}: ${await res.text()}`);
-      const j = await res.json();
-      return (j.words || []).map((w) => ({ w: w.word, s: +w.start.toFixed(2), e: +w.end.toFixed(2) }));
-    } catch (e) {
-      if (modello.endsWith('turbo')) {
-        if (process.env.ELEVENLABS_API_KEY) {
-          log(`trascrizione Groq non riuscita (${e.message}), passo a ElevenLabs Scribe v2`);
-          const parole11 = await trascriviElevenLabs(mp3, { lingua });
-          if (parole11) return parole11;
-        }
-        throw e;
-      }
-      log(`trascrizione con ${modello} non riuscita (${e.message}), provo whisper-large-v3-turbo`);
+  try {
+    run('ffmpeg', ['-y', '-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', mp3]);
+    // Limite API Groq Whisper = 25 MB: su video lunghi/pesanti riduciamo il bitrate dell'MP3 per evitare HTTP 413
+    for (const br of ['24k', '16k']) {
+      if (fs.existsSync(mp3) && fs.statSync(mp3).size <= LIMITE_GROQ_AUDIO_BYTE) break;
+      log(`trascrizione: audio MP3 troppo grande (${(fs.statSync(mp3).size / 1e6).toFixed(1)} MB), ricodifico a ${br}`);
+      run('ffmpeg', ['-y', '-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-b:a', br, mp3]);
     }
+    const audioBuf = fs.readFileSync(mp3);
+    for (const modello of ['whisper-large-v3', 'whisper-large-v3-turbo']) {
+      const form = new FormData();
+      form.append('file', new Blob([audioBuf]), path.basename(mp3));
+      form.append('model', modello);
+      if (lingua) form.append('language', lingua);
+      if (nomi.length) form.append('prompt', nomi.join(', '));
+      form.append('response_format', 'verbose_json');
+      form.append('timestamp_granularities[]', 'word');
+      try {
+        const res = await fetchRiprova(process.env.GROQ_URL || 'https://api.groq.com/openai/v1/audio/transcriptions', {
+          method: 'POST', headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }, body: form,
+        }, 3);
+        if (!res.ok) throw new Error(`Groq ${res.status}: ${await res.text()}`);
+        const j = await res.json();
+        return (j.words || []).map((w) => ({ w: w.word, s: +w.start.toFixed(2), e: +w.end.toFixed(2) }));
+      } catch (e) {
+        if (modello.endsWith('turbo')) {
+          if (process.env.ELEVENLABS_API_KEY) {
+            log(`trascrizione Groq non riuscita (${e.message}), passo a ElevenLabs Scribe v2`);
+            const parole11 = await trascriviElevenLabs(mp3, { lingua });
+            if (parole11) return parole11;
+          }
+          throw e;
+        }
+        log(`trascrizione con ${modello} non riuscita (${e.message}), provo whisper-large-v3-turbo`);
+      }
+    }
+  } finally {
+    fs.rmSync(mp3, { force: true });
   }
 }
 
@@ -2302,6 +2355,15 @@ function caricaStile(nome) {
       ft.file = `stili/corrente/${dest}`;
     }
   }
+  if (SOLO_SOTTOTITOLI) {
+    LOOK_12K = false;
+    LOOK_STILE = null;
+    LUT_STILE = null;
+    const graficaPulita = sanitizzaGraficaSoloSottotitoli(grafica);
+    stileSuMisura = { nome: graficaPulita.nome || nome, grafica: graficaPulita, testoAI, avvisi };
+    log(`stile su misura ${nome} (solo sottotitoli: font, colori, ombre, animazioni e safe zone)`);
+    return;
+  }
   // foto profilo di Denis per la pagina profilo (stile Elaborato): propic.jpg/png nella cartella dello stile su Drive, mai nel repo
   const propic = tutti.find((p) => /^propic\.(jpe?g|png|webp)$/i.test(path.basename(p)));
   if (propic) {
@@ -2508,8 +2570,10 @@ function renderizza(out, stile = STILI[0], { props = path.join(WORK, 'piano.json
       // lettori possono leggere con neri grigi o colori spostati (prova del 20/10: col JPEG 100 +
       // BT.709 Remotion sbaglia i colori, col PNG sono esatti)
       INSIEME['render dal pacchetto pronto'] = PACCHETTO ? 1 : 0;
+      const concRemotion = calcolaConcorrenzaRemotion(analisiCorrente?.sorgenti || []);
+      if (concRemotion !== '100%') log(`render Remotion: concorrenza adattata a ${concRemotion} (file pesante/RAM)`);
       run('npx', ['remotion', 'render', ingressoRemotion(), stile, out, `--props=${props}`, ...(frames ? [`--frames=${frames}`] : []),
-        '--codec=h264', `--video-bitrate=${QUALITA.videoBitrate}`, `--max-rate=${QUALITA.maxRate}`, `--buffer-size=${QUALITA.buffer}`, `--x264-preset=${QUALITA.x264Preset}`, `--audio-bitrate=${QUALITA.audio}`, '--concurrency=100%',
+        '--codec=h264', `--video-bitrate=${QUALITA.videoBitrate}`, `--max-rate=${QUALITA.maxRate}`, `--buffer-size=${QUALITA.buffer}`, `--x264-preset=${QUALITA.x264Preset}`, `--audio-bitrate=${QUALITA.audio}`, `--concurrency=${concRemotion}`,
         '--image-format=png', '--color-space=bt709',
         // browser già installato (es. Chrome sul PC) invece di quello che Remotion scarica
         ...(process.env.REMOTION_BROWSER ? [`--browser-executable=${process.env.REMOTION_BROWSER}`] : [])],
@@ -2970,11 +3034,16 @@ async function provaDiLetturaInterna(regia, piano, avvisi, analisi, brief) {
 
 // comando lungo in parallelo al resto (es. copia degli originali su Drive)
 function inSottofondo(cmd, args) {
-  const p = new Promise((ok, ko) => {
-    const c = spawn(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'] });
-    c.on('error', ko);
-    c.on('close', (code) => (code === 0 ? ok() : ko(new Error(`${cmd} terminato con codice ${code}`))));
-  });
+  const exec = () => eseguiConStderr(cmd, args, { log });
+  const p = cmd === 'rclone'
+    ? ritentaConBackoff(exec, {
+      tentativi: 4,
+      baseMs: 1500,
+      maxMs: 20000,
+      ritentaSe: eErroreTransitorioDrive,
+      onRetry: (e, n, ms) => log(`rclone (sottofondo) ${args[0] || ''} fallito (${String(e.message).split('\n')[0].slice(0, 140)}), riprovo ${n}/3 tra ${(ms / 1000).toFixed(1)} s`),
+    })
+    : exec();
   p.catch(() => {}); // l'errore si legge quando lo si aspetta
   return p;
 }
@@ -3030,10 +3099,13 @@ export async function analizza(nome, brief, cache) {
     idUsati.add(id.toLowerCase());
     if (VIDEO_EXT.includes(ext)) {
       const info = probe(src);
-      if (!info.video) continue;
+      const byte = fs.statSync(src).size;
+      const prev = ispezionaMediaPreventivo(info, { file: f, byte });
+      if (!prev.ok) throw new Error(`controllo preventivo fallito: ${prev.errori.join('; ')}`);
+      for (const a of prev.avvisi) log(`⚠️ ${a}`);
       const disp = dispositivo(f, info.tags);
-      // I-Log (Insta360), S-Log3 (Sony) e HDR: conversione tecnica a Rec.709 (scripts/colore.mjs)
-      const lg = riconosciLog(src, info, disp, brief || '', WORK);
+      // In solo_sottotitoli il video è già editato: non tocchiamo log/colore/volto/crop
+      const lg = SOLO_SOTTOTITOLI ? { iLog: false } : riconosciLog(src, info, disp, brief || '', WORK);
       const iLog = lg.iLog;
       if (lg.scartato) log(`  ${id}: colori spenti ma dopo la LUT ${lg.motivo || 'quasi nero'} (${lg.luce.toFixed(2)}): non è ${lg.tipo}, colori originali`);
       if (lg.riconosciuto) {
@@ -3041,7 +3113,7 @@ export async function analizza(nome, brief, cache) {
         log(`  ${id}: ${disp === 'sony' ? 'colori spenti' : '10 bit e colori spenti'} (saturazione ${lg.sat.toFixed(1)}): la tratto come ${lg.tipo}`);
       }
       const hdr = !iLog && HDR.includes(info.colore?.trc);
-      log(`video ${f} (${NOMI_DISPOSITIVO[disp]}, ${info.durata.toFixed(1)} s, ${info.w}x${info.h}, ${info.fps} fps${iLog ? `, ${lg.tipo} → Rec709` : hdr ? ', HDR → SDR' : ''})`);
+      log(`video ${f} (${NOMI_DISPOSITIVO[disp]}, ${info.durata.toFixed(1)} s, ${info.w}x${info.h}, ${info.fps} fps${prev.vfr ? ' VFR' : ''}${prev.dieciBit ? ', 10-bit' : ''}, ${info.codec || '?'}${iLog ? `, ${lg.tipo} → Rec709` : hdr ? ', HDR → SDR' : ''})`);
       if (disp === 'insta') log(`  ${id}: colore ${JSON.stringify(info.colore)} · metadati ${JSON.stringify(info.tags).slice(0, 800)}`);
       if (iLog) {
         if (lg.scuro) logScuri.push(id);
@@ -3051,24 +3123,58 @@ export async function analizza(nome, brief, cache) {
       }
       // `file` è il nome logico usato dalla regia; i pezzi veri si tagliano dall'originale dopo la regia
       // registrazione dello schermo (nome tipico o formato da telefono più stretto di 9:16): ottima come inserto
-      const schermo = /screen|registraz|rpreplay|schermo|scherm/i.test(f) || (info.h > info.w && info.w / info.h < 0.5);
+      const schermo = !SOLO_SOTTOTITOLI && (/screen|registraz|rpreplay|schermo|scherm/i.test(f) || (info.h > info.w && info.w / info.h < 0.5));
       // brief «Formato: verticale»: un girato orizzontale (es. Sony dietro il teleprompter) si ritaglia in 9:16 seguendo il viso
-      const daVerticale = vuoleVerticale(brief) && info.w > info.h && !schermo;
+      const daVerticale = !SOLO_SOTTOTITOLI && vuoleVerticale(brief) && info.w > info.h && !schermo;
       const volto = daVerticale ? (daClip(f)?.volto || tracciaVolto(src, info.durata, log)) : null;
-      sorgenti.push({ id, file: `${id}.mp4`, originale: src, byte: fs.statSync(src).size, tipo: 'video', dispositivo: disp, nomeDispositivo: NOMI_DISPOSITIVO[disp],
+      sorgenti.push({ id, file: `${id}.mp4`, originale: src, byte, tipo: 'video', dispositivo: disp, nomeDispositivo: NOMI_DISPOSITIVO[disp],
         durata: +info.durata.toFixed(2), orient: info.w > info.h ? 'h' : 'v', haAudio: info.audio, colore: info.colore, data: dataRipresa(info.tags, f), ora: oraRipresa(info.tags), fps: info.fps,
+        codec: info.codec, audioCodec: info.audioCodec, vfr: prev.vfr, bitDepth: info.bitDepth, preventivo: prev,
         ...(schermo ? { schermo: true } : {}), ...(daVerticale ? { orient: 'v', ritaglia916: true, ...(volto ? { volto } : {}) } : {}) });
     } else if (AUDIO_EXT.includes(ext)) {
+      if (SOLO_SOTTOTITOLI) continue;
       const info = probe(src);
       log(`audio ${f} (mic esterno, ${info.durata.toFixed(1)} s)`);
       estraiVoce(src, path.join(MEDIA, `${id}.voce.wav`));
       sorgenti.push({ id, file: null, originale: src, byte: fs.statSync(src).size, voce: `${id}.voce.wav`, tipo: 'audio', dispositivo: 'mic', nomeDispositivo: NOMI_DISPOSITIVO.mic,
         durata: +info.durata.toFixed(2), haAudio: true });
     } else if (IMAGE_EXT.includes(ext)) {
-      foto.push(f);
+      if (!SOLO_SOTTOTITOLI) foto.push(f);
     }
   }
   if (!sorgenti.some((s) => s.tipo === 'video')) throw new Error('nessun video nella cartella');
+
+  if (SOLO_SOTTOTITOLI) {
+    const improntaSolo = improntaMateriale(sorgenti);
+    const ck = leggiCheckpoint(nome, 'trascrizione', {
+      valida: (d) => d.impronta === improntaSolo && Array.isArray(d.sorgentiParole),
+    });
+    const nomi = nomiDelVideo(brief, nome);
+    for (const s of sorgenti.filter((x) => x.tipo === 'video')) {
+      s.principale = true;
+      s.fogli = [];
+      const salvate = ck?.sorgentiParole?.find((x) => x.id === s.id)?.parole;
+      if (Array.isArray(salvate)) {
+        s.parole = salvate;
+        log(`checkpoint trascrizione riusato per ${s.id} (${s.parole.length} parole)`);
+      } else if (s.haAudio) {
+        const grezze = await trascrivi(s.originale, 'it', nomi);
+        consumi.groqSec += s.durata;
+        const { parole: corrette } = correggiNomi(grezze, nomi);
+        s.parole = corrette;
+      } else {
+        s.parole = [];
+      }
+    }
+    try {
+      salvaCheckpoint(nome, 'trascrizione', {
+        impronta: improntaSolo,
+        soloSottotitoli: true,
+        sorgentiParole: sorgenti.map((s) => ({ id: s.id, parole: s.parole || [] })),
+      });
+    } catch (e) { log('checkpoint trascrizione non salvato', String(e.message).split('\n')[0]); }
+    return { cartella: nome, brief, sorgenti, frasi: [], foto: [], avvisi: [], fps: fpsVideo(sorgenti), impronta: improntaSolo, modoDiscorso: false, soloSottotitoli: true };
+  }
 
   // Video già montati (TikTok, Reel, export…) e girati di altri giorni: solo immagini.
   // In Lark A2 c'erano un TikTok già finito e una conversazione di settembre, e le loro voci
@@ -3312,7 +3418,15 @@ export async function analizza(nome, brief, cache) {
     .map((s) => [CHIAVE_CLIP.get(path.basename(String(s.originale))), datiClip(s)]);
   const scritte = salvaCacheClip({ rclone, R: REMOTE, dir: dirClip, chi: 'regista', nuove, voci: clipCache });
   if (scritte) log(`cache per clip: ${scritte} file salvati`);
-  return { cartella: nome, brief, sorgenti, frasi: tutteFrasi, foto, avvisi, fps: fpsVideo(sorgenti), impronta, modoDiscorso: DISCORSO };
+  const risultatoAnalisi = { cartella: nome, brief, sorgenti, frasi: tutteFrasi, foto, avvisi, fps: fpsVideo(sorgenti), impronta, modoDiscorso: DISCORSO };
+  try {
+    salvaCheckpoint(nome, 'trascrizione', {
+      impronta,
+      modoDiscorso: DISCORSO,
+      analisi: risultatoAnalisi,
+    });
+  } catch (e) { log('checkpoint trascrizione non salvato', String(e.message).split('\n')[0]); }
+  return risultatoAnalisi;
 }
 
 // ---------- main ----------
@@ -3836,7 +3950,7 @@ async function main() {
     }
     try { rclone('copy', remote(SRC_DIR, nome), SCARICO, '--max-depth', '1', '--include', 'brief.txt'); } catch { /* cartella nuova */ }
     // 📦 i B-roll del prodotto già in 05 · Archivio/<Prodotto>/B-roll (anche dei video vecchi): l'AI sceglie quali usare
-    scaricaBrollProdotto({ rclone, R: REMOTE, nome, dest: SCARICO, isMedia, dir: SRC_DIR, ids: ID_DRIVE, log });
+    if (!SOLO_SOTTOTITOLI) scaricaBrollProdotto({ rclone, R: REMOTE, nome, dest: SCARICO, isMedia, dir: SRC_DIR, ids: ID_DRIVE, log });
 
     // macchina dei pezzi partita insieme alla prima: il girato è scaricato, ora si aspetta la regia
     if (PEZZO && ATTENDI) {
@@ -3896,14 +4010,22 @@ async function main() {
     if (CORREZIONE && !regiaPrecedente) {
       throw new Error('questo video è stato montato con la versione precedente del regista (o non ha cache): per correggerlo serve un nuovo montaggio da zero.');
     }
-    await fase(nome, '🎞️ Analizzo il girato (audio, sincronizzazione, trascrizione, fogli provino)', 'prepara');
+    if (SOLO_SOTTOTITOLI) log('modalità solo_sottotitoli: video e audio intatti al 100%, bypasso B-roll, tagli, zoom/crop/pan e regia AI');
+    if (!cache && !SOLO_SOTTOTITOLI) {
+      const ckTr = leggiCheckpoint(nome, 'trascrizione', { valida: (d) => Boolean(d.analisi?.frasi?.length) });
+      if (ckTr?.analisi) {
+        cache = ckTr.analisi;
+        log('checkpoint trascrizione locale trovato: lo uso come cache');
+      }
+    }
+    await fase(nome, SOLO_SOTTOTITOLI ? '🎙️ Solo sottotitoli: trascrivo la voce (video e audio restano intatti)' : '🎞️ Analizzo il girato (audio, sincronizzazione, trascrizione, fogli provino)', 'prepara');
 
     const briefFile = fs.existsSync(path.join(SCARICO, 'brief.txt')) ? fs.readFileSync(path.join(SCARICO, 'brief.txt'), 'utf8') : '';
     BRIEF_PIENO = conRegoleNumeri(unisciBrief(briefFile, process.env.BRIEF_EXTRA, CORREZIONE || RIRENDER ? cache?.brief : ''), CORREZIONE || RIRENDER ? '' : regoleNumeri());
     const brief = briefPerAI(BRIEF_PIENO);
     const videoInCartella = fs.readdirSync(SCARICO).filter((f) => VIDEO_EXT.includes(path.extname(f).toLowerCase()) && !isNostro(f));
-    DISCORSO = modoDiscorso(videoInCartella.length, brief);
-    SENZA_TAGLI = senzaTagli(brief);
+    DISCORSO = SOLO_SOTTOTITOLI ? false : modoDiscorso(videoInCartella.length, brief);
+    SENZA_TAGLI = SOLO_SOTTOTITOLI ? false : senzaTagli(brief);
     discorso = null;
     if (DISCORSO) log(`modalità discorso: ${videoInCartella.length === 1 ? 'un solo video in cartella' : 'chiesta nel brief'} (niente regia, solo pulizia e stile)`);
     const analisi = await analizza(nome, brief, cache);
@@ -3913,54 +4035,63 @@ async function main() {
     // «senza tagli»: le frasi coprono tutto il girato, pause comprese (solo le prime volte: in correzione e
     // "Solo render" il materiale salvato è già così)
     if (SENZA_TAGLI) { if (!soloSilenzi(brief)) senzaBuchi(analisi); log(soloSilenzi(brief) ? 'solo silenzi: tutto il discorso resta, tolte solo le pause' : 'senza tagli: il girato resta intero, l\'AI sceglie solo la grafica'); }
-    const { immagini, foglio: foglioImmagini } = preparaImmagini(analisi.foto || []);
-    analisi.immagini = immagini;
-    loghiDallaLibreria(analisi);
+    if (!SOLO_SOTTOTITOLI) {
+      const { immagini, foglio: foglioImmagini } = preparaImmagini(analisi.foto || []);
+      analisi.immagini = immagini;
+      loghiDallaLibreria(analisi);
+      analisi.foglioImmagini = foglioImmagini;
+    } else {
+      analisi.immagini = [];
+      analisi.foglioImmagini = null;
+    }
     analisiCorrente = analisi;
-    analisi.foglioImmagini = foglioImmagini;
     segnaIdDrive(analisi, ID_DRIVE);
     fs.writeFileSync(path.join(WORK, 'materiale.json'), JSON.stringify(analisi, null, 1));
-    const testoMateriale = materialePerAI(analisi);
-    fs.writeFileSync(path.join(WORK, 'materiale.md'), testoMateriale);
-    const fogli = [...analisi.sorgenti.flatMap((s) => s.fogli || []), ...(analisi.foglioImmagini ? [analisi.foglioImmagini] : [])];
+    const testoMateriale = SOLO_SOTTOTITOLI ? '' : materialePerAI(analisi);
+    if (!SOLO_SOTTOTITOLI) fs.writeFileSync(path.join(WORK, 'materiale.md'), testoMateriale);
+    const fogli = SOLO_SOTTOTITOLI ? [] : [...analisi.sorgenti.flatMap((s) => s.fogli || []), ...(analisi.foglioImmagini ? [analisi.foglioImmagini] : [])];
 
     const sinc = analisi.sorgenti.filter((s) => s.sync).length;
     const voci = analisi.sorgenti.filter((s) => s.principale).map((s) => `${s.id} (${s.nomeDispositivo})`).join(', ');
-    const stima = stimaToken(fs.readFileSync(path.join(ROOT, 'scripts', 'prompt-regista.md'), 'utf8') + testoMateriale, fogli);
+    const stima = SOLO_SOTTOTITOLI ? { testo: 0, immagini: 0, totale: 0 } : stimaToken(fs.readFileSync(path.join(ROOT, 'scripts', 'prompt-regista.md'), 'utf8') + testoMateriale, fogli);
     consumi.stima = { totale: stima.totale, esatta: false };
-    log(`stima materiale per l'AI: ${stima.testo} token di testo + ${stima.immagini} di immagini (${fogli.length} fogli)`);
+    if (!SOLO_SOTTOTITOLI) log(`stima materiale per l'AI: ${stima.testo} token di testo + ${stima.immagini} di immagini (${fogli.length} fogli)`);
     // lo stile chiesto al bot (input brief) vale più di quello scritto in brief.txt o nel giro precedente
     let { stile, avviso: avvisoStile } = scegliStile([process.env.BRIEF_EXTRA || '', brief].join('\n'));
     stileCorrente = stile;
-    { const sd = sceltaDurata(BRIEF_PIENO || brief, { stile: stileSuMisura?.testoAI || '', formula: formulaStile() });
+    if (!SOLO_SOTTOTITOLI) {
+      const sd = sceltaDurata(BRIEF_PIENO || brief, { stile: stileSuMisura?.testoAI || '', formula: formulaStile() });
       DURATA_BRIEF = sd.durata;
-      if (sd.da) log(`durata: ${DURATA_BRIEF ? `${DURATA_BRIEF.join('–')} s` : 'libera'} (da ${sd.da})`); }
+      if (sd.da) log(`durata: ${DURATA_BRIEF ? `${DURATA_BRIEF.join('–')} s` : 'libera'} (da ${sd.da})`);
+    }
     if (stile !== STILI[0]) log(`stile: ${stile}`);
     const pesoAI = ` · materiale ≈ ${kTok(stima.totale)} token`;
     // modalità discorso: la sequenza la decide lo script (tutte le frasi in ordine, tolte solo false
     // partenze e ripetizioni); l'AI sceglie solo le scritte dello stile. Se il video non ha parlato
     // (un solo video di sole riprese) si torna alla regia normale
-    if (DISCORSO && analisi.frasi.length < 3) { DISCORSO = false; log('un solo video ma quasi senza parlato: regia normale'); }
-    if (!DISCORSO && analisi.frasi.length >= 3 && discorsoConBroll(analisi.sorgenti, brief)) {
-      DISCORSO = true;
-      log('modalità discorso: un solo video parlato, gli altri sono B-roll (tutto il parlato, B-roll sopra la voce)');
+    if (!SOLO_SOTTOTITOLI) {
+      if (DISCORSO && analisi.frasi.length < 3) { DISCORSO = false; log('un solo video ma quasi senza parlato: regia normale'); }
+      if (!DISCORSO && analisi.frasi.length >= 3 && discorsoConBroll(analisi.sorgenti, brief)) {
+        DISCORSO = true;
+        log('modalità discorso: un solo video parlato, gli altri sono B-roll (tutto il parlato, B-roll sopra la voce)');
+      }
     }
     // nel discorso l'AI vede solo i fogli dei B-roll (le inquadrature della voce non si scelgono)
-    const fogliDiscorso = analisi.sorgenti.filter((s) => !s.principale).flatMap((s) => s.fogli || []);
-    const nuovaRegia = !(RIRENDER && regiaPrecedente); // "Solo render" riusa la regia salvata
+    const fogliDiscorso = SOLO_SOTTOTITOLI ? [] : analisi.sorgenti.filter((s) => !s.principale).flatMap((s) => s.fogli || []);
+    const nuovaRegia = SOLO_SOTTOTITOLI ? true : !(RIRENDER && regiaPrecedente); // "Solo render" riusa la regia salvata
     REGIA_NUOVA = nuovaRegia;
-    if (DISCORSO && nuovaRegia && !CORREZIONE) {
+    if (!SOLO_SOTTOTITOLI && DISCORSO && nuovaRegia && !CORREZIONE) {
       const d = preparaDiscorso(analisi), { durata } = d;
       log(`discorso: ${d.sequenza.length} frasi su ${analisi.frasi.length} (${durata.toFixed(0)} s)${d.tolte.length ? `, tolte ${d.tolte.map((x) => `${x.id} ${x.motivo}`).join(', ')}` : ''}`);
       await fase(nome, `🎙️ Discorso: ${d.sequenza.length} frasi in ordine (${Math.round(durata)} s), tolgo pause e ripetizioni${daAccorciare(durata, DURATA_BRIEF) ? ` e lo accorcio a ${DURATA_BRIEF[0]}–${DURATA_BRIEF[1]} s come chiede il brief` : ''}`, 'regia');
     }
-    const confronto = STILI_CONFRONTO.length >= 2 && nuovaRegia && !CORREZIONE && !RIRENDER;
-    if (!confronto) {
+    const confronto = !SOLO_SOTTOTITOLI && STILI_CONFRONTO.length >= 2 && nuovaRegia && !CORREZIONE && !RIRENDER;
+    if (!confronto && !SOLO_SOTTOTITOLI) {
       if (RIRENDER) await fase(nome, regiaPrecedente ? '🎨 Rifaccio solo il render: stessa regia, colore e grafica aggiornati' : '⚠️ Nessuna regia precedente: la riscrivo', 'regia');
       else if (!discorso) await fase(nome, CORREZIONE ? `🧠 Applico la correzione: “${CORREZIONE.slice(0, 120)}”${pesoAI}`
         : `🧠 Scelgo i tagli: ${analisi.sorgenti.length} sorgenti, voce da ${voci || '—'}, ${sinc} camere sincronizzate, ${analisi.frasi.length} frasi${brief ? ', con brief' : ''}${pesoAI}`, 'regia');
     }
-    const musicaChiesta = richiestaMusica([process.env.BRIEF_EXTRA || '', brief].join('\n'));
+    const musicaChiesta = SOLO_SOTTOTITOLI ? null : richiestaMusica([process.env.BRIEF_EXTRA || '', brief].join('\n'));
     if (musicaChiesta) {
       try { catalogoMusica = preparaCatalogoMusica(); } catch (e) { log('musica: catalogo non disponibile', e.message.split('\n')[0]); }
     }
@@ -3969,7 +4100,22 @@ async function main() {
     let regia;
     let piano;
     let avvisi = [];
-    if (confronto) {
+    const ckPiano = (!CORREZIONE && !confronto && nuovaRegia && !RIRENDER)
+      ? leggiCheckpoint(nome, 'piano', {
+        valida: (d) => d.impronta === analisi.impronta && d.stile === stile && Boolean(d.soloSottotitoli) === SOLO_SOTTOTITOLI && Boolean(d.piano?.clips?.length),
+      })
+      : null;
+    if (ckPiano) {
+      regia = ckPiano.regia;
+      piano = ckPiano.piano;
+      if (regia) fs.writeFileSync(path.join(WORK, 'regia.json'), JSON.stringify(regia, null, 1));
+      log(`checkpoint piano riusato (${piano.clips.length} clip, stile ${stile}): salto regia AI`);
+    } else if (SOLO_SOTTOTITOLI) {
+      ({ regia, piano } = costruisciPianoSoloSottotitoli({ sorgenti: analisi.sorgenti, fps: analisi.fps, nome, stileSuMisura }));
+      fs.writeFileSync(path.join(WORK, 'regia.json'), JSON.stringify(regia, null, 1));
+      if (avvisoStile) piano.note = [`⚠️ ${avvisoStile}`, piano.note].filter(Boolean).join(' · ');
+      log(`solo_sottotitoli: ${piano.clips.length} clip intatte, ${piano.parole.length} parole trascritte, stile ${stileParametrico || stileSuMisura?.nome || stile}`);
+    } else if (confronto) {
       const scelto = await confrontaStili(nome, analisi, testoMateriale, discorso ? fogliDiscorso : fogli);
       if (!scelto) {
         if (copiaOriginali) { try { await copiaOriginali; } catch (e) { log('copia degli originali non riuscita', e.message); } }
@@ -4045,6 +4191,17 @@ async function main() {
         piano.note = ['✏️ Correzione solo grafica: tagli e durata come prima', piano.note].filter(Boolean).join(' · ');
       } else if (SOLO_GRAFICA) log('correzione solo grafica: piano.json salvato non trovato, blocco solo la sequenza della regia');
     }
+    if (!ckPiano && !PROVA_SECONDI && !VARIANTE) {
+      try {
+        salvaCheckpoint(nome, 'piano', {
+          impronta: analisi.impronta,
+          stile,
+          soloSottotitoli: SOLO_SOTTOTITOLI,
+          regia,
+          piano,
+        });
+      } catch (e) { log('checkpoint piano non salvato', String(e.message).split('\n')[0]); }
+    }
     if (confronto) log('testo montato:', piano.testo);
     // Regia e trascrizione salvate subito, dove le cerca il giro dopo (09/11). Prima finivano su Drive
     // solo a render riuscito: un render fallito buttava via la regia già pagata e "Solo render"
@@ -4090,23 +4247,24 @@ async function main() {
     }
     const nomeStile = stileSuMisura?.nome || stile;
     // Kal: inquadratura fissa come nei riferimenti, niente zoom alternato sui tagli
-    if (stile === 'Kal' || stile === 'KalOrizzontale') for (const c of piano.clips) c.punch = false;
+    if (stile === 'Kal' || stile === 'KalOrizzontale' || SOLO_SOTTOTITOLI) for (const c of piano.clips) c.punch = false;
     // ParametricReel (11/12, Denis): niente punch alternato a ogni taglio (né quello fatto qui con ffmpeg, dal centro):
     // lo zoom lo fa il motore, ancorato agli occhi (adatta-regia: push-in continuo, punch-in solo sull'enfasi)
     if (stile === 'ParametricReel') for (const c of piano.clips) c.punch = false;
     if (stile === 'KalOrizzontale' && giaMontato(BRIEF_PIENO)) piano.lampo = false;
     // 🎬 «Hollywood: sì» (brief o stile): luce anamorfica e Camera Impact (scripts/hollywood.mjs)
     if (vuoleHollywood(BRIEF_PIENO, stileSuMisura?.grafica)) piano.hollywood = true;
+    if (SOLO_SOTTOTITOLI) delete piano.hollywood;
     // 🛑 critico del gancio (scripts/controlli-video.mjs): primi 3 s da scroll-stopper, corretto dove si può; nel log solo numeri
-    if (!PROVA_SECONDI && !RIRENDER) {
+    if (!SOLO_SOTTOTITOLI && !PROVA_SECONDI && !RIRENDER) {
       const g = correggiGancio(piano, { cameraFissa: stile === 'Kal' || stile === 'KalOrizzontale' || piano.microPush === false || vuoleCameraFissa(BRIEF_PIENO) });
       log(`critico del gancio: ${g.prima.ok ? 'ok' : g.prima.problemi.join(', ')} → ${g.dopo.ok ? 'ok' : g.dopo.problemi.join(', ')} (cambi ${g.dopo.numeri.cambi}, fermo ${g.dopo.numeri.fermo} s, prima frase ${g.dopo.numeri.parole} parole, ${g.salti} micro-salti${g.anticipata ? ', grafica anticipata' : ''})`);
       if (g.dopo.problemi.includes('frase')) piano.note = [`🛑 la prima frase ha ${g.dopo.numeri.parole} parole (meglio 14 al massimo)`, piano.note].filter(Boolean).join(' · ');
     }
-    if (!PROVA_SECONDI) { const n = chiusuraScoperta(piano); if (n) log(`chiusura a volto scoperto: ${n} tra card e schermate tolte o accorciate sull'ultima frase`); }
+    if (!SOLO_SOTTOTITOLI && !PROVA_SECONDI) { const n = chiusuraScoperta(piano); if (n) log(`chiusura a volto scoperto: ${n} tra card e schermate tolte o accorciate sull'ultima frase`); }
     if (PROVA_SECONDI) { troncaPiano(piano, PROVA_SECONDI, PROVA_DA); log(`render di prova: ${PROVA_DA ? `da ${PROVA_DA} s, ` : 'primi '}${PROVA_SECONDI} s (${piano.clips.length} tagli)`); }
     // i pezzi scelti, prima del render vero: la card dell'app distingue tagli e render
-    await fase(nome, `✂️ Taglio ${piano.clips.length} pezzi`, 'tagli');
+    await fase(nome, SOLO_SOTTOTITOLI ? `🎞️ Preparo ${piano.clips.length} video intatti (solo sottotitoli)` : `✂️ Taglio ${piano.clips.length} pezzi`, 'tagli');
     // render su più macchine: questa taglia solo il suo tratto, oppure (chi riunisce) solo le clip della copertina
     const impronta = improntaPiano(piano, stile);
     let solo = null, mio = null, pezzi = null;
@@ -4142,24 +4300,42 @@ async function main() {
       } else if (pezzi) solo = new Set();
       else { ripiegoPezzi = true; log('pezzi delle altre macchine incompleti o di un altro piano: faccio tagli e render qui'); }
     }
-    await tagliaSegmenti(piano, analisi, solo, Boolean(musicaChiesta && !piano.beat));
-    tappa('risalto persona');
-    if (!pezzi) await risaltoPersona(piano, solo);
-    tappa('ritagli persona');
-    if (!pezzi) await preparaGerarchia(piano, solo);
-    if (!pezzi) await ritagliPersona(piano, solo);
-    if (!pezzi) await misuraViso(piano, solo);
-    // 🖼️ foto e screenshot a tutto schermo in 3D (7/12): se una scena non riesce resta la scheda 2D
-    if (!pezzi) {
-      tappa('inserti 3D');
-      const [{ inserti3D }, { renderScena }] = await Promise.all([import('./inserto-3d.mjs'), import('./bdm.mjs')]);
-      await inserti3D(piano, { media: MEDIA, solo, renderScena, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log, fps: piano.fps || 30 });
+    if (SOLO_SOTTOTITOLI) {
+      const perFile = new Map(analisi.sorgenti.filter((s) => s.tipo === 'video').map((s) => [s.file, s]));
+      const lavori = piano.clips.map((c, i) => async () => {
+        const s = perFile.get(c.file);
+        if (!s) throw new Error(`sorgente sconosciuta ${c.file}`);
+        const seg = `seg_${String(i).padStart(3, '0')}.mp4`;
+        const mia = !solo || solo.has(i);
+        if (mia) {
+          const { modalita, args } = comandiVideoSoloSottotitoli(s, path.join(MEDIA, seg), { fps: piano.fps || 30 });
+          log(`solo_sottotitoli: preparo ${seg} (${modalita}, zero crop/zoom/tagli)`);
+          await eseguiUno('ffmpeg', args);
+        }
+        Object.assign(c, { file: seg, start: 0, end: +(c.end - c.start).toFixed(3), sorgente: s.id, daSorgente: 0, punch: false, broll: false, muto: false, volume: 1 });
+      });
+      const conc = calcolaConcorrenzaFfmpeg(analisi.sorgenti, { defaultLavoratori: TAGLI_INSIEME });
+      await pool(lavori, conc);
+    } else {
+      await tagliaSegmenti(piano, analisi, solo, Boolean(musicaChiesta && !piano.beat));
+      tappa('risalto persona');
+      if (!pezzi) await risaltoPersona(piano, solo);
+      tappa('ritagli persona');
+      if (!pezzi) await preparaGerarchia(piano, solo);
+      if (!pezzi) await ritagliPersona(piano, solo);
+      if (!pezzi) await misuraViso(piano, solo);
+      // 🖼️ foto e screenshot a tutto schermo in 3D (7/12): se una scena non riesce resta la scheda 2D
+      if (!pezzi) {
+        tappa('inserti 3D');
+        const [{ inserti3D }, { renderScena }] = await Promise.all([import('./inserto-3d.mjs'), import('./bdm.mjs')]);
+        await inserti3D(piano, { media: MEDIA, solo, renderScena, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log, fps: piano.fps || 30 });
+      }
+      { const g = guardiaZone(piano, { conViso: !PEZZO }); if (g.rientrate || g.spostate) log(`guardia zone: ${g.rientrate} scritte rientrate nella zona, ${g.spostate} spostate fuori dalla faccia (su ${g.controllate})`); }
+      tappa('prima del render');
+      await voceStile(piano);
+      preparaAmbiente(piano);
+      await preparaMappe(piano, { dir: WORK, log });
     }
-    { const g = guardiaZone(piano, { conViso: !PEZZO }); if (g.rientrate || g.spostate) log(`guardia zone: ${g.rientrate} scritte rientrate nella zona, ${g.spostate} spostate fuori dalla faccia (su ${g.controllate})`); }
-    tappa('prima del render');
-    await voceStile(piano);
-    preparaAmbiente(piano);
-    await preparaMappe(piano, { dir: WORK, log });
     // prima di cancellarli, gli originali devono essere su Drive; se la copia fallisce il video si consegna lo stesso
     if (copiaOriginali) {
       try {
@@ -4208,7 +4384,7 @@ async function main() {
     }
     // 🎬 scena fatta a mano chiesta nel brief («Animazione: <nome>», motion/scene): prima del render, così le grafiche
     // che cadrebbero nello stesso momento escono
-    if (!PROVA_SECONDI) { try { const { scenaNelPiano } = await import('./scene-mano.mjs'); const a = scenaNelPiano(piano, brief || ''); if (a) log(a); } catch (e) { log('scena fatta a mano saltata:', e.message.slice(0, 120)); } }
+    if (!SOLO_SOTTOTITOLI && !PROVA_SECONDI) { try { const { scenaNelPiano } = await import('./scene-mano.mjs'); const a = scenaNelPiano(piano, brief || ''); if (a) log(a); } catch (e) { log('scena fatta a mano saltata:', e.message.slice(0, 120)); } }
     fs.writeFileSync(path.join(WORK, 'piano.json'), JSON.stringify(piano, null, 1));
     validaPiano(piano, solo);
     let propsRender = path.join(WORK, 'piano.json');
@@ -4298,7 +4474,7 @@ async function main() {
     fs.rmSync(sfxGrafiche, { force: true });
     const testoMotion = `${stileSuMisura?.testoAI || ''}\n${brief || ''}`;
     const quandoServe = !vuoleMotion(testoMotion);
-    if (!PROVA_SECONDI && !(quandoServe && rifiutaMotion(testoMotion))) {
+    if (!SOLO_SOTTOTITOLI && !PROVA_SECONDI && !(quandoServe && rifiutaMotion(testoMotion))) {
       await fase(nome, quandoServe ? '✨ Motion graphic dove servono' : '✨ Motion graphic sul parlato', 'render');
       try {
         const { ultron, tempiUltron } = await import('./ultron.mjs');
@@ -4314,7 +4490,8 @@ async function main() {
       } catch (e) { log('Ultron saltato, il video resta senza motion graphic:', e.message.slice(0, 200)); }
     }
     // 🎚️ mix finale (4/12, scripts/mix-finale.mjs): musica e SFX delle grafiche con sidechain sulla voce, loudnorm −14 LUFS, limiter −1 dBTP
-    {
+    // In solo_sottotitoli l'audio originale resta intatto al 100%: nessun loudnorm o ricodifica.
+    if (!SOLO_SOTTOTITOLI) {
       const m = piano.musica?.sidechain ? { ...piano.musica, file: path.join(ROOT, 'public', piano.musica.file) } : null;
       const totale = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', outFile]).trim()) || 0;
       const come = await misura('mix finale', () => mixFinale(outFile, { musica: m, sfx: sfxGrafiche, totale, vuoto: piano.vuoto?.at, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log }));
@@ -4323,12 +4500,12 @@ async function main() {
       fs.rmSync(sfxGrafiche, { force: true });
     }
     // 🛒 Sponsor (24/11): «Sponsor: carrello» nel brief → freccia sul carrello + «Aggiungi al carrello» ogni 5-6 s per 2 s
-    if (!PROVA_SECONDI && vuoleCarrello(brief || '')) {
+    if (!SOLO_SOTTOTITOLI && !PROVA_SECONDI && vuoleCarrello(brief || '')) {
       try { await applicaCarrello({ video: outFile, log }); } catch (e) { log('carrello saltato, il video resta com\'era:', e.message.slice(0, 200)); }
     }
     // 🎣 Hook Matrix (scripts/ganci-matrice.mjs): le aperture 2 e 3, solo i primi 3 s rendati e attaccati al corpo del principale
     const aperture = [];
-    if (!PROVA_SECONDI && !VARIANTE && vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) {
+    if (!SOLO_SOTTOTITOLI && !PROVA_SECONDI && !VARIANTE && vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) {
       await fase(nome, '🎣 3 ganci: aperture alternative', 'render');
       const m = pianiAperture(piano, regia);
       for (const a of m.avvisi) log(`🎣 ${a}`);
@@ -4489,6 +4666,7 @@ async function main() {
     }
     await inviaCopertina(fileCopertina, nome, PROVA_SECONDI ? null : didascalie);
     salvaTempi(OUT_DIR, nome);
+    pulisciCheckpoint(nome);
   } catch (e) {
     if (PEZZO) { log(`pezzo ${PEZZO.i + 1} non riuscito: ${e.message}`); process.exitCode = 1; return; }
     const testo = `Errore: ${e.message}\n\n` + (CORREZIONE ? 'Puoi riprovare la correzione dal bot (✏️) o scrivermi una richiesta diversa.'
@@ -4508,6 +4686,11 @@ async function main() {
     } catch (e2) { log('impossibile scrivere ERRORE su Drive', e2.message); }
     await notifica('⚠️ non montato', nome, testo, { info: { errore: e.message, correzione: CORREZIONE || '' } });
     process.exitCode = 1;
+  } finally {
+    // Pulizia garantita dei file pesanti temporanei (preserva work/*.json e NOTE/ERRORE.txt per debug su Drive)
+    pulisciTemporanei({ dirs: [SCARICO, MEDIA, path.join(WORK, 'cache'), path.join(WORK, 'pezzi')], log });
+    const mem = memoriaProcessoMb();
+    log(`memoria fine giro: RSS ${mem.rssMb} MB · heap ${mem.heapUsedMb} MB · sistema libera ${mem.freeSysMb} MB`);
   }
 }
 

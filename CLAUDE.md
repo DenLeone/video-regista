@@ -215,8 +215,15 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   Dopo la pubblicazione la cartella va in `05 · Archivio/_Editoriale/`.
 - Pagine (10/12): 5–6 da 1080×1350. 1 `copertina` (occhiello ≤48, tesi ≤70 con una parola in oro, UN numero gigante),
   2–4 `dato`/`ritaglio` (una prova nuova per pagina, ≤40 parole, 1–3 grassetti; nel `dato` il titolo non ripete la cifra,
-  `senzaNumero`), 5 il dato da salvare, ultima `verdetto` (tesi + UNA domanda X o Y). Caption ≤600 caratteri: «Ieri il reel,
-  oggi le prove.» + tesi, numero chiave, la stessa domanda, `Fonte: …`, 5 hashtag. Campo `reel_collegato` obbligatorio.
+  `senzaNumero`), 5 il dato da salvare, ultima `verdetto` (conclusione pratica da salvare: titolo = la scelta, `testo` = cosa fare con nome/comando/cifra,
+  UNA domanda X o Y che nomina le due opzioni vere). Caption ≤600 caratteri: la tesi detta da creator (dal 14/12 niente «Ieri il reel,
+  oggi le prove»), numero chiave, la stessa domanda, `Fonte: …`, 5 hashtag specifici. Campo `reel_collegato` obbligatorio.
+- **Meno «AI slop» (14/12, caroselli rivisti su Drive):** titoli ≤12 parole e mai un nome astratto in apertura («La continuità…», «Il paradosso di…»:
+  `titoliAstratti`); repo, comandi e codice della fonte restano esatti nelle slide (`datiPratici`/`datiPraticiPersi`, passati anche nel prompt);
+  `data` solo se precisa (l'anno corrente da solo e la stessa data ripetuta vengono tolti: `togliDateRiempitive`); lo stesso file foto mai su due pagine
+  (chiave = fonte + nome, non l'URL: Pixabay lo cambia a ogni ricerca; rete di sicurezza `togliFotoRipetute`); soglie foto interne 6/5 e la quota
+  minima non le allenta più; una foto stock non entra se il controllo visivo non c'è stato; pagine con repo/comandi o `haFoto: false`
+  (`senzaFotoUtile`, mai la copertina) restano senza foto, pulite. Test: `editoriale/slop.test.mjs`.
 - Qualità dei testi e delle foto (12/12, dal caso MCU): `editoriale/qualita.mjs` (puro): il numero gigante in copertina c'è SOLO se è nel titolo
   (elenco numerato coerente) o ha un'`etichetta` legata al titolo, altrimenti `normalizzaScaletta` lo toglie (`numeroTolto`); niente fatti ripetuti fra
   slide di mezzo (≥ 2 entità in comune), niente date diverse (mese) per lo stesso fatto, e se la copertina promette una «guida/selezione/elenco» una
