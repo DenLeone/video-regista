@@ -4209,6 +4209,14 @@ async function main() {
       mio.copertina = [...clipPerCopertina(piano, analisi)].filter((i) => pos.clip[i].da >= mio.tratto[0] && pos.clip[i].da <= mio.tratto[1]);
       log(`pezzo ${PEZZO.i + 1}/${intervalli.length}: fotogrammi ${mio.tratto[0]}–${mio.tratto[1]} di ${pos.durata}, ${solo.size} clip su ${piano.clips.length}`);
     } else if (UNISCI) {
+      // 16/12: «unisci» parte insieme ai pezzi e ha già scaricato e preparato tutto: qui aspetta che abbiano finito
+      if (process.env.ATTENDI_PEZZI === '1' && process.env.PEZZI_TOKEN) {
+        tappa('attesa pezzi');
+        const { aspettaPezzi, elencaJobsGiro } = await import('./attesa-pezzi.mjs');
+        const a = await aspettaPezzi({ elenca: () => elencaJobsGiro(process.env), dormi: attesa, limiteMs: 55 * 60 * 1000 });
+        log(`attesa pezzi: ${a.esito}, ${a.finiti}/${a.quanti} finiti dopo ${Math.round(a.ms / 1000)} s${a.errori ? ` (${a.errori} risposte dell'API non lette)` : ''}`);
+        tappa('tagli');
+      }
       const qui = path.join(WORK, 'pezzi');
       scaricaPezziDelGiro(qui, nome);
       pezzi = leggiPezzi(qui, impronta);

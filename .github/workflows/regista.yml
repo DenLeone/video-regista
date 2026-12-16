@@ -870,10 +870,13 @@ jobs:
           bash scripts/muto.sh node scripts/regista.mjs
 
   unisci:
-    needs: [monta, pezzo]
+    # 16/12: parte appena «monta» ha dato il via, non a pezzi finiti: installa, scarica e prepara mentre i pezzi
+    # renderizzano (1:20–2:40 in meno a giro), poi aspetta i job «pezzo» dentro regista.mjs (ATTENDI_PEZZI, scripts/attesa-pezzi.mjs)
+    needs: [monta]
     if: ${{ !cancelled() && needs.monta.outputs.pezzi_cartella != '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 45 di lavoro come prima + l'attesa dei pezzi (al massimo 55 minuti, poi riunisce quello che c'è)
+    timeout-minutes: 75
     # nell'immagine come «monta» quando USA_IMMAGINE=1 (4/12); bash anche dentro l'immagine
     defaults:
       run:
@@ -978,6 +981,9 @@ jobs:
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
           UNISCI: '1'
+          # prima di riunire aspetta i job «pezzo» del giro (API di GitHub, sola lettura)
+          ATTENDI_PEZZI: '1'
+          PEZZI_TOKEN: ${{ github.token }}
         run: |
           export REGISTA_PACCHETTO_DIR="$HOME/.cache/regista-pacchetto"
           bash scripts/muto.sh node scripts/regista.mjs
