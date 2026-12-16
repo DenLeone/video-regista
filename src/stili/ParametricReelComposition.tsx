@@ -52,6 +52,8 @@ import {
   type CueMode,
 } from './parametricHelpers.ts';
 import { StackedCue } from './StackedCue.tsx';
+import { GerarchiaCue } from './GerarchiaCue.tsx';
+import type { BloccoOut } from '../../stili/gerarchia.ts';
 
 export type ReelClip = {
   index: number;
@@ -143,6 +145,8 @@ export type ParametricReelProps = {
   punchIns: ReelPunchIn[];
   sfxEnabled?: boolean;
   sfxVolumeScale?: number;
+  /** `displayMode: "gerarchia-3"`: blocchi già impaginati (stili/gerarchia.ts) e ritagli della persona per la parola gigante. */
+  gerarchia?: { blocchi: BloccoOut[]; ritagli?: { file: string; fromSec: number; toSec: number }[] } | null;
 };
 
 function textStrokeStyle(strokePx: number, strokeColor: string): React.CSSProperties {
@@ -158,14 +162,14 @@ function normalizeToken(token: string): string {
 }
 
 // Ritaglio della persona (webm con alfa, lungo quanto il modulo) sopra una grafica «dietro di me», con lo stesso zoom del girato
-const RitaglioPersona: React.FC<{ src: string; startSec: number; clips: ReelClip[]; stylePack: StylePack; punchIns: ReelPunchIn[] }> = ({ src, startSec, clips, stylePack, punchIns }) => {
+const RitaglioPersona: React.FC<{ src: string; startSec: number; clips: ReelClip[]; stylePack: StylePack; punchIns: ReelPunchIn[]; startFrom?: number }> = ({ src, startSec, clips, stylePack, punchIns, startFrom }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = startSec + frame / fps;
   const i = clips.findIndex((c) => t >= c.fromSec && t < c.fromSec + c.durSec);
   const zoom = i >= 0 ? zoomDelClip(clips[i], i, t, stylePack, punchIns) : 1;
   return (
-    <OffthreadVideo src={staticFile(`media/${src}`)} transparent muted
+    <OffthreadVideo src={staticFile(`media/${src}`)} transparent muted {...(startFrom ? { startFrom } : {})}
       style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', ...(clips[i]?.cropX != null ? { objectPosition: `${clips[i].cropX * 100}% 50%` } : {}), transform: `scale(${zoom})`, transformOrigin: origineZoom(clips[i]) }} />
   );
 };
@@ -330,6 +334,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   punchIns = [],
   sfxEnabled = true,
   sfxVolumeScale = 1,
+  gerarchia = null,
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
@@ -357,7 +362,9 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   const styleMode = styleRules(style).captionFlow.mode;
 
   // Sottotitoli sincronizzati ai word timestamps reali: nuova battuta se piena, pausa > 0.7 s o cambio di modo.
-  const subtitleLines = useMemo(() => groupSubtitleCues(words, style, 0.7), [words, style]);
+  // gerarchia-3 con i blocchi pronti: i sottotitoli normali non si disegnano (li sostituisce GerarchiaCue, sezione 7g)
+  const gerarchiaAttiva = styleMode === 'gerarchia-3' && Boolean(gerarchia?.blocchi?.length);
+  const subtitleLines = useMemo(() => (gerarchiaAttiva ? [] : groupSubtitleCues(words, style, 0.7)), [words, style, gerarchiaAttiva]);
 
   const activeLine = useMemo(() => {
     for (const line of subtitleLines) {
@@ -773,6 +780,37 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
 
       {/* 6b. Moduli davanti (callout, card 2.5D, scene a tutto schermo): uno alla volta, filtrati in adatta-regia */}
       {moduliDavanti.map(renderModulo)}
+
+      {/* 7g. Sottotitoli a 3 livelli (gerarchia-3): un blocco per Sequence, reset netto a fine blocco */}
+      {gerarchiaAttiva
+        ? gerarchia!.blocchi.map((b, i) => {
+            const da = Math.round(b.startSec * fps);
+            const durata = Math.max(1, Math.round(b.resetSec * fps) - da);
+            // ritaglio della persona sopra la parola gigante, solo dove serve (b.maschera) e dove c'è il file
+            const pezzi = b.maschera
+              ? (gerarchia!.ritagli ?? [])
+                  .map((r) => ({ r, a: Math.max(r.fromSec, b.l1.startSec), z: Math.min(r.toSec, b.resetSec) }))
+                  .filter((p) => p.z - p.a > 1 / fps)
+              : [];
+            return (
+              <Sequence key={`gerarchia-${i}`} from={da} durationInFrames={durata}>
+                <GerarchiaCue
+                  blocco={b}
+                  daFotogramma={da}
+                  fontFamily={fontFor('inter')}
+                  ritaglio={pezzi.map((p, j) => {
+                    const daR = Math.round(p.a * fps);
+                    return (
+                      <Sequence key={j} from={daR - da} durationInFrames={Math.max(1, Math.round(p.z * fps) - daR)}>
+                        <RitaglioPersona src={p.r.file} startSec={daR / fps} startFrom={Math.max(0, daR - Math.round(p.r.fromSec * fps))} clips={clips} stylePack={style} punchIns={punchIns} />
+                      </Sequence>
+                    );
+                  })}
+                />
+              </Sequence>
+            );
+          })
+        : null}
 
       {/* 7. Sottotitoli parola per parola (4 displayMode + font misto + stroke pulito) */}
       {/* 7a. Scrim inferiore (blackden-cinema-v1): gradiente scuro morbidissimo sul bordo basso, solo mentre ci sono sottotitoli */}

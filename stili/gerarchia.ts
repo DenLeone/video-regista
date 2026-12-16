@@ -390,13 +390,13 @@ export function impaginaRiga(parole: { testo: string; livello: Livello }[], viso
   // prova una posizione con corpi via via più piccoli; `ok` = tutte le parole dentro
   const prova = (pos: 'base' | 'sopraViso') => {
     let ultima: Riga & { ok: boolean } = null as never;
-    for (let f2 = G.l2FontSize, f3 = G.l3FontSize; f2 >= G.l2FontMin - 28; f2 -= 2, f3 = Math.max(G.l3FontMin - 8, f3 - 2)) {
+    for (let f2: number = G.l2FontSize, f3: number = G.l3FontSize; f2 >= G.l2FontMin - 28; f2 -= 2, f3 = Math.max(G.l3FontMin - 8, f3 - 2)) {
       const passo = Math.round(f2 * 1.08);
       let bl1 = angolo === 'alto' ? G.cimaMin + Math.round(f2 * INTER_ASC) + 10 : Math.round(G.H * G.rigaBaseline);
       if (pos === 'sopraViso' && viso) bl1 = Math.round(viso.alto - G.margineViso - f2 * INTER_DISC - passo);
       const bl2 = bl1 + passo;
       const y0 = bl1 - f2 * INTER_ASC, y1 = bl2 + f2 * INTER_DISC;
-      let x0 = G.rigaX, x1 = limiteDestro(y0, y1);
+      let x0: number = G.rigaX, x1 = limiteDestro(y0, y1);
       if (pos === 'base' && viso && viso.basso > y0 && viso.alto < y1) {
         const sx = viso.sx - G.margineViso - x0, dx = x1 - (viso.dx + G.margineViso);
         if (sx >= dx) x1 = Math.min(x1, viso.sx - G.margineViso); else x0 = Math.max(x0, viso.dx + G.margineViso);

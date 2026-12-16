@@ -69,7 +69,8 @@
       "type": "fade",
       "durationMs": 150,
       "overshoot": 0
-    }
+    },
+    "accentFontWeight": 500
   },
   "cards": {
     "bgColor": "#141416",
