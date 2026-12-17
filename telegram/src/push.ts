@@ -75,6 +75,7 @@ export async function inviaPush(env: Segreti, mem: Mem, avviso: { titolo: string
           authorization: `vapid t=${jwt}, k=${env.VAPID_PUBLIC_KEY}`,
         },
         body: copia(cifrato),
+        signal: AbortSignal.timeout(15_000),
       });
       if (r.status === 404 || r.status === 410) continue;
       rimasti.push(sub);

@@ -3,6 +3,7 @@
 // cosa mostrare, i secondi li calcola questo file.
 
 import { rigaHero } from './hero-frame.mjs';
+import { topVisoKal } from './guardia-zone.mjs';
 import { iconeConcettoDa } from './icone-concetto.mjs';
 import { schedeEditorDa } from './scheda-editor.mjs';
 
@@ -10,7 +11,7 @@ import { schedeEditorDa } from './scheda-editor.mjs';
 let fpsRegia = 30;
 import { proveDaSequenza } from './prove-visive.mjs';
 import { attiDaRegia, vuotoFinale } from './hollywood.mjs';
-import { CODA_CHIUSURA, CODA_PAROLA, falsaPartenza as paroleRidette, margini, parolaBuco, prefissoTroncato, TESTA_APERTURA, TESTA_PAROLA } from './controlli-video.mjs';
+import { CODA_CHIUSURA, CODA_PAROLA, falsaPartenza as paroleRidette, ripresaInterna, margini, parolaBuco, prefissoTroncato, TESTA_APERTURA, TESTA_PAROLA } from './controlli-video.mjs';
 const q = (s) => +(Math.round(s * fpsRegia) / fpsRegia).toFixed(4);
 
 export const normFrase = (id) => {
@@ -36,6 +37,13 @@ export const fattoreLento = (b, fps = fpsRegia) => (b?.fps >= 48 ? +(b.fps / fps
 // la ricerca di un B-roll di repertorio come chiave (stessa ricerca = stesso video)
 export const chiaveStock = (q) => String(q || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
+// Una parola (almeno 4 lettere, stessa radice di 5) della spiegazione del B-roll compare nella frase
+export function brollPertinente(perche, testo) {
+  const radici = (t) => new Set((String(t || '').toLowerCase().match(/\p{L}{4,}/gu) || []).map((w) => w.slice(0, 5)));
+  const a = radici(perche), b = radici(testo);
+  return [...a].some((r) => b.has(r));
+}
+
 export function risolviRegia(regia, analisi) {
   fpsRegia = analisi.fps || 30;
   const avvisi = [];
@@ -54,6 +62,21 @@ export function risolviRegia(regia, analisi) {
   // (stessa voce, senza punto né pausa) aggiungo le frasi che servono ad arrivare a un punto,
   // al massimo 4 e 12 s in più; se il punto non arriva non aggiungo niente e lo segnalo
   const sequenza = [...(regia.sequenza || [])];
+  // 🖼️ immagini sulla frase sbagliata (Insta360 X5 3: «ripresa d'azione in moto» mentre Denis parla di sci e snowboard): vedi immaginePertinente.
+  // Vale anche per le immagini scelte dall'AI. Senza parole nel nome, resta
+  const cardMantenute = [], cardTolte = []; // per il log: quali immagini restano e quali no (15/12)
+  if (!intatto && Array.isArray(analisi.immagini)) {
+    const immagini = analisi.immagini.filter((im) => !im.icona);
+    const tutte = immagini.map((x) => paroleChiaveNome(x.id));
+    const comuni = new Set(tutte.length >= 3 ? tutte.flat().filter((k, _, a) => a.filter((y) => y === k).length > tutte.length / 2) : []);
+    for (const it of sequenza) {
+      const im = it.inserto && immagini.find((x) => baseNome(x.id) === baseNome(String(it.inserto)));
+      const f = im && frasi.get(normFrase(it.frase));
+      if (!f) continue;
+      if (!immaginePertinente(im.id, f.testo, { brief: analisi.brief, comuni })) { avvisi.push(`🖼️ ${f.id}: immagine «${im.id}» tolta, la frase non parla di quello che mostra`); cardTolte.push(`${f.id} ${im.id}`); delete it.inserto; delete it.inserto_da; }
+      else cardMantenute.push(`${f.id} ${im.id}`);
+    }
+  }
   if (!intatto) for (const id of ricuciTesto(sequenza, analisi.frasi, regia.testo_montato)) avvisi.push(`${id}: era nel testo montato ma non nei pezzi della regia, rimessa`);
   const ultimo = sequenza.map((it) => Boolean(it.frase)).lastIndexOf(true);
   // una frase chiude il discorso se ha il punto, oppure se dopo non c'è altro detto di seguito
@@ -156,6 +179,76 @@ export function risolviRegia(regia, analisi) {
     avvisi.push(`${f.id}: falsa partenza ridetta in ${g.id}, tolta`);
     i--;
   }
+  // 🔁 ripetizioni e take iniziali incompleti (15/12, 6 montaggi con la stessa frase detta due volte): resta solo l'ultima
+  // esecuzione. Dopo tutte le correzioni sopra, che a volte rimettono le frasi (chiusura, «continuata con»). Se le due versioni
+  // stanno lontane nella regia (gancio messo in apertura apposta) non si tocca niente.
+  if (!intatto) {
+    const rip = ripetizioniDelParlato(analisi.frasi, { forte: true });
+    const posto = new Map();
+    const ricalcola = () => { posto.clear(); sequenza.forEach((x, n) => { if (x.frase) posto.set(normFrase(x.frase), n); }); };
+    ricalcola();
+    // la versione che resta: segue la catena fino a una frase che non è a sua volta tolta
+    const versioneFinale = (id) => { for (let n = 0; n < 6 && rip.get(id)?.ripresa; n++) id = rip.get(id).ripresa; return id; };
+    for (let i = sequenza.length - 1; i >= 0 && sequenza.length > 2; i--) {
+      const id = normFrase(sequenza[i].frase), r = id && rip.get(id);
+      if (!r) continue;
+      const it = sequenza[i], f = frasi.get(id);
+      if (it.da_parola || it.fino_a) continue; // l'AI l'ha già accorciata apposta
+      const finale = r.ripresa ? versioneFinale(id) : null;
+      const dove = finale ? posto.get(finale) : null;
+      if (dove != null && Math.abs(dove - i) > 4) continue; // le due versioni stanno lontane: scelta della regia
+      const tentativo = r.motivo.startsWith('ripetuta meglio');
+      // la versione buona non c'è nella regia (l'AI ha tenuto il primo tentativo e scartato il secondo): il concetto non
+      // sparisce, il primo tentativo è sostituito dalla versione buona, sullo stesso posto, con la stessa camera
+      if (dove == null && finale && tentativo && frasi.get(finale)) {
+        sequenza[i] = { ...it, frase: finale };
+        ricalcola();
+        avvisi.push(`✂️ ${id} «${String(f?.testo || '').slice(0, 60)}» sostituita con ${finale}: è ripetuta meglio lì`);
+        continue;
+      }
+      // quello che portava (B-roll) passa alla frase che resta, se c'è nella regia e non ha già il suo
+      const resta = dove != null ? sequenza[dove] : null;
+      if (resta && it.broll && !resta.broll) Object.assign(resta, { broll: it.broll, ...(it.da != null ? { da: it.da } : {}) });
+      sequenza.splice(i, 1);
+      ricalcola();
+      avvisi.push(`✂️ ${id} «${String(f?.testo || '').slice(0, 60)}» tolta per ripetizione: ${r.motivo}`);
+    }
+  }
+  // 🔁 ripresa tra frasi vicine (15/12, «…circonda l'ho | portata più di una volta su questo mio canale | se l'ho portata più di una volta perché…»): le
+  // parole di 2–3 pezzi di fila (stessa voce, al massimo 3 s di stacco) si leggono come un solo discorso; se 3–6 parole ricompaiono entro 8 s, il primo
+  // tentativo esce (anche i pezzi in mezzo) e resta la ripresa. Il taglio cade comunque in un silenzio vero (accorciaFrase): se non si può, non si fa nulla.
+  for (let i = 0; !intatto && i + 1 < sequenza.length; i++) {
+    const blocco = [];
+    for (let k = i; k < sequenza.length && blocco.length < 3; k++) {
+      const it = sequenza[k], f = frasi.get(normFrase(it.frase));
+      if (!f || it.da_parola || it.fino_a || it.stacco || it.daIdx != null || it.aIdx != null) break;
+      if (blocco.length && (f.principale !== blocco[0].f.principale || f.inizio - blocco.at(-1).f.fine > 3)) break;
+      const voce = sorgenti.find((x) => x.id === f.principale);
+      const w = paroleFrase(voce, f, null);
+      if (w.length !== f.testo.trim().split(/\s+/).length) break;
+      blocco.push({ k, it, f, voce, w });
+    }
+    if (blocco.length < 2) continue;
+    const parole = blocco.flatMap((b, bi) => b.w.map((x, wi) => ({ ...x, bi, wi })));
+    const r = ripresaInterna(parole.map((x) => paroleDi(x.w).join('')), { tempi: parole });
+    if (!r) continue;
+    const a = parole[r.da], z = parole[r.da + r.n];
+    if (!z || a.bi === z.bi) continue; // dentro un solo pezzo ci pensa il passaggio dopo
+    const nuovi = [];
+    let ok = true;
+    const primo = blocco[a.bi], ultimo = blocco[z.bi];
+    if (a.wi > 0) {
+      const testa = { ...primo.it, aIdx: a.wi - 1 };
+      if (accorciaFrase(primo.f, testa, primo.voce).f === primo.f) ok = false; else nuovi.push(testa);
+    }
+    const coda = z.wi > 0 ? { ...ultimo.it, daIdx: z.wi } : ultimo.it;
+    if (z.wi > 0 && accorciaFrase(ultimo.f, coda, ultimo.voce).f === ultimo.f) ok = false;
+    if (!ok) { avvisi.push(`${primo.f.id}: ripresa in ${ultimo.f.id} non tolta (nessun silenzio vero vicino o pezzo troppo corto)`); continue; }
+    nuovi.push(coda);
+    sequenza.splice(primo.k, ultimo.k - primo.k + 1, ...nuovi);
+    avvisi.push(`${blocco.slice(a.bi, z.bi + 1).map((b) => b.f.id).join('+')}: tolto «${parole.slice(r.da, r.da + r.n).map((x) => x.w).join(' ')}» (primo tentativo, ripreso in ${ultimo.f.id})`);
+  }
+
   for (let i = 0; !intatto && i < sequenza.length; i++) {
     const it = sequenza[i];
     const f = frasi.get(normFrase(it.frase));
@@ -164,14 +257,19 @@ export function risolviRegia(regia, analisi) {
     const w = paroleFrase(voce, f, null);
     if (w.length < 4 || w.length !== f.testo.trim().split(/\s+/).length) continue;
     // 🕳️ oppure una parola corta lunga più di 0,8 s: lì dentro c'è parlato che Whisper non ha scritto (Gita, 4/12)
-    const ridette = paroleRidette(w.map((x) => paroleDi(x.w).join('')));
+    const tokens = w.map((x) => paroleDi(x.w).join(''));
+    // false partenze subito ridette (2–5 parole) oppure la ripresa di 3–6 parole entro 8 s nella stessa frase (15/12): il primo tentativo esce
+    const subito = paroleRidette(tokens);
+    const ridette = subito || ripresaInterna(tokens, { tempi: w });
     const buco = ridette ? -1 : parolaBuco(w);
     const r = ridette || (buco >= 0 ? { da: buco, n: 1 } : null);
     if (!r) continue;
     const tolte = w.slice(r.da, r.da + r.n).map((x) => x.w).join(' ');
-    const cosa = ridette ? `la falsa partenza «${tolte}»` : `«${tolte}» lunga ${(w[buco].e - w[buco].s).toFixed(1)} s (ripetizione nascosta da Whisper)`;
+    const cosa = ridette ? (subito ? `la falsa partenza «${tolte}»` : `la parte detta due volte «${tolte}» (resta la ripresa)`) : `«${tolte}» lunga ${(w[buco].e - w[buco].s).toFixed(1)} s (ripetizione nascosta da Whisper)`;
     const dopo = r.da + r.n < w.length ? { frase: it.frase, ...(it.camera ? { camera: it.camera } : {}), daIdx: r.da + r.n } : null;
-    const prima = r.da > 0 ? { ...it, aIdx: r.da - 1 } : null;
+    let prima = r.da > 0 ? { ...it, aIdx: r.da - 1 } : null;
+    // la testa che resterebbe prima del tentativo è una parola o due («Ma …»: troppo corta per stare da sola): esce anche lei
+    if (prima && !subito && accorciaFrase(f, prima, voce).f === f) prima = null;
     // se un pezzo resterebbe troppo corto (accorciaFrase lo rimetterebbe intero) non si tocca: niente audio doppio
     if ((dopo && accorciaFrase(f, dopo, voce).f === f) || (prima && accorciaFrase(f, prima, voce).f === f)) { avvisi.push(`${f.id}: ${cosa} lasciata (pezzo troppo corto)`); continue; }
     if (prima && dopo) { sequenza.splice(i, 1, prima, dopo); i++; } else sequenza[i] = prima || { ...it, daIdx: r.da + r.n };
@@ -187,14 +285,21 @@ export function risolviRegia(regia, analisi) {
     const f = frasi.get(normFrase(it.frase)), g = frasi.get(normFrase(sequenza[idx + 1]?.frase));
     if (intatto || !f || !g || f.principale !== g.principale) return;
     const pf = paroleDi(f.testo), pg = paroleDi(g.testo);
-    let k = 0;
-    for (let n = Math.min(5, pf.length - 2, pg.length - 1); n >= 3; n--) if (pf.slice(-n).join(' ') === pg.slice(0, n).join(' ')) { k = n; break; }
-    if (!k) return;
+    // la ripresa all'inizio della frase dopo (3–6 parole): il primo tentativo, da dove comincia in questa frase (anche se dopo c'è altro: «…su questo
+    // mio canale se») fino alla fine, esce. Prima valeva solo se le parole ripetute erano le ultime della frase (15/12)
+    if (g.inizio - f.fine > 8) return;
     const parole = (sorgenti.find((x) => x.id === f.principale)?.parole || []).filter((w) => w.s >= f.inizio - 0.3 && w.s < f.fine);
-    const prima = parole[parole.length - k];
-    if (!prima || paroleDi(prima.w)[0] !== pf[pf.length - k]) return;
-    const taglio = Math.max(f.inizio + 0.4, prima.s - 0.02);
-    if (taglio < f.fine - 0.1) { fineTaglio.set(idx, { t: taglio, parole: k }); avvisi.push(`${f.id}: tolto "${pf.slice(-k).join(' ')}" ripetuto all'inizio di ${g.id}`); }
+    const tf = parole.map((w) => paroleDi(w.w).join('')), tg = (sorgenti.find((x) => x.id === g.principale)?.parole || []).filter((w) => w.s >= g.inizio - 0.3 && w.s < g.fine).map((w) => paroleDi(w.w).join(''));
+    let trovato = null;
+    for (let n = Math.min(6, tf.length - 1, tg.length - 1); n >= 3 && !trovato; n--) {
+      for (let i = tf.length - n; i >= 2; i--) if (tf.slice(i, i + n).join(' ') === tg.slice(0, n).join(' ') && new Set(tg.slice(0, n)).size >= 2) { trovato = { i, n }; break; }
+    }
+    if (!trovato) return;
+    const prima = parole[trovato.i], k = tf.length - trovato.i;
+    let taglio = Math.max(f.inizio + 0.4, prima.s - 0.02);
+    const sil = sorgenti.find((x) => x.id === f.principale)?.silenzi;
+    if (sil?.length) { const v = valleVicina(sil, taglio, { da: parole[Math.max(0, trovato.i - 1)].s, a: prima.e }); if (v == null) return; taglio = Math.max(f.inizio + 0.4, v); }
+    if (taglio < f.fine - 0.1) { fineTaglio.set(idx, { t: taglio, parole: k }); avvisi.push(`${f.id}: tolto "${parole.slice(trovato.i).map((w) => w.w).join(' ')}" ripetuto all'inizio di ${g.id}`); }
   });
 
   // stacco: { dopo: "<parola detta>", broll: "<id>", da: <s> } oppure { dopo, camera: "<id>" }, o una
@@ -277,7 +382,16 @@ export function risolviRegia(regia, analisi) {
       let taglio = corta.f === intera ? fineTaglio.get(idx) || null : null;
       let f = respiroPrimaDelDato(corta.f, { prima: vocePrima, voce, frasiVoce: analisi.frasi, t });
       // ✂️ margini (Denis 4/12): mai una sillaba mozzata, né in testa né in coda (controlli-video.mjs, margini)
-      ({ f, taglio } = bordiVoce(f, taglio, voce, analisi.frasi, { testa: t === 0 ? TESTA_APERTURA : TESTA_PAROLA, coda: idx === ultimaVoce ? CODA_CHIUSURA : CODA_PAROLA }));
+      ({ f, taglio } = bordiVoce(f, taglio, voce, analisi.frasi, { testa: t === 0 ? TESTA_APERTURA : Math.min(TESTA_PAROLA, analisi.taglio?.testa ?? TESTA_PAROLA), coda: idx === ultimaVoce ? CODA_CHIUSURA : Math.min(CODA_PAROLA, analisi.taglio?.codaParola ?? CODA_PAROLA) }));
+      // 🔇 silenzio ai bordi del pezzo (15/12, buco da 1,18 s in coda a «registrare ma»: la parola «ma» stirata da Groq teneva il pezzo aperto): un silenzio
+      // vero della traccia che copre l'inizio o la fine del pezzo si taglia, restano solo i respiri del profilo. L'apertura e la chiusura del video tengono i loro margini
+      if (voce?.silenzi?.length && analisi.taglio) {
+        // fino a dove si può allargare: la fine del pezzo prima (stesso file) e l'inizio della frase dopo nel file
+        const fine0 = taglio ? taglio.t : f.fine;
+        const giu = vocePrima?.voce === voce ? (vocePrima.taglio ? vocePrima.taglio.t : vocePrima.f.fine) : -Infinity;
+        const su = analisi.frasi.filter((g) => g.principale === f.principale && g.id !== f.id && g.inizio >= fine0 - 0.01).reduce((x, g) => Math.min(x, g.inizio), Infinity);
+        ({ f, taglio } = stringiSuiSilenzi(f, taglio, voce.silenzi, analisi.taglio, { apertura: t === 0, chiusura: idx === ultimaVoce, min: giu, max: su }));
+      }
       vocePrima = { f, taglio, voce };
       const dur = q((taglio ? taglio.t : f.fine) - f.inizio);
       testo.push(taglio ? f.testo.trim().split(/\s+/).slice(0, -taglio.parole).join(' ') : f.testo);
@@ -295,6 +409,15 @@ export function risolviRegia(regia, analisi) {
           const da = usato + dur <= b.durata ? usato : Math.max(0, (b.durata - dur) / 2);
           clip = { file: b.file, start: +da.toFixed(3), end: +(da + dur).toFixed(3), orient: b.orient, audio, broll: true, stock: String(it.stock) };
         } else if (analisi.stock) avvisi.push(`stock ${b ? 'troppo corto' : 'non trovato'} per ${f.id}: resta l'inquadratura`);
+      }
+      // 🎞️ B-roll di libreria (Luna Ultra 15/12: piazza, pontile, uomo in barca su frasi che non c'entravano): entra solo se l'AI dice cosa si vede
+      // (`broll_perche`) e una parola di quella spiegazione è davvero nella frase; altrimenti si resta sul parlato
+      if (it.broll) {
+        const bl = trovaSorgente(it.broll);
+        if (bl && (bl.soloImmagini || /^BR_/.test(String(bl.id))) && !brollPertinente(it.broll_perche, f.testo)) {
+          avvisi.push(`B-roll ${it.broll} su ${f.id}: scartato, ${it.broll_perche ? `«${String(it.broll_perche).slice(0, 50)}» non è nella frase` : 'manca broll_perche'} (resta il parlato)`);
+          delete it.broll;
+        }
       }
       if (it.broll) {
         const b = trovaSorgente(it.broll);
@@ -480,7 +603,8 @@ export function risolviRegia(regia, analisi) {
     const nomi = [regia.soggetto, regia.titolo, regia.titolo_prodotto?.marca, regia.titolo_prodotto?.modello].filter(Boolean).join(' ');
     const [tag, note] = [k.tag, k.note].map((t) => (t && !/^#\d+$/.test(String(t).trim()) && !detto(String(t).replace(/^\/\/\s*/, ''), vicine, nomi) ? (avvisi.push(`scritta «${word}»: «${t}» non è detto da Denis, tolto`), undefined) : t));
     if (!k.gancio && !detto(word, vicine, nomi)) avvisi.push(`scritta «${word}»: non sono parole dette da Denis lì`);
-    keywords.push({ at, dur: q(dur), word, note, tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}),
+    // «#1 SCATTO RAPIDO #1» (Luna Ultra 15/12): tag e nota uguali → Kal li mostra tutti e due; la nota uguale al tag non serve
+    keywords.push({ at, dur: q(dur), word, note: note && tag && String(note).trim() === String(tag).trim() ? undefined : note, tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}),
       ...(parolaOro(word, k.oro) ? { oro: parolaOro(word, k.oro) } : {}),
       ...(['davanti', 'dietro', 'lato'].includes(k.posto) ? { posto: k.posto } : {}), ...(k.sfoca ? { sfoca: true } : {}) }); // senza top: quello dello stile
   }
@@ -622,8 +746,13 @@ export function risolviRegia(regia, analisi) {
 
   const sponsorAt = regia.sponsor && regia.sponsorFrase ? inizioFrase(regia.sponsorFrase) ?? 0 : 0;
 
+  // 🙂 titoli di Kal fuori dal viso (topViso; il viso è misurato una volta sulla sorgente, in analizza)
+  const pianoViso = { clips, keywords };
+  topVisoKal(pianoViso, sorgenti);
+
   return {
     piano: {
+      ...(pianoViso.viso ? { viso: pianoViso.viso } : {}),
       titolo: regia.titolo || analisi.cartella,
       tavola: regia.tavola || 'TAV. NUOVA',
       soggetto: regia.soggetto || String(analisi.cartella).toUpperCase(),
@@ -653,6 +782,7 @@ export function risolviRegia(regia, analisi) {
       ...(Array.isArray(regia.enfasi_media) && regia.enfasi_media.length ? { enfasiMedia: regia.enfasi_media.map(String).slice(0, 80) } : {}),
     },
     avvisi,
+    card: { mantenute: cardMantenute, tolte: cardTolte },
     durata: totale,
   };
 }
@@ -822,6 +952,52 @@ const finita = (t) => /[.!?…]["»”)]?$/.test(String(t).trim());
 // tolgono. L'AI indica da quale parola far partire il pezzo ("da_parola") o fino a quale tenerlo
 // ("fino_a"); il taglio cade tra due parole di Whisper. Se le parole non si trovano o resterebbe
 // meno di mezzo secondo, il pezzo resta intero.
+// 🔇 Un taglio dentro la frase cade solo in un silenzio vero della traccia (15/12, «Insta tresse-s…», «…o in [silenzio] K a 60»): i tempi di Whisper/Groq
+// sbagliano anche di 0,3 s e il punto di mezzo tra due parole finiva dentro una parola. `silenzi` = [[da, a]] della sorgente (audio.mjs silenziSorgente);
+// cerca il silenzio più vicino a `t` entro `raggio`, dentro [da, a], e dà il suo punto di mezzo; null se non c'è (allora non si taglia).
+// Senza `silenzi` (analisi vecchie) ridà `t`: come prima.
+export function valleVicina(silenzi, t, { raggio = 0.35, da = -Infinity, a = Infinity, lato = null, respiro = 0.08 } = {}) {
+  if (!Array.isArray(silenzi) || !silenzi.length) return t;
+  let meglio = null;
+  for (const [x, y] of silenzi) {
+    const lo = Math.max(x, da), hi = Math.min(y, a);
+    if (hi - lo < 0.03) continue;
+    const dist = t < lo ? lo - t : t > hi ? t - hi : 0;
+    // il silenzio più lungo nella finestra (una chiusura di consonante dentro una parola è breve), a parità il più vicino
+    if (dist <= raggio && (!meglio || hi - lo > meglio.hi - meglio.lo + 0.02 || (Math.abs(hi - lo - (meglio.hi - meglio.lo)) <= 0.02 && dist < meglio.dist))) meglio = { dist, lo, hi };
+  }
+  if (!meglio) return null;
+  // lato «inizio»: il pezzo parte vicino alla parola che resta (dopo il silenzio), «fine»: finisce vicino alla parola che resta (prima del silenzio);
+  // senza lato il taglio sta dove era, dentro il silenzio. Così un silenzio lungo non entra tutto nel pezzo (15/12, buchi da 1,2 s rimasti)
+  const punto = lato === 'inizio' ? meglio.hi - respiro : lato === 'fine' ? meglio.lo + respiro : t;
+  return +Math.min(Math.max(punto, meglio.lo + 0.02), meglio.hi - 0.02).toFixed(3);
+}
+
+// ✂️ Un silenzio vero (silenzi = [[da, a]] della sorgente) che copre l'inizio o la fine di un pezzo: il pezzo parte appena prima della voce e finisce appena
+// dopo (il buco da 2 s dell'hook di Luna Ultra: «uso» di 0,3 s con 2 s di silenzio intorno, il pezzo ne teneva 2,28 e il vecchio minimo di 0,4 s lo lasciava stare).
+// Il contrario (15/12, «anche» e «questa» mozzate): un taglio che cade DENTRO la voce, cioè fuori da ogni silenzio, si allarga verso l'esterno fino al
+// silenzio più vicino, al massimo 0,5 s e mai oltre `min`/`max` (la fine del pezzo prima e l'inizio di quello dopo nel file). Mai sotto 0,2 s.
+export function stringiSuiSilenzi(f, taglio, silenzi, profilo, { apertura = false, chiusura = false, min = -Infinity, max = Infinity } = {}) {
+  const attacco = profilo.attacco ?? 0.06, coda = profilo.coda ?? 0.09;
+  let ini = f.inizio, fin = taglio ? taglio.t : f.fine;
+  for (const [x, y] of silenzi) {
+    if (!apertura && x <= ini + 0.05 && y > ini + attacco + 0.1) ini = Math.max(ini, +(y - attacco).toFixed(3));
+    if (!chiusura && y >= fin - 0.05 && x < fin - coda - 0.1) fin = Math.min(fin, +(x + coda).toFixed(3));
+  }
+  const inSilenzio = (t) => silenzi.some(([x, y]) => t >= x - 0.005 && t <= y + 0.005);
+  // taglio sulla voce: indietro (inizio) o avanti (fine) fino al silenzio vicino
+  if (!apertura && !inSilenzio(ini)) {
+    const prima = silenzi.filter(([, y]) => y <= ini && ini - y <= 0.5 && y >= min).at(-1);
+    if (prima) ini = Math.max(min, +(prima[1] - attacco).toFixed(3));
+  }
+  if (!chiusura && !inSilenzio(fin)) {
+    const dopo = silenzi.find(([x]) => x >= fin && x - fin <= 0.5 && x <= max);
+    if (dopo) fin = Math.min(max, +(dopo[0] + coda).toFixed(3));
+  }
+  if (fin - ini < 0.2) return { f, taglio };
+  return taglio ? { f: { ...f, inizio: ini }, taglio: { ...taglio, t: fin } } : { f: { ...f, inizio: ini, fine: fin }, taglio };
+}
+
 export function accorciaFrase(f, it, voce) {
   if (!it?.da_parola && !it?.fino_a && it?.daIdx == null && it?.aIdx == null) return { f };
   const w = paroleFrase(voce, f, null);
@@ -851,8 +1027,13 @@ export function accorciaFrase(f, it, voce) {
   if (it.daIdx != null) da = it.daIdx;
   if (it.aIdx != null) a = it.aIdx;
   if (da > a) return { f, avviso: `${f.id}: taglio dentro la frase vuoto, pezzo intero` };
-  const inizio = da > 0 ? Math.max(f.inizio, Math.min(w[da].s - 0.03, (w[da - 1].e + w[da].s) / 2)) : f.inizio;
-  const fine = a < w.length - 1 ? Math.min(f.fine, Math.max(w[a].s + 0.1, w[a + 1].s - 0.02)) : f.fine;
+  let inizio = da > 0 ? Math.max(f.inizio, Math.min(w[da].s - 0.03, (w[da - 1].e + w[da].s) / 2)) : f.inizio;
+  let fine = a < w.length - 1 ? Math.min(f.fine, Math.max(w[a].s + 0.1, w[a + 1].s - 0.02)) : f.fine;
+  // i due tagli cadono in un silenzio vero della traccia; se vicino non ce n'è, il taglio non si fa (mai dove c'è voce)
+  if (voce?.silenzi?.length) {
+    if (da > 0) { const v = valleVicina(voce.silenzi, inizio, { da: w[da - 1].s, a: w[da].e, lato: 'inizio' }); if (v == null) return { f, avviso: `${f.id}: taglio dentro la frase non applicato (nessun silenzio vero vicino: ci sarebbe voce)` }; inizio = Math.max(f.inizio, v); }
+    if (a < w.length - 1) { const v = valleVicina(voce.silenzi, fine, { da: w[a].s, a: w[a + 1].e, lato: 'fine' }); if (v == null) return { f, avviso: `${f.id}: taglio dentro la frase non applicato (nessun silenzio vero vicino: ci sarebbe voce)` }; fine = Math.min(f.fine, v); }
+  }
   if (fine - inizio < 0.5) return { f, avviso: `${f.id}: taglio dentro la frase troppo corto, pezzo intero` };
   const tolte = [...testo.slice(0, da), ...testo.slice(a + 1)].join(' ');
   return { f: { ...f, inizio: +inizio.toFixed(3), fine: +fine.toFixed(3), testo: testo.slice(da, a + 1).join(' ') }, avviso: `${f.id}: tolto «${tolte}»` };
@@ -980,21 +1161,25 @@ const esitazione = (f) => { const ws = paroleDi(f.testo); return ws.length > 0 &
 // uguale ("Ho fatto una scelta. Ho fatto una scelta difficile…" è un crescendo voluto e resta).
 // Un tema ripreso più avanti, o una frase ripetuta apposta dopo altro discorso, resta.
 // Restituisce l'indice della ripresa o null.
-function ripresaNelDiscorso(frasi, i) {
+// `forte` (15/12, 6 montaggi con ripetizioni rimaste): finestra più larga (6 frasi, 15 s) e, oltre allo stesso inizio, anche la
+// ripresa che riscrive la frase con parole quasi tutte uguali (≥ 80%); resta l'ultima esecuzione, la più completa.
+function ripresaNelDiscorso(frasi, i, { forte = false } = {}) {
   const f = frasi[i];
   const a = senzaAttacco(paroleDi(f.testo));
   if (a.length < 2) return null;
   const chiusa = finita(f.testo) && !/(\.\.\.|…)$/.test(f.testo.trim());
   const soglia = chiusa ? 0.85 : 0.6;
-  for (let k = i + 1; k < Math.min(frasi.length, i + 4); k++) {
+  const quante = forte ? 7 : 4, secondi = forte ? 15 : 8;
+  for (let k = i + 1; k < Math.min(frasi.length, i + quante); k++) {
     const h = frasi[k];
-    if (h.principale !== f.principale || h.inizio - f.fine > 8) return null;
+    if (h.principale !== f.principale || h.inizio - f.fine > secondi) return null;
     const b = senzaAttacco(paroleDi(h.testo));
     const n = Math.min(3, a.length);
-    if (b.length >= Math.max(n, a.length * 0.8) && (!chiusa || b.length <= a.length * 1.3) && a.slice(0, n).join(' ') === b.slice(0, n).join(' ')) {
-      const inH = new Set(b);
-      if (a.filter((w) => inH.has(w)).length / a.length >= soglia) return k;
-    }
+    const inH = new Set(b);
+    const comuni = a.filter((w) => inH.has(w)).length / a.length;
+    if (b.length >= Math.max(n, a.length * 0.8) && (!chiusa || b.length <= a.length * 1.3) && a.slice(0, n).join(' ') === b.slice(0, n).join(' ') && comuni >= soglia) return k;
+    // stessa frase riscritta (stesse parole, anche con l'inizio un po' diverso): tentativo da buttare, resta l'ultimo
+    if (forte && a.length >= 4 && b.length >= a.length * 0.8 && (!chiusa || b.length <= a.length * 1.3) && comuni >= 0.8) return k;
     if (successiva(frasi, frasi[k - 1]) !== h && !esitazione(h)) return null;
   }
   return null;
@@ -1016,19 +1201,35 @@ export function senzaBuchi(analisi) {
   return analisi;
 }
 
-export function sequenzaDiscorso(analisi, { tutte = false } = {}) {
-  const frasi = analisi.frasi;
+// frasi da togliere perché ripetute o false partenze: Map id → { motivo, ripresa } (ripresa = la frase che resta)
+export function ripetizioniDelParlato(frasi, { forte = true } = {}) {
   const tolte = new Map();
   frasi.forEach((f, i) => {
-    if (tutte || tolte.has(f.id)) return;
+    if (tolte.has(f.id)) return;
     const parole = paroleDi(f.testo);
-    if (parole.length && parole.every((w) => RIEMPITIVI.has(w))) { tolte.set(f.id, 'riempitivo'); return; }
-    const h = ripresaNelDiscorso(frasi, i);
+    if (parole.length && parole.every((w) => RIEMPITIVI.has(w))) { tolte.set(f.id, { motivo: 'riempitivo', ripresa: null }); return; }
+    const h = ripresaNelDiscorso(frasi, i, { forte });
     if (h == null) return;
-    tolte.set(f.id, `ripetuta meglio in ${frasi[h].id}`);
+    tolte.set(f.id, { motivo: `ripetuta meglio in ${frasi[h].id}`, ripresa: frasi[h].id });
     // in mezzo: il seguito del tentativo (stessa voce, senza punto) e le esitazioni escono con lui
-    for (let k = i + 1; k < h; k++) tolte.set(frasi[k].id, esitazione(frasi[k]) ? 'esitazione' : `parte della frase ripetuta in ${frasi[h].id}`);
+    for (let k = i + 1; k < h; k++) tolte.set(frasi[k].id, { motivo: esitazione(frasi[k]) ? 'esitazione' : `parte della frase ripetuta in ${frasi[h].id}`, ripresa: frasi[h].id });
   });
+  // 🪵 monconi (15/12, «…per registrare ma cosa — Una cosa che non ho mai detto»): una frase di 1–3 parole senza punto, subito prima di una frase che
+  // ricomincia con la stessa parola (o che finisce su un attacco: «ma», «e», «quindi»), è un avvio buttato: esce, resta la frase nuova
+  frasi.forEach((f, i) => {
+    const g = frasi[i + 1];
+    if (tolte.has(f.id) || !g || g.principale !== f.principale || g.inizio - f.fine > 1.5 || finita(f.testo)) return;
+    const a = paroleDi(f.testo), b = paroleDi(g.testo);
+    if (!a.length || a.length > 3 || b.length < 3) return;
+    const stessoInizio = a[0] === b[0] || (a.length > 1 && a.every((w) => b.slice(0, 4).includes(w)));
+    if (stessoInizio || ATTACCHI.has(a[a.length - 1])) tolte.set(f.id, { motivo: `moncone ripreso in ${g.id}`, ripresa: g.id });
+  });
+  return tolte;
+}
+
+export function sequenzaDiscorso(analisi, { tutte = false, forte = false } = {}) {
+  const frasi = analisi.frasi;
+  const tolte = tutte ? new Map() : new Map([...ripetizioniDelParlato(frasi, { forte })].map(([id, x]) => [id, x.motivo]));
   return {
     sequenza: frasi.filter((f) => !tolte.has(f.id)).map((f) => ({ frase: f.id })),
     tolte: [...tolte.entries()].map(([id, motivo]) => ({ id, motivo })),
@@ -1080,7 +1281,7 @@ export function materialePerAI(analisi) {
         : 'CLIP DI UN ALTRO: solo come "inserto" (con "inserto_da"), muta; mai "broll" né "camera"');
       if (s.testoClip) parti.push(`cosa dice (secondi nella clip):\n${s.testoClip.split('\n').map((r) => `    ${r}`).join('\n')}`);
     } else if (s.schermo) parti.push('REGISTRAZIONE DELLO SCHERMO: usala come "inserto" (scheda sopra l\'inquadratura) mentre Denis parla di quello che mostra');
-    else if (s.soloImmagini) parti.push(`SOLO IMMAGINI (${s.soloImmagini}): usala solo come B-roll muto, la sua voce non entra mai nel montaggio`);
+    else if (s.soloImmagini) parti.push(`SOLO IMMAGINI (${s.soloImmagini}): usala solo come B-roll muto, la sua voce non entra mai nel montaggio; per usarla scrivi "broll_perche": cosa si vede e la parola della frase che lo giustifica (senza una parola vera della frase viene scartata)`);
     else if (s.tipo === 'video') parti.push(s.parlato ? 'ha parlato non sincronizzabile: usala solo come B-roll'
       : s.audioMuto ? 'audio muto, NON sincronizzata: solo B-roll, e mai nei momenti in cui si vede qualcuno parlare (il labiale non tornerebbe)'
         : 'B-roll (non sincronizzata): mettila sopra la voce con "broll" + "da"');
@@ -1125,6 +1326,29 @@ const VUOTE_NOME = new Set(['img', 'foto', 'immagine', 'image', 'screenshot', 's
 const radice = (w) => String(w).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '').slice(0, 5);
 export function paroleChiaveNome(id) {
   return [...new Set(String(id).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !VUOTE_NOME.has(w.toLowerCase())).map(radice))];
+}
+// 🖼️ Una foto di Denis sta su una frase solo se c'entra (15/12, Denis: «niente 0 card, niente attività fuori contesto»):
+//  · vista neutra del prodotto (vista frontale, primo piano, dettaglio, corpo, lente, schermo): va bene su qualunque frase;
+//  · mostra un'attività o un veicolo (moto, bici, auto, sub, barca…): solo se quel termine è nella frase o nel brief;
+//  · altrimenti il nome deve toccare la frase: una parola in comune, o un accostamento coerente (impermeabile/neve/acqua → immersione, custodia…).
+const NEUTRE = /\b(vista|front\w*|primo piano|dettagli\w*|corpo|lent[ei]|schermo|display|retro|lato|laterale)\b/i;
+const ATTIVITA = [['moto', /\b(moto|motocicletta|motorcycle|motorbike|scooter)\b/i, /\b(moto|motocicletta|motorcycle|motorbike|scooter)\w*/i],
+  ['bici', /\b(bici|bicicletta|bike|ciclismo|mtb)\b/i, /\b(bici|bicicletta|bike|ciclismo|mtb|pedal\w*)/i],
+  ['auto', /\b(auto|automobile|macchina|car|cruscotto)\b/i, /\b(auto|automobile|macchina|car|guida|cruscotto)\w*/i],
+  ['sub', /\b(sub|subacque\w*|immersione|diving|snorkel)\b/i, /\b(sub|subacque\w*|immersion\w*|diving|snorkel|sott'acqua|acqua|impermeabil\w*|waterproof|neve|sciand\w*|snowboard)\b/i],
+  ['barca', /\b(barca|boat|vela|kayak|jet ?ski)\b/i, /\b(barca|boat|vela|kayak|jet ?ski|mare)\b/i],
+  ['volo', /\b(drone|volo|parapendio|paracadut\w*|aereo)\b/i, /\b(drone|volo|volare|parapendio|paracadut\w*|aereo)\b/i]];
+const ACCOSTAMENTI = [[/\b(impermeabil\w*|waterproof|acqua|pioggia|neve|nuot\w*|mare)\b/i, /\b(immersione|subacque\w*|case|custodia)\b/i],
+  [/\b(accessori\w*|supporto|supporti|bastone|invisibile|montare|attacco|impugnatura|grip)\b/i, /\b(accessori\w*|custodia|impugnatura|grip|bundle|kit|bastone)\b/i],
+  [/\b(bundle|kit|pacchetto|confezione|scatola|dentro)\b/i, /\b(bundle|kit|accessori\w*|essenziale|confezione)\b/i]];
+export function immaginePertinente(nome, testo, { brief = '', comuni = new Set() } = {}) {
+  const n = String(nome).replace(/[_]+/g, ' '), t = String(testo || ''), tutto = `${t} ${brief || ''}`;
+  // un'attività che nessuno nomina (né la frase né il brief): fuori contesto; se la nomina qualcuno, va bene
+  for (const [, inNome, inTesto] of ATTIVITA) if (inNome.test(n)) return inTesto.test(tutto);
+  if (NEUTRE.test(n)) return true;
+  const chiavi = paroleChiaveNome(nome).filter((k) => !comuni.has(k));
+  if (!chiavi.length || votoImmagine(chiavi, t) > 0) return true;
+  return ACCOSTAMENTI.some(([dice, mostra]) => dice.test(t) && mostra.test(n));
 }
 export function votoImmagine(chiavi, testo) {
   const dette = new Set(String(testo).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4).map(radice));

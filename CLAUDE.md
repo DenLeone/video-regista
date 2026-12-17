@@ -159,6 +159,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **QA visivo** (solo un avviso): i 4 still con un solo Chromium (`renderStillsInsieme`, PNG identici; se non riesce torna ai 4
   `npx remotion still` e lo scrive); parte AI con 40 s a chiamata, un retry sui 503 e budget 75 s (`QA_*`, `conBudget`; nel giro
   48802238897 un Gemini fermo 90 s l'aveva portato a 2:06). Test `scripts/stili/qa-budget.test.mjs`. Ultron vuoto scrive «nessuna motion graphic».
+- **Tempi dentro scarico e prepara (17/12)**: riga `⏱️ scarico e prepara, dentro: …` nel log (scarico con GB e MB/s, ffprobe, colore,
+  voce wav, livelli audio, sync, trascrizione, allineamento, fogli provino, hero frame, cache-clip hit/miss, cache-analisi, riprove Groq,
+  chiamate AI) e `prepara` in tempi.json (`scripts/tempi-prepara.mjs`, test `tempi-prepara.test.mjs`). Solo nomi fissi e numeri.
+  Immagine dei giri: MediaPipe e il modello `selfie_multiclass` dentro (`REGISTA_SELFIE_MODELLO`); senza immagine il giro li installa come prima.
 - **Workflow**: `scripts/workflow-bash.test.mjs` passa `bash -n` su ogni `run:` (una virgoletta non chiusa aveva fermato «Dipendenze» in 0 s).
 - **regista.yml**: l'elenco per il bot (05 · Archivio + stile.txt, ~2 min) gira in sottofondo quando c'è un montaggio; lo step
   «Elenco per il bot (in sottofondo)» dopo «Monta» aspetta la fine vera del processo (`tail --pid`, mai troncato), nel log solo

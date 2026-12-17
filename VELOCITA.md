@@ -50,3 +50,8 @@ Far scaricare un proxy unico alle 8 macchine, al posto del 4K. Il download è gi
 | Tap immediato, analisi ancora in corso | ~20 min | ~12–15 min |
 | Stesso girato di nuovo | ~20 min | ~8–12 min |
 | Cartella nuova da Drive, primo giro | ~20 min | ~12–15 min |
+
+## 16/12 — «unisci» parte insieme ai pezzi
+`scripts/attesa-pezzi.mjs`, `regista.yml` (job `unisci`)
+
+Tempi veri di 26 giri (10–16/12): «unisci» partiva solo a pezzi finiti e rifaceva installazione, scarico, analisi dalla cache e regia (1:20–2:40) prima di poter riunire. Ora parte quando «monta» dà il via, fa tutto questo mentre i pezzi renderizzano, poi aspetta i job «pezzo» (API di GitHub, sola lettura) subito prima di scaricare i pezzi. Stesso render, stesso video. Nel registro: tappa «attesa pezzi».

@@ -62,6 +62,8 @@ auto-editor --version >/dev/null 2>&1 || { echo "::error::auto-editor non rispon
 fc-list : family | grep -qi 'sofia sans extra condensed' || { echo "::error::font Sofia Sans Extra Condensed assente nell'immagine"; manca=1; }
 fc-list : family | grep -Eqi '(^|,)sofia sans(,|$)' || { echo "::error::font Sofia Sans assente nell'immagine"; manca=1; }
 python3 -c 'import telethon, cv2' >/dev/null 2>&1 || { echo "::error::Telethon o opencv assenti nell'immagine"; manca=1; }
+# MediaPipe è nell'immagine dal 17/12: con un'immagine più vecchia il giro lo installa da sé (regista.mjs), quindi solo un avviso
+python3 -c 'import mediapipe' >/dev/null 2>&1 || echo "[immagine] MediaPipe assente: lo installa il giro (immagine da ricostruire con il workflow immagine)"
 if [ ! -d "${GITHUB_WORKSPACE}/node_modules/.remotion" ] && [ ! -d "${HOME:-/root}/.cache/remotion" ]; then
   echo "::error::browser di Remotion assente nell'immagine"
   manca=1

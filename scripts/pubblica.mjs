@@ -75,7 +75,7 @@ export async function linkPubblico(fileId, attiva) {
 
 export async function chiaveInstagram() {
   if (!process.env.NOTIFY_URL) throw new Error('manca NOTIFY_URL');
-  const r = await fetch(process.env.NOTIFY_URL.replace(/\/notify$/, '/ig-token'), { headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' } });
+  const r = await fetch(process.env.NOTIFY_URL.replace(/\/notify$/, '/ig-token'), { headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, signal: AbortSignal.timeout(30_000) });
   const j = await json(r, 'chiave Instagram dal bot');
   if (!j.token) throw new Error('Instagram non collegato: manca la chiave (IG_TOKEN)');
   return j;

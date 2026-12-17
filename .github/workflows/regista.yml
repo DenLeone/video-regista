@@ -79,6 +79,17 @@ on:
         description: 'Slug stile da stili/<slug>/style.json (vuoto o blackden-v1 = percorso ufficiale blackden-v1)'
         required: false
         default: ''
+      da_zero:
+        description: 'Da zero: ignora il registro _archivio.json di 05 e tutta la cache (frasi, regia, trascrizioni) e rifà trascrizione, pause e ripetizioni. Il parlato è alla radice della cartella di 05 o, se lì non ci sono video, in Parlato/'
+        required: false
+        type: boolean
+        default: false
+      ritmo:
+        description: 'Ritmo dei tagli: serrato (default: pause oltre 280 ms tagliate, respiro 60-90 ms) | normale (pause oltre 380 ms, respiro 80-110 ms). Un brief che chiede tagli stretti / zero tempi morti vale serrato anche con normale'
+        required: false
+        type: choice
+        options: [serrato, normale]
+        default: serrato
       solo_sottotitoli:
         description: 'Solo sottotitoli: video e audio restano intatti al 100% (bypassa B-roll, tagli, zoom/crop/pan), solo trascrizione + sottotitoli dello stile scelto'
         type: boolean
@@ -225,6 +236,7 @@ jobs:
         env:
           ARCHIVIO: ${{ inputs.archivio }}
           CARTELLA: ${{ inputs.cartella }}
+          DA_ZERO: ${{ inputs.da_zero }}
         run: |
           if [ -n "$ARCHIVIO" ]; then
             node scripts/archivio.mjs collega "$ARCHIVIO" "$CARTELLA"
@@ -555,6 +567,8 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           BRIEF_EXTRA: "${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}"
           STYLE_ID: ${{ inputs.style_id }}
+          RITMO: ${{ inputs.ritmo }}
+          DA_ZERO: ${{ inputs.da_zero }}
           SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           ORIGINE: ${{ inputs.origine }}
@@ -621,7 +635,10 @@ jobs:
           SECONDI: ${{ inputs.secondi }}
           STILI: ${{ inputs.stili }}
           CHI: ${{ inputs.chi }}
+          ARCHIVIO: ${{ inputs.archivio }}
           STYLE_ID: ${{ inputs.style_id }}
+          RITMO: ${{ inputs.ritmo }}
+          DA_ZERO: ${{ inputs.da_zero }}
           SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
         run: |
           if ! command -v gh >/dev/null 2>&1; then
@@ -634,9 +651,10 @@ jobs:
             --arg cartella "$CARTELLA" --arg brief "$BRIEF" --arg origine "$ORIGINE" \
             --arg correzione "$CORREZIONE" --arg ai "$AI" --arg modello "$MODELLO" \
             --arg modello_gemini "$MODELLO_GEMINI" --arg azione "$AZIONE" \
-            --arg r2 "$R2" --arg telegram "$TELEGRAM" --arg secondi "$SECONDI" --arg stili "$STILI" --arg chi "$CHI" --arg style_id "$STYLE_ID" \
+            --arg r2 "$R2" --arg telegram "$TELEGRAM" --arg secondi "$SECONDI" --arg stili "$STILI" --arg chi "$CHI" \
+            --arg archivio "$ARCHIVIO" --arg style_id "$STYLE_ID" --arg ritmo "$RITMO" --arg da_zero "$DA_ZERO" \
             --argjson solo_sottotitoli "${SOLO_SOTTOTITOLI:-false}" \
-            '{ref:$ref, inputs:{cartella:$cartella, brief:$brief, origine:$origine, correzione:$correzione, ai:$ai, modello:$modello, modello_gemini:$modello_gemini, azione:$azione, r2:$r2, telegram:$telegram, secondi:$secondi, stili:$stili, chi:$chi, style_id:$style_id, solo_sottotitoli:$solo_sottotitoli, tentativo:"2"}}' \
+            '{ref:$ref, inputs:{cartella:$cartella, brief:$brief, origine:$origine, correzione:$correzione, ai:$ai, modello:$modello, modello_gemini:$modello_gemini, azione:$azione, r2:$r2, telegram:$telegram, secondi:$secondi, stili:$stili, chi:$chi, archivio:$archivio, style_id:$style_id, ritmo:$ritmo, da_zero:$da_zero, solo_sottotitoli:$solo_sottotitoli, tentativo:"2"}}' \
             | gh api --method POST "/repos/${GITHUB_REPOSITORY}/actions/workflows/regista.yml/dispatches" --input -; then
             echo "ok=1" >> "$GITHUB_OUTPUT"
             echo "rilancio avviato (tentativo 2): Telegram solo se fallisce anche quello"
@@ -860,6 +878,8 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           BRIEF_EXTRA: "${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}"
           STYLE_ID: ${{ inputs.style_id }}
+          RITMO: ${{ inputs.ritmo }}
+          DA_ZERO: ${{ inputs.da_zero }}
           SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
@@ -870,10 +890,13 @@ jobs:
           bash scripts/muto.sh node scripts/regista.mjs
 
   unisci:
-    needs: [monta, pezzo]
+    # 16/12: parte appena «monta» ha dato il via, non a pezzi finiti: installa, scarica e prepara mentre i pezzi
+    # renderizzano (1:20–2:40 in meno a giro), poi aspetta i job «pezzo» dentro regista.mjs (ATTENDI_PEZZI, scripts/attesa-pezzi.mjs)
+    needs: [monta]
     if: ${{ !cancelled() && needs.monta.outputs.pezzi_cartella != '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 45 di lavoro come prima + l'attesa dei pezzi (al massimo 55 minuti, poi riunisce quello che c'è)
+    timeout-minutes: 75
     # nell'immagine come «monta» quando USA_IMMAGINE=1 (4/12); bash anche dentro l'immagine
     defaults:
       run:
@@ -973,11 +996,16 @@ jobs:
           REGISTA_T0: ${{ needs.monta.outputs.pezzi_t0 }}
           BRIEF_EXTRA: "${{ inputs.formato_uscita != '' && format('{0}. Formato: {1}', inputs.brief, inputs.formato_uscita) || inputs.brief }}"
           STYLE_ID: ${{ inputs.style_id }}
+          RITMO: ${{ inputs.ritmo }}
+          DA_ZERO: ${{ inputs.da_zero }}
           SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
           UNISCI: '1'
+          # prima di riunire aspetta i job «pezzo» del giro (API di GitHub, sola lettura)
+          ATTENDI_PEZZI: '1'
+          PEZZI_TOKEN: ${{ github.token }}
         run: |
           export REGISTA_PACCHETTO_DIR="$HOME/.cache/regista-pacchetto"
           bash scripts/muto.sh node scripts/regista.mjs
