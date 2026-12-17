@@ -433,6 +433,23 @@ test('cima reale della testa: capelli sopra il box viso alzano le parole centrat
   assert.ok(Math.abs(l1.l1.baseline - l0.l1.baseline) <= 20, `decentrata: ${l0.l1.baseline} → ${l1.l1.baseline}`);
 });
 
+test('cima reale: solo le parole già troppo affondate si alzano, quelle con affondo entro la soglia restano dove sono', () => {
+  const w = parole('questo errore enorme');
+  const viso = { alto: 640, basso: 1000, sx: 380, dx: 700 };
+  const base = costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => true }))[0];
+  const fs = base.l1.fontSize;
+  const peso = base.l1.incastro.peso;
+  const soglia = fs * (AFFONDO_MAX_DECENTRATA + (AFFONDO_MAX_CENTRATA - AFFONDO_MAX_DECENTRATA) * peso);
+  // affondo già dentro la soglia (come «errore», «neon», «cervello»): la posizione non cambia
+  const buona = costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => true, cimaTesta: () => base.l1.baseline - 0.8 * soglia }))[0];
+  assert.equal(buona.l1.baseline, base.l1.baseline);
+  assert.equal(buona.l1.incastro.alzataPx, undefined);
+  // affondo 1,5 volte la soglia (come «bagnato»): si alza fino alla soglia, non oltre
+  const cattiva = costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => true, cimaTesta: () => base.l1.baseline - 1.5 * soglia }))[0];
+  assert.equal(cattiva.l1.baseline, Math.round(base.l1.baseline - 1.5 * soglia + soglia));
+  assert.ok(cattiva.l1.incastro.alzataPx > 0 && cattiva.l1.baseline < base.l1.baseline);
+});
+
 test('regole del secondo reel: max 3 zone di testo per blocco, respiro pulito dopo l\'ultima parola, reset sul taglio', () => {
   const w = [...parole('guarda questo errore enorme che faccio sempre', 0), ...parole('poi ho provato questa pasta', 4)];
   const b = costruisciGerarchia(w, ctxBase({ tagli: [2.4] }));

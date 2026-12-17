@@ -619,8 +619,10 @@ export const INCHIOSTRO = '#1E1E20';
 /** Quota della parola gigante dietro la testa: quanto si affonda rispetto alla cima del viso e perché (per gerarchia.json). */
 export type Incastro = { baseline: number; quota: number; sovrapposizione: number; affondoPx: number; peso: number; /** cima reale della sagoma (px) nel blocco, se misurata */ picco?: number; /** di quanto è stata alzata la parola per non coprire le lettere centrali */ alzataPx?: number };
 /** Affondo massimo sotto la cima reale della testa, in frazione del corpo: ampio per le parole decentrate, minimo per quelle centrate sopra la testa. */
-export const AFFONDO_MAX_DECENTRATA = 0.2;
-export const AFFONDO_MAX_CENTRATA = 0.04;
+// Misurati su Wall repair (affondo sotto la cima reale / corpo): le parole che passavano bene stavano tra 0,14 e 0,23, quelle che perdevano
+// le lettere centrali tra 0,28 e 0,39. Oltre la soglia la parola si alza fino alla soglia, sotto non si tocca.
+export const AFFONDO_MAX_DECENTRATA = 0.28;
+export const AFFONDO_MAX_CENTRATA = 0.22;
 /** Affondo (frazione dell'altezza del viso sotto la sua cima) con poca sovrapposizione alla testa e con tanta (parola centrata sopra la testa). */
 export const INCASTRO_SOVR_BASSA = 0.05;
 export const INCASTRO_SOVR_ALTA = -0.04;
