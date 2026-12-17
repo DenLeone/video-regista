@@ -1329,6 +1329,10 @@ async function preparaGerarchia(piano, solo = null) {
   }
   if (nf) log(`sottotitoli a 3 livelli: luce misurata su ${nf} clip di parlato`);
   try { await classificaGerarchiaAI(piano); } catch (e) { log('sottotitoli a 3 livelli: classificazione AI non riuscita, uso quella fissa', String(e.message).split('\n')[0]); }
+}
+// dopo i ritagli: la maschera di ogni blocco è quella vera (c.ritaglio c'è o no), non quella prevista
+async function gerarchiaJsonDopoRitagli(piano) {
+  if (!(await gerarchiaAttiva())) return;
   try { await scriviGerarchiaJson(piano); } catch (e) { log('sottotitoli a 3 livelli: gerarchia.json non scritto', String(e.message).split('\n')[0]); }
 }
 // JSON intermedio ispezionabile (work/gerarchia.json, poi su Drive nei debug): per ogni blocco parole, parola chiave, posizione,
@@ -3862,6 +3866,7 @@ async function confrontaStili(nome, analisi, testoMateriale, fogliUsati) {
       await risaltoPersona(copia);
       await preparaGerarchia(copia);
       await ritagliPersona(copia);
+      await gerarchiaJsonDopoRitagli(copia);
       await misuraViso(copia);
       fs.writeFileSync(path.join(WORK, 'piano.json'), JSON.stringify(copia, null, 1));
       const sicuro = uno.nomeStile.replace(/[^\p{L}\p{N} ._-]+/gu, '').trim() || 'stile';
@@ -4444,6 +4449,7 @@ async function main() {
       tappa('ritagli persona');
       if (!pezzi) await preparaGerarchia(piano, solo);
       if (!pezzi) await ritagliPersona(piano, solo);
+      if (!pezzi) await gerarchiaJsonDopoRitagli(piano);
       if (!pezzi) await misuraViso(piano, solo);
       // 🖼️ foto e screenshot a tutto schermo in 3D (7/12): se una scena non riesce resta la scheda 2D
       if (!pezzi) {
