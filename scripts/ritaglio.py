@@ -18,6 +18,11 @@ from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python import vision
 
 
+def piatta(m):
+    # MediaPipe 1.4 dà le maschere (h, w, 1), le versioni prima (h, w): qui sempre (h, w)
+    return m[..., 0] if m.ndim == 3 else m
+
+
 def sfuma(a, r):
     # media su un quadrato di lato 2r+1 (due passate con le somme cumulate), solo numpy
     for asse in (0, 1):
@@ -55,14 +60,14 @@ def main():
             img = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
             r = seg.segment_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=img), int(n * 1000 / eval(fps)))
             # maschera 0 = sfondo: la persona è 1 - sfondo; bordi morbidi ma netti
-            sfondo = r.confidence_masks[0].numpy_view()
+            sfondo = piatta(r.confidence_masks[0].numpy_view())
             alfa = np.clip((1.0 - sfondo - 0.35) / 0.3, 0, 1)
             if morbido:
                 ultimi.append(sfuma(alfa, max(1, w // 400)))
                 alfa = sum(ultimi) / len(ultimi)
             if n % passo == 0 and len(r.confidence_masks) > 3:
                 # classi del modello multiclasse: 0 sfondo, 1 capelli, 2 pelle del corpo, 3 pelle del viso, 4 vestiti, 5 altro
-                viso = (r.confidence_masks[3].numpy_view() > 0.5).sum(axis=1)
+                viso = (piatta(r.confidence_masks[3].numpy_view()) > 0.5).sum(axis=1)
                 persona = (alfa > 0.5).sum(axis=1)
                 righe_viso = np.where(viso > max(4, w // 90))[0]
                 righe_persona = np.where(persona > max(4, w // 90))[0]
