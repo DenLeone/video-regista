@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   GERARCHIA, AZZURRO_TECH, normalizzaParola, dividiInBlocchi, classificaBlocco, validaClassificazioneAI, adattaL1, larghezzaTesto,
   postoL1, postoL1Broll, impaginaRiga, agganciaReset, entrataParola, costruisciGerarchia, soggettoDalViso, interseca, finestreMaschera,
-  scegliFusione, uscitaFusione, contrastoFusione, FUSIONI, FUSIONE_SEQUENZA_BASE, coloreParolaRiga, dentroZona, INCHIOSTRO,
+  scegliFusione, uscitaFusione, contrastoFusione, FUSIONI, FUSIONE_SEQUENZA_BASE, coloreParolaRiga, dentroZona, INCHIOSTRO, quotaIncastro, INCASTRO_SOVR_BASSA, INCASTRO_SOVR_ALTA,
 } from './gerarchia.ts';
 
 const zone = JSON.parse(readFileSync(new URL('../zone.json', import.meta.url), 'utf8'));
@@ -325,6 +325,9 @@ test('riga bassa, per parola: bianco se stacca, inchiostro #1E1E20 se le celle d
   assert.equal(coloreParolaRiga(parola, null).colore, '#FFFFFF');
   // grigio medio: nessuno dei due stacca bene → resta il bianco, senza cambi a caso
   assert.equal(coloreParolaRiga(parola, luceUnica(128)).scuro, false);
+  // caso limite visto su Wall repair (felpa a luce ~153, differenza del bianco 0,40): ora passa all'inchiostro
+  assert.equal(coloreParolaRiga(parola, luceUnica(153)).colore, INCHIOSTRO);
+  assert.equal(coloreParolaRiga(parola, luceUnica(100)).colore, '#FFFFFF');
   // riga mezza su fondo scuro e mezza su una felpa chiara: ogni parola il suo colore
   const metà = { righe: 10, colonne: 6, valori: Array.from({ length: 60 }, (_, k) => (k % 6 < 2 ? 40 : 220)) };
   assert.equal(coloreParolaRiga({ x: 0, y: 1350, w: 300, h: 80 }, metà).colore, '#FFFFFF');
@@ -371,19 +374,34 @@ test('safe zone: corpo massimo ridotto e parola gigante sempre dentro i margini 
   assert.equal(f.fontSize, 200);
 });
 
-test('occlusione: con la maschera la parola scende a metà dei capelli (faccia libera) e il blocco è «dietro»; senza maschera resta sopra la testa', () => {
-  const w = parole('questo errore enorme');
+test('occlusione: con la maschera la parola scende dietro la testa ma poco; più è lunga e centrata sopra la testa meno affonda', () => {
   const viso = { alto: 640, basso: 1000, sx: 380, dx: 700 };
+  const vh = viso.basso - viso.alto;
+  // poca parola sopra la testa (di lato): quota piena; centrata sopra la testa (lettere centrali a rischio): la più alta
+  const laterale = quotaIncastro({ x: 0, y: 400, w: 300, h: 180 }, viso);
+  const meta = quotaIncastro({ x: 90, y: 400, w: 900, h: 180 }, viso); // lunga: la testa copre circa metà
+  const centrata = quotaIncastro({ x: 300, y: 400, w: 480, h: 180 }, viso);
+  assert.ok(laterale.sovrapposizione < 0.25 && Math.abs(laterale.quota - INCASTRO_SOVR_BASSA) < 1e-9);
+  assert.ok(centrata.sovrapposizione >= 0.6 && Math.abs(centrata.quota - INCASTRO_SOVR_ALTA) < 1e-9);
+  assert.ok(meta.sovrapposizione > 0.25 && meta.sovrapposizione < 0.6 && meta.quota < laterale.quota && meta.quota > centrata.quota);
+  const corta = laterale, lunga = meta, sul = centrata;
+  for (const q of [corta, lunga, sul]) {
+    assert.ok(q.baseline <= viso.alto + 0.06 * vh, 'mai sotto la fronte: gli occhi restano liberi');
+    assert.ok(q.affondoPx === q.baseline - viso.alto);
+  }
+  // nel blocco: dietro, più in alto di 84f28d3 (viso.alto + 10% dell'altezza), traccia nel JSON
+  const w = parole('questo errore enorme');
   const con = costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => true }))[0];
   const senza = costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => false }))[0];
   const sogg = soggettoDalViso(viso);
   assert.equal(con.maschera, true);
   assert.equal(con.l1.modo, 'dietro');
+  assert.ok(con.l1.baseline < viso.alto + 0.1 * vh, 'più alta della quota di prima');
+  assert.ok(con.l1.baseline > senza.l1.baseline, 'ma sempre più bassa di senza maschera');
   assert.ok(con.l1.rect.y + con.l1.rect.h > sogg.alto, 'la parola entra nella zona della testa');
-  assert.ok(con.l1.baseline <= viso.alto + 0.12 * (viso.basso - viso.alto), 'la baseline resta sulla fronte, sopra gli occhi');
-  assert.ok(con.l1.baseline > viso.alto, 'la parola entra nel viso/capelli: dietro la testa si vede');
-  assert.ok(con.l1.baseline > senza.l1.baseline, 'più bassa di prima');
+  assert.ok(con.l1.incastro && con.l1.incastro.baseline === con.l1.baseline && con.l1.incastro.sovrapposizione >= 0 && typeof con.l1.incastro.affondoPx === 'number');
   assert.equal(senza.maschera, false);
+  assert.equal(senza.l1.incastro, undefined);
   assert.ok(senza.l1.rect.y + senza.l1.rect.h <= sogg.alto, 'senza maschera mai sulla testa');
 });
 

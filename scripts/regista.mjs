@@ -1277,12 +1277,11 @@ export function luceDelFotogramma(file, t, { righe = 10, colonne = 6 } = {}) {
   if (buf.length < righe * colonne) throw new Error('fotogramma vuoto');
   return { righe, colonne, valori: [...buf.subarray(0, righe * colonne)] };
 }
-// luce per la fusione e per la riga piccola: griglia più fine (12×20, celle di 90×96 px) e media di due fotogrammi del pezzo (a 1/3 e 2/3),
+// luce per la fusione e per la riga piccola: griglia più fine (12×20, celle di 90×96 px) e media di tre fotogrammi del pezzo (a 1/4, 1/2 e 3/4),
 // perché la persona si muove e una sola misura può cadere su un gesto
 export function luceFine(file, da, a) {
-  const l1 = luceDelFotogramma(file, da + (a - da) / 3, { righe: 20, colonne: 12 });
-  const l2 = luceDelFotogramma(file, da + (2 * (a - da)) / 3, { righe: 20, colonne: 12 });
-  return { righe: 20, colonne: 12, valori: l1.valori.map((v, i) => Math.round((v + l2.valori[i]) / 2)) };
+  const l = [0.25, 0.5, 0.75].map((q) => luceDelFotogramma(file, da + (a - da) * q, { righe: 20, colonne: 12 }));
+  return { righe: 20, colonne: 12, valori: l[0].valori.map((_, i) => Math.round(l.reduce((s, x) => s + x.valori[i], 0) / l.length)) };
 }
 async function classificaGerarchiaAI(piano) {
   const chiave = process.env.GEMINI_API_KEY_GRATIS || process.env.GEMINI_API_KEY;
@@ -1346,7 +1345,7 @@ async function scriviGerarchiaJson(piano) {
   const out = blocchi.map((b, i) => ({
     blocco: i, da: +b.startSec.toFixed(2), a: +b.resetSec.toFixed(2), broll: b.broll, maschera: b.maschera,
     parole: b.parole.map((p) => p.testo).join(' '), parolaChiave: b.l1.testo, indiciChiave: b.l1.chiave,
-    posizione: { modo: b.l1.modo, x: b.l1.x, baseline: b.l1.baseline, fontSize: b.l1.fontSize, rect: b.l1.rect },
+    posizione: { modo: b.l1.modo, x: b.l1.x, baseline: b.l1.baseline, fontSize: b.l1.fontSize, rect: b.l1.rect, incastro: b.l1.incastro ?? null },
     fusione: { voluta: b.l1.fusione.richiesta, applicata: b.l1.fusione.modo, opacita: b.l1.fusione.opacita, colore: b.l1.fusione.colore, css: b.l1.fusione.css, luce: b.l1.fusione.luce, contrasto: b.l1.fusione.contrasto, motivo: b.l1.fusione.motivo ?? null },
     rigaBassa: { scuro: b.rigaInk.scuro, parole: b.riga.map((p, k) => ({ testo: p.testo, livello: p.livello, colore: p.colore, ...b.rigaInk.parole[k] })) },
   }));

@@ -574,7 +574,7 @@ export type BloccoOut = {
   broll: boolean;
   /** true = la parola gigante va dietro la persona (ritaglio con alfa sopra). */
   maschera: boolean;
-  l1: { testo: string; colore: string; startSec: number; x: number; baseline: number; fontSize: number; righe: string[]; modo: PostoL1['modo']; fusione: Fusione; chiave: number[]; rect: Rect };
+  l1: { testo: string; colore: string; startSec: number; x: number; baseline: number; fontSize: number; righe: string[]; modo: PostoL1['modo']; fusione: Fusione; chiave: number[]; rect: Rect; incastro?: Incastro };
   riga: (ParolaRiga & { colore: string; startSec: number })[];
   /** colore della riga piccola dopo la guardia di luce (bianco o inchiostro scuro) con luce e contrasto misurati. */
   rigaInk: RigaInk;
@@ -613,6 +613,26 @@ function finePersona(ctx: Pick<ContestoBlocco, 'tagli' | 'eBroll'>, a: number, b
 }
 
 export const INCHIOSTRO = '#1E1E20';
+
+/** Quota della parola gigante dietro la testa: quanto si affonda rispetto alla cima del viso e perché (per gerarchia.json). */
+export type Incastro = { baseline: number; quota: number; sovrapposizione: number; affondoPx: number };
+/** Affondo (frazione dell'altezza del viso sotto la sua cima) con poca sovrapposizione alla testa e con tanta (parola centrata sopra la testa). */
+export const INCASTRO_SOVR_BASSA = 0.05;
+export const INCASTRO_SOVR_ALTA = -0.04;
+/**
+ * Dove mettere la baseline della parola gigante quando passa dietro la testa. La testa copre le lettere che stanno nella sua fascia
+ * orizzontale: più la parola le è sovrapposta (centrata sopra la testa) meno deve affondare, così restano leggibili le lettere centrali.
+ * sovrapposizione = quota della larghezza della parola che sta sopra la testa (viso allargato del 15% per lato).
+ */
+export function quotaIncastro(rect: Rect, viso: Box): Incastro {
+  const vw = viso.dx - viso.sx, vh = viso.basso - viso.alto;
+  const a = viso.sx - 0.15 * vw, b = viso.dx + 0.15 * vw;
+  const sov = rect.w > 0 ? Math.max(0, Math.min(rect.x + rect.w, b) - Math.max(rect.x, a)) / rect.w : 0;
+  const t = Math.min(1, Math.max(0, (sov - 0.25) / (0.6 - 0.25))); // ≤ 25% di parola sopra la testa: quota piena; ≥ 60%: la più alta
+  const quota = INCASTRO_SOVR_BASSA + (INCASTRO_SOVR_ALTA - INCASTRO_SOVR_BASSA) * t;
+  const baseline = Math.round(viso.alto + quota * vh);
+  return { baseline, quota: +quota.toFixed(3), sovrapposizione: +sov.toFixed(2), affondoPx: Math.round(baseline - viso.alto) };
+}
 /**
  * Una parola della riga piccola: bianco se stacca dal fondo, se no inchiostro scuro #1E1E20 (niente box né contorno).
  * Si misura sulle celle di luce dietro quella parola (non sulla riga intera: una riga mezza su un microfono scuro e
@@ -623,7 +643,7 @@ export function coloreParolaRiga(rect: Rect, luce: Luce | null): InkParola & { c
   const bianco = contrastoFusione('solido', luce, rect);
   if (!bianco) return { colore: BIANCO, scuro: false, luce: null, contrasto: null };
   const base = { luce: Math.round(bianco.luce) };
-  if (bianco.contrasto >= 0.4 && bianco.deboli <= 0.35) return { colore: BIANCO, scuro: false, ...base, contrasto: +bianco.contrasto.toFixed(2) };
+  if (bianco.contrasto >= 0.45 && bianco.deboli <= 0.3) return { colore: BIANCO, scuro: false, ...base, contrasto: +bianco.contrasto.toFixed(2) };
   // inchiostro (luminanza ~0,12): differenza col fondo, stessa misura del bianco
   let somma = 0, n = 0;
   for (let i = 0; i < luce.righe; i++) {
@@ -633,7 +653,7 @@ export function coloreParolaRiga(rect: Rect, luce: Luce | null): InkParola & { c
     }
   }
   const scuro = n ? somma / n : 0;
-  if (scuro > bianco.contrasto + 0.1) {
+  if (scuro > bianco.contrasto + 0.05) {
     return { colore: INCHIOSTRO, scuro: true, ...base, contrasto: +scuro.toFixed(2), motivo: `bianco troppo chiaro dietro la parola (differenza ${bianco.contrasto.toFixed(2)}, luce ${Math.round(bianco.luce)}): inchiostro scuro` };
   }
   return { colore: BIANCO, scuro: false, ...base, contrasto: +bianco.contrasto.toFixed(2) };
@@ -677,6 +697,7 @@ export function costruisciGerarchia(words: ParolaIn[], ctx: ContestoBlocco, opz:
     const livelli = b.parole.map((p, i) => ({ testo: p.testo, livello: cl.livelli[i] }));
     let riga: Riga, posto: PostoL1 & { chiaro?: boolean };
     let maschera = false;
+    let incastro: Incastro | undefined;
     if (broll) {
       const luce = ctx.luceA(b.startSec);
       const basso = impaginaRiga(livelli, null, 'basso');
@@ -691,9 +712,12 @@ export function costruisciGerarchia(words: ParolaIn[], ctx: ContestoBlocco, opz:
       let p0 = postoL1(testoL1, soggetto, true);
       // 17/12: con la maschera la parola scende fino alla fronte (baseline a 10% dell'altezza del viso sotto la sua cima: capelli e fronte la coprono, occhi liberi), così passa visibilmente dietro la testa
       if (soggetto && viso && ctx.mascheraTra(l1Start, finePersona(ctx, l1Start, resetSec))) {
-        const bl = Math.round(viso.alto + 0.1 * (viso.basso - viso.alto));
+        const inc = quotaIncastro(p0.rect, viso);
         const sopraBl = p0.baseline - p0.rect.y;
-        if (bl > p0.baseline && bl <= G0.H * 0.5 && bl - sopraBl >= G0.cimaMin + G0.l1Margine) p0 = { ...p0, baseline: bl, rect: { ...p0.rect, y: bl - sopraBl }, modo: 'dietro' };
+        if (inc.baseline > p0.baseline && inc.baseline <= G0.H * 0.5 && inc.baseline - sopraBl >= G0.cimaMin + G0.l1Margine) {
+          p0 = { ...p0, baseline: inc.baseline, rect: { ...p0.rect, y: inc.baseline - sopraBl }, modo: 'dietro' };
+          incastro = inc;
+        }
       }
       const tocca = soggetto ? interseca(p0.rect, daBox(soggetto)) : false;
       maschera = tocca && ctx.mascheraTra(l1Start, finePersona(ctx, l1Start, resetSec));
@@ -715,7 +739,7 @@ export function costruisciGerarchia(words: ParolaIn[], ctx: ContestoBlocco, opz:
       resetSec,
       broll,
       maschera,
-      l1: { testo: testoL1, colore: fusione.colore, startSec: l1Start, x: posto.x, baseline: posto.baseline, fontSize: posto.fontSize, righe: posto.righe, modo: posto.modo, fusione, chiave: cl.chiave, rect: posto.rect },
+      l1: { testo: testoL1, colore: fusione.colore, ...(incastro && maschera ? { incastro } : {}), startSec: l1Start, x: posto.x, baseline: posto.baseline, fontSize: posto.fontSize, righe: posto.righe, modo: posto.modo, fusione, chiave: cl.chiave, rect: posto.rect },
       riga: riga.parole.map((p) => ({ ...p, colore: colRiga(p.indice), startSec: b.parole[p.indice].startSec })),
       rigaInk: ink,
       parole: b.parole.map((p, i) => ({ testo: p.testo, livello: cl.livelli[i], colore: colore(i), startSec: p.startSec })),
