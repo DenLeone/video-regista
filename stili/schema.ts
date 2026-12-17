@@ -226,7 +226,8 @@ export const SubtitlesSchema = z
     fusioneGiganti: z
       .object({
         sequenza: z.array(z.enum(['solido', 'overlay', 'softlight', 'exclusion', 'burn_scuro'])).min(1).max(8),
-        opacita: z.number().min(0.2).max(1).default(1),
+        /** assente = opacità di base di ogni modalità (exclusion 0,88). */
+        opacita: z.number().min(0.2).max(1).optional(),
       })
       .strict()
       .optional(),

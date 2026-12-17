@@ -373,7 +373,8 @@ test('gerarchia-3: blocchi nei props, arancione da brand.js, maschera solo con r
   assert.ok(out.gerarchia?.blocchi?.length >= 1);
   assert.deepEqual(out.gerarchia.ritagli, [{ file: 'rit_000.webm', fromSec: 0, toSec: 3.2 }]);
   for (const b of out.gerarchia.blocchi) {
-    assert.ok([arancioneBrand(), '#FFFFFF', '#7EC8F7'].includes(b.l1.colore));
+    assert.ok(['#FFFFFF', '#E0E0DC', '#2B2B2D'].includes(b.l1.colore), b.l1.colore); // mai arancione sulla parola gigante
+    assert.ok(b.l1.fusione && b.rigaInk);
     assert.ok(b.parole.filter((p) => p.colore !== '#FFFFFF').length <= 1);
   }
   const primo = out.gerarchia.blocchi[0];

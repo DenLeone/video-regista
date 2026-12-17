@@ -3,7 +3,7 @@
     "id": "blackden-gerarchia-v1",
     "nome": "BlackDen Gerarchia v1",
     "versione": "1.0.0",
-    "descrizione": "Sottotitoli a 3 livelli (parola chiave gigante dietro la persona, riga mista bassa), testo piatto bianco; parole giganti mai arancioni: bianco pieno alternato a una fusione col fondo (overlay/softlight/exclusion/burn_scuro, con guardia di leggibilità). Accenti arancione/azzurro solo sulle parole piccole. Opt-in: fuori dalla Style Guide blackden-v1.",
+    "descrizione": "Sottotitoli a 3 livelli (parola chiave gigante dietro la persona, riga mista bassa), testo piatto bianco; parole giganti mai arancioni: exclusion (smorzata) alternata a softlight, con guardia di leggibilità che ricade su bianco pieno o testo scuro. Accenti arancione/azzurro solo sulle parole piccole. Opt-in: fuori dalla Style Guide blackden-v1.",
     "creatoDa": "manuale",
     "mode": "produzione",
     "unsupportedFeatures": [],
@@ -71,7 +71,7 @@
       "overshoot": 0
     },
     "accentFontWeight": 500,
-    "fusioneGiganti": { "sequenza": ["solido", "overlay"], "opacita": 1 }
+    "fusioneGiganti": { "sequenza": ["exclusion", "exclusion", "softlight"] }
   },
   "cards": {
     "bgColor": "#141416",

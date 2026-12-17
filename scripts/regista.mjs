@@ -1271,11 +1271,18 @@ async function finestreDellaGerarchia(piano) {
   return words.length ? finestreMaschera(words, ctx) : [];
 }
 // luce media di un B-roll in una griglia 6×10 (0–255), sul fotogramma a metà, ritagliato a 9:16 come nel render
-export function luceDelFotogramma(file, t) {
+export function luceDelFotogramma(file, t, { righe = 10, colonne = 6 } = {}) {
   const buf = execFileSync('ffmpeg', ['-v', 'error', '-ss', t.toFixed(3), '-i', file, '-frames:v', '1',
-    '-vf', "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=6:10:flags=area,format=gray", '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 });
-  if (buf.length < 60) throw new Error('fotogramma vuoto');
-  return { righe: 10, colonne: 6, valori: [...buf.subarray(0, 60)] };
+    '-vf', `crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=${colonne}:${righe}:flags=area,format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 });
+  if (buf.length < righe * colonne) throw new Error('fotogramma vuoto');
+  return { righe, colonne, valori: [...buf.subarray(0, righe * colonne)] };
+}
+// luce per la fusione e per la riga piccola: griglia più fine (12×20, celle di 90×96 px) e media di due fotogrammi del pezzo (a 1/3 e 2/3),
+// perché la persona si muove e una sola misura può cadere su un gesto
+export function luceFine(file, da, a) {
+  const l1 = luceDelFotogramma(file, da + (a - da) / 3, { righe: 20, colonne: 12 });
+  const l2 = luceDelFotogramma(file, da + (2 * (a - da)) / 3, { righe: 20, colonne: 12 });
+  return { righe: 20, colonne: 12, valori: l1.valori.map((v, i) => Math.round((v + l2.valori[i]) / 2)) };
 }
 async function classificaGerarchiaAI(piano) {
   const chiave = process.env.GEMINI_API_KEY_GRATIS || process.env.GEMINI_API_KEY;
@@ -1318,8 +1325,7 @@ async function preparaGerarchia(piano, solo = null) {
   let nf = 0;
   for (const [i, c] of piano.clips.entries()) {
     if (c.luceFusione || (solo && !solo.has(i))) continue;
-    if (c.luce) { c.luceFusione = c.luce; continue; }
-    try { c.luceFusione = luceDelFotogramma(path.join(MEDIA, c.file), (c.start + c.end) / 2); nf++; } catch { /* senza luce: parola gigante in bianco pieno */ }
+    try { c.luceFusione = luceFine(path.join(MEDIA, c.file), c.start, c.end); nf++; } catch { /* senza luce: parola gigante in bianco pieno */ }
   }
   if (nf) log(`sottotitoli a 3 livelli: luce misurata su ${nf} clip di parlato`);
   try { await classificaGerarchiaAI(piano); } catch (e) { log('sottotitoli a 3 livelli: classificazione AI non riuscita, uso quella fissa', String(e.message).split('\n')[0]); }
@@ -1337,11 +1343,12 @@ async function scriviGerarchiaJson(piano) {
     blocco: i, da: +b.startSec.toFixed(2), a: +b.resetSec.toFixed(2), broll: b.broll, maschera: b.maschera,
     parole: b.parole.map((p) => p.testo).join(' '), parolaChiave: b.l1.testo, indiciChiave: b.l1.chiave,
     posizione: { modo: b.l1.modo, x: b.l1.x, baseline: b.l1.baseline, fontSize: b.l1.fontSize, rect: b.l1.rect },
-    fusione: b.l1.fusione,
+    fusione: { voluta: b.l1.fusione.richiesta, applicata: b.l1.fusione.modo, opacita: b.l1.fusione.opacita, colore: b.l1.fusione.colore, css: b.l1.fusione.css, luce: b.l1.fusione.luce, contrasto: b.l1.fusione.contrasto, motivo: b.l1.fusione.motivo ?? null },
+    rigaBassa: { scuro: b.rigaInk.scuro, parole: b.riga.map((p, k) => ({ testo: p.testo, livello: p.livello, colore: p.colore, ...b.rigaInk.parole[k] })) },
   }));
   fs.writeFileSync(path.join(WORK, 'gerarchia.json'), JSON.stringify({ stile: stileParametrico, config: opz || null, blocchi: out }, null, 1));
   const ricadute = out.filter((x) => x.fusione.motivo).length;
-  log(`sottotitoli a 3 livelli: fusione parole giganti ${out.map((x) => x.fusione.modo).join(' ')}${ricadute ? ` (${ricadute} ricadute per leggibilità, motivo in gerarchia.json)` : ''}`);
+  log(`sottotitoli a 3 livelli: fusione parole giganti ${out.map((x) => x.fusione.applicata).join(' ')}${ricadute ? ` (${ricadute} ricadute per leggibilità, motivo in gerarchia.json)` : ''}${out.some((x) => x.rigaBassa.scuro) ? ` · riga bassa scura su ${out.filter((x) => x.rigaBassa.scuro).length} blocchi` : ''}`);
 }
 
 async function misuraViso(piano, solo = null) {

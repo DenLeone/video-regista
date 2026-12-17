@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   GERARCHIA, AZZURRO_TECH, normalizzaParola, dividiInBlocchi, classificaBlocco, validaClassificazioneAI, adattaL1, larghezzaTesto,
   postoL1, postoL1Broll, impaginaRiga, agganciaReset, entrataParola, costruisciGerarchia, soggettoDalViso, interseca, finestreMaschera,
-  scegliFusione, uscitaFusione, contrastoFusione, FUSIONI,
+  scegliFusione, uscitaFusione, contrastoFusione, FUSIONI, FUSIONE_SEQUENZA_BASE, coloreParolaRiga, dentroZona, INCHIOSTRO,
 } from './gerarchia.ts';
 
 const zone = JSON.parse(readFileSync(new URL('../zone.json', import.meta.url), 'utf8'));
@@ -216,7 +216,7 @@ test('costruisciGerarchia: colori dal brand, max 1 accento per blocco, tutto min
   // 17/12: la parola gigante non è mai arancione né accentata (bianco o fusione); gli accenti restano solo sulle parole piccole
   for (const x of b) {
     assert.notEqual(x.l1.colore, ARANCIONE);
-    assert.ok(x.l1.fusione.colore === '#FFFFFF' || x.l1.fusione.colore === '#E8E8E6' || x.l1.fusione.colore === '#2B2B2D');
+    assert.ok(['#FFFFFF', '#E0E0DC', '#2B2B2D'].includes(x.l1.fusione.colore));
     for (const [i, p] of x.parole.entries()) if (x.l1.chiave.includes(i)) assert.equal(p.colore, '#FFFFFF');
   }
   // AI valida usata al posto del fallback
@@ -248,65 +248,143 @@ test('uscitaFusione: formule W3C su grigi (overlay, soft-light, exclusion, multi
   assert.ok(Math.abs(uscitaFusione('overlay', 0.2, 1, 0.5) - 0.3) < 1e-9);
 });
 
-test('scegliFusione: sequenza solido/overlay, sceglie a mano per blocco, giusta su fondo scuro', () => {
+test('default: exclusion, exclusion, softlight; exclusion smorzata (tono neutro, opacità 0,88); solido e burn_scuro solo come ricaduta', () => {
+  assert.deepEqual(FUSIONE_SEQUENZA_BASE, ['exclusion', 'exclusion', 'softlight']);
+  assert.equal(FUSIONI.exclusion.colore, '#E0E0DC');
+  assert.equal(FUSIONI.exclusion.opacita, 0.88);
+  const stile = JSON.parse(readFileSync(new URL('./blackden-gerarchia-v1/style.json', import.meta.url), 'utf8'));
+  assert.deepEqual(stile.subtitles.fusioneGiganti.sequenza, ['exclusion', 'exclusion', 'softlight']);
+  const scuro = luceUnica(40); // fondo scuro, dove si leggono entrambe
+  const f = [0, 1, 2, 3].map((i) => scegliFusione(i, RECT, scuro));
+  assert.deepEqual(f.map((x) => x.richiesta), ['exclusion', 'exclusion', 'softlight', 'exclusion']);
+  assert.equal(f[0].opacita, 0.88);
+  assert.equal(f[0].css, 'exclusion');
+});
+
+test('scegliFusione: fondo scuro, exclusion resta e overlay/softlight ricadono con il motivo', () => {
   const buio = luceUnica(25);
-  assert.equal(scegliFusione(0, RECT, buio).modo, 'solido');
-  // overlay sul nero (b = 0,1): 2·b·f = 0,2 → differenza 0,1 < soglia: ricade sul bianco con il motivo
-  const o = scegliFusione(1, RECT, buio);
+  const e = scegliFusione(0, RECT, buio);
+  assert.equal(e.modo, 'exclusion');
+  assert.equal(e.motivo, undefined);
+  const o = scegliFusione(0, RECT, buio, { sequenza: ['overlay'] });
   assert.equal(o.richiesta, 'overlay');
   assert.equal(o.modo, 'solido');
   assert.match(o.motivo, /overlay troppo debole/);
-  // exclusion su fondo scuro: alta differenza, resta
-  const e = scegliFusione(0, RECT, buio, { scelte: { 0: { modo: 'exclusion' } } });
-  assert.equal(e.modo, 'exclusion');
-  assert.equal(e.colore, FUSIONI.exclusion.colore);
-  assert.equal(e.css, 'exclusion');
-  assert.equal(e.motivo, undefined);
+  assert.equal(o.opacita, 1); // il bianco pieno non porta opacità
 });
 
-test('scegliFusione: guardia sul grigio medio (exclusion, overlay spariscono) → bianco; fondo bianco → burn scuro; luce mancante → bianco', () => {
+test('scegliFusione: sul muro chiaro exclusion resta (contrasto buono); softlight e solido passano a burn_scuro', () => {
+  const muro = luceUnica(182); // come il B-roll del muro bianco di Wall repair (differenza del bianco 0,29)
+  const e = scegliFusione(0, RECT, muro, { sequenza: ['exclusion'] });
+  assert.equal(e.modo, 'exclusion');
+  assert.ok(e.contrasto >= 0.25);
+  const s = scegliFusione(0, RECT, muro, { sequenza: ['softlight'] });
+  assert.equal(s.modo, 'burn_scuro');
+  assert.equal(s.css, 'multiply');
+  assert.match(s.motivo, /softlight si legge poco sul fondo chiaro/);
+  const b = scegliFusione(0, RECT, muro, { sequenza: ['solido'] });
+  assert.equal(b.modo, 'burn_scuro');
+  assert.match(b.motivo, /testo scuro/);
+  // fondo quasi bianco: exclusion lo inverte in scuro e stacca moltissimo, resta (mai sostituita da solido per sbaglio)
+  const bianco = scegliFusione(0, RECT, luceUnica(240), { sequenza: ['exclusion'] });
+  assert.equal(bianco.modo, 'exclusion');
+  assert.ok(bianco.contrasto > 0.5);
+  // softlight e solido su fondo quasi bianco: testo scuro
+  assert.equal(scegliFusione(0, RECT, luceUnica(240), { sequenza: ['softlight'] }).modo, 'burn_scuro');
+});
+
+test('scegliFusione: grigio medio (exclusion sparisce) non chiaro → bianco; burn_scuro su fondo scuro non vale; niente luce → bianco', () => {
   const medio = luceUnica(128);
   const ex = scegliFusione(0, RECT, medio, { sequenza: ['exclusion'] });
   assert.equal(ex.modo, 'solido');
-  assert.ok(/exclusion troppo debole/.test(ex.motivo));
-  const chiaro = luceUnica(235);
-  // bianco su fondo bianco non si legge: parola antracite con multiply
-  const b = scegliFusione(0, RECT, chiaro, { sequenza: ['solido'] });
-  assert.equal(b.modo, 'burn_scuro');
-  assert.equal(b.css, 'multiply');
-  assert.match(b.motivo, /bianco illeggibile/);
-  // burn_scuro chiesto su fondo scuro: non vale, bianco
+  assert.match(ex.motivo, /exclusion troppo debole/);
   assert.equal(scegliFusione(0, RECT, luceUnica(40), { sequenza: ['burn_scuro'] }).modo, 'solido');
-  // burn_scuro chiesto su fondo molto chiaro: va
-  assert.equal(scegliFusione(0, RECT, chiaro, { sequenza: ['burn_scuro'] }).modo, 'burn_scuro');
-  // niente luce: bianco pieno e lo dice
+  assert.equal(scegliFusione(0, RECT, luceUnica(235), { sequenza: ['burn_scuro'] }).modo, 'burn_scuro');
   const n = scegliFusione(1, RECT, null);
   assert.equal(n.modo, 'solido');
   assert.match(n.motivo, /luce non misurata/);
   assert.equal(n.luce, null);
 });
 
-test('scegliFusione: opacità regolabile e limitata', () => {
-  const f = scegliFusione(0, RECT, luceUnica(25), { sequenza: ['exclusion'], opacita: 0.6 });
-  assert.equal(f.opacita, 0.6);
-  assert.equal(scegliFusione(0, RECT, luceUnica(25), { sequenza: ['exclusion'], opacita: 5 }).opacita, 1);
-  assert.equal(scegliFusione(0, RECT, luceUnica(25), { sequenza: ['solido'], opacita: 0.5 }).opacita, 1); // il bianco pieno resta pieno
+test('scegliFusione: opacità regolabile (stile o scelta a mano) e limitata; bianco e testo scuro restano pieni', () => {
+  const buio = luceUnica(25);
+  assert.equal(scegliFusione(0, RECT, buio, { sequenza: ['exclusion'], opacita: 0.6 }).opacita, 0.6);
+  assert.equal(scegliFusione(0, RECT, buio, { sequenza: ['exclusion'], scelte: { 0: { opacita: 0.7 } } }).opacita, 0.7);
+  assert.equal(scegliFusione(0, RECT, buio, { sequenza: ['exclusion'], opacita: 5 }).opacita, 1);
+  assert.equal(scegliFusione(0, RECT, buio, { sequenza: ['solido'], opacita: 0.5 }).opacita, 1);
 });
 
-test('costruisciGerarchia: fusione nel blocco (JSON ispezionabile), parola chiave scelta a mano, luce del parlato', () => {
+test('riga bassa, per parola: bianco se stacca, inchiostro #1E1E20 se le celle dietro sono troppo chiare (niente box né contorno)', () => {
+  const parola = { x: 84, y: 1350, w: 300, h: 80 };
+  assert.equal(coloreParolaRiga(parola, luceUnica(60)).colore, '#FFFFFF');
+  const felpa = coloreParolaRiga(parola, luceUnica(215));
+  assert.equal(felpa.colore, INCHIOSTRO);
+  assert.equal(felpa.scuro, true);
+  assert.match(felpa.motivo, /inchiostro scuro/);
+  assert.ok(felpa.contrasto > 0.5);
+  assert.equal(coloreParolaRiga(parola, null).colore, '#FFFFFF');
+  // grigio medio: nessuno dei due stacca bene → resta il bianco, senza cambi a caso
+  assert.equal(coloreParolaRiga(parola, luceUnica(128)).scuro, false);
+  // riga mezza su fondo scuro e mezza su una felpa chiara: ogni parola il suo colore
+  const metà = { righe: 10, colonne: 6, valori: Array.from({ length: 60 }, (_, k) => (k % 6 < 2 ? 40 : 220)) };
+  assert.equal(coloreParolaRiga({ x: 0, y: 1350, w: 300, h: 80 }, metà).colore, '#FFFFFF');
+  assert.equal(coloreParolaRiga({ x: 540, y: 1350, w: 300, h: 80 }, metà).colore, INCHIOSTRO);
+});
+
+test('costruisciGerarchia: riga scura sul chiaro, fusione e parola chiave scelta a mano, JSON ispezionabile', () => {
   const w = parole('questo microfono costa cento euro ma vale ogni centesimo davvero');
-  const base = costruisciGerarchia(w, ctxBase({ luceFusioneA: () => luceUnica(25) }));
-  assert.ok(base[0].l1.fusione.modo === 'solido' && base[0].l1.fusione.luce === 25);
-  assert.ok(Array.isArray(base[0].l1.chiave) && base[0].l1.rect.w > 0);
+  const chiaro = costruisciGerarchia(w, ctxBase({ luceFusioneA: () => luceUnica(215) }));
+  for (const b of chiaro) {
+    assert.equal(b.rigaInk.scuro, true);
+    assert.equal(b.rigaInk.parole.length, b.riga.length);
+    assert.ok(b.riga.every((p) => p.colore === INCHIOSTRO || p.colore === ARANCIONE || p.colore === '#1B5E8C'));
+    assert.ok(b.l1.fusione.modo && b.l1.fusione.richiesta && typeof b.l1.fusione.opacita === 'number');
+  }
+  const scuro = costruisciGerarchia(w, ctxBase({ luceFusioneA: () => luceUnica(30) }));
+  assert.ok(scuro.every((b) => !b.rigaInk.scuro && b.riga.every((p) => p.colore !== INCHIOSTRO)));
   const scelto = costruisciGerarchia(w, ctxBase({ luceFusioneA: () => luceUnica(64), fusione: { scelte: { 0: { modo: 'softlight', chiave: [1] } } } }));
   assert.equal(scelto[0].l1.fusione.modo, 'softlight');
   assert.equal(scelto[0].l1.testo, scelto[0].parole[1].testo);
   assert.deepEqual(scelto[0].l1.chiave, [1]);
-  // senza luce misurata tutto bianco pieno
-  assert.ok(costruisciGerarchia(w, ctxBase()).every((b) => b.l1.fusione.modo === 'solido'));
-  // chiave non valida: si tiene quella dell'AI/regole
+  assert.ok(costruisciGerarchia(w, ctxBase()).every((b) => b.l1.fusione.modo === 'solido' && b.riga.every((p) => p.colore === '#FFFFFF')));
   const rotto = costruisciGerarchia(w, ctxBase({ fusione: { scelte: { 0: { chiave: [0, 5] } } } }));
-  assert.deepEqual(rotto[0].l1.chiave, base[0].l1.chiave);
+  assert.deepEqual(rotto[0].l1.chiave, costruisciGerarchia(w, ctxBase())[0].l1.chiave);
+});
+
+test('safe zone: corpo massimo ridotto e parola gigante sempre dentro i margini (60/1020, 240, 1530) in tutte le posizioni', () => {
+  assert.ok(GERARCHIA.l1CapMax <= 240);
+  for (const t of ['staccare', 'microfono', 'velocemente', 'wall repair', 'cervello', 'errore']) {
+    const a = adattaL1(t);
+    assert.ok(a.larghezza <= GERARCHIA.l1MaxLarghezza + 1, t);
+    for (const posto of [postoL1(t, null, false), postoL1(t, soggettoDalViso(VISO), false), postoL1(t, soggettoDalViso(VISO), true)]) {
+      const p = dentroZona({ ...posto });
+      assert.ok(p.rect.x >= GERARCHIA.xMin + GERARCHIA.l1Margine, `${t} sx ${p.rect.x}`);
+      assert.ok(p.rect.x + p.rect.w <= GERARCHIA.xMax - GERARCHIA.l1Margine + 1, `${t} dx`);
+      assert.ok(p.rect.y >= GERARCHIA.cimaMin + GERARCHIA.l1Margine - 1, `${t} cima ${p.rect.y}`);
+      assert.ok(p.rect.y + p.rect.h <= GERARCHIA.fondoMax - GERARCHIA.l1Margine + 1, `${t} fondo`);
+    }
+  }
+  // una parola spinta contro il bordo viene riportata dentro, senza cambiare il corpo
+  const f = dentroZona({ x: 10, baseline: 300, fontSize: 200, larghezza: 600, rect: { x: 10, y: 146, w: 600, h: 250 } });
+  assert.equal(f.x, GERARCHIA.xMin + GERARCHIA.l1Margine);
+  assert.ok(f.rect.y >= GERARCHIA.cimaMin + GERARCHIA.l1Margine);
+  assert.equal(f.fontSize, 200);
+});
+
+test('occlusione: con la maschera la parola scende a metà dei capelli (faccia libera) e il blocco è «dietro»; senza maschera resta sopra la testa', () => {
+  const w = parole('questo errore enorme');
+  const viso = { alto: 640, basso: 1000, sx: 380, dx: 700 };
+  const con = costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => true }))[0];
+  const senza = costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => false }))[0];
+  const sogg = soggettoDalViso(viso);
+  assert.equal(con.maschera, true);
+  assert.equal(con.l1.modo, 'dietro');
+  assert.ok(con.l1.rect.y + con.l1.rect.h > sogg.alto, 'la parola entra nella zona della testa');
+  assert.ok(con.l1.baseline <= viso.alto + 0.12 * (viso.basso - viso.alto), 'la baseline resta sulla fronte, sopra gli occhi');
+  assert.ok(con.l1.baseline > viso.alto, 'la parola entra nel viso/capelli: dietro la testa si vede');
+  assert.ok(con.l1.baseline > senza.l1.baseline, 'più bassa di prima');
+  assert.equal(senza.maschera, false);
+  assert.ok(senza.l1.rect.y + senza.l1.rect.h <= sogg.alto, 'senza maschera mai sulla testa');
 });
 
 test('regole del secondo reel: max 3 zone di testo per blocco, respiro pulito dopo l\'ultima parola, reset sul taglio', () => {

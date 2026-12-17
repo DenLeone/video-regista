@@ -13,9 +13,10 @@ export const GERARCHIA = {
   paroleBloccoIdeali: 7,
   pausaBloccoSec: 0.45,
   // Livello 1
-  l1MaxLarghezza: 918, // 85% del fotogramma
+  l1MaxLarghezza: 896, // 83% del fotogramma: 32 px di margine per lato dentro la zona sicura (60–1020)
   l1CapMin: 200,
-  l1CapMax: 260,
+  l1CapMax: 240, // 17/12: era 260, «staccare» arrivava troppo vicino ai bordi
+  l1Margine: 32, // margine dai bordi della zona sicura (cima 240, lati 60/1020, fondo 1530) per la parola gigante
   l1CapPavimento: 110, // parole italiane lunghe
   l1BaselineMin: 0.22,
   l1BaselineMax: 0.3,
@@ -306,7 +307,7 @@ export type PostoL1 = { x: number; baseline: number; fontSize: number; cap: numb
 export function postoL1(testo: string, soggetto: Box | null, conMaschera: boolean): PostoL1 {
   const G = GERARCHIA;
   const base = (a: AdattaL1, modo: PostoL1['modo'], x?: number, baseline?: number): PostoL1 => {
-    const bl = baseline ?? Math.ceil(Math.max(G.H * G.l1BaselineMin, G.cimaMin + a.fontSize * INTER_ASC));
+    const bl = baseline ?? Math.ceil(Math.max(G.H * G.l1BaselineMin, G.cimaMin + G.l1Margine + a.fontSize * INTER_ASC));
     const xx = x ?? Math.round((G.W - a.larghezza) / 2);
     return { x: Math.round(xx), baseline: Math.round(bl), fontSize: a.fontSize, cap: a.cap, righe: a.righe, larghezza: a.larghezza, modo, rect: rectL1(a, xx, bl) };
   };
@@ -316,9 +317,9 @@ export function postoL1(testo: string, soggetto: Box | null, conMaschera: boolea
   if (!interseca(centro.rect, daBox(soggetto))) return { ...centro, modo: conMaschera ? 'dietro' : 'libero' };
   if (conMaschera) return { ...centro, modo: 'dietro' };
   // sopra la testa: tra y 240 e la testa (meno il margine)
-  const spazioSopra = soggetto.alto - G.margineViso - G.cimaMin;
+  const spazioSopra = soggetto.alto - G.margineViso - G.cimaMin - G.l1Margine;
   const sopra = spazioSopra > 40 ? adattaL1(testo, { maxAltezza: spazioSopra }) : null;
-  const pSopra = sopra ? base(sopra, 'sopra', undefined, G.cimaMin + sopra.fontSize * INTER_ASC) : null;
+  const pSopra = sopra ? base(sopra, 'sopra', undefined, G.cimaMin + G.l1Margine + sopra.fontSize * INTER_ASC) : null;
   if (pSopra && !sopra!.sottoPavimento) return pSopra;
   // di lato: dal lato più largo, nella fascia alta
   const sx = soggetto.sx - G.margineViso - G.xMin;
@@ -356,19 +357,22 @@ export const LUCE_TROPPO_CHIARA = 175;
 // Remotion/Chrome, che fonde da sé anche i bordi con l'alfa del testo, quindi niente passaggi ffmpeg). La persona sta sopra.
 export type FusioneModo = 'solido' | 'overlay' | 'softlight' | 'exclusion' | 'burn_scuro';
 export const FUSIONE_MODI: FusioneModo[] = ['solido', 'overlay', 'softlight', 'exclusion', 'burn_scuro'];
-export const FUSIONI: Record<FusioneModo, { colore: string; css: string }> = {
-  solido: { colore: '#FFFFFF', css: 'normal' },
-  overlay: { colore: '#FFFFFF', css: 'overlay' },
-  softlight: { colore: '#FFFFFF', css: 'soft-light' },
-  exclusion: { colore: '#E8E8E6', css: 'exclusion' },
-  burn_scuro: { colore: '#2B2B2D', css: 'multiply' },
+export const FUSIONI: Record<FusioneModo, { colore: string; css: string; opacita: number }> = {
+  solido: { colore: '#FFFFFF', css: 'normal', opacita: 1 },
+  overlay: { colore: '#FFFFFF', css: 'overlay', opacita: 1 },
+  softlight: { colore: '#FFFFFF', css: 'soft-light', opacita: 1 },
+  // 17/12: exclusion un filo smorzata (tono neutro e opacità) contro l'effetto neon sul parlato scuro: il cambio colore col fondo resta
+  exclusion: { colore: '#E0E0DC', css: 'exclusion', opacita: 0.88 },
+  burn_scuro: { colore: '#2B2B2D', css: 'multiply', opacita: 1 },
 };
-/** Di base: una parola gigante bianca, una fusa, e così via (provvisorio finché Denis non sceglie la fusione). */
-export const FUSIONE_SEQUENZA_BASE: FusioneModo[] = ['solido', 'overlay'];
+/** Di base (Denis, 17/12): domina exclusion, alternata a softlight. `solido` e `burn_scuro` entrano solo come ricaduta della guardia. */
+export const FUSIONE_SEQUENZA_BASE: FusioneModo[] = ['exclusion', 'exclusion', 'softlight'];
+/** Sopra questa luce media (0–255) dietro la parola il fondo è «chiaro»: se la parola bianca o fusa si legge poco, testo scuro. */
+export const LUCE_FONDO_CHIARO = 150;
 /** Differenza minima di luminosità (0–1) tra parola e fondo, e quota massima di celle sotto soglia nella zona della parola. */
 export const FUSIONE_SOGLIA = 0.25;
 /** Le fusioni «tono su tono» (overlay, soft-light col bianco) per natura staccano meno: soglia più bassa, sempre sopra «sparisce». */
-export const FUSIONE_SOGLIE: Record<FusioneModo, number> = { solido: 0.25, overlay: 0.2, softlight: 0.15, exclusion: 0.25, burn_scuro: 0.25 };
+export const FUSIONE_SOGLIE: Record<FusioneModo, number> = { solido: 0.35, overlay: 0.3, softlight: 0.18, exclusion: 0.25, burn_scuro: 0.35 };
 export const FUSIONE_CELLE_DEBOLI = 0.25;
 export type FusioneConfig = {
   /** ordine delle modalità per blocco (si ripete). */
@@ -429,37 +433,40 @@ export function contrastoFusione(modo: FusioneModo, luce: Luce, r: Rect, opacita
 }
 
 /**
- * Sceglie la fusione del blocco `bi` e applica la guardia di leggibilità: se la fusione (o il bianco) sparisce sul fondo
- * dietro la parola, ricade su `solido`; se anche il bianco sparisce su un fondo molto chiaro, `burn_scuro` (testo antracite).
- * Senza luce misurata: `solido`. Il motivo di ogni ricaduta resta nel JSON.
+ * Sceglie la fusione del blocco `bi` e applica la guardia di leggibilità (contrasto sulle celle di luce dietro la parola):
+ * - la modalità voluta resta se stacca abbastanza dal fondo (exclusion su un muro chiaro resta, se il suo contrasto è buono);
+ * - se no, su fondo chiaro (luce > LUCE_FONDO_CHIARO) testo antracite `burn_scuro`; su fondo non chiaro bianco pieno `solido`;
+ * - senza luce misurata: `solido`. Il motivo di ogni ricaduta resta nel JSON, con modalità voluta, applicata e opacità.
  */
 export function scegliFusione(bi: number, rect: Rect, luce: Luce | null, cfg: FusioneConfig = {}): Fusione {
   const sc = cfg.scelte?.[bi];
   const seq = cfg.sequenza?.length ? cfg.sequenza : FUSIONE_SEQUENZA_BASE;
   const richiesta = sc?.modo && FUSIONE_MODI.includes(sc.modo) ? sc.modo : seq[bi % seq.length];
-  const opacita = Math.min(1, Math.max(0.2, sc?.opacita ?? cfg.opacita ?? 1));
+  // opacità: scelta a mano, poi quella dello stile (vale per le fusioni tono su tono), poi quella di base della modalità
+  const op = (modo: FusioneModo) => (modo === 'solido' || modo === 'burn_scuro' ? 1 : Math.min(1, Math.max(0.2, sc?.opacita ?? cfg.opacita ?? FUSIONI[modo].opacita)));
   const fai = (modo: FusioneModo, m: ReturnType<typeof contrastoFusione>, motivo?: string): Fusione => ({
-    modo, richiesta, colore: FUSIONI[modo].colore, css: FUSIONI[modo].css, opacita: modo === 'solido' ? 1 : opacita,
+    modo, richiesta, colore: FUSIONI[modo].colore, css: FUSIONI[modo].css, opacita: op(modo),
     luce: m ? Math.round(m.luce) : null, contrasto: m ? +m.contrasto.toFixed(2) : null, ...(motivo ? { motivo } : {}),
   });
   if (!luce) return fai('solido', null, richiesta === 'solido' ? undefined : 'luce non misurata: bianco pieno');
   const ok = (m: ReturnType<typeof contrastoFusione>) => Boolean(m) && (m as NonNullable<typeof m>).contrasto >= (m as NonNullable<typeof m>).soglia && (m as NonNullable<typeof m>).deboli <= FUSIONE_CELLE_DEBOLI;
-  const chiaro = (m: ReturnType<typeof contrastoFusione>) => Boolean(m) && (m as NonNullable<typeof m>).luce > LUCE_TROPPO_CHIARA;
-  const scelta = contrastoFusione(richiesta, luce, rect, opacita);
-  const bianco = contrastoFusione('solido', luce, rect);
+  const mis = (modo: FusioneModo) => contrastoFusione(modo, luce, rect, op(modo));
+  const scelta = mis(richiesta);
+  const chiaro = Boolean(scelta) && (scelta as NonNullable<typeof scelta>).luce > LUCE_FONDO_CHIARO;
+  const d = (m: ReturnType<typeof contrastoFusione>) => (m ? `differenza ${m.contrasto.toFixed(2)} su soglia ${m.soglia}, luce ${Math.round(m.luce)}` : 'non misurabile');
   if (richiesta === 'burn_scuro') {
-    if (ok(scelta) && chiaro(scelta)) return fai('burn_scuro', scelta);
-    return fai('solido', bianco, `burn_scuro solo su fondo molto chiaro (luce ${scelta ? Math.round(scelta.luce) : '?'}): bianco pieno`);
+    if (ok(scelta) && chiaro) return fai('burn_scuro', scelta);
+    const b = mis('solido');
+    return fai('solido', b, `burn_scuro solo su fondo chiaro (${d(scelta)}): bianco pieno`);
   }
   if (ok(scelta)) return fai(richiesta, scelta);
-  if (richiesta !== 'solido' && ok(bianco)) {
-    return fai('solido', bianco, `${richiesta} troppo debole sul fondo (differenza ${scelta ? scelta.contrasto.toFixed(2) : '?'}, luce ${scelta ? Math.round(scelta.luce) : '?'}): bianco pieno`);
-  }
-  const scuro = contrastoFusione('burn_scuro', luce, rect, opacita);
-  if (chiaro(bianco) && ok(scuro)) return fai('burn_scuro', scuro, 'bianco illeggibile su fondo molto chiaro: testo scuro');
-  return fai('solido', bianco, 'nessuna modalità con contrasto sufficiente: bianco pieno');
+  // la modalità voluta si legge poco: fondo chiaro → testo scuro, se no bianco pieno
+  const scuro = mis('burn_scuro');
+  if (chiaro && ok(scuro)) return fai('burn_scuro', scuro, `${richiesta} si legge poco sul fondo chiaro (${d(scelta)}): testo scuro`);
+  const bianco = mis('solido');
+  if (richiesta !== 'solido' && ok(bianco)) return fai('solido', bianco, `${richiesta} troppo debole sul fondo (${d(scelta)}): bianco pieno`);
+  return fai(chiaro && scuro && scuro.contrasto > (bianco?.contrasto ?? 0) ? 'burn_scuro' : 'solido', chiaro && scuro && scuro.contrasto > (bianco?.contrasto ?? 0) ? scuro : bianco, `nessuna modalità con contrasto sufficiente (${d(scelta)}): la migliore`);
 }
-
 
 /**
  * Livello 1 su un B-roll (niente maschera): tre altezze possibili (alta, centro, centro-bassa, sempre sopra la riga mista),
@@ -569,9 +576,14 @@ export type BloccoOut = {
   maschera: boolean;
   l1: { testo: string; colore: string; startSec: number; x: number; baseline: number; fontSize: number; righe: string[]; modo: PostoL1['modo']; fusione: Fusione; chiave: number[]; rect: Rect };
   riga: (ParolaRiga & { colore: string; startSec: number })[];
+  /** colore della riga piccola dopo la guardia di luce (bianco o inchiostro scuro) con luce e contrasto misurati. */
+  rigaInk: RigaInk;
   parole: ParolaOut[];
   chiaro?: boolean;
 };
+
+export type InkParola = { luce: number | null; contrasto: number | null; scuro: boolean; motivo?: string };
+export type RigaInk = { scuro: boolean; parole: InkParola[] };
 
 export type ContestoBlocco = {
   /** tagli del video (inizi delle clip, s). */
@@ -600,8 +612,48 @@ function finePersona(ctx: Pick<ContestoBlocco, 'tagli' | 'eBroll'>, a: number, b
   return t ?? b;
 }
 
+export const INCHIOSTRO = '#1E1E20';
+/**
+ * Una parola della riga piccola: bianco se stacca dal fondo, se no inchiostro scuro #1E1E20 (niente box né contorno).
+ * Si misura sulle celle di luce dietro quella parola (non sulla riga intera: una riga mezza su un microfono scuro e
+ * mezza su una felpa bianca ha bisogno di colori diversi).
+ */
+export function coloreParolaRiga(rect: Rect, luce: Luce | null): InkParola & { colore: string } {
+  if (!luce) return { colore: BIANCO, scuro: false, luce: null, contrasto: null };
+  const bianco = contrastoFusione('solido', luce, rect);
+  if (!bianco) return { colore: BIANCO, scuro: false, luce: null, contrasto: null };
+  const base = { luce: Math.round(bianco.luce) };
+  if (bianco.contrasto >= 0.4 && bianco.deboli <= 0.35) return { colore: BIANCO, scuro: false, ...base, contrasto: +bianco.contrasto.toFixed(2) };
+  // inchiostro (luminanza ~0,12): differenza col fondo, stessa misura del bianco
+  let somma = 0, n = 0;
+  for (let i = 0; i < luce.righe; i++) {
+    for (let j = 0; j < luce.colonne; j++) {
+      const cella = { x: (j * GERARCHIA.W) / luce.colonne, y: (i * GERARCHIA.H) / luce.righe, w: GERARCHIA.W / luce.colonne, h: GERARCHIA.H / luce.righe };
+      if (interseca(cella, rect)) { somma += Math.abs(luce.valori[i * luce.colonne + j] / 255 - 0.12); n++; }
+    }
+  }
+  const scuro = n ? somma / n : 0;
+  if (scuro > bianco.contrasto + 0.1) {
+    return { colore: INCHIOSTRO, scuro: true, ...base, contrasto: +scuro.toFixed(2), motivo: `bianco troppo chiaro dietro la parola (differenza ${bianco.contrasto.toFixed(2)}, luce ${Math.round(bianco.luce)}): inchiostro scuro` };
+  }
+  return { colore: BIANCO, scuro: false, ...base, contrasto: +bianco.contrasto.toFixed(2) };
+}
+export const rectParolaRiga = (p: { x: number; baseline: number; fontSize: number; larghezza: number }): Rect => ({ x: p.x, y: p.baseline - p.fontSize * INTER_ASC, w: p.larghezza, h: p.fontSize * (INTER_ASC + INTER_DISC) });
+
+/** Parola gigante sempre dentro la zona sicura con `l1Margine` per lato: sposta x e baseline, non cambia il corpo. */
+export function dentroZona<T extends { x: number; baseline: number; fontSize: number; larghezza: number; rect: Rect }>(p: T): T {
+  const G = GERARCHIA;
+  const x = Math.round(Math.min(Math.max(p.x, G.xMin + G.l1Margine), Math.max(G.xMin + G.l1Margine, G.xMax - G.l1Margine - p.larghezza)));
+  const sopra = p.baseline - p.rect.y; // baseline − cima del rettangolo (ascendente)
+  const minBl = G.cimaMin + G.l1Margine + sopra;
+  const maxBl = G.fondoMax - G.l1Margine - (p.rect.h - sopra);
+  const baseline = Math.round(Math.min(Math.max(p.baseline, minBl), Math.max(minBl, maxBl)));
+  return { ...p, x, baseline, rect: { ...p.rect, x, y: baseline - sopra } };
+}
+
 export function costruisciGerarchia(words: ParolaIn[], ctx: ContestoBlocco, opz: { max?: number } = {}): BloccoOut[] {
   const blocchi = dividiInBlocchi(words, { max: opz.max });
+  const G0 = GERARCHIA;
   const col = { arancione: ctx.colori.arancione, azzurro: ctx.colori.azzurro ?? AZZURRO_TECH, bianco: ctx.colori.bianco ?? BIANCO };
   return blocchi.map((b, bi) => {
     let cl = ctx.ai?.[bi] ?? classificaBlocco(b.parole);
@@ -636,19 +688,36 @@ export function costruisciGerarchia(words: ParolaIn[], ctx: ContestoBlocco, opz:
         : postoL1Broll(testoL1, luce, riga.rect.y);
     } else {
       riga = impaginaRiga(livelli, viso, 'basso');
-      const p0 = postoL1(testoL1, soggetto, true);
+      let p0 = postoL1(testoL1, soggetto, true);
+      // 17/12: con la maschera la parola scende fino alla fronte (baseline a 10% dell'altezza del viso sotto la sua cima: capelli e fronte la coprono, occhi liberi), così passa visibilmente dietro la testa
+      if (soggetto && viso && ctx.mascheraTra(l1Start, finePersona(ctx, l1Start, resetSec))) {
+        const bl = Math.round(viso.alto + 0.1 * (viso.basso - viso.alto));
+        const sopraBl = p0.baseline - p0.rect.y;
+        if (bl > p0.baseline && bl <= G0.H * 0.5 && bl - sopraBl >= G0.cimaMin + G0.l1Margine) p0 = { ...p0, baseline: bl, rect: { ...p0.rect, y: bl - sopraBl }, modo: 'dietro' };
+      }
       const tocca = soggetto ? interseca(p0.rect, daBox(soggetto)) : false;
       maschera = tocca && ctx.mascheraTra(l1Start, finePersona(ctx, l1Start, resetSec));
       posto = maschera ? p0 : postoL1(testoL1, soggetto, false);
     }
-    const fusione = scegliFusione(bi, posto.rect, ctx.luceFusioneA?.(b.startSec) ?? (broll ? ctx.luceA(b.startSec) : null), ctx.fusione);
+    posto = dentroZona(posto as PostoL1 & { chiaro?: boolean; larghezza: number });
+    const luceBlocco = ctx.luceFusioneA?.(b.startSec) ?? (broll ? ctx.luceA(b.startSec) : null);
+    const fusione = scegliFusione(bi, posto.rect, luceBlocco, ctx.fusione);
+    const inkParole = riga.parole.map((p) => coloreParolaRiga(rectParolaRiga(p), luceBlocco));
+    const ink: RigaInk = { scuro: inkParole.some((x) => x.scuro), parole: inkParole.map(({ colore: _c, ...x }) => x) };
+    const colRiga = (i: number) => {
+      const c = colore(i);
+      const k = riga.parole.findIndex((p) => p.indice === i);
+      if (k < 0 || !inkParole[k].scuro) return c;
+      return c === col.bianco ? INCHIOSTRO : c === col.azzurro ? '#1B5E8C' : c; // accento azzurro scurito sul chiaro, arancione resta
+    };
     return {
       startSec: b.startSec,
       resetSec,
       broll,
       maschera,
       l1: { testo: testoL1, colore: fusione.colore, startSec: l1Start, x: posto.x, baseline: posto.baseline, fontSize: posto.fontSize, righe: posto.righe, modo: posto.modo, fusione, chiave: cl.chiave, rect: posto.rect },
-      riga: riga.parole.map((p) => ({ ...p, colore: colore(p.indice), startSec: b.parole[p.indice].startSec })),
+      riga: riga.parole.map((p) => ({ ...p, colore: colRiga(p.indice), startSec: b.parole[p.indice].startSec })),
+      rigaInk: ink,
       parole: b.parole.map((p, i) => ({ testo: p.testo, livello: cl.livelli[i], colore: colore(i), startSec: p.startSec })),
       ...(posto.chiaro ? { chiaro: true } : {}),
     };
