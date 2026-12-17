@@ -75,6 +75,7 @@ import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalis
 import { chiaveProfilo, parlatoMancante, profiloTaglio, timelineSenzaParlato } from './taglio.mjs';
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
 import { allineaParole } from './allinea.mjs';
+import { cronometro, notaScarico } from './tempi-prepara.mjs';
 import { heroFrame } from './hero-frame.mjs';
 import { chiedeVoceBroadcast, pulisciVoceAsync, vocePulitaAttiva, volumeFinale } from './voce-pulita.mjs';
 import { fileMusicaGiro, generaMusica, musicaDelGiro, trascriviElevenLabs } from './sfx-cloud.mjs';
@@ -259,6 +260,8 @@ const isVai = (name) => path.parse(name).name.toUpperCase() === 'VAI';
 
 // fetch con nuovi tentativi: tra una chiamata e l'altra passano minuti di ffmpeg e
 // la connessione tenuta aperta da Node viene chiusa dal server ("fetch failed").
+// riprove per host (17/12): quante chiamate a Groq/Gemini sono state ripetute, nella riga dei tempi di prepara
+const RIPROVE = {};
 async function fetchRiprova(url, opts = {}, tentativi = 4) {
   for (let i = 1; ; i++) {
     try {
@@ -273,6 +276,7 @@ async function fetchRiprova(url, opts = {}, tentativi = 4) {
     } catch (e) {
       const causa = e.cause ? ` (${e.cause.code || e.cause.message || e.cause})` : '';
       if (i >= tentativi) throw new Error(`${new URL(url).host}: ${e.message}${causa}`);
+      RIPROVE[new URL(url).host] = (RIPROVE[new URL(url).host] || 0) + 1;
       const attesaMs = e.retryAfterMs || Math.min(60000, 5000 * 2 ** (i - 1));
       log(`chiamata a ${new URL(url).host} fallita (${e.message}${causa}), riprovo ${i}/${tentativi - 1} tra ${(attesaMs / 1000).toFixed(0)} s`);
       // attesa crescente (5, 10, 20, 40 s… o Retry-After): un servizio sovraccarico di solito si libera in un paio di minuti
@@ -1149,6 +1153,9 @@ function preparaMediaPipe() {
       py = path.join(venv, 'bin', 'python');
       run(py, ['-m', 'pip', 'install', '--quiet', 'mediapipe']);
     }
+    // nell'immagine dei giri (17/12) il modello è già sul disco: niente scarico
+    const pronto = process.env.REGISTA_SELFIE_MODELLO;
+    if (!fs.existsSync(modello) && pronto && fs.existsSync(pronto)) fs.copyFileSync(pronto, modello);
     if (!fs.existsSync(modello)) {
       const r = await fetchRiprova('https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite', {}, 3);
       if (!r.ok) throw new Error(`modello di segmentazione: ${r.status}`);
@@ -2469,11 +2476,24 @@ const tappa = (nome) => { if (TAPPE.at(-1)?.nome !== nome) TAPPE.push({ nome, t:
 const cronometra = (nome, p) => { const t = Date.now(); return Promise.resolve(p).finally(() => { INSIEME[nome] = Math.round((Date.now() - t) / 1000); }); };
 // i pezzi di una tappa, uno dopo l'altro (11/12: il render da 3:54 era un blocco unico, non si sapeva cosa pesava)
 const DENTRO = {};
+// ⏱️ le sotto-fasi di scarico e prepara (17/12, scripts/tempi-prepara.mjs): una riga nel log e `prepara` in tempi.json
+const SOTTO = cronometro();
+const byteIn = (dir) => { let t = 0; try { for (const f of fs.readdirSync(dir)) { try { const st = fs.statSync(path.join(dir, f)); if (st.isFile()) t += st.size; } catch { /* file sparito */ } } } catch { /* cartella assente */ } return t; };
+function scaricoMisurato(nome, dir, fn) {
+  const prima = byteIn(dir), t = Date.now();
+  try { return SOTTO.misura(nome, fn); } finally { SOTTO.nota(nome, notaScarico(byteIn(dir) - prima, Date.now() - t)); }
+}
+function logTempiPrepara() {
+  if (SOTTO.vuoto()) return;
+  const groq = RIPROVE['api.groq.com'] ? `, Groq ${RIPROVE['api.groq.com']} riprove` : '';
+  const ai = ATTESE_AI.length ? `, AI ${ATTESE_AI.length} chiamate` : '';
+  log(`⏱️ scarico e prepara, dentro: ${SOTTO.riga()}${groq}${ai}`);
+}
 async function misura(nome, fn) { const t = Date.now(); try { return await fn(); } finally { DENTRO[nome] = (DENTRO[nome] || 0) + Math.round((Date.now() - t) / 1000); } }
 function tempiGiro() {
   const fine = Date.now(), per = {};
   TAPPE.forEach((x, i) => { per[x.nome] = (per[x.nome] || 0) + ((TAPPE[i + 1]?.t ?? fine) - x.t) / 1000; });
-  return { totale: Math.round((fine - T0) / 1000), tappe: Object.fromEntries(Object.entries(per).map(([k, v]) => [k, Math.round(v)])), insieme: INSIEME, dentro: DENTRO, ai: ATTESE_AI };
+  return { totale: Math.round((fine - T0) / 1000), tappe: Object.fromEntries(Object.entries(per).map(([k, v]) => [k, Math.round(v)])), insieme: INSIEME, dentro: DENTRO, ai: ATTESE_AI, prepara: SOTTO.dati() };
 }
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 function rigaTempi() {
@@ -3026,7 +3046,8 @@ export async function analizza(nome, brief, cache) {
   const logRiconosciuti = [], logScuri = []; // clip I-Log riconosciute dai colori, clip I-Log sottoesposte
   // 🧠 cache unica per clip: lo stesso file già analizzato in un'altra cartella (o spostato in 05) non si ritrascrive
   const dirClip = path.join(WORK, 'cache-clip');
-  const clipCache = RIRENDER || DA_ZERO ? new Map() : scaricaCacheClip({ rclone, R: REMOTE, chiavi: [...CHIAVE_CLIP.values()], dir: dirClip });
+  const clipCache = RIRENDER || DA_ZERO ? new Map() : SOTTO.misura('cache-clip', () => scaricaCacheClip({ rclone, R: REMOTE, chiavi: [...CHIAVE_CLIP.values()], dir: dirClip }));
+  if (!RIRENDER && !DA_ZERO) SOTTO.nota('cache-clip', `${clipCache.size} hit, ${Math.max(0, new Set(CHIAVE_CLIP.values()).size - clipCache.size)} miss`);
   const daClip = (file) => clipCache.get(CHIAVE_CLIP.get(path.basename(String(file || ''))))?.regista || null;
   if (clipCache.size) log(`cache per clip: ${clipCache.size} file già visti`);
   // 🦸 Hero Frame (4/12, scripts/hero-frame.mjs): sui B-roll i tratti nitidi e fermi per la regia; una volta per clip (cache).
@@ -3038,7 +3059,7 @@ export async function analizza(nome, brief, cache) {
       if (s.hero) continue;
       const c = daClip(s.originale)?.hero;
       if (c) { s.hero = c; continue; }
-      const h = fs.existsSync(String(s.originale)) ? heroFrame(s.originale, { dir: WORK, log }) : null;
+      const h = fs.existsSync(String(s.originale)) ? SOTTO.misura('hero frame', () => heroFrame(s.originale, { dir: WORK, log })) : null;
       if (h) { s.hero = h; heroFatti++; }
     }
     if (broll.length) log(`hero frame: ${broll.filter((s) => s.hero).length}/${broll.length} B-roll con i tratti migliori (${heroFatti} misurati ora)`);
@@ -3051,14 +3072,14 @@ export async function analizza(nome, brief, cache) {
     while (idUsati.has(id.toLowerCase())) id += '_b';
     idUsati.add(id.toLowerCase());
     if (VIDEO_EXT.includes(ext)) {
-      const info = probe(src);
+      const info = SOTTO.misura('ffprobe', () => probe(src));
       const byte = fs.statSync(src).size;
       const prev = ispezionaMediaPreventivo(info, { file: f, byte });
       if (!prev.ok) throw new Error(`controllo preventivo fallito: ${prev.errori.join('; ')}`);
       for (const a of prev.avvisi) log(`⚠️ ${a}`);
       const disp = dispositivo(f, info.tags);
       // In solo_sottotitoli il video è già editato: non tocchiamo log/colore/volto/crop
-      const lg = SOLO_SOTTOTITOLI ? { iLog: false } : riconosciLog(src, info, disp, brief || '', WORK);
+      const lg = SOLO_SOTTOTITOLI ? { iLog: false } : SOTTO.misura('colore', () => riconosciLog(src, info, disp, brief || '', WORK));
       const iLog = lg.iLog;
       if (lg.scartato) log(`  ${id}: colori spenti ma dopo la LUT ${lg.motivo || 'quasi nero'} (${lg.luce.toFixed(2)}): non è ${lg.tipo}, colori originali`);
       if (lg.riconosciuto) {
@@ -3072,23 +3093,23 @@ export async function analizza(nome, brief, cache) {
         if (lg.scuro) logScuri.push(id);
         if (lg.luce !== null) log(`  ${id}: luminosità dopo la LUT ${lg.luce.toFixed(2)}${info.colore.alza ? `, schiarita a ${info.colore.alza.a}` : ''}`);
         // solo render e macchine dei pezzi: il confronto colore è già nel giro che ha scritto la regia
-        if (!( (RIRENDER && cache?.frasi?.length) || process.env.AZIONE === 'prepara')) confrontoColore(src, id, info.durata, info.colore);
+        if (!( (RIRENDER && cache?.frasi?.length) || process.env.AZIONE === 'prepara')) SOTTO.misura('colore', () => confrontoColore(src, id, info.durata, info.colore));
       }
       // `file` è il nome logico usato dalla regia; i pezzi veri si tagliano dall'originale dopo la regia
       // registrazione dello schermo (nome tipico o formato da telefono più stretto di 9:16): ottima come inserto
       const schermo = !SOLO_SOTTOTITOLI && (/screen|registraz|rpreplay|schermo|scherm/i.test(f) || (info.h > info.w && info.w / info.h < 0.5));
       // brief «Formato: verticale»: un girato orizzontale (es. Sony dietro il teleprompter) si ritaglia in 9:16 seguendo il viso
       const daVerticale = !SOLO_SOTTOTITOLI && vuoleVerticale(brief) && info.w > info.h && !schermo;
-      const volto = daVerticale ? (daClip(f)?.volto || tracciaVolto(src, info.durata, log)) : null;
+      const volto = daVerticale ? (daClip(f)?.volto || SOTTO.misura('volto 9:16', () => tracciaVolto(src, info.durata, log))) : null;
       sorgenti.push({ id, file: `${id}.mp4`, originale: src, byte, tipo: 'video', dispositivo: disp, nomeDispositivo: NOMI_DISPOSITIVO[disp],
         durata: +info.durata.toFixed(2), orient: info.w > info.h ? 'h' : 'v', haAudio: info.audio, colore: info.colore, data: dataRipresa(info.tags, f), ora: oraRipresa(info.tags), fps: info.fps,
         codec: info.codec, audioCodec: info.audioCodec, vfr: prev.vfr, bitDepth: info.bitDepth, preventivo: prev,
         ...(schermo ? { schermo: true } : {}), ...(daVerticale ? { orient: 'v', ritaglia916: true, ...(volto ? { volto } : {}) } : {}) });
     } else if (AUDIO_EXT.includes(ext)) {
       if (SOLO_SOTTOTITOLI) continue;
-      const info = probe(src);
+      const info = SOTTO.misura('ffprobe', () => probe(src));
       log(`audio ${f} (mic esterno, ${info.durata.toFixed(1)} s)`);
-      estraiVoce(src, path.join(MEDIA, `${id}.voce.wav`));
+      SOTTO.misura('voce wav', () => estraiVoce(src, path.join(MEDIA, `${id}.voce.wav`)));
       sorgenti.push({ id, file: null, originale: src, byte: fs.statSync(src).size, voce: `${id}.voce.wav`, tipo: 'audio', dispositivo: 'mic', nomeDispositivo: NOMI_DISPOSITIVO.mic,
         durata: +info.durata.toFixed(2), haAudio: true });
     } else if (IMAGE_EXT.includes(ext)) {
@@ -3111,7 +3132,7 @@ export async function analizza(nome, brief, cache) {
         s.parole = salvate;
         log(`checkpoint trascrizione riusato per ${s.id} (${s.parole.length} parole)`);
       } else if (s.haAudio) {
-        const grezze = await trascrivi(s.originale, 'it', nomi);
+        const grezze = await SOTTO.misura('trascrizione', () => trascrivi(s.originale, 'it', nomi));
         consumi.groqSec += s.durata;
         const { parole: corrette } = correggiNomi(grezze, nomi);
         s.parole = corrette;
@@ -3185,15 +3206,16 @@ export async function analizza(nome, brief, cache) {
       });
       if (c.principale && c.voce) {
         s.voce = c.voce;
-        if (!fs.existsSync(path.join(MEDIA, s.voce))) estraiVoce(s.originale, path.join(MEDIA, s.voce));
+        if (!fs.existsSync(path.join(MEDIA, s.voce))) SOTTO.misura('voce wav', () => estraiVoce(s.originale, path.join(MEDIA, s.voce)));
       }
     }
     log(`analisi dalla cache${RIRENDER ? ' (solo render: niente trascrizione né fogli)' : intera ? ' (stessi file, trascrizione e sync già fatti)' : ''}`);
+    SOTTO.nota('cache-analisi', RIRENDER ? 'hit, solo render' : intera ? 'hit, intera' : 'hit, correzione');
     if (!RIRENDER) heroBroll();
     if (RIRENDER) {
       for (const s of sorgenti) if (s.tipo === 'video') s.fogli = [];
     } else {
-      await faiFogli(sorgenti, cache.frasi, { forza: Boolean(CORREZIONE) });
+      await SOTTO.misura('fogli provino', () => faiFogli(sorgenti, cache.frasi, { forza: Boolean(CORREZIONE) }));
     }
     return {
       cartella: nome, brief, sorgenti, frasi: cache.frasi, foto, fps: fpsVideo(sorgenti),
@@ -3202,11 +3224,12 @@ export async function analizza(nome, brief, cache) {
     };
   }
 
+  SOTTO.nota('cache-analisi', cache ? 'parziale (per sorgente)' : 'miss');
   // inviluppi audio (dall'originale: si legge solo la traccia audio) e rilevamento parlato
   const db = new Map();
   for (const s of sorgenti) {
     if (!s.haAudio || s.soloImmagini) continue;
-    const e = inviluppo(s.voce ? path.join(MEDIA, s.voce) : s.originale);
+    const e = SOTTO.misura('livelli audio', () => inviluppo(s.voce ? path.join(MEDIA, s.voce) : s.originale));
     if (!e) continue;
     db.set(s.id, e);
     const v = sogliaVoce(e);
@@ -3230,7 +3253,7 @@ export async function analizza(nome, brief, cache) {
     for (const p of principali) {
       if (!p.principale) continue; // voce scartata (niente parole): non aggancia più nessuno
       if (ripreseDiverse(s, p)) { log(`sync ${s.id} ↔ ${p.id}: riprese diverse della stessa camera (${Math.round(Math.abs(s.ora - p.ora) / 1000)} s di distanza), niente sincronizzazione`); continue; }
-      const r = sincronizza(db.get(p.id), db.get(s.id));
+      const r = SOTTO.misura('sync audio', () => sincronizza(db.get(p.id), db.get(s.id)));
       log(`sync ${s.id} ↔ ${p.id}: offset ${r.offset} s, punteggio ${r.punteggio}, spicco ${r.spicco}${r.affidabile ? '' : ' (non affidabile)'}`);
       if (r.affidabile) { s.sync = { con: p.id, offset: r.offset, punteggio: r.punteggio }; return true; }
     }
@@ -3248,7 +3271,7 @@ export async function analizza(nome, brief, cache) {
   const tutteFrasi = [];
   for (let k = 0; k < principali.length; k++) {
     const p = principali[k];
-    if (!p.voce) { p.voce = `${p.id}.voce.wav`; estraiVoce(p.originale, path.join(MEDIA, p.voce)); }
+    if (!p.voce) { p.voce = `${p.id}.voce.wav`; SOTTO.misura('voce wav', () => estraiVoce(p.originale, path.join(MEDIA, p.voce))); }
     const cCache = cacheSorgente(cache, p, opzioniCache);
     const byteDiverso = (cache?.sorgenti || []).some((x) => x.id === p.id && x.byte != null && x.byte !== p.byte);
     let parole = cCache?.parole || (!byteDiverso ? (parolePrecedenti(p.file) || parolePrecedenti(p.voce)) : undefined);
@@ -3257,12 +3280,12 @@ export async function analizza(nome, brief, cache) {
     if (!parole && daClip(p.originale)?.parole?.length) { parole = daClip(p.originale).parole; allineate = Boolean(daClip(p.originale).allineate); log(`${p.id}: trascrizione dalla cache per clip${allineate ? ' (già allineata)' : ''}`); }
     proteggiNomi(nomiDelProgetto(nome));
     if (!parole && process.env.GROQ_API_KEY) {
-      parole = await trascrivi(path.join(MEDIA, p.voce), 'it', nomiPerTrascrizione(brief, nome));
+      parole = await SOTTO.misura('trascrizione', () => trascrivi(path.join(MEDIA, p.voce), 'it', nomiPerTrascrizione(brief, nome)));
       consumi.groqSec += p.durata;
     }
     // 🎯 allineamento forzato (4/12, scripts/allinea.mjs): una volta per clip, poi nella cache per clip; se non va, tempi di Groq
     if (parole?.length && !allineate) {
-      const a = allineaParole(path.join(MEDIA, p.voce), parole, { dir: WORK, log });
+      const a = SOTTO.misura('allineamento', () => allineaParole(path.join(MEDIA, p.voce), parole, { dir: WORK, log }));
       if (a.allineate) { parole = a.parole; allineate = true; }
       log(`${p.id}: allineamento ${a.allineate ? 'fatto' : 'saltato'} (${a.motivo})`);
     }
@@ -3276,7 +3299,7 @@ export async function analizza(nome, brief, cache) {
       try {
         // 6 fotogrammi campione (ffmpeg -ss, 540 px, 8 bit), non tutto il file da GB (tracciaViso decodificava 3 minuti e falliva senza dire perché)
         const { tracciaVisoCampioni } = await import('./viso-zone.mjs');
-        const r = tracciaVisoCampioni(p.originale, p.durata, fs.mkdtempSync(path.join(os.tmpdir(), 'viso-')));
+        const r = SOTTO.misura('viso Kal', () => tracciaVisoCampioni(p.originale, p.durata, fs.mkdtempSync(path.join(os.tmpdir(), 'viso-'))));
         if (r.punti?.length) { p.viso = r.punti.map((x) => [x.t, +x.x.toFixed(4), +x.y.toFixed(4), +x.s.toFixed(4)]); log(`viso sulla sorgente per i titoli di Kal: ${p.viso.length} misure da campioni in ${r.ms} ms`); }
         else log(`viso sulla sorgente non misurato (${r.ms} ms): ${r.motivo || 'nessuna misura'}; titoli di Kal al posto sicuro in alto`);
       } catch (e) { log('viso sulla sorgente non misurato: errore', String(e.message).split('\n')[0]); }
@@ -3304,7 +3327,7 @@ export async function analizza(nome, brief, cache) {
     if (gia?.testoClip) { s.testoClip = gia.testoClip; continue; }
     if (!process.env.GROQ_API_KEY) break;
     try {
-      const w = await trascrivi(s.originale, null);
+      const w = await SOTTO.misura('trascrizione', () => trascrivi(s.originale, null));
       consumi.groqSec += s.durata;
       const righe = [];
       let cur = null;
@@ -3336,9 +3359,9 @@ export async function analizza(nome, brief, cache) {
     await fase(nome, `🔗 ${s.id} ha l'audio muto: la aggancio alla voce dalle immagini (qualche minuto)`, 'prepara');
     const dur = Math.min(45, s.durata), da = +((s.durata - dur) / 2).toFixed(2);
     try {
-      const pezzo = movimento(s.originale, { orizzontale: s.orient === 'h', da, dur });
+      const pezzo = SOTTO.misura('sync immagini', () => movimento(s.originale, { orizzontale: s.orient === 'h', da, dur }));
       for (const p of vociVideo) {
-        if (!movRif.has(p.id)) movRif.set(p.id, movimento(p.originale, { orizzontale: p.orient === 'h' }));
+        if (!movRif.has(p.id)) movRif.set(p.id, SOTTO.misura('sync immagini', () => movimento(p.originale, { orizzontale: p.orient === 'h' })));
         const r = syncMovimento(movRif.get(p.id), pezzo);
         const offset = +(r.offset + da).toFixed(3);
         // plausibile solo se almeno metà della camera muta cade dentro la registrazione della voce
@@ -3354,7 +3377,7 @@ export async function analizza(nome, brief, cache) {
   if (process.env.AZIONE === 'prepara') {
     for (const s of sorgenti) if (s.tipo === 'video') s.fogli = [];
   } else {
-    await faiFogli(sorgenti, tutteFrasi);
+    await SOTTO.misura('fogli provino', () => faiFogli(sorgenti, tutteFrasi));
   }
   // camere con audio muto e non sincronizzate: Denis deve saperlo (di solito un
   // ricevitore wireless collegato alla presa microfono ma spento, che esclude il microfono interno)
@@ -3383,7 +3406,7 @@ export async function analizza(nome, brief, cache) {
   heroBroll();
   const nuove = sorgenti.filter((s) => { const c = daClip(s.originale); return !c || (s.parole?.length && !c.parole?.length) || (s.allineate && !c.allineate) || (s.hero && !c.hero); })
     .map((s) => [CHIAVE_CLIP.get(path.basename(String(s.originale))), datiClip(s)]);
-  const scritte = salvaCacheClip({ rclone, R: REMOTE, dir: dirClip, chi: 'regista', nuove, voci: clipCache });
+  const scritte = SOTTO.misura('cache-clip salva', () => salvaCacheClip({ rclone, R: REMOTE, dir: dirClip, chi: 'regista', nuove, voci: clipCache }));
   if (scritte) log(`cache per clip: ${scritte} file salvati`);
   const risultatoAnalisi = { cartella: nome, brief, sorgenti, frasi: tutteFrasi, foto, avvisi, fps: fpsVideo(sorgenti), impronta, modoDiscorso: DISCORSO, taglio: PROFILO, chiaveTaglio: chiaveProfilo(PROFILO) };
   try {
@@ -3628,7 +3651,7 @@ async function preparaSolo() {
   fs.mkdirSync(SCARICO, { recursive: true });
   fs.mkdirSync(MEDIA, { recursive: true });
   await fase(nome, '📥 Analizzo il girato appena caricato, prima del montaggio', 'scarico');
-  scaricaDaR2(R2_ID, SCARICO);
+  scaricoMisurato('scarico R2', SCARICO, () => scaricaDaR2(R2_ID, SCARICO));
   const n = fs.readdirSync(SCARICO).filter((f) => f !== 'manifest.json');
   if (!n.length) throw new Error('su R2 non ci sono file per questo caricamento');
   const briefFile = fs.existsSync(path.join(SCARICO, 'brief.txt')) ? fs.readFileSync(path.join(SCARICO, 'brief.txt'), 'utf8') : '';
@@ -3636,6 +3659,7 @@ async function preparaSolo() {
   const videoInCartella = fs.readdirSync(SCARICO).filter((f) => VIDEO_EXT.includes(path.extname(f).toLowerCase()) && !isNostro(f));
   DISCORSO = modoDiscorso(videoInCartella.length, brief);
   const analisi = await analizza(nome, brief, null);
+  logTempiPrepara();
   const fuori = path.join(WORK, 'materiale-anticipato.json');
   fs.writeFileSync(fuori, JSON.stringify(analisi, null, 1));
   try { assicuraCartellaDrive(rclone, remote(IN_DIR, nome, CACHE)); } catch (e) { log('cartella analisi non creata', String(e.message).split('\n')[0]); }
@@ -3865,7 +3889,7 @@ async function main() {
     const isMedia = (f) => VIDEO_EXT.concat(IMAGE_EXT, AUDIO_EXT).includes(path.extname(f.Name).toLowerCase()) && !isNostro(f.Name);
     if (DA_R2) {
       await fase(nome, '📥 Scarico il girato da R2 (caricato dall\'app)', 'scarico');
-      scaricaDaR2(R2_ID, SCARICO);
+      scaricoMisurato('scarico R2', SCARICO, () => scaricaDaR2(R2_ID, SCARICO));
       const n = fs.readdirSync(SCARICO).filter((f) => f !== 'manifest.json');
       if (!n.length) throw new Error('su R2 non ci sono file per questo caricamento');
       copiaOriginali = inSottofondo('rclone', comandiCopiaDrive(SCARICO, remote(IN_DIR, nome)));
@@ -3873,7 +3897,7 @@ async function main() {
       const refs = JSON.parse(TELEGRAM_FILE);
       await fase(nome, `📥 Scarico ${refs.length} file da Telegram`, 'scarico');
       if (!CHIAVI_TELEGRAM) throw new Error(`i video mandati in chat non sono ancora attivi: servono i secret TG_API_ID, TG_API_HASH e TELEGRAM_BOT_TOKEN su GitHub (vedi la Guida del bot). Intanto carica i file su Drive in ${IN_DIR}.`);
-      run(process.env.REGISTA_PYTHON || 'python3', [path.join(ROOT, 'scripts', 'scarica-telegram.py'), SCARICO], { stdio: 'inherit' });
+      scaricoMisurato('scarico Telegram', SCARICO, () => run(process.env.REGISTA_PYTHON || 'python3', [path.join(ROOT, 'scripts', 'scarica-telegram.py'), SCARICO], { stdio: 'inherit' }));
       // gli originali vanno in 97 mentre analisi, AI e render proseguono
       copiaOriginali = inSottofondo('rclone', ['copy', SCARICO, remote(IN_DIR, nome), '--transfers', '8']);
     } else {
@@ -3912,12 +3936,12 @@ async function main() {
       // solo il materiale: niente sottocartelle (_regista), niente video finali/note/segnali
       const elencoSoli = soloQuesti && path.join(WORK, '.da-05.txt');
       if (elencoSoli) fs.writeFileSync(elencoSoli, soloQuesti.join('\n') + '\n');
-      rclone('copy', cartellaMedia ? remote(cartellaMedia) : remote(dirMedia, nome), SCARICO, '--max-depth', '1', '--transfers', '8', '--multi-thread-streams', '8', ...(elencoSoli ? ['--files-from-raw', elencoSoli] : []),
-        '--exclude', '*.XML', '--exclude', '*.xml', '--exclude', '*FINALE*', '--exclude', '* - GANCIO *', '--exclude', '* - PROVA *', '--exclude', '* - documentario*', '--exclude', '* - COPERTINA*', '--exclude', '_VAI_*', '--exclude', '*.txt');
+      scaricoMisurato('scarico Drive', SCARICO, () => rclone('copy', cartellaMedia ? remote(cartellaMedia) : remote(dirMedia, nome), SCARICO, '--max-depth', '1', '--transfers', '8', '--multi-thread-streams', '8', ...(elencoSoli ? ['--files-from-raw', elencoSoli] : []),
+        '--exclude', '*.XML', '--exclude', '*.xml', '--exclude', '*FINALE*', '--exclude', '* - GANCIO *', '--exclude', '* - PROVA *', '--exclude', '* - documentario*', '--exclude', '* - COPERTINA*', '--exclude', '_VAI_*', '--exclude', '*.txt'));
     }
     try { rclone('copy', remote(SRC_DIR, nome), SCARICO, '--max-depth', '1', '--include', 'brief.txt'); } catch { /* cartella nuova */ }
     // 📦 i B-roll del prodotto già in 05 · Archivio/<Prodotto>/B-roll (anche dei video vecchi): l'AI sceglie quali usare
-    if (!SOLO_SOTTOTITOLI) scaricaBrollProdotto({ rclone, R: REMOTE, nome, dest: SCARICO, isMedia, dir: SRC_DIR, ids: ID_DRIVE, log });
+    if (!SOLO_SOTTOTITOLI) scaricoMisurato('scarico B-roll', SCARICO, () => scaricaBrollProdotto({ rclone, R: REMOTE, nome, dest: SCARICO, isMedia, dir: SRC_DIR, ids: ID_DRIVE, log }));
 
     // macchina dei pezzi partita insieme alla prima: il girato è scaricato, ora si aspetta la regia
     if (PEZZO && ATTENDI) {
@@ -4003,15 +4027,16 @@ async function main() {
     // "Solo render" il materiale salvato è già così)
     if (SENZA_TAGLI) { if (!soloSilenzi(brief)) senzaBuchi(analisi); log(soloSilenzi(brief) ? 'solo silenzi: tutto il discorso resta, tolte solo le pause' : 'senza tagli: il girato resta intero, l\'AI sceglie solo la grafica'); }
     if (!SOLO_SOTTOTITOLI) {
-      const { immagini, foglio: foglioImmagini } = preparaImmagini(analisi.foto || []);
+      const { immagini, foglio: foglioImmagini } = SOTTO.misura('foto e loghi', () => preparaImmagini(analisi.foto || []));
       analisi.immagini = immagini;
-      loghiDallaLibreria(analisi);
+      SOTTO.misura('foto e loghi', () => loghiDallaLibreria(analisi));
       analisi.foglioImmagini = foglioImmagini;
     } else {
       analisi.immagini = [];
       analisi.foglioImmagini = null;
     }
     analisiCorrente = analisi;
+    logTempiPrepara();
     segnaIdDrive(analisi, ID_DRIVE);
     fs.writeFileSync(path.join(WORK, 'materiale.json'), JSON.stringify(analisi, null, 1));
     const testoMateriale = SOLO_SOTTOTITOLI ? '' : materialePerAI(analisi);

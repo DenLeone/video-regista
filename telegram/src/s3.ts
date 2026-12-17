@@ -100,6 +100,7 @@ export async function chiamataR2(c: CredenzialiR2, opts: {
     method: opts.method,
     headers: { ...headers, authorization },
     body: opts.method === 'GET' || opts.method === 'HEAD' ? undefined : body,
+    signal: AbortSignal.timeout(30_000),
   });
 }
 

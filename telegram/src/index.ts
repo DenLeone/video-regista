@@ -284,6 +284,8 @@ const opzioniAnteprima = (s: Schermo) => (s.anteprima
 async function tg<T = unknown>(env: Env, method: string, body: unknown): Promise<{ ok: boolean; result?: T; description?: string }> {
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    // 17/12: senza timeout un Telegram fermo teneva appeso il Worker
+    signal: AbortSignal.timeout(30_000),
   });
   return r.json();
 }
@@ -333,6 +335,7 @@ const MENU_TASTO = tasto('◀ Menu', 'menu');
 async function gh(env: Env, path: string, init: RequestInit = {}) {
   return fetch(`https://api.github.com/repos/${env.GITHUB_REPO}${path}`, {
     ...init,
+    signal: init.signal ?? AbortSignal.timeout(30_000),
     headers: {
       authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json',
       'user-agent': 'regista-telegram', 'x-github-api-version': '2022-11-28', ...(init.headers || {}),
