@@ -197,6 +197,6 @@ else
 fi
 scenedetect --version >/dev/null || manca=1
 auto-editor --version >/dev/null || manca=1
-fc-list : family | grep -qi montserrat || { echo "::error::font Montserrat assente"; manca=1; }
+grep -qi montserrat <<<"$(fc-list : family)" || { echo "::error::font Montserrat assente"; manca=1; }
 log "fatti in $(( $(date +%s) - INIZIO )) s"
 exit "$manca"

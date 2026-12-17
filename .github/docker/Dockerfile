@@ -28,6 +28,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libx11-6 libx11-xcb1 libxcb1 libxext6 libglib2.0-0t64 libgtk-3-0t64 libvulkan1 \
     && rm -rf /var/lib/apt/lists/*
 
+# GitHub CLI: i workflow (rilancio dopo un errore del server, giri in parallelo, attesa del pezzo)
+# la chiamano anche dentro l'immagine; il token arriva da GH_TOKEN a ogni giro.
+ARG GH_VERSION=2.65.0
+RUN curl -fsSL --retry 3 -o /tmp/gh.tar.gz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
+    && tar -xzf /tmp/gh.tar.gz -C /usr/local --strip-components=1 "gh_${GH_VERSION}_linux_amd64/bin/gh" \
+    && rm -f /tmp/gh.tar.gz \
+    && gh --version
+
 # Node 22, la stessa linea dei workflow (setup-node 22).
 ARG NODE_VERSION=22.23.4
 RUN curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \

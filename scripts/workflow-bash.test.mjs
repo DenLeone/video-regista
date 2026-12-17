@@ -60,7 +60,8 @@ test('regista.yml: elenco del bot in sottofondo aspettato col PID e registro su 
   assert.match(y, /echo "\$!" > "\$RUNNER_TEMP\/elenco-bot\.pid"/);
   const passo = y.slice(y.indexOf('- name: Elenco per il bot (in sottofondo)'), y.indexOf('- name: Conserva piano e note'));
   assert.match(passo, /if: always\(\)/);
-  assert.match(passo, /tail --pid="\$pid" -f \/dev\/null/);
+  assert.match(passo, /elenco-bot\.fatto/); // 17/12: niente tail --pid (zombie nel container), si guarda .fatto e lo stato del processo
+  assert.ok(!/tail --pid/.test(passo));
   assert.ok(!/-ge 180/.test(passo), 'niente tetto che tronca');
   assert.match(passo, /righe di errore/);
   assert.match(passo, /rclone copyto "\$RUNNER_TEMP\/elenco-bot\.txt"/);
