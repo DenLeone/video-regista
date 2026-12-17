@@ -41,9 +41,11 @@ export const GerarchiaCue: React.FC<Props> = ({ blocco, daFotogramma, fontFamily
             fontSize: l1.fontSize,
             lineHeight: lh,
             letterSpacing: `${GERARCHIA.tracking}em`,
-            color: l1.colore,
+            color: l1.fusione?.colore ?? l1.colore,
+            // fusione col fondo (overlay, soft-light, exclusion, multiply): il browser fonde anche i bordi col canale alfa del testo
+            ...(l1.fusione && l1.fusione.css !== 'normal' ? { mixBlendMode: l1.fusione.css as React.CSSProperties['mixBlendMode'] } : {}),
             whiteSpace: 'pre',
-            opacity: e1.opacita,
+            opacity: e1.opacita * (l1.fusione?.opacita ?? 1),
             transform: `scale(${e1.scala})`,
             transformOrigin: 'center center',
           }}

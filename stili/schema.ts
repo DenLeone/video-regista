@@ -222,6 +222,14 @@ export const SubtitlesSchema = z
     strokeColor: HexColorSchema,
     shadow: ShadowSchema,
     entryAnimation: EntryAnimationSchema,
+    /** gerarchia-3: fusione delle parole giganti col fondo (stili/gerarchia.ts, FusioneModo). Assente = bianco/overlay alternati. */
+    fusioneGiganti: z
+      .object({
+        sequenza: z.array(z.enum(['solido', 'overlay', 'softlight', 'exclusion', 'burn_scuro'])).min(1).max(8),
+        opacita: z.number().min(0.2).max(1).default(1),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .superRefine((s, ctx) => {

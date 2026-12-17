@@ -178,7 +178,7 @@ export function arancioneBrand(file = path.join(ROOT, 'motion', 'bdm', 'brand.js
 export const eStileGerarchia = (style) => style?.subtitles?.displayMode === 'gerarchia-3';
 
 /** Parole, contesto e ritagli per stili/gerarchia.ts dal piano (linea del tempo finale, 9:16). Lo usa anche regista.mjs. */
-export function contestoGerarchia(piano, { visoCanvas = piano?.viso, W = 1080, H = 1920 } = {}) {
+export function contestoGerarchia(piano, { visoCanvas = piano?.viso, W = 1080, H = 1920, opzFusione = null } = {}) {
   const linea = [];
   let t = 0;
   for (const c of Array.isArray(piano?.clips) ? piano.clips : []) {
@@ -209,6 +209,9 @@ export function contestoGerarchia(piano, { visoCanvas = piano?.viso, W = 1080, H
     visoNelBlocco: (a, b) => visoNelTempo(punti, a, b - a, W, H),
     eBroll: (s) => Boolean(alMomento(s)?.c.broll),
     luceA: (s) => alMomento(s)?.c.luce || null,
+    // luce di qualunque clip (anche il parlato) per la fusione della parola gigante
+    luceFusioneA: (s) => alMomento(s)?.c.luceFusione || alMomento(s)?.c.luce || null,
+    fusione: { ...(opzFusione || {}), scelte: piano?.gerarchiaScelte && typeof piano.gerarchiaScelte === 'object' ? piano.gerarchiaScelte : undefined },
     mascheraTra,
     colori: { arancione: arancioneBrand() || '#FF6A13' },
     ...(ai ? { ai } : {}),
@@ -737,7 +740,7 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
       sfxVolumeScale,
       // solo con displayMode «gerarchia-3» nel 9:16: blocchi a 3 livelli già impaginati (gli altri stili non hanno la chiave)
       ...(eStileGerarchia(validatedStyle) && formato === '9:16' && words.length ? (() => {
-        const { words: parole, ctx, ritagli } = contestoGerarchia(piano, { visoCanvas });
+        const { words: parole, ctx, ritagli } = contestoGerarchia(piano, { visoCanvas, opzFusione: validatedStyle.subtitles?.fusioneGiganti });
         const blocchi = costruisciGerarchia(parole, ctx);
         return blocchi.length ? { gerarchia: { blocchi, ritagli } } : {};
       })() : {}),

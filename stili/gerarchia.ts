@@ -210,7 +210,7 @@ export function promptClassificazione(blocchi: { parole: { testo: string }[] }[]
   return [
     'Sottotitoli a 3 livelli. Per ogni blocco scegli UNA parola chiave (max 2 contigue, es. numero + sostantivo) = livello 1,',
     'le altre parole di contenuto = livello 2, articoli/preposizioni/congiunzioni/ausiliari = livello 3.',
-    'Accento: al massimo uno per blocco, "azzurro" solo per termini AI/tech, "arancione" per il concetto chiave o un invito all\'azione;',
+    'Accento: al massimo uno per blocco e MAI sulla parola chiave (la parola gigante resta bianca); "azzurro" solo per termini AI/tech, "arancione" per un invito all\'azione;',
     'la maggior parte dei blocchi NON ha accento (null).',
     'Rispondi SOLO con JSON: {"blocchi":[{"chiave":[indici],"livelli":[1|2|3 per ogni parola],"accento":null|{"indice":n,"colore":"arancione"|"azzurro"}}]}',
     'nello stesso ordine dei blocchi.',
@@ -351,6 +351,116 @@ export function luceMedia(luce: Luce, r: Rect, W: number = GERARCHIA.W, H: numbe
 
 export const LUCE_TROPPO_CHIARA = 175;
 
+// ---------------------------------------------------------------- fusione della parola gigante (17/12)
+// Livello 1: mai arancione. Bianco pieno (`solido`) alternato a una fusione col fondo (mix-blend-mode CSS: il render è
+// Remotion/Chrome, che fonde da sé anche i bordi con l'alfa del testo, quindi niente passaggi ffmpeg). La persona sta sopra.
+export type FusioneModo = 'solido' | 'overlay' | 'softlight' | 'exclusion' | 'burn_scuro';
+export const FUSIONE_MODI: FusioneModo[] = ['solido', 'overlay', 'softlight', 'exclusion', 'burn_scuro'];
+export const FUSIONI: Record<FusioneModo, { colore: string; css: string }> = {
+  solido: { colore: '#FFFFFF', css: 'normal' },
+  overlay: { colore: '#FFFFFF', css: 'overlay' },
+  softlight: { colore: '#FFFFFF', css: 'soft-light' },
+  exclusion: { colore: '#E8E8E6', css: 'exclusion' },
+  burn_scuro: { colore: '#2B2B2D', css: 'multiply' },
+};
+/** Di base: una parola gigante bianca, una fusa, e così via (provvisorio finché Denis non sceglie la fusione). */
+export const FUSIONE_SEQUENZA_BASE: FusioneModo[] = ['solido', 'overlay'];
+/** Differenza minima di luminosità (0–1) tra parola e fondo, e quota massima di celle sotto soglia nella zona della parola. */
+export const FUSIONE_SOGLIA = 0.25;
+/** Le fusioni «tono su tono» (overlay, soft-light col bianco) per natura staccano meno: soglia più bassa, sempre sopra «sparisce». */
+export const FUSIONE_SOGLIE: Record<FusioneModo, number> = { solido: 0.25, overlay: 0.2, softlight: 0.15, exclusion: 0.25, burn_scuro: 0.25 };
+export const FUSIONE_CELLE_DEBOLI = 0.25;
+export type FusioneConfig = {
+  /** ordine delle modalità per blocco (si ripete). */
+  sequenza?: FusioneModo[];
+  /** opacità della parola fusa (0,2–1). */
+  opacita?: number;
+  /** scelte a mano per indice di blocco (dal JSON intermedio): modalità e/o parola chiave (indici contigui, max 2). */
+  scelte?: Record<number, { modo?: FusioneModo; opacita?: number; chiave?: number[] }>;
+};
+export type Fusione = {
+  modo: FusioneModo;
+  /** modalità voluta prima della guardia di leggibilità (uguale a `modo` se non è scattata). */
+  richiesta: FusioneModo;
+  colore: string;
+  css: string;
+  opacita: number;
+  /** luminosità media 0–255 dietro la parola (null = non misurata) e differenza stimata 0–1 con la modalità scelta. */
+  luce: number | null;
+  contrasto: number | null;
+  motivo?: string;
+};
+
+/** Luminosità (0–1) della parola dopo la fusione col fondo `b` (0–1), colore della parola `f` (0–1), formule W3C compositing. */
+export function uscitaFusione(modo: FusioneModo, b: number, f: number, opacita = 1): number {
+  let r: number;
+  switch (modo) {
+    case 'overlay': r = b < 0.5 ? 2 * b * f : 1 - 2 * (1 - b) * (1 - f); break;
+    case 'softlight': {
+      const d = b <= 0.25 ? ((16 * b - 12) * b + 4) * b : Math.sqrt(b);
+      r = f <= 0.5 ? b - (1 - 2 * f) * b * (1 - b) : b + (2 * f - 1) * (d - b);
+      break;
+    }
+    case 'exclusion': r = b + f - 2 * b * f; break;
+    case 'burn_scuro': r = b * f; break; // multiply
+    default: r = f;
+  }
+  return b + opacita * (r - b);
+}
+const lumHex = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+};
+/** Differenza media (0–1) e quota di celle deboli tra parola fusa e fondo, sulle celle di luce sotto il rettangolo. */
+export function contrastoFusione(modo: FusioneModo, luce: Luce, r: Rect, opacita = 1, W: number = GERARCHIA.W, H: number = GERARCHIA.H) {
+  const f = lumHex(FUSIONI[modo].colore);
+  let somma = 0, n = 0, deboli = 0, luceSomma = 0;
+  for (let i = 0; i < luce.righe; i++) {
+    for (let j = 0; j < luce.colonne; j++) {
+      const cella = { x: (j * W) / luce.colonne, y: (i * H) / luce.righe, w: W / luce.colonne, h: H / luce.righe };
+      if (!interseca(cella, r)) continue;
+      const b = luce.valori[i * luce.colonne + j] / 255;
+      const d = Math.abs(uscitaFusione(modo, b, f, opacita) - b);
+      somma += d; luceSomma += b * 255; n++;
+      if (d < FUSIONE_SOGLIE[modo]) deboli++;
+    }
+  }
+  return n ? { contrasto: somma / n, deboli: deboli / n, luce: luceSomma / n, soglia: FUSIONE_SOGLIE[modo] } : null;
+}
+
+/**
+ * Sceglie la fusione del blocco `bi` e applica la guardia di leggibilità: se la fusione (o il bianco) sparisce sul fondo
+ * dietro la parola, ricade su `solido`; se anche il bianco sparisce su un fondo molto chiaro, `burn_scuro` (testo antracite).
+ * Senza luce misurata: `solido`. Il motivo di ogni ricaduta resta nel JSON.
+ */
+export function scegliFusione(bi: number, rect: Rect, luce: Luce | null, cfg: FusioneConfig = {}): Fusione {
+  const sc = cfg.scelte?.[bi];
+  const seq = cfg.sequenza?.length ? cfg.sequenza : FUSIONE_SEQUENZA_BASE;
+  const richiesta = sc?.modo && FUSIONE_MODI.includes(sc.modo) ? sc.modo : seq[bi % seq.length];
+  const opacita = Math.min(1, Math.max(0.2, sc?.opacita ?? cfg.opacita ?? 1));
+  const fai = (modo: FusioneModo, m: ReturnType<typeof contrastoFusione>, motivo?: string): Fusione => ({
+    modo, richiesta, colore: FUSIONI[modo].colore, css: FUSIONI[modo].css, opacita: modo === 'solido' ? 1 : opacita,
+    luce: m ? Math.round(m.luce) : null, contrasto: m ? +m.contrasto.toFixed(2) : null, ...(motivo ? { motivo } : {}),
+  });
+  if (!luce) return fai('solido', null, richiesta === 'solido' ? undefined : 'luce non misurata: bianco pieno');
+  const ok = (m: ReturnType<typeof contrastoFusione>) => Boolean(m) && (m as NonNullable<typeof m>).contrasto >= (m as NonNullable<typeof m>).soglia && (m as NonNullable<typeof m>).deboli <= FUSIONE_CELLE_DEBOLI;
+  const chiaro = (m: ReturnType<typeof contrastoFusione>) => Boolean(m) && (m as NonNullable<typeof m>).luce > LUCE_TROPPO_CHIARA;
+  const scelta = contrastoFusione(richiesta, luce, rect, opacita);
+  const bianco = contrastoFusione('solido', luce, rect);
+  if (richiesta === 'burn_scuro') {
+    if (ok(scelta) && chiaro(scelta)) return fai('burn_scuro', scelta);
+    return fai('solido', bianco, `burn_scuro solo su fondo molto chiaro (luce ${scelta ? Math.round(scelta.luce) : '?'}): bianco pieno`);
+  }
+  if (ok(scelta)) return fai(richiesta, scelta);
+  if (richiesta !== 'solido' && ok(bianco)) {
+    return fai('solido', bianco, `${richiesta} troppo debole sul fondo (differenza ${scelta ? scelta.contrasto.toFixed(2) : '?'}, luce ${scelta ? Math.round(scelta.luce) : '?'}): bianco pieno`);
+  }
+  const scuro = contrastoFusione('burn_scuro', luce, rect, opacita);
+  if (chiaro(bianco) && ok(scuro)) return fai('burn_scuro', scuro, 'bianco illeggibile su fondo molto chiaro: testo scuro');
+  return fai('solido', bianco, 'nessuna modalità con contrasto sufficiente: bianco pieno');
+}
+
+
 /**
  * Livello 1 su un B-roll (niente maschera): tre altezze possibili (alta, centro, centro-bassa, sempre sopra la riga mista),
  * si prende quella con la luce media più bassa; `chiaro: true` se anche la migliore è molto chiara (> 175).
@@ -457,7 +567,7 @@ export type BloccoOut = {
   broll: boolean;
   /** true = la parola gigante va dietro la persona (ritaglio con alfa sopra). */
   maschera: boolean;
-  l1: { testo: string; colore: string; startSec: number; x: number; baseline: number; fontSize: number; righe: string[]; modo: PostoL1['modo'] };
+  l1: { testo: string; colore: string; startSec: number; x: number; baseline: number; fontSize: number; righe: string[]; modo: PostoL1['modo']; fusione: Fusione; chiave: number[]; rect: Rect };
   riga: (ParolaRiga & { colore: string; startSec: number })[];
   parole: ParolaOut[];
   chiaro?: boolean;
@@ -474,6 +584,9 @@ export type ContestoBlocco = {
   luceA: (t: number) => Luce | null;
   /** c'è un ritaglio della persona che copre [a, b]? */
   mascheraTra: (a: number, b: number) => boolean;
+  /** griglia di luce della clip (qualunque, anche il parlato) per la fusione della parola gigante. */
+  luceFusioneA?: (t: number) => Luce | null;
+  fusione?: FusioneConfig;
   colori: { arancione: string; azzurro?: string; bianco?: string };
   /** classificazioni dell'AI già validate, per indice di blocco (null = fallback). */
   ai?: (Classificazione | null)[];
@@ -491,14 +604,19 @@ export function costruisciGerarchia(words: ParolaIn[], ctx: ContestoBlocco, opz:
   const blocchi = dividiInBlocchi(words, { max: opz.max });
   const col = { arancione: ctx.colori.arancione, azzurro: ctx.colori.azzurro ?? AZZURRO_TECH, bianco: ctx.colori.bianco ?? BIANCO };
   return blocchi.map((b, bi) => {
-    const cl = ctx.ai?.[bi] ?? classificaBlocco(b.parole);
+    let cl = ctx.ai?.[bi] ?? classificaBlocco(b.parole);
+    const ch = ctx.fusione?.scelte?.[bi]?.chiave;
+    if (ch && ch.length >= 1 && ch.length <= 2 && ch.every((i) => Number.isInteger(i) && i >= 0 && i < b.parole.length) && (ch.length === 1 || ch[1] === ch[0] + 1)) {
+      cl = { ...cl, chiave: ch, livelli: cl.livelli.map((l, i) => (ch.includes(i) ? 1 : l === 1 ? 2 : l)) as Livello[] };
+    }
     const dopo = blocchi[bi + 1];
     const fineNaturale = Math.min(dopo ? dopo.startSec : ctx.durataSec, b.endSec + 0.35);
     const ultimaParola = b.parole[b.parole.length - 1].startSec;
     let resetSec = agganciaReset(fineNaturale, ctx.tagli, ultimaParola + 0.1);
     if (dopo) resetSec = Math.min(resetSec, dopo.startSec);
     resetSec = Math.min(resetSec, ctx.durataSec);
-    const colore = (i: number) => (cl.accento?.indice === i ? (cl.accento.colore === 'azzurro' ? col.azzurro : col.arancione) : col.bianco);
+    // la parola gigante non ha accenti (mai arancione): il suo colore viene dalla fusione; gli accenti restano sulle parole piccole
+    const colore = (i: number) => (cl.accento?.indice === i && !cl.chiave.includes(i) ? (cl.accento.colore === 'azzurro' ? col.azzurro : col.arancione) : col.bianco);
     const testoL1 = cl.chiave.map((i) => b.parole[i].testo).join(' ');
     const l1Start = b.parole[cl.chiave[0]].startSec;
     const broll = ctx.eBroll(b.startSec);
@@ -523,12 +641,13 @@ export function costruisciGerarchia(words: ParolaIn[], ctx: ContestoBlocco, opz:
       maschera = tocca && ctx.mascheraTra(l1Start, finePersona(ctx, l1Start, resetSec));
       posto = maschera ? p0 : postoL1(testoL1, soggetto, false);
     }
+    const fusione = scegliFusione(bi, posto.rect, ctx.luceFusioneA?.(b.startSec) ?? (broll ? ctx.luceA(b.startSec) : null), ctx.fusione);
     return {
       startSec: b.startSec,
       resetSec,
       broll,
       maschera,
-      l1: { testo: testoL1, colore: colore(cl.chiave[0]), startSec: l1Start, x: posto.x, baseline: posto.baseline, fontSize: posto.fontSize, righe: posto.righe, modo: posto.modo },
+      l1: { testo: testoL1, colore: fusione.colore, startSec: l1Start, x: posto.x, baseline: posto.baseline, fontSize: posto.fontSize, righe: posto.righe, modo: posto.modo, fusione, chiave: cl.chiave, rect: posto.rect },
       riga: riga.parole.map((p) => ({ ...p, colore: colore(p.indice), startSec: b.parole[p.indice].startSec })),
       parole: b.parole.map((p, i) => ({ testo: p.testo, livello: cl.livelli[i], colore: colore(i), startSec: p.startSec })),
       ...(posto.chiaro ? { chiaro: true } : {}),

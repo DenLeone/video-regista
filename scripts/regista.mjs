@@ -1291,7 +1291,8 @@ async function classificaGerarchiaAI(piano) {
   for (const modello of modelli.length ? modelli : ['gemini-flash-lite-latest']) {
     if (Date.now() >= scadenza) break;
     const t = Date.now();
-    const esito = await chiamaGemini(modello, body, headers, { scadenza });
+    // 12 s a modello (17/12: un modello che non risponde si prendeva tutti i 30 s e il secondo non partiva mai)
+    const esito = await chiamaGemini(modello, body, headers, { scadenza, timeoutMs: 12000, tentativi: 1 });
     segnaAttesaAI({ fase: 'gerarchia', modello, esito: esito.risposta ? 'ok' : esitoDaMotivo(esito.motivo), ms: Date.now() - t, motivo: esito.motivo });
     if (!esito.risposta) continue;
     try {
@@ -1313,7 +1314,34 @@ async function preparaGerarchia(piano, solo = null) {
     try { c.luce = luceDelFotogramma(path.join(MEDIA, c.file), (c.start + c.end) / 2); n++; } catch { /* senza luce: riga in basso, come sempre */ }
   }
   if (n) log(`sottotitoli a 3 livelli: luce misurata su ${n} B-roll`);
+  // luce di tutte le clip (anche il parlato): serve alla fusione della parola gigante col fondo (guardia di leggibilità)
+  let nf = 0;
+  for (const [i, c] of piano.clips.entries()) {
+    if (c.luceFusione || (solo && !solo.has(i))) continue;
+    if (c.luce) { c.luceFusione = c.luce; continue; }
+    try { c.luceFusione = luceDelFotogramma(path.join(MEDIA, c.file), (c.start + c.end) / 2); nf++; } catch { /* senza luce: parola gigante in bianco pieno */ }
+  }
+  if (nf) log(`sottotitoli a 3 livelli: luce misurata su ${nf} clip di parlato`);
   try { await classificaGerarchiaAI(piano); } catch (e) { log('sottotitoli a 3 livelli: classificazione AI non riuscita, uso quella fissa', String(e.message).split('\n')[0]); }
+  try { await scriviGerarchiaJson(piano); } catch (e) { log('sottotitoli a 3 livelli: gerarchia.json non scritto', String(e.message).split('\n')[0]); }
+}
+// JSON intermedio ispezionabile (work/gerarchia.json, poi su Drive nei debug): per ogni blocco parole, parola chiave, posizione,
+// maschera e fusione scelta con il motivo di un'eventuale ricaduta. Per correggere a mano: piano.gerarchiaScelte = {"<blocco>": {modo, opacita, chiave}}.
+async function scriviGerarchiaJson(piano) {
+  const { contestoGerarchia, caricaStileProduzione } = await import(MOD_ADATTA);
+  const { costruisciGerarchia } = await import(MOD_GERARCHIA);
+  const opz = caricaStileProduzione(stileParametrico).style.subtitles?.fusioneGiganti;
+  const { words, ctx } = contestoGerarchia(piano, { opzFusione: opz });
+  const blocchi = costruisciGerarchia(words, ctx);
+  const out = blocchi.map((b, i) => ({
+    blocco: i, da: +b.startSec.toFixed(2), a: +b.resetSec.toFixed(2), broll: b.broll, maschera: b.maschera,
+    parole: b.parole.map((p) => p.testo).join(' '), parolaChiave: b.l1.testo, indiciChiave: b.l1.chiave,
+    posizione: { modo: b.l1.modo, x: b.l1.x, baseline: b.l1.baseline, fontSize: b.l1.fontSize, rect: b.l1.rect },
+    fusione: b.l1.fusione,
+  }));
+  fs.writeFileSync(path.join(WORK, 'gerarchia.json'), JSON.stringify({ stile: stileParametrico, config: opz || null, blocchi: out }, null, 1));
+  const ricadute = out.filter((x) => x.fusione.motivo).length;
+  log(`sottotitoli a 3 livelli: fusione parole giganti ${out.map((x) => x.fusione.modo).join(' ')}${ricadute ? ` (${ricadute} ricadute per leggibilità, motivo in gerarchia.json)` : ''}`);
 }
 
 async function misuraViso(piano, solo = null) {
