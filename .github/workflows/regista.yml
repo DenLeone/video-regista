@@ -395,7 +395,7 @@ jobs:
                 | jq --args '. + {vai:$ARGS.positional}' -- "${liberi[@]}" \
                 | jq --args '. + {stili:$ARGS.positional}' -- "${stili[@]}" \
                 | jq --argjson info "$stili_info" --argjson yt "${YT_PRONTO:-false}" '. + {stili_info:$info, yt:$yt}' \
-                | curl -s -o /dev/null -w '%{http_code}' -X POST "$NOTIFY_URL" -H 'content-type: application/json' -H "x-regista-token: $NOTIFY_TOKEN" -d @- > "$RUNNER_TEMP/elenco-http" || true
+                | curl -s --connect-timeout 10 --max-time 60 -o /dev/null -w '%{http_code}' -X POST "$NOTIFY_URL" -H 'content-type: application/json' -H "x-regista-token: $NOTIFY_TOKEN" -d @- > "$RUNNER_TEMP/elenco-http" || true
               inviato="HTTP $(cat "$RUNNER_TEMP/elenco-http" 2>/dev/null || echo '?')"
             fi
             # solo numeri (repo pubblico)
@@ -711,9 +711,21 @@ jobs:
         run: |
           t0=$SECONDS
           pid=$(cat "$RUNNER_TEMP/elenco-bot.pid" 2>/dev/null || true)
-          if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-            echo "elenco bot: ancora in corso, aspetto la fine"
-            tail --pid="$pid" -f /dev/null
+          # 17/12: l’attesa sul PID è rimasta 10 minuti. Dentro l'immagine nessuno raccoglie i processi finiti (zombie):
+          # kill -0 li dà ancora vivi. Si guarda il file «.fatto», lo stato del processo e un tetto di 300 s.
+          if [ -n "$pid" ] && [ ! -f "$RUNNER_TEMP/elenco-bot.fatto" ] && kill -0 "$pid" 2>/dev/null; then
+            echo "elenco bot: ancora in corso, aspetto la fine (al massimo 300 s)"
+            for _ in $(seq 1 300); do
+              [ -f "$RUNNER_TEMP/elenco-bot.fatto" ] && break
+              stato=$(awk '{print $3}' "/proc/$pid/stat" 2>/dev/null || echo Z)
+              [ "$stato" = Z ] && break
+              sleep 1
+            done
+            if [ ! -f "$RUNNER_TEMP/elenco-bot.fatto" ]; then
+              echo "::warning::elenco bot: non finisce entro 300 s, lo fermo"
+              pkill -P "$pid" 2>/dev/null || true
+              kill "$pid" 2>/dev/null || true
+            fi
           fi
           echo "elenco bot: attesa a fine job $(( SECONDS - t0 )) s"
           if [ ! -f "$RUNNER_TEMP/elenco-bot.fatto" ]; then
@@ -845,7 +857,7 @@ jobs:
               echo "via=1" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            if rclone lsf "$giro" --files-only 2>/dev/null | grep -qx 'fine.json'; then echo "montaggio su una macchina sola: questo pezzo non serve"; exit 0; fi
+            if grep -qx 'fine.json' <<<"$(rclone lsf "$giro" --files-only 2>/dev/null)"; then echo "montaggio su una macchina sola: questo pezzo non serve"; exit 0; fi
             # «monta» fallito prima di Drive (chiavi, rclone): nessuno scrive fine.json, non si aspettano 20 minuti.
             # Un giro ancora di Drive dopo averlo visto finito, per non perdere un cartella.json scritto all'ultimo.
             if [ "$finito" = "1" ]; then echo "::warning::«monta» è finito senza dire quale video: questo pezzo non serve"; exit 0; fi
