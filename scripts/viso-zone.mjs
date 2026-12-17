@@ -37,6 +37,43 @@ export function tracciaViso(video, dir) {
   try { return JSON.parse(fs.readFileSync(out, 'utf8')).punti || null; } catch { return null; }
 }
 
+// 🙂 Viso da pochi fotogrammi (15/12): su un file da 2,3 GB `tracciaViso` decodifica tutto il video (3 minuti, poi falliva e il log non diceva perché).
+// Qui si estraggono `n` fotogrammi campione con un salto diretto (`-ss` prima di `-i`: nessuna decodifica del resto), ridotti a 540 px e in 8 bit,
+// si montano in un mini-video da 1 fotogramma al secondo e il rilevatore di sempre gira su quello. Dà { punti: [{t,x,y,s}] nei secondi della
+// sorgente, ms } oppure { punti: null, motivo, ms } con il motivo esatto: mai un errore, mai un silenzio.
+export const tempiCampione = (durata, n = 6) => Array.from({ length: n }, (_, k) => +(durata * (k + 0.5) / n).toFixed(2));
+export function tracciaVisoCampioni(video, durata, dir, { n = 6 } = {}) {
+  const t0 = Date.now();
+  const fine = (r) => ({ ...r, ms: Date.now() - t0 });
+  if (!(durata > 0)) return fine({ punti: null, motivo: `durata non valida (${durata})` });
+  const tempi = tempiCampione(durata, n);
+  const buoni = [];
+  for (const [k, t] of tempi.entries()) {
+    const img = path.join(dir, `campione-${String(k).padStart(2, '0')}.png`);
+    const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(t), '-i', video, '-frames:v', '1', '-vf', 'scale=540:-2', '-pix_fmt', 'yuv420p', img], { encoding: 'utf8', timeout: 60_000 });
+    if (r.status === 0 && fs.existsSync(img) && fs.statSync(img).size > 0) buoni.push({ t, img });
+    else if (k === 0) return fine({ punti: null, motivo: `ffmpeg non estrae il fotogramma a ${t} s: ${String(r.stderr || r.error?.message || `uscita ${r.status}`).split('\n').filter(Boolean).pop()?.slice(0, 160)}` });
+  }
+  if (buoni.length < 2) return fine({ punti: null, motivo: `solo ${buoni.length} fotogrammi estratti su ${n}` });
+  // mini-video: i fotogrammi in fila, uno al secondo
+  const lista = path.join(dir, 'campioni.txt');
+  fs.writeFileSync(lista, buoni.map((b) => `file '${b.img}'\nduration 1`).join('\n') + `\nfile '${buoni.at(-1).img}'\n`);
+  const mini = path.join(dir, 'campioni.mp4');
+  const m = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lista, '-vf', 'fps=1,scale=540:-2,format=yuv420p', '-t', String(buoni.length), mini], { encoding: 'utf8', timeout: 60_000 });
+  if (m.status !== 0 || !fs.existsSync(mini)) return fine({ punti: null, motivo: `mini-video non creato: ${String(m.stderr || m.error?.message || '').split('\n').filter(Boolean).pop()?.slice(0, 160)}` });
+  const py = pythonViso();
+  if (!py) return fine({ punti: null, motivo: 'OpenCV non disponibile (cv2 non installabile sul runner)' });
+  const out = path.join(dir, 'viso-campioni.json');
+  const r = spawnSync(py, [VISO, mini, out, '--passo', '1'], { encoding: 'utf8', timeout: 120_000 });
+  if (r.status !== 0) return fine({ punti: null, motivo: `rilevatore uscito con ${r.status}: ${String(r.stderr || r.error?.message || '').split('\n').filter(Boolean).pop()?.slice(0, 160)}` });
+  if (/modello YuNet assente/.test(r.stdout || '')) return fine({ punti: null, motivo: 'modello YuNet assente' });
+  if (/nessun viso/.test(r.stdout || '')) return fine({ punti: null, motivo: `nessun viso nei ${buoni.length} fotogrammi` });
+  let punti;
+  try { punti = JSON.parse(fs.readFileSync(out, 'utf8')).punti; } catch (e) { return fine({ punti: null, motivo: `risultato illeggibile: ${e.message}` }); }
+  // il fotogramma i del mini-video è il campione i: tempi veri della sorgente
+  return fine({ punti: punti.filter((p) => p.y != null && buoni[Math.round(p.t)]).map((p) => ({ t: buoni[Math.round(p.t)].t, x: p.x, y: p.y, s: p.s })) });
+}
+
 // ingombro del viso tra at e at+dur (unione di tutte le posizioni), in pixel del video w×h: {alto, basso, sx, dx}
 // alto = capelli (¼ di viso sopra la fronte), basso = mento + collo corto; larghezza ≈ 0,8 dell'altezza del viso
 export function visoNelTempo(punti, at, dur, w, h) {

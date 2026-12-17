@@ -17,12 +17,15 @@ export function cacheSorgente(cache, s, { correzione = false, soloRender = false
   return c;
 }
 
-export function riusoAnalisiIntera(cache, impronta, modoDiscorso) {
+// chiaveTaglio (15/12, scripts/taglio.mjs): le frasi sono già tagliate con le soglie di pausa e i respiri di quel giro; con
+// soglie diverse (ritmo, note_regia) si ritagliano dalla trascrizione già in cache
+export function riusoAnalisiIntera(cache, impronta, modoDiscorso, chiaveTaglio) {
   return Boolean(
     cache?.frasi?.length
     && cache.impronta
     && cache.impronta === impronta
-    && cache.modoDiscorso === modoDiscorso,
+    && cache.modoDiscorso === modoDiscorso
+    && (chiaveTaglio == null || cache.chiaveTaglio === chiaveTaglio),
   );
 }
 

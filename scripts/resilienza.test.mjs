@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import {
   calcolaConcorrenzaFfmpeg,
@@ -90,7 +91,10 @@ test('concorrenza adattiva ffmpeg e Remotion su file pesanti 1-3 GB e RAM limita
   assert.equal(calcolaConcorrenzaRemotion(leggeri, { cpuCount: 4, memoriaLiberaByte: 1 * 1024 ** 3 }), '1');
 });
 
-test('log esplicito errore ffmpeg: cattura stderr reale sia async che sync', async () => {
+// su GitHub (controlli.yml) ffmpeg non è installato: il test va solo dove c'è
+const senzaFfmpeg = { skip: spawnSync('ffmpeg', ['-version']).error ? 'niente ffmpeg qui' : false };
+
+test('log esplicito errore ffmpeg: cattura stderr reale sia async che sync', senzaFfmpeg, async () => {
   const loggati = [];
   await assert.rejects(
     () => eseguiConStderr('ffmpeg', ['-v', 'error', '-i', '/non-esiste-questo-file-xyz.mp4', '-f', 'null', '-'], {

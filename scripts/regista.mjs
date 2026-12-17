@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 import { clipDelTratto, dividi, fotogrammiClip, sceltePerCopertina } from './pezzi.mjs';
 import { composizioneCopertina, cropCopertina916, filtroCopertina916, visoAlTempo } from './copertina.mjs';
 import path from 'node:path';
-import { audioMuto, frasi, inviluppo, silenziStanza, sincronizza, sogliaVoce } from './audio.mjs';
+import { audioMuto, frasi, inviluppo, limitaParoleAlSuono, silenziSorgente, silenziStanza, sincronizza, sogliaVoce } from './audio.mjs';
 import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
 import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
@@ -65,13 +65,14 @@ import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
 import { guardiaZone } from './guardia-zone.mjs';
 import { preparaMappe } from './mappe-verticali.mjs';
-import { correggiGancio } from './controlli-video.mjs';
+import { correggiGancio, pausaMassimaTraParole, silenzioPiuLungoNeiPezzi } from './controlli-video.mjs';
 import { vuoleHollywood } from './hollywood.mjs';
 import { LIVELLO_MUSICA, mixFinale } from './mix-finale.mjs';
 import { argomentiUnione, FINE_APERTURA, pianiAperture, vuoleMatrice } from './ganci-matrice.mjs';
 import { PROMPT_PROVE, stileConProve } from './prove-visive.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
 import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalisi } from './cache-analisi.mjs';
+import { chiaveProfilo, parlatoMancante, profiloTaglio, timelineSenzaParlato } from './taglio.mjs';
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
 import { allineaParole } from './allinea.mjs';
 import { heroFrame } from './hero-frame.mjs';
@@ -415,9 +416,21 @@ function conFonti() {
 }
 const ID_DRIVE = new Map();
 const CHIAVE_CLIP = new Map(); // nome del file scaricato → chiave della cache unica per clip (MD5 di Drive, scripts/cache-clip.mjs) // nome del file scaricato → ID vero su Drive (3/12: rifai e varianti ritrovano il girato anche se spostato)
+// 🔄 da_zero (15/12): niente cache (frasi, regia, trascrizioni per clip): trascrizione, pause e ripetizioni si rifanno da capo.
+// Le macchine dei pezzi (PEZZO) leggono invece la regia e l'analisi che la macchina «monta» ha appena salvato: sono di QUESTO giro
+const DA_ZERO = /^(1|true)$/i.test(process.env.DA_ZERO || '');
 let discorso = null;      // { sequenza, tolte, durata } della modalità discorso (per il prompt)
+// Soglie del taglio del giro (15/12, scripts/taglio.mjs): input `ritmo` del workflow (di base serrato) e richieste nel brief (note_regia)
+let PROFILO = profiloTaglio({ ritmo: process.env.RITMO, brief: process.env.BRIEF_EXTRA });
+// montaggi che non hanno la voce apposta: stile Beat (a tempo di musica) e «copia inquadratura per inquadratura» (stile con la «Sequenza dell'originale»)
+const senzaVoceVoluto = () => Boolean(stileSuMisura?.grafica.beat || /Sequenza dell'originale/i.test(stileSuMisura?.testoAI || ''));
+function impostaProfilo(brief = '') {
+  PROFILO = profiloTaglio({ ritmo: process.env.RITMO, brief: [brief, process.env.BRIEF_EXTRA].filter(Boolean).join('\n') });
+  log(`taglio ${PROFILO.id} (${PROFILO.da}): pause oltre ${Math.round(PROFILO.pausaMax * 1000)} ms tagliate, respiro ${Math.round(PROFILO.attacco * 1000)} ms prima / ${Math.round(PROFILO.coda * 1000)} ms dopo la voce`);
+  return PROFILO;
+}
 function preparaDiscorso(analisi) {
-  const d = sequenzaDiscorso(analisi, { tutte: SENZA_TAGLI });
+  const d = sequenzaDiscorso(analisi, { tutte: SENZA_TAGLI, forte: true });
   const durata = d.sequenza.reduce((t, it) => { const f = analisi.frasi.find((x) => x.id === it.frase); return t + (f ? f.fine - f.inizio : 0); }, 0);
   // B-roll di Denis nella cartella (con i loro fogli provino): l'AI li mette sopra la voce
   const conBroll = analisi.sorgenti.some((s) => !s.principale && s.tipo === 'video' && s.fogli?.length);
@@ -427,7 +440,7 @@ function preparaDiscorso(analisi) {
 // la sequenza del discorso vince su quella dell'AI (tiene solo le sue aggiunte di stile: "bn", e nel
 // Motion "fumo", "stock" e gli inserti); `discorso: true` dice a risolviRegia di alternare lo zoom solo
 // dove c'è un salto. Anche per correzioni e "Solo render" di un discorso (DISCORSO senza la sequenza nuova)
-const AGGIUNTE_DISCORSO = ['bn', 'fumo', 'stock', 'inserto', 'inserto_da', 'broll', 'da', 'lento', 'zoom', 'telefono', 'guarda', 'guarda_da', 'da_parola', 'fino_a'];
+const AGGIUNTE_DISCORSO = ['bn', 'fumo', 'stock', 'inserto', 'inserto_da', 'broll', 'broll_perche', 'da', 'lento', 'zoom', 'telefono', 'guarda', 'guarda_da', 'da_parola', 'fino_a'];
 const aggiunteDi = (x) => Object.fromEntries(AGGIUNTE_DISCORSO.filter((k) => (k === 'bn' || k === 'fumo' || k === 'lento' || k === 'zoom' || k === 'telefono' ? x[k] === true : x[k] != null && x[k] !== '')).map((k) => [k, x[k]]));
 // Dal 10/11 l'AI può anche TOGLIERE frasi dal discorso (ripetizioni, autocorrezioni, giri a vuoto: nel
 // mouse Ajazz «nel receiver, nel ricevitore» era rimasto tutto), mai riordinare o aggiungere. Se ne
@@ -1393,6 +1406,15 @@ export function nomiDellaCartella(nome) {
   if (!parole.some((w) => /\d/.test(w) && /\p{L}/u.test(w))) return [];
   return [...new Set(parole.filter((w) => w.length >= 3 && !/^\d+$/.test(w)))];
 }
+// 🏷️ Il nome del progetto («Luna Ultra 5»: Luna, Ultra) per il prompt di Whisper/Groq: «Luna Ultra» uscito «Insta 360 Link» (Luna Ultra 15/12). Il numero
+// finale della cartella («5») è del giro, non del prodotto. Solo suggerimento di trascrizione: le correzioni sui nomi restano a nomiDelVideo.
+export function nomiDelProgetto(cartella) {
+  return [...new Set((String(cartella || '').match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu) || []).filter((w) => w.length >= 3 && !/^\d+$/.test(w)))];
+}
+export const nomiPerTrascrizione = (brief, cartella) => [...new Set([...nomiDelBrief(brief), ...nomiDelProgetto(cartella)])];
+// nomi che l'AI di lettura non può «correggere» in altro («Luna» → «Go 3», Luna Ultra 15/12)
+let NOMI_PROTETTI = new Set();
+export const proteggiNomi = (nomi) => { NOMI_PROTETTI = new Set((nomi || []).map((n) => String(n).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ''))); };
 export const nomiDelVideo = (brief, cartella) => [...new Set([...nomiDelBrief(brief), ...nomiDellaCartella(cartella)])];
 const nucleo = (w) => String(w).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 function distanzaParole(a, b) {
@@ -2833,7 +2855,7 @@ const parolaIntera = (w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${
 // una correzione si può riapplicare quante volte si vuole: la parola giusta non contiene quella sbagliata
 const correzioneValida = (c) => {
   const da = String(c?.sbagliata || '').trim(), a = String(c?.giusta || '').trim();
-  return Boolean(da && a && !/\s/.test(da) && normParola(da) !== normParola(a) && a.length <= 30 && !parolaIntera(da).test(a));
+  return Boolean(da && a && !/\s/.test(da) && !NOMI_PROTETTI.has(normParola(da)) && normParola(da) !== normParola(a) && a.length <= 30 && !parolaIntera(da).test(a));
 };
 export function applicaParole(piano, regia, correzioni) {
   const fatte = [];
@@ -2996,6 +3018,7 @@ export function fpsVideo(sorgenti) {
 }
 
 export async function analizza(nome, brief, cache) {
+  impostaProfilo(brief);
   const parolePrecedenti = (file) => (file ? (cache?.sorgenti || cache?.video || []).find((v) => v.file === file || v.voce === file)?.parole : undefined);
   const sorgenti = [];
   const foto = [];
@@ -3003,7 +3026,7 @@ export async function analizza(nome, brief, cache) {
   const logRiconosciuti = [], logScuri = []; // clip I-Log riconosciute dai colori, clip I-Log sottoesposte
   // 🧠 cache unica per clip: lo stesso file già analizzato in un'altra cartella (o spostato in 05) non si ritrascrive
   const dirClip = path.join(WORK, 'cache-clip');
-  const clipCache = RIRENDER ? new Map() : scaricaCacheClip({ rclone, R: REMOTE, chiavi: [...CHIAVE_CLIP.values()], dir: dirClip });
+  const clipCache = RIRENDER || DA_ZERO ? new Map() : scaricaCacheClip({ rclone, R: REMOTE, chiavi: [...CHIAVE_CLIP.values()], dir: dirClip });
   const daClip = (file) => clipCache.get(CHIAVE_CLIP.get(path.basename(String(file || ''))))?.regista || null;
   if (clipCache.size) log(`cache per clip: ${clipCache.size} file già visti`);
   // 🦸 Hero Frame (4/12, scripts/hero-frame.mjs): sui B-roll i tratti nitidi e fermi per la regia; una volta per clip (cache).
@@ -3146,7 +3169,7 @@ export async function analizza(nome, brief, cache) {
   // (solo immagini sì/no) l'analisi vecchia non vale, perché sincronizzazione e voce vanno rifatte
   const ruoli = (lista) => (lista || []).filter((x) => x.tipo === 'video').map((x) => `${x.id}:${x.soloImmagini ? 1 : 0}`).sort().join('|');
   const stessiRuoli = !cache?.sorgenti || ruoli(cache.sorgenti) === ruoli(sorgenti);
-  const intera = riusoAnalisiIntera(cache, impronta, DISCORSO) && stessiRuoli;
+  const intera = riusoAnalisiIntera(cache, impronta, DISCORSO, chiaveProfilo(PROFILO)) && stessiRuoli;
   if ((CORREZIONE || (RIRENDER && cache?.frasi?.length) || intera) && cache?.frasi?.length) {
     for (const s of sorgenti) {
       const c = (CORREZIONE || RIRENDER)
@@ -3154,7 +3177,7 @@ export async function analizza(nome, brief, cache) {
         : cacheSorgente(cache, s, opzioniCache);
       if (!c) continue;
       Object.assign(s, {
-        principale: c.principale, sync: c.sync, parlato: c.parlato, parole: c.parole, livello: c.livello,
+        principale: c.principale, sync: c.sync, parlato: c.parlato, parole: c.parole, livello: c.livello, ...(c.silenzi ? { silenzi: c.silenzi } : {}), ...(c.viso ? { viso: c.viso } : {}),
         ...(c.audioMuto ? { audioMuto: true } : {}),
         ...(c.provataVisiva ? { provataVisiva: true } : {}),
         ...(c.testoClip ? { testoClip: c.testoClip } : {}),
@@ -3174,7 +3197,7 @@ export async function analizza(nome, brief, cache) {
     }
     return {
       cartella: nome, brief, sorgenti, frasi: cache.frasi, foto, fps: fpsVideo(sorgenti),
-      impronta, modoDiscorso: DISCORSO,
+      impronta, modoDiscorso: DISCORSO, taglio: PROFILO, chiaveTaglio: chiaveProfilo(PROFILO),
       ...(intera && !CORREZIONE && !RIRENDER ? { avvisi: cache.avvisi || [] } : {}),
     };
   }
@@ -3232,8 +3255,9 @@ export async function analizza(nome, brief, cache) {
     if (cCache?.parole) log(`${p.id}: trascrizione dalla cache`);
     let allineate = Boolean(cCache?.parole && cCache.allineate);
     if (!parole && daClip(p.originale)?.parole?.length) { parole = daClip(p.originale).parole; allineate = Boolean(daClip(p.originale).allineate); log(`${p.id}: trascrizione dalla cache per clip${allineate ? ' (già allineata)' : ''}`); }
+    proteggiNomi(nomiDelProgetto(nome));
     if (!parole && process.env.GROQ_API_KEY) {
-      parole = await trascrivi(path.join(MEDIA, p.voce), 'it', nomiDelVideo(brief, nome));
+      parole = await trascrivi(path.join(MEDIA, p.voce), 'it', nomiPerTrascrizione(brief, nome));
       consumi.groqSec += p.durata;
     }
     // 🎯 allineamento forzato (4/12, scripts/allinea.mjs): una volta per clip, poi nella cache per clip; se non va, tempi di Groq
@@ -3244,6 +3268,19 @@ export async function analizza(nome, brief, cache) {
     }
     p.allineate = allineate;
     p.parole = correggiNomi(parole || [], nomiDelVideo(brief, nome));
+    // parole che Groq allunga sul silenzio: finiscono dove finisce il suono; e i silenzi veri per i tagli dentro la frase (15/12)
+    if (db.get(p.id)) { p.parole = limitaParoleAlSuono(p.parole, db.get(p.id)); p.silenzi = silenziSorgente(db.get(p.id)); }
+    // 🙂 Kal (15/12): i titoli stanno fuori dal viso → il viso si misura una volta sola sulla sorgente verticale (YuNet ogni 0,5 s), qui in analisi, così
+    // ogni macchina del render trova gli stessi punti nel materiale salvato. Solo con stile Kal nel brief o nell'input: costa un po' di minuti.
+    if (/\bstile\s*:\s*kal\b/i.test(`${brief}\n${process.env.BRIEF_EXTRA || ''}`) && p.orient !== 'h' && !p.viso) {
+      try {
+        // 6 fotogrammi campione (ffmpeg -ss, 540 px, 8 bit), non tutto il file da GB (tracciaViso decodificava 3 minuti e falliva senza dire perché)
+        const { tracciaVisoCampioni } = await import('./viso-zone.mjs');
+        const r = tracciaVisoCampioni(p.originale, p.durata, fs.mkdtempSync(path.join(os.tmpdir(), 'viso-')));
+        if (r.punti?.length) { p.viso = r.punti.map((x) => [x.t, +x.x.toFixed(4), +x.y.toFixed(4), +x.s.toFixed(4)]); log(`viso sulla sorgente per i titoli di Kal: ${p.viso.length} misure da campioni in ${r.ms} ms`); }
+        else log(`viso sulla sorgente non misurato (${r.ms} ms): ${r.motivo || 'nessuna misura'}; titoli di Kal al posto sicuro in alto`);
+      } catch (e) { log('viso sulla sorgente non misurato: errore', String(e.message).split('\n')[0]); }
+    }
     // vento, musica, rumore scambiati per voce: meno di 10 parole al minuto = B-roll
     if (p.parole.length < Math.max(3, (p.durata / 60) * 10)) {
       log(`${p.id}: quasi nessuna parola trascritta (${p.parole.length}), la tratto come B-roll`);
@@ -3259,7 +3296,7 @@ export async function analizza(nome, brief, cache) {
     }
     // discorso: pezzi corti (un respiro l'uno), così l'AI può togliere un'autocorrezione o un giro di
     // parole in mezzo a una frase (10/11: «nel receiver, nel ricevitore» stava in un blocco solo)
-    for (const f of frasi(p.parole, db.get(p.id), p.durata, { ...(DISCORSO ? { pausaMax: 0.5, maxDur: 3, minDur: 0.6 } : {}), allineate: p.allineate })) tutteFrasi.push({ ...f, principale: p.id });
+    for (const f of frasi(p.parole, db.get(p.id), p.durata, { ...(DISCORSO ? { maxDur: 3, minDur: 0.6 } : {}), pausaMax: PROFILO.pausaMax, attacco: PROFILO.attacco, coda: PROFILO.coda, tagliaPause: true, allineate: p.allineate })) tutteFrasi.push({ ...f, principale: p.id });
   }
   // clip "audio …" (stile reazione): cosa dice l'altro e quando, per scegliere il pezzo giusto da far sentire
   for (const s of sorgenti.filter((x) => x.audioClip && !x.testoClip)) {
@@ -3348,7 +3385,7 @@ export async function analizza(nome, brief, cache) {
     .map((s) => [CHIAVE_CLIP.get(path.basename(String(s.originale))), datiClip(s)]);
   const scritte = salvaCacheClip({ rclone, R: REMOTE, dir: dirClip, chi: 'regista', nuove, voci: clipCache });
   if (scritte) log(`cache per clip: ${scritte} file salvati`);
-  const risultatoAnalisi = { cartella: nome, brief, sorgenti, frasi: tutteFrasi, foto, avvisi, fps: fpsVideo(sorgenti), impronta, modoDiscorso: DISCORSO };
+  const risultatoAnalisi = { cartella: nome, brief, sorgenti, frasi: tutteFrasi, foto, avvisi, fps: fpsVideo(sorgenti), impronta, modoDiscorso: DISCORSO, taglio: PROFILO, chiaveTaglio: chiaveProfilo(PROFILO) };
   try {
     salvaCheckpoint(nome, 'trascrizione', {
       impronta,
@@ -3615,6 +3652,7 @@ async function rifinisciPiano(regia, risultato, analisi, avvisoStile) {
   if (!stileSuMisura?.grafica.beat) ({ regia, piano, avvisi } = await provaDiLettura(regia, piano, avvisi, analisi, briefPerAI(process.env.BRIEF_EXTRA || '')));
   if (DISCORSO) { Object.assign(regia, { sequenza: conFilo(conSequenza(regia)).sequenza, discorso: true }); fs.writeFileSync(path.join(WORK, 'regia.json'), JSON.stringify(regia, null, 1)); }
   if (avvisi.length) log('avvisi regia:', avvisi.join(' | '));
+  if (risultato.card) log(`card/immagini: mantenute ${risultato.card.mantenute.length ? risultato.card.mantenute.map((x) => `«${x}»`).join(', ') : 'nessuna'} · scartate ${risultato.card.tolte.length ? risultato.card.tolte.map((x) => `«${x}»`).join(', ') : 'nessuna'}`);
   if (avvisoStile) piano.note = [`⚠️ ${avvisoStile}`, piano.note].filter(Boolean).join(' · ');
   if (discorso) { if (discorso.troppo) logUnaVolta(`discorso: ${discorso.troppo}`); piano.note = [`🎙️ Discorso (un solo video): tenute ${discorso.tenute ?? discorso.sequenza.length} frasi su ${discorso.sequenza.length}, in ordine${discorso.riserva ? ' (testo NON ripulito: oggi ha risposto solo il modello di riserva di Gemini)' : ''}${discorso.tolte.length ? `, tolte ${discorso.tolte.length} tra false partenze e ripetizioni` : ''}`, discorso.troppo ? `⚠️ Discorso: ${discorso.troppo}` : '', piano.note].filter(Boolean).join(' · '); }
   { const nm = notaModello(consumi.ai?.modello, Boolean(discorso?.riserva)); if (nm) piano.note = [nm, piano.note].filter(Boolean).join(' · '); }
@@ -3905,7 +3943,7 @@ async function main() {
       if (prova) await new Promise((r) => setTimeout(r, 5000));
       try {
         // solo i file della cache: la sottocartella kit (pezzi in piccolo, decine di MB) non serve al giro
-        rclone('copy', remote(SRC_DIR, nome, CACHE), path.join(WORK, 'cache'), '--max-depth', '1');
+        if (!DA_ZERO || PEZZO) rclone('copy', remote(SRC_DIR, nome, CACHE), path.join(WORK, 'cache'), '--max-depth', '1');
         const leggiCache = (nomeFile) => {
           try { return JSON.parse(fs.readFileSync(path.join(WORK, 'cache', nomeFile), 'utf8')); }
           catch { return null; }
@@ -3940,7 +3978,7 @@ async function main() {
       throw new Error('questo video è stato montato con la versione precedente del regista (o non ha cache): per correggerlo serve un nuovo montaggio da zero.');
     }
     if (SOLO_SOTTOTITOLI) log('modalità solo_sottotitoli: video e audio intatti al 100%, bypasso B-roll, tagli, zoom/crop/pan e regia AI');
-    if (!cache && !SOLO_SOTTOTITOLI) {
+    if (!cache && !SOLO_SOTTOTITOLI && !DA_ZERO) {
       const ckTr = leggiCheckpoint(nome, 'trascrizione', { valida: (d) => Boolean(d.analisi?.frasi?.length) });
       if (ckTr?.analisi) {
         cache = ckTr.analisi;
@@ -3988,6 +4026,10 @@ async function main() {
     // lo stile chiesto al bot (input brief) vale più di quello scritto in brief.txt o nel giro precedente
     let { stile, avviso: avvisoStile } = scegliStile([process.env.BRIEF_EXTRA || '', brief].join('\n'));
     stileCorrente = stile;
+    // 🛑 mai un montaggio di soli B-roll (Anker, 15/12): se il parlato non c'è o non ha parole ma in B-roll/ ci sono file, il giro si ferma
+    // (solo_sottotitoli non monta: video e audio restano intatti, qui non si ferma)
+    if (!SOLO_SOTTOTITOLI) { const stop = parlatoMancante(analisi, { brief: BRIEF_PIENO || brief, senzaVoceVoluto: senzaVoceVoluto() });
+      if (stop) { log(stop); throw new Error(stop); } }
     if (!SOLO_SOTTOTITOLI) {
       const sd = sceltaDurata(BRIEF_PIENO || brief, { stile: stileSuMisura?.testoAI || '', formula: formulaStile() });
       DURATA_BRIEF = sd.durata;
@@ -4012,6 +4054,7 @@ async function main() {
     if (!SOLO_SOTTOTITOLI && DISCORSO && nuovaRegia && !CORREZIONE) {
       const d = preparaDiscorso(analisi), { durata } = d;
       log(`discorso: ${d.sequenza.length} frasi su ${analisi.frasi.length} (${durata.toFixed(0)} s)${d.tolte.length ? `, tolte ${d.tolte.map((x) => `${x.id} ${x.motivo}`).join(', ')}` : ''}`);
+      for (const x of d.tolte) log(`✂️ ${x.id} tolta (${x.motivo}): «${String(analisi.frasi.find((f) => f.id === x.id)?.testo || '').slice(0, 80)}»`);
       await fase(nome, `🎙️ Discorso: ${d.sequenza.length} frasi in ordine (${Math.round(durata)} s), tolgo pause e ripetizioni${daAccorciare(durata, DURATA_BRIEF) ? ` e lo accorcio a ${DURATA_BRIEF[0]}–${DURATA_BRIEF[1]} s come chiede il brief` : ''}`, 'regia');
     }
     const confronto = !SOLO_SOTTOTITOLI && STILI_CONFRONTO.length >= 2 && nuovaRegia && !CORREZIONE && !RIRENDER;
@@ -4188,7 +4231,17 @@ async function main() {
       log(`critico del gancio: ${g.prima.ok ? 'ok' : g.prima.problemi.join(', ')} → ${g.dopo.ok ? 'ok' : g.dopo.problemi.join(', ')} (cambi ${g.dopo.numeri.cambi}, fermo ${g.dopo.numeri.fermo} s, prima frase ${g.dopo.numeri.parole} parole, ${g.salti} micro-salti${g.anticipata ? ', grafica anticipata' : ''})`);
       if (g.dopo.problemi.includes('frase')) piano.note = [`🛑 la prima frase ha ${g.dopo.numeri.parole} parole (meglio 14 al massimo)`, piano.note].filter(Boolean).join(' · ');
     }
+    // ⏱️ pause di pensiero: la pausa più lunga tra due parole del piano finito (soglie in scripts/taglio.mjs)
+    // la stessa cosa misurata sulla traccia: i buchi dentro i pezzi (parole allungate da Groq) non si vedono dai tempi di Whisper
+    if (!SOLO_SOTTOTITOLI) { const voci = Object.fromEntries((analisiCorrente?.sorgenti || []).filter((x) => x.voce && x.silenzi?.length).map((x) => [x.voce, x.silenzi]));
+      const limite = PROFILO.pausaMax + PROFILO.attacco + PROFILO.coda + 0.1, a = silenzioPiuLungoNeiPezzi(piano, voci, { oltre: limite });
+      if (a) { log(`silenzio nei pezzi (sulla traccia): il più lungo ${a.max.toFixed(2)} s${a.dove ? ` a ${a.dove.at} s` : ''}, ${a.n} pezzi sopra ${limite.toFixed(2)} s`); if (a.n) piano.note = [`⚠️ ${a.n} pezzi con un silenzio oltre ${limite.toFixed(2)} s (il più lungo ${a.max.toFixed(1)} s)`, piano.note].filter(Boolean).join(' · '); } }
+    if (!SOLO_SOTTOTITOLI) { const limite = PROFILO.pausaMax + PROFILO.attacco + PROFILO.coda + 0.1, p = pausaMassimaTraParole(piano, { oltre: limite });
+      log(`pause tra le parole: la più lunga ${p.max.toFixed(2)} s${p.dove ? ` («${p.dove.da}» → «${p.dove.a}» a ${p.dove.at} s)` : ''}, ${p.n} sopra ${limite.toFixed(2)} s (taglio ${PROFILO.id})`);
+      if (p.n) piano.note = [`⚠️ ${p.n} pause oltre ${limite.toFixed(2)} s tra le parole (la più lunga ${p.max.toFixed(1)} s)`, piano.note].filter(Boolean).join(' · '); }
     if (!SOLO_SOTTOTITOLI && !PROVA_SECONDI) { const n = chiusuraScoperta(piano); if (n) log(`chiusura a volto scoperto: ${n} tra card e schermate tolte o accorciate sull'ultima frase`); }
+    if (!SOLO_SOTTOTITOLI) { const stop = timelineSenzaParlato(piano, analisiCorrente, { brief: BRIEF_PIENO, senzaVoceVoluto: senzaVoceVoluto() });
+      if (stop) { log(stop); throw new Error(stop); } }
     if (PROVA_SECONDI) { troncaPiano(piano, PROVA_SECONDI, PROVA_DA); log(`render di prova: ${PROVA_DA ? `da ${PROVA_DA} s, ` : 'primi '}${PROVA_SECONDI} s (${piano.clips.length} tagli)`); }
     // i pezzi scelti, prima del render vero: la card dell'app distingue tagli e render
     await fase(nome, SOLO_SOTTOTITOLI ? `🎞️ Preparo ${piano.clips.length} video intatti (solo sottotitoli)` : `✂️ Taglio ${piano.clips.length} pezzi`, 'tagli');

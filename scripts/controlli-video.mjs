@@ -131,6 +131,49 @@ export function falsaPartenza(tokens, { min = 2, max = 5 } = {}) {
   }
   return null;
 }
+// 🔁 Ripresa dentro la stessa frase (15/12, «l'ho portata più di una volta su questo mio canale se l'ho portata più di una volta perché…»):
+// una sequenza di 3–6 parole uguali (o quasi: una sola diversa da 5 parole in su) che ricompare entro `secondi` secondi → il primo tentativo
+// esce, parole comprese tra le due volte, e resta la ripresa. { da, n }: da togliere le parole da … da+n-1. `tempi` = [{ s }] delle parole
+// (per il limite di secondi); senza, conta solo la distanza in parole (al massimo 30). Più lunga vince, a parità la prima.
+export function ripresaInterna(tokens, { min = 3, max = 6, tempi = null, secondi = 8 } = {}) {
+  const uguali = (a, b, n) => { let d = 0; for (let k = 0; k < n; k++) if (!a[k] || a[k] !== b[k]) d++; return d <= (n >= 5 ? 1 : 0); };
+  // prima le ripetizioni esatte (non si toglie una parola in più), poi quelle con una parola diversa
+  for (const tolleranza of [0, 1]) {
+    for (let n = max; n >= min; n--) {
+      for (let i = 0; i + 2 * n <= tokens.length; i++) {
+        for (let j = i + n; j + n <= tokens.length; j++) {
+          if (tempi ? (tempi[j]?.s ?? 0) - (tempi[i]?.s ?? 0) > secondi : j - i > 30) break;
+          if (new Set(tokens.slice(i, i + n)).size < 2) continue; // niente «sì sì sì»
+          if (uguali(tokens.slice(i, i + n), tokens.slice(j, j + n), n) && (tolleranza > 0 || tokens.slice(i, i + n).every((t, k) => t === tokens[j + k]))) return { da: i, n: j - i };
+        }
+      }
+    }
+  }
+  // 🔁 Ripresa ravvicinata (< 5 s) con l'ultima parola del primo tentativo cambiata o troncata (Luna Ultra 15/12):
+  // «fare color col- | fare color correction», «e non dovendo | e non volendo». Si tiene il secondo tentativo.
+  for (let n = max; n >= 2; n--) {
+    for (let i = 0; i + 2 * n <= tokens.length; i++) {
+      const j = i + n;
+      if (tempi && (tempi[j]?.s ?? 0) - (tempi[i]?.s ?? 0) > 5) continue;
+      const a = tokens.slice(i, i + n), b = tokens.slice(j, j + n);
+      if (n >= 3 ? !a.slice(0, -1).every((t, k) => t && t === b[k]) : !(a[0] && a[0] === b[0])) continue;
+      if (new Set(a).size < 2 || a.at(-1) === b.at(-1) || !paroleSimili(a.at(-1), b.at(-1))) continue;
+      return { da: i, n };
+    }
+  }
+  return null;
+}
+// Una parola troncata o riscritta: stesse prime due lettere (la troncata è corta) oppure al massimo 2 lettere diverse su parole lunghe
+export function paroleSimili(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (a.length < 2 || b.length < 2 || /\d/.test(a + b)) return false;
+  const [c, l] = a.length <= b.length ? [a, b] : [b, a];
+  if (l.startsWith(c) || (c.length <= 4 && l.slice(0, 2) === c.slice(0, 2))) return true;
+  if (Math.abs(a.length - b.length) > 2 || l.length < 5) return false;
+  let d = 0; const m = Math.min(a.length, b.length);
+  for (let k = 0; k < m; k++) if (a[k] !== b[k]) d++;
+  return d + Math.abs(a.length - b.length) <= 2;
+}
 // Tra due pezzi vicini: il primo è solo l'inizio (2–5 parole) del secondo, che poi continua → il primo esce
 export function prefissoTroncato(a, b, { min = 2, max = 5 } = {}) {
   return a.length >= min && a.length <= max && b.length > a.length && a.every((t, k) => t && t === b[k]);
@@ -141,5 +184,42 @@ export function prefissoTroncato(a, b, { min = 2, max = 5 } = {}) {
 // Parola corta = al massimo 3 lettere. Indice della prima parola così, o -1.
 export const BUCO_PAROLA = 0.8;
 export function parolaBuco(parole, { max = BUCO_PAROLA, lettere = 3 } = {}) {
-  return parole.findIndex((w) => { const n = (String(w.w).match(/\p{L}/gu) || []).length; return n > 0 && n <= lettere && w.e - w.s > max; });
+  // numeri e sigle («5.7k», «x5», «360») si dicono piano e sono lunghi: non nascondono parlato (Insta360 X5 3: «5.7k» tolta per sbaglio)
+  return parole.findIndex((w) => { const n = (String(w.w).match(/\p{L}/gu) || []).length; return n > 0 && n <= lettere && !/\d/.test(String(w.w)) && w.e - w.s > max; });
+}
+
+// ⏱️ Pausa più lunga tra due parole consecutive del piano finito (15/12, «pause di pensiero»): conta il vuoto tra una parola e la
+// successiva sulla timeline, tagli compresi. piano.parole = [{ at, dur, w }]. Serve a vedere se le soglie del taglio (taglio.mjs)
+// arrivano davvero fino al video, anche dopo J/L-cut, musica e stacchi sulla battuta.
+export function pausaMassimaTraParole(piano, { oltre = 0.4 } = {}) {
+  const w = (piano?.parole || []).filter((x) => Number.isFinite(x.at) && Number.isFinite(x.dur)).sort((a, b) => a.at - b.at);
+  let max = 0, dove = null, n = 0;
+  for (let i = 1; i < w.length; i++) {
+    const vuoto = w[i].at - (w[i - 1].at + w[i - 1].dur);
+    if (vuoto > oltre) n++;
+    if (vuoto > max) { max = vuoto; dove = { at: +(w[i - 1].at + w[i - 1].dur).toFixed(2), da: w[i - 1].w, a: w[i].w }; }
+  }
+  return { max: +max.toFixed(3), dove, n };
+}
+
+// 🔇 Il silenzio più lungo DENTRO i pezzi del piano, misurato sulla traccia (15/12: la pausa tra i tempi di Whisper diceva 0,70 s mentre nel video
+// c'erano buchi di 2,5 s dentro parole che Groq aveva allungato). Per ogni pezzo con la voce, l'intervallo [audio.start, audio.start + durata]
+// si interseca con i silenzi veri della sorgente (`silenzi` di materiale.json). Dà { max, dove: { at, file }, n } con n = pezzi con un silenzio > oltre.
+// Prima dei tagli (clip.audio.start in secondi della sorgente). Senza silenzi misurati → null.
+export function silenzioPiuLungoNeiPezzi(piano, silenziPerVoce, { oltre = 0.4 } = {}) {
+  let max = 0, dove = null, n = 0, t = 0, misurati = 0;
+  for (const c of piano?.clips || []) {
+    const dur = c.end - c.start;
+    const sil = c.audio?.file ? silenziPerVoce?.[c.audio.file] : null;
+    if (sil?.length) {
+      misurati++;
+      const a0 = c.audio.start, a1 = a0 + dur;
+      let lungo = 0, doveC = 0;
+      for (const [x, y] of sil) { const lo = Math.max(x, a0), hi = Math.min(y, a1); if (hi - lo > lungo) { lungo = hi - lo; doveC = lo; } }
+      if (lungo > oltre) n++;
+      if (lungo > max) { max = lungo; dove = { at: +(t + doveC - a0).toFixed(2), file: c.audio.file }; }
+    }
+    t += dur;
+  }
+  return misurati ? { max: +max.toFixed(3), dove, n } : null;
 }

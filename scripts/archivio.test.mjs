@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, leggiRegistri, idVero, MAPPA, nomeDelGiro, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
+import { limitaBroll, nomeDaZero, aggiungiAlParlato, archiviaOriginali, candidatiProdotto, fontiRegia, idPerNome, recuperaMancanti, segnaIdDrive, cartellaSimile, collegaDaArchivio, daMontare, giaMontati, leggiRegistri, idVero, MAPPA, nomeDelGiro, nomeLibero, ordinaArchivio, PREFISSO_BROLL, REGISTRO, scaricaBrollProdotto, tipiFile } from './archivio.mjs';
 
 // Drive finto: percorso → { size, link } (link = collegamento). Solo i comandi che usa archivio.mjs.
 function driveFinto(file = {}) {
@@ -393,4 +393,83 @@ test('leggiRegistri: errore che resta dopo le prove = errori (non silenzioso) e 
   assert.equal(chiamate, 4); // A una volta, B tre prove
   assert.deepEqual(Object.keys(r.registri), ['A']);
   assert.ok(!JSON.stringify(Object.keys(r)).includes('Segreto'));
+});
+
+// 🔄 da_zero (15/12): ogni progetto di 05 si rilancia da zero, anche già montato e anche con Parlato/ fatto a mano
+const daZero = (files, nome = 'Nuovo') => {
+  const { d, rclone } = driveFinto(files);
+  const scrivi = (dove, testo) => d.set(dove, { size: testo.length, testo });
+  const n = collegaDaArchivio({ rclone, R: 'gdrive', sorgente: 'P', dir: '01', nome, isMedia, scrivi, daZero: true });
+  return { d, n, mappa: JSON.parse(d.get(`01/${nome}/${MAPPA}`).testo) };
+};
+
+test('da_zero: cartella già registrata in _archivio.json → rientra comunque tutto il parlato (senza da_zero era «girato da montare»)', () => {
+  const files = { '05 · Archivio/P/V1.mp4': { size: 9 }, '05 · Archivio/P/V2.mp4': { size: 8 },
+    [`05 · Archivio/P/${REGISTRO}`]: { size: 1, testo: JSON.stringify({ 'V1.mp4': { video: 'P video 1' }, 'V2.mp4': { video: 'P video 1' } }) } };
+  const senza = driveFinto(files);
+  assert.throws(() => collegaDaArchivio({ rclone: senza.rclone, R: 'gdrive', sorgente: 'P', dir: '01', nome: 'Nuovo', isMedia, scrivi: () => {} }), /girato da montare/);
+  const { n, d } = daZero(files);
+  assert.equal(n, 2);
+  assert.ok(d.has('01/Nuovo/V1.mp4') && d.has('01/Nuovo/V2.mp4'));
+});
+
+test('da_zero: video alla radice + B-roll/ → la radice è il parlato, il B-roll non si collega come parlato', () => {
+  const { n, d, mappa } = daZero({ '05 · Archivio/P/VOCE.mp4': { size: 9 }, '05 · Archivio/P/B-roll/BR_1.mp4': { size: 5 }, '05 · Archivio/P/_regista/x.mp4': { size: 1 } });
+  assert.equal(n, 1);
+  assert.ok(d.has('01/Nuovo/VOCE.mp4') && !d.has('01/Nuovo/B-roll - BR_1.mp4'));
+  assert.equal(mappa.layout, 'radice');
+});
+
+test('da_zero: Parlato/ fatto a mano (file diretti e Parlato/<progetto>/) quando la radice non ha video', () => {
+  const files = { '05 · Archivio/P/Parlato/DIRETTO.mp4': { size: 9 }, '05 · Archivio/P/Parlato/Altro/SUB.mp4': { size: 8 }, '05 · Archivio/P/B-roll/BR_1.mp4': { size: 5 } };
+  const r = daZero(files);
+  assert.equal(r.n, 2);
+  assert.ok(r.d.has('01/Nuovo/Parlato - DIRETTO.mp4') && r.d.has('01/Nuovo/Parlato - Altro - SUB.mp4'));
+  assert.deepEqual([r.mappa.layout, r.mappa.daZero], ['Parlato', true]);
+  // una sottocartella col nome di questo video vince sulle altre
+  const v = daZero({ ...files, '05 · Archivio/P/Parlato/Nuovo/MIO.mp4': { size: 7 } });
+  assert.equal(v.n, 1);
+  assert.ok(v.d.has('01/Nuovo/Parlato - Nuovo - MIO.mp4'));
+});
+
+test('da_zero: solo B-roll (o cartella vuota) → errore chiaro, mai B-roll come parlato', () => {
+  assert.throws(() => daZero({ '05 · Archivio/P/B-roll/BR_1.mp4': { size: 5 } }), /né alla radice né in Parlato\//);
+  assert.throws(() => daZero({ '05 · Archivio/P/Parlato/_doppioni/D.mp4': { size: 5 } }), /né alla radice né in Parlato\//);
+});
+
+test('da_zero con Parlato/ a mano: a fine montaggio i file non vengono spostati dall\'ordine di 05', () => {
+  const { d, rclone } = driveFinto({ '05 · Archivio/P/Parlato/DIRETTO.mp4': { size: 9 }, '05 · Archivio/P/VOCE.mp4': { size: 3 } });
+  d.set('01/Nuovo/_regista/archivio.json', { size: 1, testo: JSON.stringify({ prodotto: 'P', daZero: true, layout: 'Parlato', file: [{ chi: 'Parlato - DIRETTO.mp4', file: '05 · Archivio/P/Parlato/DIRETTO.mp4', size: 9 }] }) });
+  const e = ordinaArchivio({ rclone, R: 'gdrive', dir: '01', nome: 'Nuovo', analisi: { sorgenti: [] }, log: () => {} });
+  assert.ok(d.has('05 · Archivio/P/Parlato/DIRETTO.mp4'), 'il file resta dov\'è');
+  assert.equal(e.parlato, 0);
+});
+
+test('ordinaArchivio: un file che l\'Archivista ha tipizzato «parlato» resta parlato anche se il Regista l\'ha usato come B-roll (Anker, Fangxiang)', () => {
+  const { d, rclone } = driveFinto({ '05 · Archivio/P/C1437.MP4': { size: 9 }, '05 · Archivio/P/C1438.MP4': { size: 8 }, '01/Nuovo/C1437.MP4': { size: 9, link: 'x' } });
+  d.set('01/Nuovo/_regista/archivio.json', { size: 1, testo: JSON.stringify({ prodotto: 'P', file: [
+    { chi: 'C1437.MP4', file: '05 · Archivio/P/C1437.MP4', size: 9, tipo: 'parlato' }, { chi: 'C1438.MP4', file: '05 · Archivio/P/C1438.MP4', size: 8, tipo: 'broll' }] }) });
+  // il Regista ha visto tutti e due come B-roll (nessuna voce agganciata)
+  const analisi = { sorgenti: [{ tipo: 'video', originale: '/x/C1437.MP4' }, { tipo: 'video', originale: '/x/C1438.MP4' }] };
+  const e = ordinaArchivio({ rclone, R: 'gdrive', dir: '01', nome: 'Nuovo', analisi, log: () => {} });
+  assert.ok(d.has('05 · Archivio/P/C1437.MP4'), 'parlato: resta al primo livello');
+  assert.ok(d.has('05 · Archivio/P/B-roll/C1438.MP4'), 'senza hint: B-roll come prima');
+  assert.equal(e.broll, 1);
+});
+
+test('nomeDaZero: una cartella di 01 che c\'è già non si riusa (tiene i collegamenti vecchi): nome libero sia in 01 che in 02', () => {
+  assert.equal(nomeDaZero({ nome: 'Luna Ultra', in01: ['Luna Ultra 2'], in02: ['Luna Ultra'] }), 'Luna Ultra 3');
+  assert.equal(nomeDaZero({ nome: 'Luna Ultra', in01: ['luna ultra'], in02: [] }), 'Luna Ultra 2');
+  assert.equal(nomeDaZero({ nome: 'Nuovo', in01: ['Altro'], in02: ['Vecchio'] }), 'Nuovo');
+});
+
+test('limitaBroll: al massimo 30 file e 4 GB, i più recenti, stesso ordine su ogni macchina (Luna Ultra: 209 B-roll)', () => {
+  const file = Array.from({ length: 209 }, (_, i) => ({ Name: `b${String(i).padStart(3, '0')}.mp4`, Size: 100e6, ModTime: new Date(Date.UTC(2026, 9, 1) + i * 3600_000).toISOString() }));
+  const l = limitaBroll(file);
+  assert.equal(l.length, 30);
+  assert.equal(l[0].Name, 'b208.mp4', 'il più recente per primo');
+  assert.deepEqual(limitaBroll([...file].reverse()).map((f) => f.Name), l.map((f) => f.Name), 'non dipende dall\'ordine dell\'elenco');
+  // il tetto in byte: file da 1 GB → 4
+  assert.equal(limitaBroll(file.map((f) => ({ ...f, Size: 1e9 }))).length, 4);
+  assert.equal(limitaBroll(file.slice(0, 5)).length, 5, 'pochi file: tutti');
 });
