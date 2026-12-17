@@ -73,12 +73,15 @@ RUN curl -fsSL https://rclone.org/install.sh | bash \
     && rclone version && gh --version
 
 # PySceneDetect, opencv headless (anche Hero Frame), auto-editor, Telethon, cryptg e onnxruntime (allineamento forzato, scripts/allinea.py).
+# MediaPipe (17/12, scripts/ritaglio.py e look/: prima ~1 min di pip a ogni giro): tira dentro opencv-contrib (con GUI, vuole libGL),
+# che si toglie; poi opencv headless si reinstalla perché i due pacchetti condividono la cartella cv2.
 # I compilatori servono solo a cryptg e si tolgono nello stesso strato.
 RUN apt-get update && apt-get install -y --no-install-recommends gcc g++ python3-dev libffi-dev \
     && python3 -m venv /opt/regista-python \
     && /opt/regista-python/bin/pip install --no-cache-dir --disable-pip-version-check \
-         'scenedetect>=0.6,<0.7' opencv-python-headless 'auto-editor' telethon cryptg onnxruntime \
-    && { /opt/regista-python/bin/pip uninstall -y opencv-python >/dev/null 2>&1 || true; } \
+         'scenedetect>=0.6,<0.7' opencv-python-headless 'auto-editor' telethon cryptg onnxruntime mediapipe \
+    && { /opt/regista-python/bin/pip uninstall -y opencv-python opencv-contrib-python >/dev/null 2>&1 || true; } \
+    && /opt/regista-python/bin/pip install --no-cache-dir --disable-pip-version-check --force-reinstall --no-deps opencv-python-headless \
     && mkdir -p /opt/regista-bin \
     && printf '%s\n' \
          '#!/bin/bash' \
@@ -94,6 +97,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc g++ python3
     && apt-get purge -y gcc g++ python3-dev libffi-dev \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/* /root/.cache
+
+# Modello della segmentazione della persona (MediaPipe, regista.mjs preparaMediaPipe): prima si scaricava a ogni giro.
+ENV REGISTA_SELFIE_MODELLO=/opt/regista-modelli/selfie_multiclass.tflite
+RUN mkdir -p /opt/regista-modelli \
+    && curl -fL --retry 3 --retry-all-errors --retry-delay 2 -o "$REGISTA_SELFIE_MODELLO" \
+         https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite \
+    && test -s "$REGISTA_SELFIE_MODELLO"
 
 # Pacchetti del repo e browser di Remotion. Il checkout del giro sovrascrive
 # la cartella di lavoro: i workflow collegano node_modules con collega-immagine.sh.
@@ -120,7 +130,8 @@ RUN set -euo pipefail \
     && node -v \
     && rclone version \
     && gh --version \
-    && python3 -c 'import telethon, cv2, cryptg, onnxruntime' \
+    && python3 -c 'import telethon, cv2, cryptg, onnxruntime, mediapipe; from mediapipe.tasks.python import vision' \
+    && test -s "$REGISTA_SELFIE_MODELLO" \
     && fc-list : family | grep -qi 'sofia sans extra condensed' \
     && fc-list : family | grep -Eqi '(^|,)sofia sans(,|$)' \
     && fc-list : family | grep -qi 'noto color emoji' \
