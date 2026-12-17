@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   GERARCHIA, AZZURRO_TECH, normalizzaParola, dividiInBlocchi, classificaBlocco, validaClassificazioneAI, adattaL1, larghezzaTesto,
   postoL1, postoL1Broll, impaginaRiga, agganciaReset, entrataParola, costruisciGerarchia, soggettoDalViso, interseca, finestreMaschera,
-  scegliFusione, uscitaFusione, contrastoFusione, FUSIONI, FUSIONE_SEQUENZA_BASE, coloreParolaRiga, dentroZona, INCHIOSTRO, quotaIncastro, INCASTRO_SOVR_BASSA, INCASTRO_SOVR_ALTA,
+  scegliFusione, uscitaFusione, contrastoFusione, FUSIONI, FUSIONE_SEQUENZA_BASE, coloreParolaRiga, dentroZona, INCHIOSTRO, quotaIncastro, INCASTRO_SOVR_BASSA, INCASTRO_SOVR_ALTA, AFFONDO_MAX_DECENTRATA, AFFONDO_MAX_CENTRATA,
 } from './gerarchia.ts';
 
 const zone = JSON.parse(readFileSync(new URL('../zone.json', import.meta.url), 'utf8'));
@@ -403,6 +403,34 @@ test('occlusione: con la maschera la parola scende dietro la testa ma poco; più
   assert.equal(senza.maschera, false);
   assert.equal(senza.l1.incastro, undefined);
   assert.ok(senza.l1.rect.y + senza.l1.rect.h <= sogg.alto, 'senza maschera mai sulla testa');
+});
+
+test('cima reale della testa: capelli sopra il box viso alzano le parole centrate (lettere centrali salve), le decentrate restano', () => {
+  const w = parole('questo errore enorme');
+  const viso = { alto: 640, basso: 1000, sx: 380, dx: 700 }; // testa al centro: la parola gigante è centrata sopra di lei
+  const senza = costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => true }))[0];
+  assert.equal(senza.l1.incastro.picco, undefined);
+  // testa che sale: i capelli stanno 120 px sopra il box viso (picco della sagoma a 520)
+  const su = costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => true, cimaTesta: () => 520 }))[0];
+  const ammesso = su.l1.fontSize * (AFFONDO_MAX_DECENTRATA + (AFFONDO_MAX_CENTRATA - AFFONDO_MAX_DECENTRATA) * su.l1.incastro.peso);
+  assert.equal(su.l1.incastro.picco, 520);
+  assert.ok(su.l1.baseline < senza.l1.baseline, 'più alta di prima');
+  assert.equal(su.l1.baseline, Math.round(520 + ammesso));
+  assert.ok(su.l1.incastro.alzataPx > 0 && su.l1.incastro.alzataPx === senza.l1.baseline - su.l1.baseline);
+  assert.ok(su.l1.baseline - 520 <= su.l1.fontSize * AFFONDO_MAX_DECENTRATA, 'affonda poco sotto la cima della testa');
+  // testa che resta bassa (cima sotto la quota già calcolata): niente cambia
+  const giu = costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => true, cimaTesta: () => 700 }))[0];
+  assert.equal(giu.l1.baseline, senza.l1.baseline);
+  assert.equal(giu.l1.incastro.alzataPx, undefined);
+  assert.equal(giu.l1.incastro.picco, 700);
+  // senza misura della sagoma nel blocco: come prima
+  assert.equal(costruisciGerarchia(w, ctxBase({ visoNelBlocco: () => viso, mascheraTra: () => true, cimaTesta: () => null }))[0].l1.baseline, senza.l1.baseline);
+  // testa di lato (parola poco sovrapposta): con capelli appena sopra il box la posizione cambia pochissimo
+  const lato = { alto: 640, basso: 1000, sx: 860, dx: 1040 };
+  const l0 = costruisciGerarchia(parole('questo ok'), ctxBase({ visoNelBlocco: () => lato, mascheraTra: () => true }))[0];
+  const l1 = costruisciGerarchia(parole('questo ok'), ctxBase({ visoNelBlocco: () => lato, mascheraTra: () => true, cimaTesta: () => 600 }))[0];
+  assert.ok(l0.l1.incastro ? l0.l1.incastro.peso < 0.5 : true);
+  assert.ok(Math.abs(l1.l1.baseline - l0.l1.baseline) <= 20, `decentrata: ${l0.l1.baseline} → ${l1.l1.baseline}`);
 });
 
 test('regole del secondo reel: max 3 zone di testo per blocco, respiro pulito dopo l\'ultima parola, reset sul taglio', () => {

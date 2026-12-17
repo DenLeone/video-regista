@@ -392,3 +392,26 @@ test('gerarchia-3: blocchi nei props, arancione da brand.js, maschera solo con r
   const v1 = adattaRegiaAParametricReel({ piano, style: caricaStileProduzione('blackden-v1').style }).props;
   assert.equal('gerarchia' in v1, false);
 });
+
+test('cimaDallaSagoma: percentile alto sulle misure della maschera nel tratto, ignora uno spurio e null se mancano', async () => {
+  const { cimaDallaSagoma } = await import('./adatta-regia.mjs');
+  const mento = [[0.2, 600, 900], [0.5, 610, 905], [0.8, 590, 900], [1.1, 605, 900], [1.4, 595, 900], [1.7, 100, 900], [2.0, 600, 900], [3.5, 650, 900]];
+  // un valore spurio a 100 (mano alzata per un attimo) nel tratto 0–2: la singola più alta non basta, vale la seconda
+  assert.equal(cimaDallaSagoma(mento, 0, 2.1), 590);
+  // con più misure il percentile alto resta vicino alla testa
+  const lunga = Array.from({ length: 21 }, (_, i) => [i * 0.3, i === 4 ? 50 : 600 + (i % 3) * 5, 900]);
+  const cima = cimaDallaSagoma(lunga, 0, 6.3);
+  assert.ok(cima >= 595 && cima <= 610, String(cima)); // il singolo spurio a 50 resta fuori
+  assert.equal(cimaDallaSagoma(mento, 10, 12), null);
+  assert.equal(cimaDallaSagoma(undefined, 0, 2), null);
+  assert.equal(cimaDallaSagoma(mento, 3, 4), 650);
+});
+
+test('gerarchia-3: la cima della sagoma (piano.mento) alza le parole centrate nei props', async () => {
+  const { contestoGerarchia } = await import('./adatta-regia.mjs');
+  const piano = { clips: [{ file: 'a.mp4', start: 0, end: 3 }], parole: [{ w: 'oggi', at: 0.3, dur: 0.3 }], mento: [[0.5, 480, 900], [1.0, 470, 900], [1.5, 485, 900]], viso: [[0, 0.5, 0.33, 0.14]] };
+  const { ctx } = contestoGerarchia(piano);
+  assert.equal(ctx.cimaTesta(0, 2), 480); // con 3 misure la seconda più alta
+  const senza = contestoGerarchia({ ...piano, mento: undefined }).ctx;
+  assert.equal(senza.cimaTesta(0, 2), null);
+});

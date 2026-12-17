@@ -598,6 +598,8 @@ export type ContestoBlocco = {
   mascheraTra: (a: number, b: number) => boolean;
   /** griglia di luce della clip (qualunque, anche il parlato) per la fusione della parola gigante. */
   luceFusioneA?: (t: number) => Luce | null;
+  /** cima reale della sagoma della persona (px dall'alto, 1920) tra a e b, dalla maschera dei ritagli; null = non misurata. */
+  cimaTesta?: (a: number, b: number) => number | null;
   fusione?: FusioneConfig;
   colori: { arancione: string; azzurro?: string; bianco?: string };
   /** classificazioni dell'AI già validate, per indice di blocco (null = fallback). */
@@ -615,7 +617,10 @@ function finePersona(ctx: Pick<ContestoBlocco, 'tagli' | 'eBroll'>, a: number, b
 export const INCHIOSTRO = '#1E1E20';
 
 /** Quota della parola gigante dietro la testa: quanto si affonda rispetto alla cima del viso e perché (per gerarchia.json). */
-export type Incastro = { baseline: number; quota: number; sovrapposizione: number; affondoPx: number };
+export type Incastro = { baseline: number; quota: number; sovrapposizione: number; affondoPx: number; peso: number; /** cima reale della sagoma (px) nel blocco, se misurata */ picco?: number; /** di quanto è stata alzata la parola per non coprire le lettere centrali */ alzataPx?: number };
+/** Affondo massimo sotto la cima reale della testa, in frazione del corpo: ampio per le parole decentrate, minimo per quelle centrate sopra la testa. */
+export const AFFONDO_MAX_DECENTRATA = 0.2;
+export const AFFONDO_MAX_CENTRATA = 0.04;
 /** Affondo (frazione dell'altezza del viso sotto la sua cima) con poca sovrapposizione alla testa e con tanta (parola centrata sopra la testa). */
 export const INCASTRO_SOVR_BASSA = 0.05;
 export const INCASTRO_SOVR_ALTA = -0.04;
@@ -631,7 +636,7 @@ export function quotaIncastro(rect: Rect, viso: Box): Incastro {
   const t = Math.min(1, Math.max(0, (sov - 0.25) / (0.6 - 0.25))); // ≤ 25% di parola sopra la testa: quota piena; ≥ 60%: la più alta
   const quota = INCASTRO_SOVR_BASSA + (INCASTRO_SOVR_ALTA - INCASTRO_SOVR_BASSA) * t;
   const baseline = Math.round(viso.alto + quota * vh);
-  return { baseline, quota: +quota.toFixed(3), sovrapposizione: +sov.toFixed(2), affondoPx: Math.round(baseline - viso.alto) };
+  return { baseline, quota: +quota.toFixed(3), sovrapposizione: +sov.toFixed(2), affondoPx: Math.round(baseline - viso.alto), peso: +t.toFixed(2) };
 }
 /**
  * Una parola della riga piccola: bianco se stacca dal fondo, se no inchiostro scuro #1E1E20 (niente box né contorno).
@@ -712,7 +717,15 @@ export function costruisciGerarchia(words: ParolaIn[], ctx: ContestoBlocco, opz:
       let p0 = postoL1(testoL1, soggetto, true);
       // 17/12: con la maschera la parola scende fino alla fronte (baseline a 10% dell'altezza del viso sotto la sua cima: capelli e fronte la coprono, occhi liberi), così passa visibilmente dietro la testa
       if (soggetto && viso && ctx.mascheraTra(l1Start, finePersona(ctx, l1Start, resetSec))) {
-        const inc = quotaIncastro(p0.rect, viso);
+        let inc = quotaIncastro(p0.rect, viso);
+        // cima reale della sagoma (maschera dei ritagli, percentile alto sul blocco): la parola non affonda sotto di lei più di quanto
+        // consente la sovrapposizione. Le parole decentrate (che passano già pulite) restano dove sono; quelle centrate si alzano
+        const picco = ctx.cimaTesta?.(l1Start, resetSec) ?? null;
+        if (picco != null) {
+          const ammesso = p0.fontSize * (AFFONDO_MAX_DECENTRATA + (AFFONDO_MAX_CENTRATA - AFFONDO_MAX_DECENTRATA) * inc.peso);
+          const tetto = Math.round(picco + ammesso);
+          inc = { ...inc, picco: Math.round(picco), ...(tetto < inc.baseline ? { baseline: tetto, alzataPx: inc.baseline - tetto, affondoPx: tetto - viso.alto } : {}) };
+        }
         const sopraBl = p0.baseline - p0.rect.y;
         if (inc.baseline > p0.baseline && inc.baseline <= G0.H * 0.5 && inc.baseline - sopraBl >= G0.cimaMin + G0.l1Margine) {
           p0 = { ...p0, baseline: inc.baseline, rect: { ...p0.rect, y: inc.baseline - sopraBl }, modo: 'dietro' };

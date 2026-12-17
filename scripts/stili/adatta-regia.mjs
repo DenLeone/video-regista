@@ -177,6 +177,17 @@ export function arancioneBrand(file = path.join(ROOT, 'motion', 'bdm', 'brand.js
 }
 export const eStileGerarchia = (style) => style?.subtitles?.displayMode === 'gerarchia-3';
 
+/**
+ * Cima della sagoma della persona (px dall'alto) tra a e b, dalle misure della maschera (piano.mento: [t, cima, mento] già lisciate
+ * sui vicini). Percentile alto sull'altezza (10% delle misure più in alto, mai la sola più alta): ignora i pixel spuri e una mano
+ * alzata per un attimo, ma non una testa che resta alta. null se nel tratto non ci sono misure.
+ */
+export function cimaDallaSagoma(mento, a, b, q = 0.1) {
+  const v = (Array.isArray(mento) ? mento : []).filter((m) => m[0] >= a - 0.15 && m[0] <= b + 0.15 && Number.isFinite(m[1])).map((m) => m[1]).sort((x, y) => x - y);
+  if (!v.length) return null;
+  return v[Math.ceil(q * (v.length - 1))]; // per arrotondamento in su il singolo valore più alto (uno spurio) non basta mai
+}
+
 /** Parole, contesto e ritagli per stili/gerarchia.ts dal piano (linea del tempo finale, 9:16). Lo usa anche regista.mjs. */
 export function contestoGerarchia(piano, { visoCanvas = piano?.viso, W = 1080, H = 1920, opzFusione = null } = {}) {
   const linea = [];
@@ -211,6 +222,7 @@ export function contestoGerarchia(piano, { visoCanvas = piano?.viso, W = 1080, H
     luceA: (s) => alMomento(s)?.c.luce || null,
     // luce di qualunque clip (anche il parlato) per la fusione della parola gigante
     luceFusioneA: (s) => alMomento(s)?.c.luceFusione || alMomento(s)?.c.luce || null,
+    cimaTesta: (a, b) => cimaDallaSagoma(piano?.mento, a, b),
     fusione: { ...(opzFusione || {}), scelte: piano?.gerarchiaScelte && typeof piano.gerarchiaScelte === 'object' ? piano.gerarchiaScelte : undefined },
     mascheraTra,
     colori: { arancione: arancioneBrand() || '#FF6A13' },
