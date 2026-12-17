@@ -70,7 +70,9 @@ test('soglie: la copertina è più severa; fuori tema e non riconoscibile hanno 
   const pascal = { pertinenza: 6, riconoscibile: 5, scena: true };
   assert.equal(esitoControlloFoto(pascal, { soglia: SOGLIE_FOTO.copertina }).ok, false);
   assert.equal(esitoControlloFoto(pascal, { soglia: SOGLIE_FOTO.interna }).ok, true);
-  assert.match(esitoControlloFoto({ pertinenza: 3, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.interna }).motivo, /fuori tema \(pertinenza 3\/10, serve almeno 5\)/);
+  assert.equal(esitoControlloFoto({ pertinenza: 5, riconoscibile: 5, scena: true }, { soglia: SOGLIE_FOTO.interna }).ok, false, 'dal 14/12 una foto appena pertinente (5/10) non basta');
+  assert.deepEqual(SOGLIE_FOTO.quota, SOGLIE_FOTO.interna, 'la quota minima non allenta più la soglia');
+  assert.match(esitoControlloFoto({ pertinenza: 3, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.interna }).motivo, /fuori tema \(pertinenza 3\/10, serve almeno 6\)/);
   assert.match(esitoControlloFoto({ pertinenza: 9, riconoscibile: 2 }, { soglia: SOGLIE_FOTO.interna }).motivo, /non riconoscibile a colpo d'occhio \(2\/10/);
   assert.deepEqual(esitoControlloFoto({ pertinenza: '8', riconoscibile: 7 }, { soglia: SOGLIE_FOTO.copertina }).punteggio, { pertinenza: 8, riconoscibile: 7 });
   assert.equal(esitoControlloFoto({ scena: true }, { soglia: SOGLIE_FOTO.copertina }).ok, true, 'senza punteggi non scarta');
@@ -140,21 +142,17 @@ test('mai il nero senza provare: foto dell\'articolo tutte scartate → ricerca 
   assert.ok(interneConFoto(s) >= quotaNecessaria(s));
 });
 
-test('quota minima: oltre alla copertina almeno 3 pagine interne (non «elenco») con la foto, quando i candidati ci sono', async () => {
+test('quota minima: non allenta la soglia, una foto debole (4/3) non entra mai: meglio la pagina pulita', async () => {
   const s = scaletta();
   const rapporto = [];
-  // l'articolo ha una sola foto buona; il resto arriva solo dalle ricerche (ogni query dà una foto diversa)
   let k = 0;
   await aggiungiImmagini(s, {
     articolo: [foto('sola-buona.jpg')], rapporto,
     cerca: async (q) => [foto(`c${++k}-${q.replace(/\s+/g, '-')}.jpg`, { fonte: 'Commons' })], stock: async () => [], scarica, scegli: async (voci) => voci.map(() => [0]),
-    controlla: punteggi({}, { pertinenza: 4, riconoscibile: 3 }), // appena sopra la soglia della quota, sotto quella delle pagine normali
+    controlla: punteggi({}, { pertinenza: 4, riconoscibile: 3 }), // la soglia della quota era 4/3: ora è quella delle pagine normali (6/5)
   });
-  assert.ok(interneConFoto(s) >= 3, `pagine interne con foto: ${interneConFoto(s)}`);
-  assert.ok(rapporto.some((r) => r.fase === 'quota' && r.scelta), 'la quota ha messo almeno una foto');
-  assert.ok(!s.slide[2].immagine, 'la slide con elenco non conta e non è forzata');
-  const usate = s.slide.filter((x) => x.fotoFile).map((x) => x.fotoFile);
-  assert.equal(new Set(usate).size, usate.length, 'mai la stessa foto due volte');
+  assert.equal(interneConFoto(s), 0, `pagine interne con foto: ${interneConFoto(s)}`);
+  assert.ok(!rapporto.some((r) => r.scelta && r.layout !== 'copertina'));
 });
 
 test('senza candidati validi non si forza nulla (e non si rompe): resta la grafica', async () => {
@@ -244,7 +242,7 @@ test('budget per fase: la quota minima non resta mai a secco, anche se candidati
   const s = scaletta();
   const rapporto = [], ricerche = [];
   let k = 0;
-  const { chiamate, valuta } = contaChiamate((nome, ctx) => (ctx.soglia === SOGLIE_FOTO.quota ? { pertinenza: 4, riconoscibile: 3 } : { pertinenza: 2, riconoscibile: 2 }));
+  const { chiamate, valuta } = contaChiamate((nome, ctx) => (ctx.soglia === SOGLIE_FOTO.quota ? { pertinenza: 6, riconoscibile: 5 } : { pertinenza: 2, riconoscibile: 2 }));
   await aggiungiImmagini(s, {
     articolo: Array.from({ length: 8 }, (_, i) => foto(`art${i}.jpg`)), rapporto, ricerche,
     cerca: async () => Array.from({ length: 6 }, () => foto(`n${++k}.jpg`, { fonte: 'Commons' })), stock: async () => [], scarica, scegli: async (v) => v.map(() => []), valuta, ritaglia: null,

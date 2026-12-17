@@ -86,6 +86,7 @@ export type Piano = {
   lampo?: boolean; // false = niente lampo bianco all'apertura di Kal Orizzontale (brief «già montato da me»)
   microPush?: boolean; // false = niente avanzamento lento sulle clip parlate (src/camera.ts): Kal, brief «camera fissa»
   zoomConcetti?: boolean | 'pochi' | 'normali' | 'tanti'; // false = niente zoom sui concetti (Kal); pochi = 1 ogni 5 s, normali 3 s, tanti 2 s
+  soloSottotitoli?: boolean; // true = video e audio intatti al 100% (nessun taglio, B-roll, zoom/crop/pan), solo sottotitoli dello stile
   // immagini della cartella (nomi in public/media) usate come anteprime dei post nella pagina profilo
   miniatureProfilo?: string[];
   // musica sotto la voce, solo se Denis la chiede (scripts/musica.mjs): da = secondo del brano da cui

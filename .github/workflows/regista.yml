@@ -90,6 +90,11 @@ on:
         type: choice
         options: [serrato, normale]
         default: serrato
+      solo_sottotitoli:
+        description: 'Solo sottotitoli: video e audio restano intatti al 100% (bypassa B-roll, tagli, zoom/crop/pan), solo trascrizione + sottotitoli dello stile scelto'
+        type: boolean
+        required: false
+        default: false
 
 # cartelle di Drive (rinominate da Denis il 20/10): le legge anche scripts/cartelle.mjs
 env:
@@ -564,6 +569,7 @@ jobs:
           STYLE_ID: ${{ inputs.style_id }}
           RITMO: ${{ inputs.ritmo }}
           DA_ZERO: ${{ inputs.da_zero }}
+          SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           ORIGINE: ${{ inputs.origine }}
           CORREZIONE: ${{ inputs.correzione }}
@@ -633,6 +639,7 @@ jobs:
           STYLE_ID: ${{ inputs.style_id }}
           RITMO: ${{ inputs.ritmo }}
           DA_ZERO: ${{ inputs.da_zero }}
+          SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
         run: |
           if ! command -v gh >/dev/null 2>&1; then
             echo "ok=0" >> "$GITHUB_OUTPUT"
@@ -646,7 +653,8 @@ jobs:
             --arg modello_gemini "$MODELLO_GEMINI" --arg azione "$AZIONE" \
             --arg r2 "$R2" --arg telegram "$TELEGRAM" --arg secondi "$SECONDI" --arg stili "$STILI" --arg chi "$CHI" \
             --arg archivio "$ARCHIVIO" --arg style_id "$STYLE_ID" --arg ritmo "$RITMO" --arg da_zero "$DA_ZERO" \
-            '{ref:$ref, inputs:{cartella:$cartella, brief:$brief, origine:$origine, correzione:$correzione, ai:$ai, modello:$modello, modello_gemini:$modello_gemini, azione:$azione, r2:$r2, telegram:$telegram, secondi:$secondi, stili:$stili, chi:$chi, archivio:$archivio, style_id:$style_id, ritmo:$ritmo, da_zero:$da_zero, tentativo:"2"}}' \
+            --argjson solo_sottotitoli "${SOLO_SOTTOTITOLI:-false}" \
+            '{ref:$ref, inputs:{cartella:$cartella, brief:$brief, origine:$origine, correzione:$correzione, ai:$ai, modello:$modello, modello_gemini:$modello_gemini, azione:$azione, r2:$r2, telegram:$telegram, secondi:$secondi, stili:$stili, chi:$chi, archivio:$archivio, style_id:$style_id, ritmo:$ritmo, da_zero:$da_zero, solo_sottotitoli:$solo_sottotitoli, tentativo:"2"}}' \
             | gh api --method POST "/repos/${GITHUB_REPOSITORY}/actions/workflows/regista.yml/dispatches" --input -; then
             echo "ok=1" >> "$GITHUB_OUTPUT"
             echo "rilancio avviato (tentativo 2): Telegram solo se fallisce anche quello"
@@ -872,6 +880,7 @@ jobs:
           STYLE_ID: ${{ inputs.style_id }}
           RITMO: ${{ inputs.ritmo }}
           DA_ZERO: ${{ inputs.da_zero }}
+          SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
           PEZZO: ${{ matrix.i }}/${{ strategy.job-total }}
@@ -986,6 +995,7 @@ jobs:
           STYLE_ID: ${{ inputs.style_id }}
           RITMO: ${{ inputs.ritmo }}
           DA_ZERO: ${{ inputs.da_zero }}
+          SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
