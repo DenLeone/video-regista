@@ -1,0 +1,133 @@
+{
+  "meta": {
+    "id": "blackden-tahrima-v1",
+    "nome": "BlackDen Tahrima v1",
+    "versione": "1.0.0",
+    "descrizione": "Edit editoriale da podcast (Fase 1, solo 9:16): talking head + beat per frase (talking_head, collage, split_scene, negativo tipografico, flash). Inter 900 per le chiavi, Instrument Serif corsivo per i connettori, tutto minuscolo, accento arancione .blackden (#FF6A13) configurabile, rosso solo sui beat negativi. Opt-in, fuori dalla Style Guide blackden-v1.",
+    "creatoDa": "manuale",
+    "mode": "produzione",
+    "unsupportedFeatures": [],
+    "fixture": false
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "backgroundColor": "#000000",
+    "safeZone": {
+      "xMin": 60,
+      "xMax": 1020,
+      "yMin": 240,
+      "yMax": 1530,
+      "uiRightCutX": 920,
+      "uiRightCutY": 970
+    }
+  },
+  "hookTitle": {
+    "enabled": false,
+    "fontId": "sofia-sans-extra-condensed",
+    "fontSize": 132,
+    "fontWeight": 900,
+    "uppercase": true,
+    "letterSpacing": -0.01,
+    "lineHeight": 0.94,
+    "x": 84,
+    "y": 270,
+    "maxWidth": 912,
+    "align": "left",
+    "color": "#F4F1EA",
+    "accentColor": "#FF6A13",
+    "accentMaxWords": 1,
+    "strokePx": 0,
+    "strokeColor": "#141416",
+    "shadow": "0 4px 20px rgba(0, 0, 0, 0.55)",
+    "entryAnimation": {
+      "type": "settle",
+      "durationMs": 300,
+      "overshoot": 0
+    }
+  },
+  "subtitles": {
+    "fontId": "inter",
+    "fontSize": 78,
+    "fontWeight": 900,
+    "displayMode": "tahrima",
+    "uppercase": false,
+    "letterSpacing": -0.04,
+    "lineHeight": 0.95,
+    "y": 1382,
+    "maxWidth": 780,
+    "maxWordsPerLine": 8,
+    "color": "#FFFFFF",
+    "accentColor": "#FF6A13",
+    "activeWordColor": "#FF6A13",
+    "activeWordScale": 1,
+    "strokePx": 0,
+    "strokeColor": "#000000",
+    "shadow": "none",
+    "entryAnimation": {
+      "type": "fade",
+      "durationMs": 150,
+      "overshoot": 0
+    },
+    "accentFontWeight": 400,
+    "accentFontId": "instrument-serif",
+    "accentItalic": true,
+    "tahrima": {
+      "accento": "#FF6A13",
+      "rosso": "#C0141C"
+    }
+  },
+  "cards": {
+    "bgColor": "#141416",
+    "textColor": "#F4F1EA",
+    "accentColor": "#FF6A13",
+    "secondaryAccentColor": "#7FA6C9",
+    "kickerFontId": "playfair-display",
+    "kickerItalic": true,
+    "bodyFontId": "inter",
+    "monoFontId": "jetbrains-mono",
+    "borderPx": 1,
+    "borderColor": "#F4F1EA",
+    "borderRadius": 16,
+    "rotationDeg": 1.5,
+    "paddingPx": 40,
+    "shadow": "0 20px 50px rgba(0, 0, 0, 0.65)",
+    "entryAnimation": {
+      "type": "expo-out",
+      "durationMs": 360,
+      "overshoot": 0
+    }
+  },
+  "motion": {
+    "jumpCutZooms": [
+      1,
+      1.08
+    ],
+    "punchInZoom": 1.18,
+    "punchInEverySec": 5,
+    "pushInZoom": 1.07,
+    "filmGrainOpacity": 0
+  },
+  "sfxProfile": {
+    "whooshOnCard": false,
+    "popOnHook": false,
+    "popOnActiveWord": false,
+    "gainDb": -18,
+    "onPunchIn": false,
+    "onModulo": false,
+    "onFullscreen": false
+  },
+  "rules": {
+    "usesHookTitle": false,
+    "usesCards": false,
+    "openingMechanic": "subtitles-only",
+    "emphasisMechanic": "none",
+    "captionFlow": {
+      "mode": "tahrima",
+      "maxWordsPerCue": 8,
+      "stackVertical": false,
+      "allowModeSwitch": false
+    }
+  }
+}

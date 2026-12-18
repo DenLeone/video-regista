@@ -57,6 +57,8 @@ export const SubtitleDisplayModeSchema = z.enum([
   'word-pop',
   // 16/12 (blackden-gerarchia-v1, opt-in): 3 livelli tipografici, parola gigante dietro la persona (stili/gerarchia.ts)
   'gerarchia-3',
+  // 17/12 (blackden-tahrima-v1, opt-in): edit editoriale da podcast, beat visivi per frase (stili/tahrima.ts)
+  'tahrima',
 ]);
 export type SubtitleDisplayMode = z.infer<typeof SubtitleDisplayModeSchema>;
 
@@ -231,6 +233,8 @@ export const SubtitlesSchema = z
       })
       .strict()
       .optional(),
+    /** tahrima: colori configurabili (accento caldo di base oro, rosso solo sui beat negativi). */
+    tahrima: z.object({ accento: HexColorSchema.optional(), rosso: HexColorSchema.optional() }).strict().optional(),
   })
   .strict()
   .superRefine((s, ctx) => {
