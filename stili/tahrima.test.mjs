@@ -35,20 +35,21 @@ test('i 4 beat della Fase 1 compaiono in un parlato di ~17 s; il negativo sulla 
 });
 
 test('ripieghi puliti e dichiarati: senza maschera, con B-roll sotto, con meno di 2 B-roll, asset di Fase 2 chiesti a mano', () => {
-  // senza ritaglio della persona: collage e split ricadono su talking_head
+  // senza ritaglio della persona: lo split ricade sul collage sul girato (mai su uno sfondo bianco); il collage non ha bisogno della maschera
   const senza = costruisciTahrima(parole(), base({ mascheraTra: () => false }));
-  assert.ok(senza.blocchi.every((b) => b.beat === 'talking_head' || b.beat === 'beat_negativo_rombo'));
-  assert.ok(senza.report.ripieghi.length >= 2 && senza.report.ripieghi.every((r) => r.usato === 'talking_head' && /ritaglio|B-roll|maschera/.test(r.motivo)));
-  // B-roll sotto il blocco: niente persona
+  assert.ok(senza.blocchi.every((b) => b.beat !== 'split_scene' && !b.maschera));
+  assert.ok(senza.report.ripieghi.length >= 1 && senza.report.ripieghi.every((r) => r.usato === 'collage' && /ritaglio|B-roll|maschera/.test(r.motivo)));
+  assert.ok(senza.blocchi.every((b) => b.sfondo !== 'bianco'));
+  // B-roll sotto il blocco: niente persona ritagliata
   const sotto = costruisciTahrima(parole(), base({ eBroll: () => true }));
   assert.ok(sotto.blocchi.every((b) => !b.maschera));
   // un solo B-roll: lo split ricade sul collage
   const uno = costruisciTahrima(parole(), base({ broll: [{ file: 'a.mp4', start: 0, end: 3 }] }));
   assert.ok(uno.blocchi.every((b) => b.beat !== 'split_scene'));
-  assert.ok(uno.report.ripieghi.some((r) => r.voluto === 'split_scene' && r.usato === 'collage_bianco' && /2 B-roll/.test(r.motivo)));
+  assert.ok(uno.report.ripieghi.some((r) => r.voluto === 'split_scene' && r.usato === 'collage' && /2 B-roll/.test(r.motivo)));
   // asset dedicati chiesti a mano (piano.tahrimaBeat): ripiego e segnalazione esplicita, mai simulati
   const forz = costruisciTahrima(parole(), base({ forzati: { 1: 'piramide_tv', 2: 'prodotto_piedistallo', 3: 'chiusura_illustrazione' } }));
-  assert.deepEqual(forz.blocchi.slice(1, 4).map((b) => b.beat), ['split_scene', 'collage_bianco', 'talking_head']);
+  assert.deepEqual(forz.blocchi.slice(1, 4).map((b) => b.beat), ['split_scene', 'collage', 'talking_head']);
   assert.deepEqual(forz.blocchi.slice(1, 4).map((b) => b.voluto), ['piramide_tv', 'prodotto_piedistallo', 'chiusura_illustrazione']);
   assert.equal(forz.report.ripieghi.filter((r) => /Fase 2/.test(r.motivo)).length, 3);
   assert.match(forz.report.segnalazioni.join('\n'), /piramide_tv: non disponibile/);
@@ -107,10 +108,11 @@ test('trattamenti della chiave a rotazione (piatto, evidenziatore, barra); targh
   const sen = blocchi.filter((b) => b.beat !== 'beat_negativo_rombo').map((b) => b.chiave.trattamento);
   assert.deepEqual(sen.slice(0, 6), ['piatto', 'evidenziatore', 'barra', 'piatto', 'evidenziatore', 'barra']);
   assert.ok(blocchi.filter((b) => b.beat === 'beat_negativo_rombo').every((b) => b.chiave.trattamento === 'piatto'));
-  for (const b of blocchi.filter((x) => x.beat === 'collage_bianco' && x.connettori)) {
+  for (const b of blocchi.filter((x) => x.beat === 'collage' && x.connettori)) {
     assert.equal(b.connettori.targhetta, true);
     assert.ok(Math.abs(b.connettori.angolo) >= 4 && Math.abs(b.connettori.angolo) <= 8);
-    assert.equal(b.sfondo, 'bianco');
+    assert.equal(b.sfondo, 'scuro');
+    assert.equal(b.maschera, false);
   }
   assert.equal(COLORI.oro, '#F5B041');
 });
@@ -135,7 +137,7 @@ test('accumulo parola per parola e reset: ogni parola parte al suo istante, il b
   assert.ok(entrataTesto(75, 'testo').opacita > 0 && entrataTesto(75, 'testo').opacita < 1);
 });
 
-test('finestre di ritaglio: solo i blocchi collage_bianco e split_scene, solo se la persona è libera', () => {
+test('finestre di ritaglio: solo i blocchi collage e split_scene, solo se la persona è libera', () => {
   const w = parole();
   const ctx = base();
   const fin = finestrePersona(w, ctx);
@@ -256,10 +258,11 @@ test('leggibilità: sulla sagoma niente testo scuro libero (barra o etichetta op
   for (const viso of visi) {
     const { blocchi } = costruisciTahrima(parole(), base({ visoNelBlocco: () => viso, durataSec: 24 }));
     for (const b of blocchi) {
-      if (b.beat === 'collage_bianco') {
-        const rv = rettDi(boxSagoma(b.viso));
-        if (intersecaRect(b.chiave.rect, rv)) assert.equal(b.chiave.trattamento, 'barra', `chiave scura libera sulla sagoma: ${JSON.stringify(b.chiave.rect)}`);
-        for (const l of b.supporto?.linee ?? []) if (intersecaRect({ x: l.x, y: l.y, w: l.w, h: l.h }, rv)) assert.equal(l.etichetta, 'bianca', `riga scura libera sulla sagoma ${l.y}`);
+      if (b.beat === 'collage') {
+        // sul girato scurito: niente persona ritagliata, niente etichette bianche, testo chiaro
+        assert.equal(b.maschera, false);
+        assert.equal(b.sfondo, 'scuro');
+        assert.ok((b.supporto?.linee ?? []).every((l) => !l.etichetta));
         assert.equal(b.connettori?.targhetta ?? true, true);
       }
       if (b.beat === 'split_scene') {
@@ -270,13 +273,9 @@ test('leggibilità: sulla sagoma niente testo scuro libero (barra o etichetta op
       if (b.beat === 'talking_head' || b.beat === 'beat_negativo_rombo') assert.ok((b.supporto?.linee ?? []).every((l) => !l.etichetta));
     }
   }
-  // dati veri: nel collage di Wall repair ogni riga che tocca la sagoma ha l'etichetta
+  // dati veri: nessun blocco ha sfondo bianco e solo lo split ha la maschera
   const { blocchi } = wall();
-  for (const b of blocchi.filter((x) => x.beat === 'collage_bianco')) {
-    const rv = b.sagoma;
-    for (const l of b.supporto?.linee ?? []) if (intersecaRect({ x: l.x, y: l.y, w: l.w, h: l.h }, rv)) assert.equal(l.etichetta, 'bianca');
-    if (intersecaRect(b.chiave.rect, rv)) assert.equal(b.chiave.trattamento, 'barra');
-  }
+  assert.ok(blocchi.every((b) => b.sfondo !== 'bianco' && (b.maschera === (b.beat === 'split_scene'))));
 });
 
 test('split_scene con B-roll tagliati dal pool della cartella: scatta sui dati veri di Wall repair (nessun B-roll in timeline) e ripiega solo con meno di 2 B-roll', () => {
@@ -290,7 +289,7 @@ test('split_scene con B-roll tagliati dal pool della cartella: scatta sui dati v
   // solo 1 B-roll nel pool: ripiego dichiarato sul collage
   const uno = wall({}, 1);
   assert.ok(uno.blocchi.every((b) => b.beat !== 'split_scene'));
-  assert.ok(uno.report.ripieghi.some((r) => r.voluto === 'split_scene' && r.usato === 'collage_bianco' && /2 B-roll/.test(r.motivo)));
+  assert.ok(uno.report.ripieghi.some((r) => r.voluto === 'split_scene' && r.usato === 'collage' && /2 B-roll/.test(r.motivo)));
   // i B-roll della regia nel montaggio contano ancora e non si duplicano con quelli del pool
   const piano = { ...pianoWallRepair(), tahrimaBroll: [{ file: 'tah_br_0.mp4', start: 0, end: 3 }, { file: 'tah_br_0.mp4', start: 0, end: 3 }, { file: 'tah_br_1.mp4', start: 1, end: 4 }] };
   piano.clips = [...piano.clips, { file: 'seg_b.mp4', start: 0, end: 2, broll: true, orient: 'v' }];
@@ -413,14 +412,16 @@ test('etichette e targhette: nessuna è visibile prima dell\'entrata della propr
   assert.match(src, /opacity: lineaVisibile\(l, t\) \? 1 : 0/, 'la targhetta idem');
 });
 
-test('finestre della persona per tipo: lo split è un sottoinsieme (contorno solo lì); senza B-roll per lo split restano solo i collage', () => {
+test('finestre della persona: solo i blocchi split_scene (ritaglio e contorno solo lì); senza B-roll per lo split nessuna finestra', () => {
   const { words, ctx } = wall();
   const { tutte, split } = finestrePersonaTipi(words, ctx);
-  assert.ok(split.length >= 2 && split.length < tutte.length);
-  for (const f of split) assert.ok(tutte.some((t) => t[0] === f[0] && t[1] === f[1]));
+  // la persona si ritaglia solo per lo split: le finestre coincidono, niente ritagli sui collage
+  assert.ok(split.length >= 2);
+  assert.deepEqual(tutte, split);
   assert.deepEqual(finestrePersona(words, ctx), tutte);
   const senza = wall({}, 0);
   assert.deepEqual(finestrePersonaTipi(senza.words, senza.ctx).split, []);
+  assert.deepEqual(finestrePersonaTipi(senza.words, senza.ctx).tutte, []);
 });
 
 import { fondoTroppoChiaro } from './tahrima.ts';
@@ -448,4 +449,12 @@ test('talking_head: soglie dai valori misurati su Wall repair (felpa bianca) e c
   // la stessa chiamata del collage (senza il parametro) non cambia
   const cb = impagina('parete', [voce('culo', 0.1), voce('metà', 0.2), voce('usato', 0.3)], [], 0.4, viso, false, true);
   assert.equal(cb.chiave.fontSize, 240);
+});
+
+test('collage sul girato: sorgente senza sfondo bianco pieno né ritaglio del collage', async () => {
+  const { readFileSync } = await import('node:fs');
+  const tsx = readFileSync(new URL('../src/stili/Tahrima.tsx', import.meta.url), 'utf8');
+  assert.ok(!/sfondo === 'bianco'/.test(tsx) && !/background: COLORI\.bianco \}/.test(tsx.split("sfondo === 'scuro'")[0] ?? ''));
+  assert.match(tsx, /sfondo === 'scuro'/);
+  assert.ok(!/collage_bianco/.test(readFileSync(new URL('./tahrima.ts', import.meta.url), 'utf8')));
 });

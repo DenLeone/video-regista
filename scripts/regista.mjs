@@ -1281,7 +1281,7 @@ async function contestoDellaTahrima(piano, opz = {}) {
   const { contestoTahrima, caricaStileProduzione } = await import(MOD_ADATTA);
   return contestoTahrima(piano, caricaStileProduzione(stileParametrico).style, opz);
 }
-// tutte le finestre in cui serve la persona (collage_bianco e split_scene) e solo quelle dello split, che vogliono il contorno oro dentro il ritaglio
+// tutte le finestre in cui serve la persona (collage e split_scene) e solo quelle dello split, che vogliono il contorno oro dentro il ritaglio
 async function finestreDellaTahrima(piano) {
   const { finestrePersonaTipi, CONTORNO_PX } = await import(MOD_TAHRIMA);
   const { words, ctx } = await contestoDellaTahrima(piano);
@@ -1487,7 +1487,7 @@ async function ritagliPersona(piano, solo = null) {
   const kalO = stileCorrente === 'KalOrizzontale';
   const dietroKal = kalO ? piano.keywords.filter((k) => k.posto === 'dietro') : [];
   // gerarchia-3 (16/12): la persona serve solo dove la parola gigante è visibile e le passa dietro (stili/gerarchia.ts)
-  // tahrima (17/12): la persona serve solo nei blocchi collage_bianco e split_scene
+  // tahrima (17/12): la persona serve solo nei blocchi collage e split_scene
   let finestreGerarchia = [], finestreSplit = [], contornoArg = null;
   if (await gerarchiaAttiva()) finestreGerarchia = await finestreDellaGerarchia(piano);
   else if (await tahrimaAttiva()) { const f = await finestreDellaTahrima(piano); finestreGerarchia = f.tutte; finestreSplit = f.split; contornoArg = f.contorno; }

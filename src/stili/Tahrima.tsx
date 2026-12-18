@@ -1,5 +1,5 @@
 // blackden-tahrima-v1 (`displayMode: "tahrima"`, Fase 1, solo 9:16): un blocco alla volta, già impaginato da stili/tahrima.ts. Qui solo il
-// disegno dei beat: talking_head (testo nello spazio libero), collage_bianco (fondo bianco + persona ritagliata + targhette oro),
+// disegno dei beat: talking_head (testo nello spazio libero), collage (girato scurito + persona ritagliata + targhette oro),
 // split_scene (due B-roll con wipe + persona al centro con contorno oro netto), negativo tipografico (fondo rosso scuro + parola
 // gigante semitrasparente) e il flash invertito (1–2 fotogrammi). Tutto minuscolo; il blocco vive in una <Sequence> lunga fino al reset
 // (a fine blocco sparisce tutto in un fotogramma, taglio netto).
@@ -129,7 +129,10 @@ export const TahrimaCue: React.FC<Props> = ({ blocco, daFotogramma, fontSans, fo
 
   return (
     <>
-      {blocco.sfondo === 'bianco' ? <div style={{ position: 'absolute', inset: 0, background: COLORI.bianco }} /> : null}
+      {blocco.sfondo === 'scuro' ? (
+        // collage sul girato vero: velo scuro + vignetta (il volto resta naturale, il testo chiaro e le targhette risaltano)
+        <div style={{ position: 'absolute', inset: 0, background: `radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0.34) 55%, rgba(0,0,0,0.62) 100%)` }} />
+      ) : null}
       {blocco.sfondo === 'rosso' ? (
         <>
           <div style={{ position: 'absolute', inset: 0, background: COLORI.rossoScuro }} />

@@ -47,18 +47,18 @@ export const COLORI = {
 } as const;
 
 export const BEAT_IDS = [
-  'talking_head', 'collage_bianco', 'split_scene', 'piramide_tv', 'prodotto_piedistallo', 'beat_negativo_rombo', 'chiusura_illustrazione',
+  'talking_head', 'collage', 'split_scene', 'piramide_tv', 'prodotto_piedistallo', 'beat_negativo_rombo', 'chiusura_illustrazione',
 ] as const;
 export type BeatId = (typeof BEAT_IDS)[number];
 /** Beat che la Fase 1 disegna davvero (il negativo solo nella variante tipografica). */
-export const BEAT_FASE1: readonly BeatId[] = ['talking_head', 'collage_bianco', 'split_scene', 'beat_negativo_rombo'];
+export const BEAT_FASE1: readonly BeatId[] = ['talking_head', 'collage', 'split_scene', 'beat_negativo_rombo'];
 /** Dove ricade un beat che chiede asset dedicati (Fase 2) o ancora non disegnato. */
 export const RIPIEGO_ASSET: Partial<Record<BeatId, BeatId>> = {
   piramide_tv: 'split_scene',
-  prodotto_piedistallo: 'collage_bianco',
+  prodotto_piedistallo: 'collage',
   chiusura_illustrazione: 'talking_head',
 };
-const CICLO: BeatId[] = ['talking_head', 'collage_bianco', 'split_scene'];
+const CICLO: BeatId[] = ['talking_head', 'collage', 'split_scene'];
 export const TRATTAMENTI = ['piatto', 'evidenziatore', 'barra'] as const;
 export type Trattamento = (typeof TRATTAMENTI)[number];
 const ANGOLI = [-6, 5, -4, 7, -8, 6];
@@ -105,11 +105,11 @@ export type BloccoTahrima = {
   resetSec: number;
   beat: BeatId;
   voluto: BeatId;
-  /** vero se il beat disegna la persona ritagliata (collage_bianco, split_scene). */
+  /** vero se il beat disegna la persona ritagliata (collage, split_scene). */
   maschera: boolean;
   flash: boolean;
   variante?: 'tipografica';
-  sfondo: 'trasparente' | 'bianco' | 'rosso';
+  sfondo: 'trasparente' | 'scuro' | 'rosso';
   accento: string;
   rosso: string;
   chiave: ChiaveOut;
@@ -403,11 +403,12 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
       ripiega(RIPIEGO_ASSET[voluto] as BeatId, 'asset dedicato non disponibile (Fase 2): ripiego pulito');
       nota(`${voluto}: non disponibile senza asset dedicato, uso ${usato}`);
     }
-    if ((usato === 'collage_bianco' || usato === 'split_scene') && !(personaLibera(ctx, a, resetSec) && ctx.mascheraTra(a, resetSec))) {
-      ripiega('talking_head', 'nessun ritaglio della persona su tutto il blocco (B-roll sotto o maschera assente)');
+    // lo split disegna la persona ritagliata: serve la maschera; altrimenti il collage sul girato (mai uno sfondo bianco)
+    if (usato === 'split_scene' && !(personaLibera(ctx, a, resetSec) && ctx.mascheraTra(a, resetSec))) {
+      ripiega('collage', 'nessun ritaglio della persona su tutto il blocco (B-roll sotto o maschera assente)');
     }
     if (usato === 'split_scene' && new Set(ctx.broll.map((c) => c.file)).size < 2) {
-      ripiega(personaLibera(ctx, a, resetSec) && ctx.mascheraTra(a, resetSec) ? 'collage_bianco' : 'talking_head', 'servono almeno 2 B-roll diversi per lo split');
+      ripiega('collage', 'servono almeno 2 B-roll diversi per lo split');
     }
     if (usato === 'beat_negativo_rombo') {
       nota('beat_negativo_rombo: solo la variante tipografica (mani con rim light e rombo richiedono asset dedicati)');
@@ -424,21 +425,21 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     const sup = b.parole.map((_, i) => i).filter((i) => (cl.livelli[i] === (2 as Livello) || (cl.chiave.includes(i) && !chiaveIdx.includes(i))) && !chiaveIdx.includes(i)).map(voce);
     const con = b.parole.map((_, i) => i).filter((i) => cl.livelli[i] === (3 as Livello) && !chiaveIdx.includes(i)).map(voce);
     const viso = negativo ? null : ctx.visoNelBlocco(a, resetSec);
-    const ink = usato === 'collage_bianco';
+    const ink = false; // testo sempre chiaro: il collage sta sul girato scurito, non su bianco
     const destra = bi % 2 === 1;
-    const lay = impagina(chiaveTesto, sup, con, b.parole[chiaveIdx[0]].startSec, viso, destra, usato === 'collage_bianco' || usato === 'talking_head', usato === 'talking_head');
+    const lay = impagina(chiaveTesto, sup, con, b.parole[chiaveIdx[0]].startSec, viso, destra, usato === 'collage' || usato === 'talking_head', usato === 'talking_head');
     // leggibilità: dove il testo cade sulla sagoma (vestiti scuri nel collage) o sui B-roll (split) niente testo libero, ma barra o etichetta opaca
-    const sagoma = usato === 'collage_bianco' || usato === 'split_scene' ? rectDi(boxSagoma(viso)) : null;
+    const sagoma = usato === 'split_scene' ? rectDi(boxSagoma(viso)) : null;
     const suSagoma = (r: Rect) => Boolean(sagoma) && intersecaRect(r, sagoma as Rect);
     let trattamento: Trattamento = negativo ? 'piatto' : TRATTAMENTI[tr++ % TRATTAMENTI.length];
-    if (usato === 'split_scene' || (usato === 'collage_bianco' && suSagoma(lay.chiave.rect))) trattamento = 'barra';
+    if (usato === 'split_scene') trattamento = 'barra';
     if (lay.supporto && sagoma) {
       for (const l of lay.supporto.linee) if (usato === 'split_scene') l.etichetta = 'nera'; else if (suSagoma({ x: l.x, y: l.y, w: l.w, h: l.h })) l.etichetta = 'bianca';
     }
     const testoChiaro = negativo || !ink;
     let colChiave: string = trattamento === 'barra' ? COLORI.bianco : testoChiaro ? COLORI.bianco : COLORI.inchiostro;
     const colTesto = testoChiaro ? COLORI.bianco : COLORI.inchiostro;
-    const targhetta = usato === 'collage_bianco' || usato === 'split_scene' || (!negativo && bi % 2 === 1);
+    const targhetta = usato === 'collage' || usato === 'split_scene' || (!negativo && bi % 2 === 1);
     // talking_head: dove la luce dietro il testo è troppo alta per il bianco piatto (felpa chiara) → inchiostro scuro #1E1E20; la chiave → barra oro piena
     // con testo scuro (niente box improvvisati, ombre o stroke). La scelta di ogni pezzo va in work/tahrima.json. Senza luce misurata resta il bianco
     const leggibilita: Leggibilita[] = [];
@@ -462,8 +463,8 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     const angolo = ANGOLI[bi % ANGOLI.length];
 
     const blocco: BloccoTahrima = {
-      startSec: a, resetSec, beat: usato, voluto, maschera: usato === 'collage_bianco' || usato === 'split_scene',
-      flash: false, sfondo: negativo ? 'rosso' : usato === 'collage_bianco' ? 'bianco' : 'trasparente', accento, rosso,
+      startSec: a, resetSec, beat: usato, voluto, maschera: usato === 'split_scene',
+      flash: false, sfondo: negativo ? 'rosso' : usato === 'collage' ? 'scuro' : 'trasparente', accento, rosso,
       chiave: { ...lay.chiave, trattamento, colore: colChiave, ...(barraOro ? { barra: 'oro' as const } : {}) },
       supporto: lay.supporto ? { ...lay.supporto, colore: colTesto, targhetta: false, angolo: 0 } : null,
       connettori: lay.connettori ? { ...lay.connettori, colore: targhetta && !negativo ? COLORI.inchiostro : colTesto, targhetta, angolo } : null,
@@ -494,14 +495,14 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
   return { blocchi: out, report };
 }
 
-/** Le finestre della persona divise per beat: `tutte` (collage_bianco e split_scene) e `split` (solo lo split, che vuole il contorno oro nel ritaglio). */
+/** Le finestre della persona divise per beat: `tutte` (collage e split_scene) e `split` (solo lo split, che vuole il contorno oro nel ritaglio). */
 export function finestrePersonaTipi(words: ParolaIn[], ctx: Omit<ContestoTahrima, 'mascheraTra'>): { tutte: [number, number][]; split: [number, number][] } {
   const { blocchi } = costruisciTahrima(words, { ...ctx, mascheraTra: () => true });
   const f = (ok: (b: BloccoTahrima) => boolean) => blocchi.filter((b) => b.maschera && ok(b) && b.resetSec > b.startSec).map((b) => [b.startSec, b.resetSec] as [number, number]);
   return { tutte: f(() => true), split: f((b) => b.beat === 'split_scene') };
 }
 
-/** Finestre [da, a] in cui serve il ritaglio della persona (beat collage_bianco e split_scene), come se la maschera ci fosse ovunque. */
+/** Finestre [da, a] in cui serve il ritaglio della persona (beat collage e split_scene), come se la maschera ci fosse ovunque. */
 export function finestrePersona(words: ParolaIn[], ctx: Omit<ContestoTahrima, 'mascheraTra'>): [number, number][] {
   const { blocchi } = costruisciTahrima(words, { ...ctx, mascheraTra: () => true });
   return blocchi.filter((b) => b.maschera && b.resetSec > b.startSec).map((b) => [b.startSec, b.resetSec] as [number, number]);

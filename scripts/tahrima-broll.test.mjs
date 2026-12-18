@@ -41,10 +41,10 @@ test('pool B-roll: parte dal primo tratto nitido e fermo (hero frame), se no da 
 });
 
 test('foglio dei beat: un fotogramma per blocco al 70% del blocco, dentro la durata', () => {
-  const blocchi = [{ startSec: 0, resetSec: 2, beat: 'talking_head', chiave: { testo: 'a' } }, { startSec: 2, resetSec: 4.4, beat: 'split_scene', chiave: { testo: 'b' } }, { startSec: 19, resetSec: 30, beat: 'collage_bianco', chiave: { testo: 'c' } }];
+  const blocchi = [{ startSec: 0, resetSec: 2, beat: 'talking_head', chiave: { testo: 'a' } }, { startSec: 2, resetSec: 4.4, beat: 'split_scene', chiave: { testo: 'b' } }, { startSec: 19, resetSec: 30, beat: 'collage', chiave: { testo: 'c' } }];
   const q = frameBeat(blocchi, 30, 20);
   assert.deepEqual(q.map((x) => x.frame), [Math.round(1.4 * 30), Math.round((2 + 2.4 * QUOTA_BLOCCO) * 30), 599]);
-  assert.deepEqual(q.map((x) => x.beat), ['talking_head', 'split_scene', 'collage_bianco']);
+  assert.deepEqual(q.map((x) => x.beat), ['talking_head', 'split_scene', 'collage']);
   assert.deepEqual(frameBeat([], 30, 20), []);
 });
 

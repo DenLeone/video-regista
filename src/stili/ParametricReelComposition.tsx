@@ -851,7 +851,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
           })
         : null}
       {tahrimaAttiva ? (
-        <TahrimaWatermark fontFamily={fontFor('inter')} sfondoChiaro={tahrima!.blocchi.some((b) => b.sfondo === 'bianco' && timeSec >= b.startSec && timeSec < b.resetSec)} />
+        <TahrimaWatermark fontFamily={fontFor('inter')} />
       ) : null}
 
       {/* 7. Sottotitoli parola per parola (4 displayMode + font misto + stroke pulito) */}
