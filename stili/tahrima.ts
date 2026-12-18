@@ -99,7 +99,7 @@ export type ChiaveOut = {
   barra?: 'oro';
 };
 /** Come è stata scelta la leggibilità di un pezzo di testo del talking_head (per work/tahrima.json): luce dietro, quota di celle chiare, scelta. */
-export type Leggibilita = { zona: string; luce: number; quotaChiara: number; scelta: 'bianco' | 'inchiostro' | 'barra_oro' | 'barra_nera' };
+export type Leggibilita = { zona: string; luce: number; quotaChiara: number; scelta: 'bianco' | 'inchiostro' | 'barra_oro' | 'barra_nera' | 'targhetta_oro'; motivo?: string };
 export type Ripiego = { blocco: number; voluto: BeatId; usato: BeatId; motivo: string };
 export type BloccoTahrima = {
   startSec: number;
@@ -445,21 +445,24 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     // con testo scuro (niente box improvvisati, ombre o stroke). La scelta di ogni pezzo va in work/tahrima.json. Senza luce misurata resta il bianco
     const leggibilita: Leggibilita[] = [];
     let barraOro = false;
-    const luceTh = usato === 'talking_head' ? ctx.luceA?.((a + resetSec) / 2) ?? null : null;
+    // talking_head e collage (girato scurito, non nero): stessa misura della luce dietro ogni pezzo di testo
+    const luceTh = usato === 'talking_head' || usato === 'collage' ? ctx.luceA?.((a + resetSec) / 2) ?? null : null;
     if (luceTh) {
       const misura = (r: Rect) => ({ luce: Math.round(luceMedia(luceTh, r)), quota: +quotaChiara(luceTh, r).toFixed(2) });
       const chiaro = (m: { luce: number; quota: number }) => fondoTroppoChiaro(m.luce, m.quota);
+      const motivo = (m: { luce: number; quota: number }) => (m.luce >= T.luceChiara ? `luce ${m.luce} ≥ ${T.luceChiara}` : `${Math.round(m.quota * 100)}% celle chiare ≥ ${Math.round(T.quotaChiara * 100)}%`);
       const mk = misura(lay.chiave.rect);
       if (!chiaro(mk)) leggibilita.push({ zona: 'chiave', luce: mk.luce, quotaChiara: mk.quota, scelta: 'bianco' });
-      else if (trattamento === 'barra') leggibilita.push({ zona: 'chiave', luce: mk.luce, quotaChiara: mk.quota, scelta: 'barra_nera' }); // barra nera già opaca: il bianco ci sta
-      else { trattamento = 'barra'; barraOro = true; colChiave = INCHIOSTRO; leggibilita.push({ zona: 'chiave', luce: mk.luce, quotaChiara: mk.quota, scelta: 'barra_oro' }); }
-      const righe = (z: typeof lay.supporto, nome: string) => (z?.linee ?? []).forEach((l, i) => {
+      else if (trattamento === 'barra') leggibilita.push({ zona: 'chiave', luce: mk.luce, quotaChiara: mk.quota, scelta: 'barra_nera', motivo: `${motivo(mk)}: barra nera già opaca` }); // il bianco ci sta
+      else { trattamento = 'barra'; barraOro = true; colChiave = INCHIOSTRO; leggibilita.push({ zona: 'chiave', luce: mk.luce, quotaChiara: mk.quota, scelta: 'barra_oro', motivo: motivo(mk) }); }
+      const righe = (z: typeof lay.supporto, nome: string, targhettaOpaca = false) => (z?.linee ?? []).forEach((l, i) => {
         const m = misura({ x: l.x, y: l.y, w: l.w, h: l.h });
-        if (chiaro(m)) { l.colore = INCHIOSTRO; leggibilita.push({ zona: `${nome}:${i}`, luce: m.luce, quotaChiara: m.quota, scelta: 'inchiostro' }); }
-        else leggibilita.push({ zona: `${nome}:${i}`, luce: m.luce, quotaChiara: m.quota, scelta: 'bianco' });
+        if (!chiaro(m)) leggibilita.push({ zona: `${nome}:${i}`, luce: m.luce, quotaChiara: m.quota, scelta: 'bianco' });
+        else if (targhettaOpaca) leggibilita.push({ zona: `${nome}:${i}`, luce: m.luce, quotaChiara: m.quota, scelta: 'targhetta_oro', motivo: `${motivo(m)}: targhetta oro piena con testo scuro` });
+        else { l.colore = INCHIOSTRO; leggibilita.push({ zona: `${nome}:${i}`, luce: m.luce, quotaChiara: m.quota, scelta: 'inchiostro', motivo: motivo(m) }); }
       });
       righe(lay.supporto, 'supporto');
-      righe(lay.connettori, 'connettori');
+      righe(lay.connettori, 'connettori', usato === 'collage' && targhetta && !negativo);
     }
     const angolo = ANGOLI[bi % ANGOLI.length];
 

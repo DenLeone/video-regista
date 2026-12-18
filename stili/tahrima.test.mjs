@@ -377,14 +377,14 @@ test('talking_head: la felpa chiara solo in basso cambia solo il testo che ci ca
   const striscia = griglia((r, c) => (c < 4 ? 230 : 20));
   assert.ok(quotaChiara(striscia, { x: 0, y: 200, w: 1080, h: 200 }) > 0.3);
   assert.equal(quotaChiara(griglia(() => 30), { x: 100, y: 100, w: 300, h: 200 }), 0);
-  // collage, split e negativo non toccano la leggibilità del talking_head
+  // split e negativo non misurano la luce (fondo B-roll o rosso opaco); talking_head e collage sì
   const tutti = costruisciTahrima(parole(), base({ durataSec: 24, luceA: () => griglia(() => 210) })).blocchi;
-  for (const b of tutti.filter((x) => x.beat !== 'talking_head')) assert.equal(b.leggibilita.length, 0);
+  for (const b of tutti.filter((x) => x.beat !== 'talking_head' && x.beat !== 'collage')) assert.equal(b.leggibilita.length, 0);
   // e la scelta finisce in tahrima.json
   const rj = riassuntoTahrima(tutti, { ripieghi: [], segnalazioni: [] }, { stile: 'x' });
   const conLeg = rj.blocchi.filter((r) => r.leggibilita);
-  assert.equal(conLeg.length, tutti.filter((b) => b.beat === 'talking_head').length);
-  assert.ok(conLeg.every((r) => r.beat === 'talking_head' && r.barra === 'oro' && r.leggibilita.some((x) => x.scelta === 'barra_oro')));
+  assert.equal(conLeg.length, tutti.filter((b) => b.beat === 'talking_head' || b.beat === 'collage').length);
+  assert.ok(conLeg.every((r) => (r.beat === 'talking_head' || r.beat === 'collage') && r.leggibilita.some((x) => x.scelta === 'barra_oro' || x.scelta === 'barra_nera')));
 });
 
 test('etichette e targhette: nessuna è visibile prima dell\'entrata della propria parola (dati veri di Wall repair, a passi di 1/25 s)', () => {
@@ -467,4 +467,31 @@ test('collage sul girato: sorgente senza sfondo bianco pieno né ritaglio del co
   assert.ok(!/sfondo === 'bianco'/.test(tsx) && !/background: COLORI\.bianco \}/.test(tsx.split("sfondo === 'scuro'")[0] ?? ''));
   assert.match(tsx, /sfondo === 'scuro'/);
   assert.ok(!/collage_bianco/.test(readFileSync(new URL('./tahrima.ts', import.meta.url), 'utf8')));
+});
+
+const colDi = (extra) => costruisciTahrima(parole(), base({ durataSec: 24, ...extra })).blocchi.filter((b) => b.beat === 'collage');
+
+test('collage sul girato scurito: stessa misura di luce del talking_head; fondo chiaro → inchiostro scuro, chiave su barra oro, connettori su targhetta oro piena; scelta e motivo in tahrima.json', () => {
+  const chiaro = colDi({ luceA: () => griglia(() => 210) });
+  assert.ok(chiaro.length >= 2);
+  for (const b of chiaro) {
+    assert.ok(b.chiave.barra === 'oro' || b.chiave.trattamento === 'barra', 'chiave su barra piena');
+    if (b.chiave.barra === 'oro') assert.equal(b.chiave.colore, '#1E1E20');
+    for (const l of b.supporto?.linee ?? []) assert.equal(l.colore, '#1E1E20');
+    assert.ok(b.leggibilita.length >= 1 && b.leggibilita.every((x) => x.scelta !== 'bianco'));
+    for (const x of b.leggibilita.filter((y) => y.scelta !== 'bianco')) assert.match(x.motivo ?? '', /luce 210|celle chiare/);
+    if (b.connettori) assert.ok(b.leggibilita.some((x) => x.zona.startsWith('connettori') && x.scelta === 'targhetta_oro') || !b.connettori.targhetta);
+    assert.equal(b.sfondo, 'scuro');
+  }
+  // fondo scuro o nessuna misura: tutto bianco come prima, niente barra promossa
+  for (const b of colDi({ luceA: () => griglia(() => 40) })) {
+    assert.equal(b.chiave.barra, undefined);
+    assert.ok(b.leggibilita.length >= 1 && b.leggibilita.every((x) => x.scelta === 'bianco'));
+    for (const l of b.supporto?.linee ?? []) assert.equal(l.colore, undefined);
+  }
+  for (const b of colDi({})) assert.equal(b.leggibilita.length, 0);
+  // il riassunto esporta scelta e motivo
+  const { blocchi, report } = costruisciTahrima(parole(), base({ durataSec: 24, luceA: () => griglia(() => 210) }));
+  const r = riassuntoTahrima(blocchi, report, { stile: 'blackden-tahrima-v1' });
+  assert.ok(r.blocchi.some((x) => x.beat === 'collage' && x.leggibilita?.some((y) => y.motivo)));
 });
