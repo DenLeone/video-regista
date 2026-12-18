@@ -1526,6 +1526,8 @@ async function ritagliPersona(piano, solo = null) {
     }
   }
   if (!intervalli.length) return;
+  // blackden-tahrima-v1 in 16:9 nativo: il parlato è orizzontale, e anche lì la persona si ritaglia (solo nei blocchi split_scene)
+  const orizzTahrima = (await tahrimaAttiva()) && formatoGiro() === '16:9';
   try {
     const { py, modello } = await preparaMediaPipe();
     let t = 0;
@@ -1533,7 +1535,7 @@ async function ritagliPersona(piano, solo = null) {
     for (const [i, c] of piano.clips.entries()) {
       const dur = c.end - c.start;
       const sovrapposti = intervalli.map(([a, b]) => [Math.max(a, t), Math.min(b, t + dur)]).filter(([a, b]) => b - a > 0.1);
-      if (sovrapposti.length && (c.orient !== 'h' || kalO) && !(kalO && c.broll) && (!c.inserto || reazione || focus || kalO) && (!solo || solo.has(i))) {
+      if (sovrapposti.length && (c.orient !== 'h' || kalO || orizzTahrima) && !(kalO && c.broll) && (!c.inserto || reazione || focus || kalO) && (!solo || solo.has(i))) {
         const da = Math.min(...sovrapposti.map(([a]) => a)) - t, a = Math.max(...sovrapposti.map(([, b]) => b)) - t;
         const out = `rit_${String(i).padStart(3, '0')}.webm`;
         // tahrima: il contorno oro si disegna dentro il ritaglio solo dove c'è uno split_scene (stessa maschera, una sola segmentazione, due uscite)

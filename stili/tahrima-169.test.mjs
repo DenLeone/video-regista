@@ -162,3 +162,12 @@ test('workflow e motore: formato_uscita 16:9 porta il formato nel brief; tahrima
   assert.match(a, /\(formato === '9:16' \|\| formato === '16:9'\) && words\.length/);
   assert.match(a, /contestoTahrima\(piano, validatedStyle, \{ visoCanvas, formato \}\)/);
 });
+
+test('regista.mjs: nel 16:9 di Tahrima anche le clip orizzontali si ritagliano (solo nei blocchi split_scene); fuori dal 16:9 le orizzontali restano escluse', () => {
+  const r = readFileSync(new URL('../scripts/regista.mjs', import.meta.url), 'utf8');
+  assert.match(r, /const orizzTahrima = \(await tahrimaAttiva\(\)\) && formatoGiro\(\) === '16:9';/);
+  assert.match(r, /\(c\.orient !== 'h' \|\| kalO \|\| orizzTahrima\)/);
+  // le finestre del ritaglio sono quelle dei soli split_scene (i collage non lanciano ritaglio.py)
+  const t = readFileSync(new URL('./tahrima.ts', import.meta.url), 'utf8');
+  assert.match(t, /maschera: usato === 'split_scene'/);
+});
