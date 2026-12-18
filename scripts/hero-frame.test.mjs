@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { azzeraHero, finestreHero, heroFrame, MAX_SECONDI, rigaHero } from './hero-frame.mjs';
+import { azzeraHero, CPU, finestreHero, HERO_THREADS, heroFrame, MAX_SECONDI, rigaHero, rigaMisure } from './hero-frame.mjs';
+import { semaforo } from './regista.mjs';
 import { materialePerAI } from './regia.mjs';
 
 const py = process.env.REGISTA_PYTHON || 'python3';
@@ -38,7 +39,7 @@ test('riga nel materiale: tratti migliori, da evitare, e quanto è stato guardat
   assert.doesNotMatch(md.split('\n').find((r) => r.includes('**B2**')), /TRATTI/);
 });
 
-test('OpenCV su un video sintetico: trova i tratti giusti; oltre 45 s guarda solo i primi 45', { skip: !conCv && 'senza OpenCV/ffmpeg' }, () => {
+test('OpenCV su un video sintetico: trova i tratti giusti; oltre 45 s guarda solo i primi 45', { skip: !conCv && 'senza OpenCV/ffmpeg' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hero-'));
   try {
     const still = path.join(dir, 'still.png'), video = path.join(dir, 'broll.mp4');
@@ -47,7 +48,7 @@ test('OpenCV su un video sintetico: trova i tratti giusti; oltre 45 s guarda sol
       "crop=1080:600:x='if(between(t,8,12),100+60*sin(2*PI*3*t),if(between(t,16,20),100+40*(t-16),100))':y=60,gblur=sigma=10:enable='between(t,4,8)',format=yuv420p",
       '-c:v', 'libx264', '-preset', 'ultrafast', video]);
     azzeraHero();
-    const h = heroFrame(video, { dir });
+    const h = await heroFrame(video, { dir });
     assert.ok(h, 'misura non riuscita');
     assert.equal(h.fino, 20);
     // ai bordi dei tratti un secondo può cadere di qua o di là (ffmpeg a 4 fps): si guarda dove stanno, non il secondo esatto
@@ -56,8 +57,8 @@ test('OpenCV su un video sintetico: trova i tratti giusti; oltre 45 s guarda sol
     assert.ok(copre(h.evita, 5, 8) && copre(h.evita, 9, 12), JSON.stringify(h));
     assert.ok(!h.migliori.some(([da, a]) => da < 11 && a > 5), 'mai un tratto buono dentro lo sfocato o il mosso');
     assert.equal(MAX_SECONDI, 45);
-    assert.equal(heroFrame(video, { dir, max: 6 }).fino, 6, 'freno: si ferma ai primi secondi chiesti');
-    assert.equal(heroFrame(path.join(dir, 'non-esiste.mp4'), { dir }), null);
+    assert.equal((await heroFrame(video, { dir, max: 6, threads: 1 })).fino, 6, 'freno: si ferma ai primi secondi chiesti');
+    assert.equal(await heroFrame(path.join(dir, 'non-esiste.mp4'), { dir }), null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -68,8 +69,9 @@ test('rifacimenti: anche con l\'analisi dalla cache i B-roll senza Hero Frame si
   const corpo = src.slice(src.indexOf('export async function analizza('), src.indexOf('async function analizzaEsempi('));
   const ramoCache = corpo.slice(corpo.indexOf('const intera = riusoAnalisiIntera'), corpo.indexOf('modoDiscorso: DISCORSO'));
   assert.match(ramoCache, /\.\.\.\(c\.hero \? \{ hero: c\.hero \} : \{\}\)/, 'la misura salvata del giro prima si ricopia');
-  assert.match(ramoCache, /if \(!RIRENDER\) heroBroll\(\);/, 'le mancanti si misurano prima di uscire');
-  const passo = corpo.slice(corpo.indexOf('const heroBroll = () =>'), corpo.indexOf('const heroBroll = () =>') + 900);
+  assert.match(ramoCache, /const heroP = RIRENDER \? null : avviaHero\(\{ conFogli: true \}\);/, 'le mancanti si misurano prima di uscire (in sottofondo)');
+  assert.ok(ramoCache.indexOf('await heroP;') > ramoCache.indexOf('faiFogli('), 'si aspetta hero dopo i fogli, prima di uscire');
+  const passo = corpo.slice(corpo.indexOf('const heroBroll = async'), corpo.indexOf('const heroBroll = async') + 1100);
   assert.match(passo, /if \(s\.hero\) continue;/, 'chi ha già la misura non si rimisura');
   assert.match(passo, /heroFrame\(s\.originale/);
 });
@@ -79,4 +81,53 @@ test('render a pezzi: il viso misurato dai pezzi torna nel piano di chi riunisce
   const src = fs.readFileSync(new URL('./regista.mjs', import.meta.url), 'utf8');
   assert.match(src, /JSON\.stringify\(\{ \.\.\.mio, fatto: true, \.\.\.\(visoMio\.length \? \{ viso: visoMio \} : \{\}\) \}\)/);
   assert.match(src, /pezzi = leggiPezzi\(qui, impronta\);\n\s+\{ const v = \(pezzi \|\| \[\]\)\.flatMap\(\(x\) => x\.viso \|\| \[\]\)/);
+});
+
+// 17/12 (prepara 6:24 → hero frame 4:44): hero frame parte in sottofondo con i fogli provino, ma si aspetta SEMPRE prima della cache per clip
+// (altrimenti `nuove` salverebbe le clip senza le misure) e prima che la regia legga il materiale.
+test('prepara: hero frame in sottofondo, atteso prima di salvaCacheClip; clip senza misura non rompono niente', () => {
+  const src = fs.readFileSync(new URL('./regista.mjs', import.meta.url), 'utf8');
+  const corpo = src.slice(src.indexOf('export async function analizza('), src.indexOf('async function analizzaEsempi('));
+  const i = (re) => corpo.search(re);
+  assert.ok(i(/const heroP = avviaHero\(\{ conFogli: process\.env\.AZIONE !== 'prepara' \}\);/) > 0, 'parte dopo sync e voce, con tutti i core se non ci sono fogli');
+  assert.ok(i(/const heroP = avviaHero/) < i(/faiFogli\(sorgenti, tutteFrasi\)/), 'prima dei fogli, così corrono insieme');
+  assert.ok(i(/await heroP; \/\/ le misure/) > i(/faiFogli\(sorgenti, tutteFrasi\)/), 'dopo i fogli');
+  assert.ok(i(/await heroP; \/\/ le misure/) < i(/const nuove = sorgenti\.filter/), 'prima di `nuove`');
+  assert.ok(i(/const nuove = sorgenti\.filter/) < i(/salvaCacheClip\(\{/), 'e `nuove` prima del salvataggio');
+  assert.doesNotMatch(corpo, /\n\s+heroBroll\(\);/, 'nessuna chiamata sincrona rimasta');
+  // un errore di hero frame non ferma la preparazione: il materiale resta senza i tratti migliori
+  assert.match(corpo, /heroBroll\(conFogli \? HERO_THREADS : CPU_HERO\)\.catch\(/);
+});
+
+test('hero frame: clip mancante o OpenCV spento → null, senza eccezioni', async () => {
+  azzeraHero();
+  const r = await heroFrame('/non/esiste.mp4', { dir: os.tmpdir(), py: 'python3-che-non-esiste' });
+  assert.equal(r, null);
+  azzeraHero();
+});
+
+test('fogli provino: un thread per riquadro, tetto globale ai ffmpeg e core restituiti quando hero frame finisce', async () => {
+  const src = fs.readFileSync(new URL('./regista.mjs', import.meta.url), 'utf8');
+  assert.match(src, /'-skip_frame', 'nokey'\] : \[\]\), '-threads', '1', '-ss'/, '-threads 1 prima di -i');
+  assert.match(src, /await slot\(\(\) => ffmpegSilenzioso\(argsRiquadro\(file, out, t, filtro, soloChiave\)\)\)/, 'ogni tentativo passa dal tetto (anche i ripiego soloChiave/etichette)');
+  assert.match(src, /for \(let giro = 0; giro < 4 && pending\.length; giro\+\+\)/, 'i ripiego soloChiave/etichette sono rimasti');
+  let dentro = 0, picco = 0, tetto = 2;
+  const slot = semaforo(() => tetto);
+  const lavoro = async () => { dentro++; picco = Math.max(picco, dentro); await new Promise((ok) => setTimeout(ok, 5)); dentro--; };
+  await Promise.all(Array.from({ length: 12 }, () => slot(lavoro)));
+  assert.equal(picco, 2, 'mai più di 2 insieme');
+  tetto = 4; picco = 0;
+  await Promise.all(Array.from({ length: 12 }, () => slot(lavoro)));
+  assert.equal(picco, 4, 'con più core liberi salgono (hero frame finito)');
+  // un lavoro che fallisce libera il posto
+  await assert.rejects(slot(async () => { throw new Error('x'); }));
+  await slot(async () => {});
+});
+
+test('telemetria per clip: una riga con codec, risoluzione, fps, B-frame, peso e secondi ffmpeg contro python (solo numeri)', () => {
+  const r = rigaMisure({ codec: 'hevc', pix_fmt: 'yuv420p10le', w: 3840, h: 2160, fps: 29.97, b_frame: 2, byte: 1.3e9, s_ffmpeg: 88.4, s_python: 3.9, thread: 2 });
+  assert.equal(r, '3840×2160 hevc yuv420p10le · 29,97 fps · B-frame 2 · 1.3 GB · ffmpeg 88.4 s (2 thread) + python 3.9 s');
+  assert.equal(rigaMisure(null), '');
+  assert.match(rigaMisure({ s_ffmpeg: 1, s_python: 1, thread: 1 }), /^ffmpeg 1 s \(1 thread\) \+ python 1 s$/, 'ffprobe muto: restano i secondi');
+  assert.ok(HERO_THREADS >= 1 && HERO_THREADS <= CPU);
 });
