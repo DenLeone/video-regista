@@ -15,6 +15,7 @@ import { adattaFormato, boxCard, cropX43, dimensioni, eOrizzontale, formatoDalBr
 import { ZONA } from '../zone.mjs';
 import { visoNelTempo } from '../viso-zone.mjs';
 import { costruisciGerarchia, dividiInBlocchi, validaClassificazioneAI } from '../../stili/gerarchia.ts';
+import { COLORI as COLORI_TAHRIMA, costruisciTahrima, finestrePersona as finestrePersonaTahrima } from '../../stili/tahrima.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STILI_BASE = JSON.parse(
@@ -176,6 +177,32 @@ export function arancioneBrand(file = path.join(ROOT, 'motion', 'bdm', 'brand.js
   try { return fs.readFileSync(file, 'utf8').match(/accent:\s*'(#[0-9A-Fa-f]{6})'/)?.[1] || null; } catch { return null; }
 }
 export const eStileGerarchia = (style) => style?.subtitles?.displayMode === 'gerarchia-3';
+// 17/12 blackden-tahrima-v1 (displayMode «tahrima», solo 9:16): beat visivi per frase (stili/tahrima.ts)
+export const eStileTahrima = (style) => style?.subtitles?.displayMode === 'tahrima';
+
+/**
+ * Parole e contesto per stili/tahrima.ts: stessi blocchi, viso, classificazione AI e maschera di contestoGerarchia, più i B-roll del montaggio
+ * (file diversi, in ordine) per lo split e le scelte a mano: piano.tahrimaBeat = {"<blocco>": "split_scene" | "split_scene+flash"},
+ * piano.tahrimaAccento = "#RRGGBB" (accento al posto di quello dello stile).
+ */
+export function contestoTahrima(piano, style, { visoCanvas = piano?.viso } = {}) {
+  const { words, ctx, blocchi, ritagli } = contestoGerarchia(piano, { visoCanvas });
+  const broll = [];
+  for (const c of Array.isArray(piano?.clips) ? piano.clips : []) {
+    if (c?.broll && c.file && !broll.some((b) => b.file === c.file)) broll.push({ file: c.file, start: Number(c.start) || 0, end: Number(c.end) || (Number(c.start) || 0) + 3 });
+  }
+  const opt = style?.subtitles?.tahrima || {};
+  const hex = (v) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null);
+  const cT = {
+    tagli: ctx.tagli, visoNelBlocco: ctx.visoNelBlocco, eBroll: ctx.eBroll, mascheraTra: ctx.mascheraTra, ai: ctx.ai, durataSec: ctx.durataSec,
+    broll,
+    forzati: piano?.tahrimaBeat && typeof piano.tahrimaBeat === 'object' ? piano.tahrimaBeat : undefined,
+    accento: hex(piano?.tahrimaAccento) || hex(opt.accento) || COLORI_TAHRIMA.oro,
+    rosso: hex(opt.rosso) || COLORI_TAHRIMA.rosso,
+  };
+  return { words, ctx: cT, blocchi, ritagli };
+}
+export { finestrePersonaTahrima };
 
 /**
  * Cima della sagoma della persona (px dall'alto) tra a e b, dalle misure della maschera (piano.mento: [t, cima, mento] già lisciate
@@ -755,6 +782,12 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
         const { words: parole, ctx, ritagli } = contestoGerarchia(piano, { visoCanvas, opzFusione: validatedStyle.subtitles?.fusioneGiganti });
         const blocchi = costruisciGerarchia(parole, ctx);
         return blocchi.length ? { gerarchia: { blocchi, ritagli } } : {};
+      })() : {}),
+      // solo con displayMode «tahrima» nel 9:16: blocchi con beat già impaginati e ritagli della persona
+      ...(eStileTahrima(validatedStyle) && formato === '9:16' && words.length ? (() => {
+        const { words: parole, ctx, ritagli } = contestoTahrima(piano, validatedStyle, { visoCanvas });
+        const { blocchi } = costruisciTahrima(parole, ctx);
+        return blocchi.length ? { tahrima: { blocchi, ritagli } } : {};
       })() : {}),
     },
     safeZoneModifiche,

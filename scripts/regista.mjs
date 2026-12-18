@@ -1264,6 +1264,52 @@ async function gerarchiaAttiva() {
   }
   return gerarchiaCache.attiva;
 }
+// 🎙️ blackden-tahrima-v1 (17/12, solo 9:16): beat visivi per frase (stili/tahrima.ts). Stesse fasi della gerarchia (viso, classificazione AI,
+// ritaglio della persona solo dove serve) e un JSON ispezionabile (work/tahrima.json) con il beat di ogni blocco e i ripieghi dichiarati.
+const MOD_TAHRIMA = '../stili/tahrima.ts';
+let tahrimaCache = { slug: undefined, attiva: false };
+async function tahrimaAttiva() {
+  if (stileCorrente !== 'ParametricReel' || !stileParametrico || formatoGiro() !== '9:16') return false;
+  if (tahrimaCache.slug !== stileParametrico) {
+    let attiva = false;
+    try { const { caricaStileProduzione, eStileTahrima } = await import(MOD_ADATTA); attiva = eStileTahrima(caricaStileProduzione(stileParametrico).style); } catch { /* stile non leggibile: niente tahrima */ }
+    tahrimaCache = { slug: stileParametrico, attiva };
+  }
+  return tahrimaCache.attiva;
+}
+async function contestoDellaTahrima(piano, opz = {}) {
+  const { contestoTahrima, caricaStileProduzione } = await import(MOD_ADATTA);
+  return contestoTahrima(piano, caricaStileProduzione(stileParametrico).style, opz);
+}
+async function finestreDellaTahrima(piano) {
+  const { finestrePersona } = await import(MOD_TAHRIMA);
+  const { words, ctx } = await contestoDellaTahrima(piano);
+  return words.length ? finestrePersona(words, ctx) : [];
+}
+async function preparaTahrima(piano, solo = null) {
+  await misuraViso(piano, solo);
+  visoGiaMisurato.add(piano);
+  try { await classificaGerarchiaAI(piano); } catch (e) { log('tahrima: classificazione AI non riuscita, uso quella fissa', String(e.message).split('\n')[0]); }
+}
+async function tahrimaJsonDopoRitagli(piano) {
+  try {
+    const { costruisciTahrima } = await import(MOD_TAHRIMA);
+    const { words, ctx } = await contestoDellaTahrima(piano);
+    const { blocchi, report } = costruisciTahrima(words, ctx);
+    const rect = (z) => (z ? { rect: z.rect, righe: z.linee.map((l) => l.parole.map((p) => p.testo).join(' ')), fontSize: z.fontSize } : null);
+    const out = blocchi.map((b, i) => ({
+      blocco: i, da: +b.startSec.toFixed(2), a: +b.resetSec.toFixed(2), beat: b.beat, voluto: b.voluto, maschera: b.maschera, flash: b.flash,
+      ...(b.variante ? { variante: b.variante } : {}), sfondo: b.sfondo,
+      chiave: { testo: b.chiave.testo, fontSize: b.chiave.fontSize, trattamento: b.chiave.trattamento, rect: b.chiave.rect, ridotta: b.chiave.ridotta },
+      supporto: rect(b.supporto), connettori: rect(b.connettori),
+      ...(b.split ? { split: [b.split.a.file, b.split.b.file].map((f) => f.replace(/\.[^.]+$/, '')) } : {}),
+    }));
+    fs.writeFileSync(path.join(WORK, 'tahrima.json'), JSON.stringify({ stile: stileParametrico, accento: ctx.accento, rosso: ctx.rosso, blocchi: out, ripieghi: report.ripieghi, segnalazioni: report.segnalazioni }, null, 1));
+    const conteggio = {};
+    for (const b of blocchi) conteggio[b.beat] = (conteggio[b.beat] || 0) + 1;
+    log(`tahrima: ${blocchi.length} blocchi (${Object.entries(conteggio).map(([k, n]) => `${k} ${n}`).join(', ')})${report.ripieghi.length ? ` · ${report.ripieghi.length} ripieghi dichiarati in tahrima.json` : ''}`);
+  } catch (e) { log('tahrima: tahrima.json non scritto', String(e.message).split('\n')[0]); }
+}
 async function finestreDellaGerarchia(piano) {
   const { contestoGerarchia } = await import(MOD_ADATTA);
   const { finestreMaschera } = await import(MOD_GERARCHIA);
@@ -1311,6 +1357,7 @@ async function classificaGerarchiaAI(piano) {
   log(`sottotitoli a 3 livelli: ${blocchi.length} blocchi, ${piano.gerarchiaAI ? 'classificati dall\'AI' : 'classificazione fissa'}`);
 }
 async function preparaGerarchia(piano, solo = null) {
+  if (await tahrimaAttiva()) return preparaTahrima(piano, solo);
   if (!(await gerarchiaAttiva())) return;
   await misuraViso(piano, solo);
   visoGiaMisurato.add(piano);
@@ -1331,6 +1378,7 @@ async function preparaGerarchia(piano, solo = null) {
 }
 // dopo i ritagli: la maschera di ogni blocco è quella vera (c.ritaglio c'è o no), non quella prevista
 async function gerarchiaJsonDopoRitagli(piano) {
+  if (await tahrimaAttiva()) return tahrimaJsonDopoRitagli(piano);
   if (!(await gerarchiaAttiva())) return;
   try { await scriviGerarchiaJson(piano); } catch (e) { log('sottotitoli a 3 livelli: gerarchia.json non scritto', String(e.message).split('\n')[0]); }
 }
@@ -1399,7 +1447,8 @@ async function ritagliPersona(piano, solo = null) {
   const kalO = stileCorrente === 'KalOrizzontale';
   const dietroKal = kalO ? piano.keywords.filter((k) => k.posto === 'dietro') : [];
   // gerarchia-3 (16/12): la persona serve solo dove la parola gigante è visibile e le passa dietro (stili/gerarchia.ts)
-  const finestreGerarchia = (await gerarchiaAttiva()) ? await finestreDellaGerarchia(piano) : [];
+  // tahrima (17/12): la persona serve solo nei blocchi collage_bianco e split_scene
+  const finestreGerarchia = (await gerarchiaAttiva()) ? await finestreDellaGerarchia(piano) : (await tahrimaAttiva()) ? await finestreDellaTahrima(piano) : [];
   if (!g?.dietro && !reazione && !focus && !dietroKal.length && !finestreGerarchia.length) return;
   const intervalli = [...dietroKal.map((k) => [k.at, k.at + k.dur]), ...finestreGerarchia];
   // Focus: le parole grandi arrivano ogni 2–3 s (src/Focus.tsx riempie i buchi dal parlato), quindi la persona
@@ -4330,7 +4379,7 @@ async function main() {
     // correzioni, prove o confronto; se la regia o gli originali non sono su Drive si va avanti qui, da soli.
     // gerarchia-3 (16/12): mai a pezzi, perché viso, luce dei B-roll, maschera e classificazione AI valgono per blocchi interi
     // e otto macchine le calcolerebbero ognuna per conto suo (blocchi diversi a cavallo dei pezzi, 8 chiamate a Gemini)
-    if (PREPARA && regiaSalvata && !CORREZIONE && !PROVA_SECONDI && !confronto && !stileSuMisura?.grafica.beat && !(await gerarchiaAttiva()) && process.env.AZIONE !== 'kit' && process.env.GITHUB_OUTPUT) {
+    if (PREPARA && regiaSalvata && !CORREZIONE && !PROVA_SECONDI && !confronto && !stileSuMisura?.grafica.beat && !(await gerarchiaAttiva()) && !(await tahrimaAttiva()) && process.env.AZIONE !== 'kit' && process.env.GITHUB_OUTPUT) {
       let originali = true;
       if (copiaOriginali) {
         try { await copiaOriginali; if (DA_R2) cancellaR2(R2_ID); copiaOriginali = null; }

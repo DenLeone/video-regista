@@ -1,0 +1,208 @@
+// blackden-tahrima-v1 (Fase 1): beat per blocco, ripieghi dichiarati, zona sicura, niente volto coperto, livelli e tempi, stile e SFX.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import {
+  adattaChiave, BEAT_FASE1, boxVolto, COLORI, costruisciTahrima, entrataTesto, eNegativa, finestrePersona, intersecaRect, TAHRIMA,
+} from './tahrima.ts';
+import { caricaStile } from './loader.ts';
+import { eventiSfx, SFX_EVENTO } from '../src/motion/sfx.ts';
+
+const TESTO = "faccio sempre lo stesso identico errore che è attaccare le cose col biadesivo sul muro così che poi mi si stacchi stato verniciato col culo metà parete e quindi ho usato questo per staccare le mani si vede ancora perché è bagnato tra l'altro da lì ho staccato le mani e il neon perché mi aveva stancato io mi stanco molto velocemente quindi il mio cervello dice se non metto un";
+const parole = (testo = TESTO, passo = 0.3) => testo.split(' ').map((t, i) => ({ text: t, startSec: i * passo, endSec: i * passo + 0.24 }));
+const VISO = { alto: 560, basso: 820, sx: 400, dx: 680 };
+const base = (extra = {}) => ({
+  tagli: [], visoNelBlocco: () => VISO, eBroll: () => false, mascheraTra: () => true, durataSec: 24,
+  broll: [{ file: 'a.mp4', start: 0, end: 3 }, { file: 'b.mp4', start: 1, end: 4 }], ...extra,
+});
+const tutti = (b) => [b.chiave.rect, b.supporto?.rect, b.connettori?.rect].filter(Boolean);
+
+test('i 4 beat della Fase 1 compaiono in un parlato di ~17 s; il negativo sulla parola negativa porta il flash (una volta sola)', () => {
+  const { blocchi, report } = costruisciTahrima(parole(), base());
+  const visti = new Set(blocchi.map((b) => b.beat));
+  for (const beat of BEAT_FASE1) assert.ok(visti.has(beat), `manca ${beat}`);
+  assert.equal(blocchi[0].beat, 'talking_head', 'il primo blocco è sempre pulito (gancio)');
+  const neg = blocchi.filter((b) => b.beat === 'beat_negativo_rombo');
+  assert.ok(neg.length >= 1 && neg.length <= TAHRIMA.maxNegativi);
+  assert.ok(neg.every((b) => b.variante === 'tipografica' && b.sfondo === 'rosso' && b.fantasma));
+  assert.equal(blocchi.filter((b) => b.flash).length, 1, 'flash una volta sola');
+  assert.equal(blocchi.find((b) => b.flash).beat, 'beat_negativo_rombo');
+  assert.deepEqual(report.ripieghi, [], 'con persona e B-roll non serve nessun ripiego');
+  assert.match(report.segnalazioni.join(' '), /solo la variante tipografica/);
+  // il negativo non è mai nel primo blocco e mai due di fila
+  assert.ok(blocchi.every((b, i) => b.beat !== 'beat_negativo_rombo' || (i >= 1 && blocchi[i - 1].beat !== 'beat_negativo_rombo')));
+  assert.ok(eNegativa('errore') && !eNegativa('muro'));
+});
+
+test('ripieghi puliti e dichiarati: senza maschera, con B-roll sotto, con meno di 2 B-roll, asset di Fase 2 chiesti a mano', () => {
+  // senza ritaglio della persona: collage e split ricadono su talking_head
+  const senza = costruisciTahrima(parole(), base({ mascheraTra: () => false }));
+  assert.ok(senza.blocchi.every((b) => b.beat === 'talking_head' || b.beat === 'beat_negativo_rombo'));
+  assert.ok(senza.report.ripieghi.length >= 2 && senza.report.ripieghi.every((r) => r.usato === 'talking_head' && /ritaglio|B-roll|maschera/.test(r.motivo)));
+  // B-roll sotto il blocco: niente persona
+  const sotto = costruisciTahrima(parole(), base({ eBroll: () => true }));
+  assert.ok(sotto.blocchi.every((b) => !b.maschera));
+  // un solo B-roll: lo split ricade sul collage
+  const uno = costruisciTahrima(parole(), base({ broll: [{ file: 'a.mp4', start: 0, end: 3 }] }));
+  assert.ok(uno.blocchi.every((b) => b.beat !== 'split_scene'));
+  assert.ok(uno.report.ripieghi.some((r) => r.voluto === 'split_scene' && r.usato === 'collage_bianco' && /2 B-roll/.test(r.motivo)));
+  // asset dedicati chiesti a mano (piano.tahrimaBeat): ripiego e segnalazione esplicita, mai simulati
+  const forz = costruisciTahrima(parole(), base({ forzati: { 1: 'piramide_tv', 2: 'prodotto_piedistallo', 3: 'chiusura_illustrazione' } }));
+  assert.deepEqual(forz.blocchi.slice(1, 4).map((b) => b.beat), ['split_scene', 'collage_bianco', 'talking_head']);
+  assert.deepEqual(forz.blocchi.slice(1, 4).map((b) => b.voluto), ['piramide_tv', 'prodotto_piedistallo', 'chiusura_illustrazione']);
+  assert.equal(forz.report.ripieghi.filter((r) => /Fase 2/.test(r.motivo)).length, 3);
+  assert.match(forz.report.segnalazioni.join('\n'), /piramide_tv: non disponibile/);
+  // override: beat a mano + flash a mano
+  const f2 = costruisciTahrima(parole(), base({ forzati: { 4: 'split_scene+flash' } }));
+  assert.equal(f2.blocchi[4].beat, 'split_scene');
+  assert.equal(f2.blocchi[4].flash, true);
+});
+
+test('zona sicura 9:16 (60–1020 × 240–1530, sotto 970 non oltre 920) e mai sul volto, per volti alti, bassi, centrali o assenti', () => {
+  const visi = [VISO, { alto: 300, basso: 520, sx: 300, dx: 560 }, { alto: 900, basso: 1200, sx: 500, dx: 780 }, null];
+  const testi = [TESTO, 'questo microfono costa 49 euro e suona benissimo davvero in ogni stanza della casa', 'incredibilmente straordinario nonostante tutto', 'ok'];
+  for (const viso of visi) for (const t of testi) {
+    const { blocchi } = costruisciTahrima(parole(t), base({ visoNelBlocco: () => viso }));
+    for (const b of blocchi) {
+      const volto = boxVolto(b.beat === 'beat_negativo_rombo' ? null : b.viso);
+      const rv = { x: volto.sx, y: volto.alto, w: volto.dx - volto.sx, h: volto.basso - volto.alto };
+      for (const r of tutti(b)) {
+        assert.ok(r.x >= TAHRIMA.xMin && r.x + r.w <= TAHRIMA.xMax, `x fuori zona ${JSON.stringify(r)}`);
+        assert.ok(r.y >= TAHRIMA.yMin && r.y + r.h <= TAHRIMA.yMax, `y fuori zona ${JSON.stringify(r)} viso ${JSON.stringify(viso)}`);
+        if (r.y + r.h > TAHRIMA.uiCutY) assert.ok(r.x + r.w <= TAHRIMA.uiCutX, `oltre i tasti ${JSON.stringify(r)}`);
+        if (r === b.chiave.rect) {
+          // anche la barra piena (padding fisso) sta dentro la zona
+          assert.ok(r.x - TAHRIMA.barraPad >= TAHRIMA.xMin && r.x + r.w + TAHRIMA.barraPad <= (r.y + r.h > TAHRIMA.uiCutY ? TAHRIMA.uiCutX : TAHRIMA.xMax), `barra fuori zona ${JSON.stringify(r)}`);
+        }
+        if (b.beat !== 'beat_negativo_rombo' && viso) assert.ok(!intersecaRect(r, rv), `sul volto ${JSON.stringify(r)} viso ${JSON.stringify(viso)} beat ${b.beat}`);
+      }
+    }
+  }
+});
+
+test('tre livelli: chiave 180–240 px (mai sotto 100), connettori ≈ 1/6, tracking −0,04, al massimo 3 zone, tutto minuscolo', () => {
+  assert.equal(TAHRIMA.tracking, -0.04);
+  const corta = adattaChiave('muro');
+  assert.equal(corta.fontSize, 240);
+  const lunga = adattaChiave('velocemente');
+  assert.ok(lunga.fontSize >= TAHRIMA.chiavePavimento && lunga.w <= TAHRIMA.chiaveLarghezzaMax);
+  const { blocchi } = costruisciTahrima(parole(), base());
+  for (const b of blocchi) {
+    assert.ok(b.chiave.fontSize <= 240 && b.chiave.fontSize >= TAHRIMA.chiavePavimento);
+    if (!b.chiave.ridotta) assert.ok(b.chiave.fontSize >= 180);
+    if (b.connettori) {
+      const rapporto = b.chiave.fontSize / b.connettori.fontSize;
+      assert.ok(b.connettori.fontSize >= 30 && b.connettori.fontSize <= 40, `connettori ${b.connettori.fontSize}`);
+      assert.ok(rapporto > 3.2 && rapporto < 8.2, `rapporto ${rapporto.toFixed(1)}`);
+    }
+    const zone = [b.chiave, b.supporto, b.connettori].filter(Boolean).length;
+    assert.ok(zone <= 3);
+    const testo = [b.chiave.testo, ...[b.supporto, b.connettori].flatMap((z) => (z ? z.linee.flatMap((l) => l.parole.map((p) => p.testo)) : []))].join(' ');
+    assert.equal(testo, testo.toLowerCase());
+  }
+});
+
+test('trattamenti della chiave a rotazione (piatto, evidenziatore, barra); targhette oro ruotate ±4–8° nel collage; negativo sempre piatto', () => {
+  const { blocchi } = costruisciTahrima(parole(), base());
+  const sen = blocchi.filter((b) => b.beat !== 'beat_negativo_rombo').map((b) => b.chiave.trattamento);
+  assert.deepEqual(sen.slice(0, 6), ['piatto', 'evidenziatore', 'barra', 'piatto', 'evidenziatore', 'barra']);
+  assert.ok(blocchi.filter((b) => b.beat === 'beat_negativo_rombo').every((b) => b.chiave.trattamento === 'piatto'));
+  for (const b of blocchi.filter((x) => x.beat === 'collage_bianco' && x.connettori)) {
+    assert.equal(b.connettori.targhetta, true);
+    assert.ok(Math.abs(b.connettori.angolo) >= 4 && Math.abs(b.connettori.angolo) <= 8);
+    assert.equal(b.sfondo, 'bianco');
+  }
+  assert.equal(COLORI.oro, '#F5B041');
+});
+
+test('accumulo parola per parola e reset: ogni parola parte al suo istante, il blocco si chiude prima del successivo', () => {
+  const ctx = base({ tagli: [3.6] });
+  const { blocchi } = costruisciTahrima(parole(), ctx);
+  blocchi.forEach((b, i) => {
+    for (const z of [b.supporto, b.connettori]) if (z) for (const l of z.linee) {
+      for (let j = 1; j < l.parole.length; j++) assert.ok(l.parole[j].startSec >= l.parole[j - 1].startSec);
+      assert.ok(l.parole.every((p) => p.startSec >= b.startSec - 1e-6 && p.startSec < b.resetSec));
+    }
+    assert.ok(b.chiave.startSec >= b.startSec && b.chiave.startSec < b.resetSec);
+    if (blocchi[i + 1]) assert.ok(b.resetSec <= blocchi[i + 1].startSec + 1e-6);
+  });
+  // entrate: chiave pop 96 → 100% in 150 ms, il resto sale di 8 px
+  assert.deepEqual(entrataTesto(-1, 'chiave'), { opacita: 0, scala: 0.96, dy: 0 });
+  const fine = entrataTesto(150, 'chiave');
+  assert.equal(fine.opacita, 1); assert.equal(fine.scala, 1);
+  assert.equal(entrataTesto(-1, 'testo').dy, 8);
+  assert.equal(entrataTesto(150, 'testo').dy, 0);
+  assert.ok(entrataTesto(75, 'testo').opacita > 0 && entrataTesto(75, 'testo').opacita < 1);
+});
+
+test('finestre di ritaglio: solo i blocchi collage_bianco e split_scene, solo se la persona è libera', () => {
+  const w = parole();
+  const ctx = base();
+  const fin = finestrePersona(w, ctx);
+  const { blocchi } = costruisciTahrima(w, { ...ctx, mascheraTra: () => true });
+  assert.deepEqual(fin, blocchi.filter((b) => b.maschera).map((b) => [b.startSec, b.resetSec]));
+  assert.ok(fin.length >= 2);
+  assert.deepEqual(finestrePersona(w, base({ eBroll: () => true })), []);
+});
+
+test('beat negativo: la parola gigante è la parola negativa, il testo sta sopra il watermark', () => {
+  const { blocchi } = costruisciTahrima(parole(), base());
+  const neg = blocchi.find((b) => b.beat === 'beat_negativo_rombo');
+  assert.ok(eNegativa(neg.chiave.testo), `chiave ${neg.chiave.testo}`);
+  assert.equal(neg.fantasma.testo, neg.chiave.testo);
+  const parolePresenti = [neg.chiave.testo, ...(neg.supporto?.linee ?? []).flatMap((l) => l.parole.map((p) => p.testo)), ...(neg.connettori?.linee ?? []).flatMap((l) => l.parole.map((p) => p.testo))];
+  assert.equal(parolePresenti.length, new Set(parolePresenti.map((_, i) => i)).size, 'nessuna parola persa');
+  for (const b of blocchi) for (const r of tutti(b)) assert.ok(r.y + r.h <= TAHRIMA.testoYMax + 1, `sotto il limite del testo ${JSON.stringify(r)}`);
+  assert.ok(TAHRIMA.testoYMax < TAHRIMA.watermark.y);
+});
+
+test('accento configurabile da parametro (oro di base) e rosso solo sul beat negativo', () => {
+  const o = costruisciTahrima(parole(), base()).blocchi[0];
+  assert.equal(o.accento, '#F5B041');
+  const c = costruisciTahrima(parole(), base({ accento: '#FF6A13', rosso: '#AA0000' })).blocchi;
+  assert.ok(c.every((b) => b.accento === '#FF6A13' && b.rosso === '#AA0000'));
+  assert.ok(c.filter((b) => b.sfondo === 'rosso').every((b) => b.beat === 'beat_negativo_rombo'));
+});
+
+test('stile: Inter 900 + Instrument Serif corsivo, oro, tahrima valido e opt-in; la gerarchia (#84) è intatta', () => {
+  const s = caricaStile('blackden-tahrima-v1');
+  assert.equal(s.subtitles.displayMode, 'tahrima');
+  assert.equal(s.subtitles.fontId, 'inter');
+  assert.equal(s.subtitles.fontWeight, 900);
+  assert.equal(s.subtitles.accentFontId, 'instrument-serif');
+  assert.equal(s.subtitles.accentItalic, true);
+  assert.equal(s.subtitles.tahrima.accento, '#F5B041');
+  assert.equal(s.canvas.width, 1080); assert.equal(s.canvas.height, 1920);
+  assert.equal(s.canvas.safeZone.yMin, 240); assert.equal(s.canvas.safeZone.yMax, 1530);
+  assert.equal(s.sfxProfile.gainDb, -18);
+  const g = caricaStile('blackden-gerarchia-v1');
+  assert.equal(g.subtitles.displayMode, 'gerarchia-3');
+  assert.equal(g.subtitles.tahrima, undefined);
+});
+
+test('SFX: wipe e pan sul ruolo whoosh a −18 dB, un soffio ogni 4 s al massimo (suoni veri dal meccanismo esistente)', () => {
+  assert.deepEqual(SFX_EVENTO.wipe, { ruolo: 'whoosh', db: -18 });
+  assert.deepEqual(SFX_EVENTO.pan, { ruolo: 'whoosh', db: -18 });
+  const profilo = { popOnHook: false, whooshOnCard: false, popOnActiveWord: false, gainDb: -18, onPunchIn: false, onModulo: false, onFullscreen: false };
+  const colpi = eventiSfx({ profilo, fps: 30, extra: [{ evento: 'wipe', sec: 6 }, { evento: 'pan', sec: 7 }, { evento: 'wipe', sec: 11 }] });
+  assert.deepEqual(colpi.map((c) => [c.evento, c.ruolo, c.frame]), [['wipe', 'whoosh', 177], ['wipe', 'whoosh', 327]]);
+  assert.ok(Math.abs(colpi[0].volume - 10 ** (-18 / 20)) < 1e-9);
+  // senza `extra` niente cambia per gli altri stili
+  assert.deepEqual(eventiSfx({ profilo, fps: 30 }), []);
+  const { blocchi } = costruisciTahrima(parole(), base());
+  assert.ok(blocchi.filter((b) => b.beat === 'split_scene').every((b) => b.sfx.length === 1 && b.sfx[0].tipo === 'wipe' && b.sfx[0].sec === b.startSec));
+});
+
+test('disegno: contorno oro netto (feMorphology dilate 5 px) sullo split, wipe orizzontale, flash invertito, watermark BLACK DEN al 40%', () => {
+  const src = readFileSync(new URL('../src/stili/Tahrima.tsx', import.meta.url), 'utf8');
+  assert.match(src, /feMorphology in="SourceAlpha" operator="dilate" radius=\{px\}/);
+  assert.match(src, /px=\{5\}/);
+  assert.match(src, /feComposite in="colore" in2="spessa" operator="in"/);
+  assert.doesNotMatch(src, /drop-shadow|blur\(/, 'niente ombre sfocate');
+  assert.match(src, /inset\(0 \$\{100 - p\}% 0 0\)/);
+  assert.match(src, /mixBlendMode: 'difference'/);
+  assert.equal(TAHRIMA.watermark.testo, 'BLACK DEN');
+  assert.equal(TAHRIMA.watermark.opacita, 0.4);
+  assert.ok(TAHRIMA.watermark.y + TAHRIMA.watermark.fontSize <= TAHRIMA.yMax, 'il watermark sta dentro la zona sicura');
+  assert.equal(TAHRIMA.flashFrame, 2);
+});
