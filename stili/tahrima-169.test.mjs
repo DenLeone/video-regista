@@ -171,3 +171,102 @@ test('regista.mjs: nel 16:9 di Tahrima anche le clip orizzontali si ritagliano (
   const t = readFileSync(new URL('./tahrima.ts', import.meta.url), 'utf8');
   assert.match(t, /maschera: usato === 'split_scene'/);
 });
+
+import { rettCard } from './tahrima.ts';
+import { coperturaTahrima } from '../scripts/stili/adatta-regia.mjs';
+
+const piano = (clips) => ({ clips });
+const cl = (file, d, extra = {}) => ({ file, start: 0, end: d, orient: 'h', ...extra });
+
+test('card 9:16: rettangolo al centro, rapporto 9:16 esatto, ~78% dell\'altezza, dentro la zona sicura', () => {
+  const r = rettCard(G);
+  assert.equal(Math.abs(r.w / r.h - 9 / 16) < 0.002, true, `rapporto ${r.w}/${r.h}`);
+  assert.ok(r.h / G.H >= 0.76 && r.h / G.H <= 0.82);
+  assert.equal(r.x + r.w / 2, G.W / 2);
+  assert.ok(r.y >= G.yMin && r.y + r.h <= G.yMax, 'dentro la zona sicura verticale');
+  assert.ok(G.card.raggio >= 24 && G.card.raggio <= 32);
+});
+
+test('coperturaTahrima: video verticale inserito in 16:9 → card; clip verticale in 16:9 → card; immagine o video orizzontale → inserto; 9:16 → sempre niente', () => {
+  const p = piano([
+    cl('a', 4),
+    cl('b', 3, { inserto: { file: 'ins_1.mp4', tipo: 'video', orient: 'v', start: 0, end: 3 } }),
+    cl('c', 2, { inserto: { file: 'img.png', tipo: 'immagine', orient: 'h' } }),
+    cl('d', 2, { orient: 'v', broll: true }),
+    cl('e', 2, { inserto: { file: 'ins_2.mp4', tipo: 'video', orient: 'h', start: 0, end: 2 } }),
+    cl('f', 3),
+  ]);
+  const c = coperturaTahrima(p, '16:9');
+  assert.equal(c(0, 3.9), null);
+  assert.equal(c(4.2, 6.8), 'card');
+  assert.equal(c(7.1, 8.9), 'inserto');
+  assert.equal(c(9.1, 10.9), 'card');
+  assert.equal(c(11.1, 12.9), 'inserto');
+  assert.equal(c(13.1, 15.9), null);
+  assert.equal(coperturaTahrima(p, '9:16')(4.2, 6.8), null);
+});
+
+const conCard = (extra = {}) => costruisciTahrima(parole(), base({ visoNelBlocco: () => VISO_C, copertura: () => 'card', ...extra }));
+
+test('con la card 9:16 al centro il testo sta solo ai lati (sinistra o destra), mai sopra la card, e il blocco non è uno split', () => {
+  const r = rettCard(G);
+  const { blocchi, report } = conCard();
+  assert.ok(blocchi.length >= 6);
+  for (const b of blocchi) {
+    assert.equal(b.copertura, 'card');
+    assert.ok(b.beat !== 'split_scene' && b.beat !== 'beat_negativo_rombo', `beat ${b.beat} non ammesso con la card`);
+    for (const x of rettangoli(b)) {
+      assert.ok(!intersecaRect(x, r), `testo sopra la card ${JSON.stringify(x)} (${b.beat})`);
+      assert.ok(x.x >= G.xMin && x.x + x.w <= G.xMax && x.y >= G.yMin && x.y + x.h <= G.testoYMax);
+    }
+    assert.ok(['sinistra', 'destra'].includes(b.fasce.K));
+    if (b.beat === 'collage') assert.equal(b.sfondo, 'trasparente', 'il velo lo mette la card: niente vignetta doppia');
+  }
+  assert.ok(report.ripieghi.every((x) => x.voluto === 'split_scene' && /card 9:16/.test(x.motivo)));
+  // senza la card tutto come prima: split e negativo tornano
+  const senza = costruisciTahrima(parole(), base({ visoNelBlocco: () => VISO_C })).blocchi;
+  assert.ok(senza.some((b) => b.beat === 'split_scene') && senza.every((b) => b.copertura === null));
+});
+
+test('luce sotto un inserto: con card o inserto sopra la camera il testo resta bianco (mai inchiostro), la scelta e il motivo sono in tahrima.json', () => {
+  const chiara = griglia(() => 235); // camera chiara sotto
+  for (const cop of ['card', 'inserto']) {
+    const { blocchi, report } = costruisciTahrima(parole(), base({ visoNelBlocco: () => VISO_C, copertura: () => cop, luceA: () => chiara }));
+    const conLeg = blocchi.filter((b) => b.beat === 'talking_head' || b.beat === 'collage');
+    assert.ok(conLeg.length >= 3);
+    for (const b of conLeg) {
+      assert.ok(b.leggibilita.length >= 1 && b.leggibilita.every((x) => x.scelta === 'bianco' && /non decide/.test(x.motivo)), JSON.stringify(b.leggibilita));
+      assert.notEqual(b.chiave.barra, 'oro', 'niente barra oro promossa dalla luce della camera');
+      for (const z of [b.supporto, b.connettori]) for (const l of z?.linee ?? []) assert.equal(l.colore, undefined);
+    }
+    const j = riassuntoTahrima(blocchi, report, { stile: 'x' });
+    assert.ok(j.blocchi.every((r) => r.copertura === cop) && j.blocchi.some((r) => r.leggibilita?.some((x) => x.motivo)));
+  }
+  // senza copertura la camera chiara fa scegliere l'inchiostro/barra come prima
+  const senza = costruisciTahrima(parole(), base({ visoNelBlocco: () => VISO_C, luceA: () => chiara })).blocchi.filter((b) => b.beat === 'talking_head');
+  assert.ok(senza.every((b) => b.leggibilita.some((x) => x.scelta !== 'bianco')));
+  // in 9:16 la copertura non esiste: il controllo di luce resta quello di sempre
+  const nove = costruisciTahrima(parole(), { ...base({ formato: undefined, visoNelBlocco: () => ({ alto: 560, basso: 820, sx: 400, dx: 680 }), copertura: () => 'card', luceA: () => griglia(() => 235, 20, 12) }) }).blocchi.filter((b) => b.beat === 'talking_head');
+  assert.ok(nove.every((b) => b.copertura === null && b.leggibilita.some((x) => x.scelta !== 'bianco')));
+});
+
+test('renderer: card fluttuante 9:16 (angoli arrotondati, ombra, filetto, entrata ease-out e micro-fluttuazione), solo con tahrima in 16:9; gli altri stili e il 9:16 usano il disegno di prima', () => {
+  const tsx = readFileSync(new URL('../src/stili/Tahrima.tsx', import.meta.url), 'utf8');
+  assert.match(tsx, /export const CardVerticale/);
+  assert.match(tsx, /borderRadius: G\.card\.raggio/);
+  assert.match(tsx, /boxShadow: '0 34px 90px/);
+  assert.match(tsx, /0 0 0 1px rgba\(255,255,255,0\.14\)/);
+  assert.match(tsx, /objectFit: 'cover'/);
+  assert.match(tsx, /Math\.sin\(\(t \* 2 \* Math\.PI\) \/ 6\.5\) \* 5/, 'fluttuazione lenta di pochi pixel');
+  assert.match(tsx, /export const VeloCard/);
+  const c = readFileSync(new URL('../src/stili/ParametricReelComposition.tsx', import.meta.url), 'utf8');
+  assert.match(c, /const tahrimaCard = tahrimaAttiva && width > height/);
+  assert.match(c, /cardTahrima && orizzontale && clip\.inserto\.tipo === 'video' && clip\.inserto\.orient === 'v' && !clip\.inserto\.scena3d/);
+  assert.match(c, /cardTahrima && orizzontale && clip\.orient !== 'h'/);
+  assert.match(c, /<InsertoOverlay inserto=\{clip\.inserto\} stylePack=\{stylePack\} fps=\{fps\} \/>/, 'gli altri inserti: disegno di prima');
+  // la catena: il pezzo dell'inserto resta 1080×1920 (nessuna banda in FFmpeg) e arriva con orient
+  const r = readFileSync(new URL('../scripts/regista.mjs', import.meta.url), 'utf8');
+  assert.match(r, /orient: c\.inserto\.orient \|\| \(si\.orient === 'h' \? 'h' : 'v'\)/);
+  assert.match(r, /scale='if\(gt\(iw,ih\),1920,1080\)':-2:flags=lanczos/);
+  assert.ok(!/boxblur|gblur|overlay=/.test(r.slice(r.indexOf('export function comandiTaglio'), r.indexOf('function eseguiUno'))), 'nessuna sfocatura pre-cotta nel taglio');
+});

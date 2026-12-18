@@ -16,6 +16,8 @@ export const TAHRIMA = {
   H: 1920,
   /** box del volto quando non è misurato (da cui si tiene lontano il testo). */
   defaultVolto: { alto: 430, basso: 1010, sx: 300, dx: 780 },
+  /** card 9:16 fluttuante al centro (solo 16:9): altezza in frazione del fotogramma (rapporto 9:16 fisso), angoli, velo scuro dietro. */
+  card: { h: 0.78, raggio: 28, velo: 0.55 },
   /** collage: il velo scuro sul girato toglie luce; la luce misurata sul girato originale si scala di ~0,7 prima del confronto con la soglia. */
   luceVelo: 0.7,
   // zona sicura del 9:16 (tassativa): niente sopra 240, né sotto 1530; sotto 970 non oltre 920 (tasti di Instagram)
@@ -67,6 +69,11 @@ export const TAHRIMA_169: GeoTahrima = {
   gap: 16, margineViso: 24, saleY: 6,
   watermark: { testo: 'BLACK DEN', opacita: 0.4, y: 968, fontSize: 18 },
 };
+/** La card 9:16 al centro del 16:9: stesso rapporto del video verticale (mai ritagliato né deformato), centrata. */
+export function rettCard(geo: GeoTahrima = TAHRIMA_169): Rect {
+  const h = Math.round(geo.H * geo.card.h), w = Math.round((h * 9) / 16);
+  return { x: Math.round((geo.W - w) / 2), y: Math.round((geo.H - h) / 2), w, h };
+}
 export const geoDi = (f?: Formato | string | null): GeoTahrima => (f === '16:9' ? TAHRIMA_169 : TAHRIMA);
 
 export const CONTORNO_PX = TAHRIMA.contornoPx;
@@ -117,6 +124,8 @@ export type ContestoTahrima = {
   forzati?: Record<string, string>;
   accento?: string;
   rosso?: string;
+  /** cosa copre la camera nel tratto [a, b]: una card 9:16 al centro (video verticale inserito in 16:9), un altro inserto o niente. */
+  copertura?: (a: number, b: number) => 'card' | 'inserto' | null;
   /** formato di uscita: '16:9' nativo (1920×1080) o 9:16 (di base). */
   formato?: Formato;
 };
@@ -150,6 +159,8 @@ export type BloccoTahrima = {
   /** beat negativo: la parola gigante semitrasparente dietro il testo. */
   fantasma?: { testo: string; fontSize: number; x: number; y: number; w: number };
   split?: { a: ClipB; b: ClipB };
+  /** cosa copre la camera sotto il testo (solo 16:9): card 9:16 centrata o altro inserto; la luce della camera non decide il colore del testo. */
+  copertura: 'card' | 'inserto' | null;
   /** formato in cui il blocco è impaginato: cambia misure, split (9:16 sopra/sotto, 16:9 sinistra/destra) e watermark. */
   formato: Formato;
   /** fasce libere scelte: K chiave, S supporto, C connettori (sopra o sotto il volto). */
@@ -268,8 +279,9 @@ function disponiChiave(testo: string, fs: number, maxW: number, geo: GeoTahrima 
 export function impagina(
   chiaveTesto: string, supporto: Voce[], connettori: Voce[], chiaveStart: number, viso: Box | null, destra: boolean, sopraPreferito = false, chiaveESupportoSopra = false,
   geo: GeoTahrima = TAHRIMA,
+  ostacolo: Box | null = null,
 ): Disposizione {
-  if (geo.colonne) return impagina169(chiaveTesto, supporto, connettori, chiaveStart, viso, destra, geo);
+  if (geo.colonne) return impagina169(chiaveTesto, supporto, connettori, chiaveStart, viso, destra, geo, ostacolo);
   const T = TAHRIMA;
   const F = boxVolto(viso);
   const alt: Record<'sopra' | 'sotto', number> = { sopra: Math.max(0, F.alto - T.margineViso - T.yMin), sotto: Math.max(0, T.testoYMax - (F.basso + T.margineViso)) };
@@ -377,8 +389,9 @@ const rettangolo = (linee: Linea[]): Rect => {
  * tra 200 e 130 px (a due righe se serve) e scende fino a 100 (e, solo se una parola lunga non ci sta in colonna e altrimenti coprirebbe il volto, fino a 72).
  * Sopra la chiave non c'è mai niente: chiave, supporto e connettori si impilano nella colonna.
  */
-function impagina169(chiaveTesto: string, supporto: Voce[], connettori: Voce[], chiaveStart: number, viso: Box | null, destra: boolean, T: GeoTahrima): Disposizione {
-  const F = boxVolto(viso, T);
+function impagina169(chiaveTesto: string, supporto: Voce[], connettori: Voce[], chiaveStart: number, viso: Box | null, destra: boolean, T: GeoTahrima, ostacolo: Box | null = null): Disposizione {
+  // con una card al centro l'ostacolo è la card (il volto ci sta sotto): il testo va nello spazio libero a sinistra o a destra, mai sopra
+  const F = ostacolo ?? boxVolto(viso, T);
   const sinistra = { x0: T.xMin, x1: Math.min(T.xMax, F.sx - T.margineViso) };
   const dest = { x0: Math.max(T.xMin, F.dx + T.margineViso), x1: T.xMax };
   const wS = Math.max(0, sinistra.x1 - sinistra.x0), wD = Math.max(0, dest.x1 - dest.x0);
@@ -510,7 +523,9 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
 
     // 1) beat voluto: override a mano → negativo (parola negativa, mai nel primo blocco, mai due di fila) → ciclo
     const forz = baseBeat(ctx.forzati?.[String(bi)] ?? '');
-    const neg = bi >= 1 && negativi < T.maxNegativi && ultimoNeg !== bi - 1 && b.parole.some((p) => eNegativa(p.testo));
+    // 16:9: cosa copre la camera in questo blocco (card 9:16 al centro o altro inserto); in 9:16 niente cambia
+    const cop = T.colonne ? ctx.copertura?.(a, resetSec) ?? null : null;
+    const neg = !cop && bi >= 1 && negativi < T.maxNegativi && ultimoNeg !== bi - 1 && b.parole.some((p) => eNegativa(p.testo));
     let voluto: BeatId = forz.beat ?? (neg ? 'beat_negativo_rombo' : CICLO[k++ % CICLO.length]);
     if (forz.beat) k++;
     // 2) ripieghi dichiarati
@@ -523,6 +538,9 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     // lo split disegna la persona ritagliata: serve la maschera; altrimenti il collage sul girato (mai uno sfondo bianco)
     if (usato === 'split_scene' && !(personaLibera(ctx, a, resetSec) && ctx.mascheraTra(a, resetSec))) {
       ripiega('collage', 'nessun ritaglio della persona su tutto il blocco (B-roll sotto o maschera assente)');
+    }
+    if (usato === 'split_scene' && cop) {
+      ripiega('collage', cop === 'card' ? 'una card 9:16 copre la camera al centro: niente persona ritagliata' : 'un inserto copre la camera: niente persona ritagliata');
     }
     if (usato === 'split_scene' && new Set(ctx.broll.map((c) => c.file)).size < 2) {
       ripiega('collage', 'servono almeno 2 B-roll diversi per lo split');
@@ -544,7 +562,8 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     const viso = negativo ? null : ctx.visoNelBlocco(a, resetSec);
     const ink = false; // testo sempre chiaro: il collage sta sul girato scurito, non su bianco
     const destra = bi % 2 === 1;
-    const lay = impagina(chiaveTesto, sup, con, b.parole[chiaveIdx[0]].startSec, viso, destra, usato === 'collage' || usato === 'talking_head', usato === 'talking_head', T);
+    const lay = impagina(chiaveTesto, sup, con, b.parole[chiaveIdx[0]].startSec, viso, destra, usato === 'collage' || usato === 'talking_head', usato === 'talking_head', T,
+      cop === 'card' ? (() => { const r = rettCard(T); return { alto: r.y, basso: r.y + r.h, sx: r.x, dx: r.x + r.w }; })() : null);
     // leggibilità: dove il testo cade sulla sagoma (vestiti scuri nel collage) o sui B-roll (split) niente testo libero, ma barra o etichetta opaca
     const sagoma = usato === 'split_scene' ? rectDi(boxSagoma(viso, T)) : null;
     const suSagoma = (r: Rect) => Boolean(sagoma) && intersecaRect(r, sagoma as Rect);
@@ -562,7 +581,8 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     const leggibilita: Leggibilita[] = [];
     let barraOro = false;
     // talking_head e collage (girato scurito, non nero): stessa misura della luce dietro ogni pezzo di testo
-    const luceGrezza = usato === 'talking_head' || usato === 'collage' ? ctx.luceA?.((a + resetSec) / 2) ?? null : null;
+    // sotto una card o un inserto la luce della camera non vale: lo strato visibile è scurito (card) o non misurato (inserto) → bianco, e si scrive perché
+    const luceGrezza = !cop && (usato === 'talking_head' || usato === 'collage') ? ctx.luceA?.((a + resetSec) / 2) ?? null : null;
     // collage: il girato è scurito dal velo (~0,7 della luce originale): si confronta la luce che si vede davvero, così l'inchiostro scatta solo su fondi davvero chiari (cielo), non sulla felpa scurita
     const luceTh = luceGrezza && usato === 'collage' ? { ...luceGrezza, valori: luceGrezza.valori.map((v) => v * T.luceVelo) } : luceGrezza;
     if (luceTh) {
@@ -582,11 +602,18 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
       righe(lay.supporto, 'supporto');
       righe(lay.connettori, 'connettori', usato === 'collage' && targhetta && !negativo);
     }
+    if (cop && (usato === 'talking_head' || usato === 'collage')) {
+      const motivo = cop === 'card' ? 'card 9:16 sopra la camera: fondo scurito dal velo, la luce della camera non decide' : 'inserto sopra la camera: la luce della camera non decide';
+      const una = (zona: string) => leggibilita.push({ zona, luce: 0, quotaChiara: 0, scelta: 'bianco', motivo });
+      una('chiave');
+      lay.supporto?.linee.forEach((_, i) => una(`supporto:${i}`));
+      lay.connettori?.linee.forEach((_, i) => una(`connettori:${i}`));
+    }
     const angolo = ANGOLI[bi % ANGOLI.length];
 
     const blocco: BloccoTahrima = {
-      startSec: a, resetSec, beat: usato, voluto, formato: T.formato as Formato, maschera: usato === 'split_scene',
-      flash: false, sfondo: negativo ? 'rosso' : usato === 'collage' ? 'scuro' : 'trasparente', accento, rosso,
+      startSec: a, resetSec, beat: usato, voluto, formato: T.formato as Formato, copertura: cop, maschera: usato === 'split_scene',
+      flash: false, sfondo: negativo ? 'rosso' : usato === 'collage' && cop !== 'card' ? 'scuro' : 'trasparente', accento, rosso,
       chiave: { ...lay.chiave, trattamento, colore: colChiave, ...(barraOro ? { barra: 'oro' as const } : {}) },
       supporto: lay.supporto ? { ...lay.supporto, colore: colTesto, targhetta: false, angolo: 0 } : null,
       connettori: lay.connettori ? { ...lay.connettori, colore: targhetta && !negativo ? COLORI.inchiostro : colTesto, targhetta, angolo } : null,
@@ -641,6 +668,7 @@ export function riassuntoTahrima(blocchi: BloccoTahrima[], report: ReportTahrima
     blocchi: blocchi.map((b, i) => ({
       blocco: i,
       formato: b.formato,
+      ...(b.copertura ? { copertura: b.copertura } : {}),
       da: +b.startSec.toFixed(2),
       a: +b.resetSec.toFixed(2),
       chiave: b.chiave.testo,

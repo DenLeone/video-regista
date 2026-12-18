@@ -53,7 +53,7 @@ import {
 } from './parametricHelpers.ts';
 import { StackedCue } from './StackedCue.tsx';
 import { GerarchiaCue } from './GerarchiaCue.tsx';
-import { TahrimaCue, TahrimaWatermark } from './Tahrima.tsx';
+import { CardVerticale, TahrimaCue, TahrimaWatermark, VeloCard } from './Tahrima.tsx';
 import type { BloccoTahrima } from '../../stili/tahrima.ts';
 import type { BloccoOut } from '../../stili/gerarchia.ts';
 
@@ -202,7 +202,9 @@ const ClipLayer: React.FC<{
   fps: number;
   stylePack: StylePack;
   punchIns: ReelPunchIn[];
-}> = ({ clip, clipIndex, fps, stylePack, punchIns }) => {
+  /** blackden-tahrima-v1 in 16:9: i video verticali (inserti o clip) si vedono come card fluttuante al centro, non ritagliati. */
+  cardTahrima?: boolean;
+}> = ({ clip, clipIndex, fps, stylePack, punchIns, cardTahrima = false }) => {
   const localFrame = useCurrentFrame();
   const globalSec = clip.fromSec + localFrame / fps;
   const lenFrames = Math.max(1, Math.round(clip.durSec * fps));
@@ -235,6 +237,12 @@ const ClipLayer: React.FC<{
               transform: 'scale(1.15)',
             }}
           />
+          {cardTahrima && orizzontale && clip.orient !== 'h' ? (
+            <>
+              <VeloCard />
+              <CardVerticale src={src} startFrom={startFrom} endAt={endAt} />
+            </>
+          ) : (
           <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center' }}>
             <OffthreadVideo
               src={src}
@@ -249,6 +257,7 @@ const ClipLayer: React.FC<{
               }}
             />
           </AbsoluteFill>
+          )}
         </>
       ) : (
         <OffthreadVideo
@@ -268,7 +277,14 @@ const ClipLayer: React.FC<{
       )}
 
       {clip.inserto ? (
-        <InsertoOverlay inserto={clip.inserto} stylePack={stylePack} fps={fps} />
+        cardTahrima && orizzontale && clip.inserto.tipo === 'video' && clip.inserto.orient === 'v' && !clip.inserto.scena3d ? (
+          <>
+            <VeloCard />
+            <CardVerticale src={staticFile(`media/${clip.inserto.file}`)} startFrom={Math.round((clip.inserto.start || 0) * fps)} muted={!clip.inserto.audio} />
+          </>
+        ) : (
+          <InsertoOverlay inserto={clip.inserto} stylePack={stylePack} fps={fps} />
+        )
       ) : null}
     </AbsoluteFill>
   );
@@ -371,6 +387,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   const gerarchiaAttiva = styleMode === 'gerarchia-3' && Boolean(gerarchia?.blocchi?.length);
   // tahrima (17/12): idem, i blocchi con i beat sostituiscono i sottotitoli normali
   const tahrimaAttiva = styleMode === 'tahrima' && Boolean(tahrima?.blocchi?.length);
+  const tahrimaCard = tahrimaAttiva && width > height; // 16:9: i video verticali diventano card fluttuanti
   const subtitleLines = useMemo(() => (gerarchiaAttiva || tahrimaAttiva ? [] : groupSubtitleCues(words, style, 0.7)), [words, style, gerarchiaAttiva, tahrimaAttiva]);
 
   const activeLine = useMemo(() => {
@@ -577,6 +594,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
                   fps={fps}
                   stylePack={style}
                   punchIns={punchIns}
+                  cardTahrima={tahrimaCard}
                 />
               </Sequence>
               <ClipAudio clip={clip} fps={fps} />

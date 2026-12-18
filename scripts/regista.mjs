@@ -1044,7 +1044,8 @@ async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
       lavori.push(async () => {
         if (argsI) await eseguiUno('ffmpeg', argsI);
         // sorgente e punto d'ingresso originali: servono al progetto per DaVinci
-        Object.assign(c.inserto, { file: ins, start: 0, end: +d.toFixed(3), sorgente: si.id, daSorgente: iStart });
+        // orient: il verticale (9:16) arriva a Remotion con il suo rapporto (il pezzo è 1080×1920, senza bande pre-cotte): blackden-tahrima-v1 in 16:9 lo mostra come card
+        Object.assign(c.inserto, { file: ins, start: 0, end: +d.toFixed(3), sorgente: si.id, daSorgente: iStart, orient: c.inserto.orient || (si.orient === 'h' ? 'h' : 'v') });
       });
     }
   });

@@ -206,12 +206,41 @@ export function contestoTahrima(piano, style, { visoCanvas = piano?.viso, format
     broll,
     forzati: piano?.tahrimaBeat && typeof piano.tahrimaBeat === 'object' ? piano.tahrimaBeat : undefined,
     formato: formato === '16:9' ? '16:9' : '9:16',
+    copertura: coperturaTahrima(piano, formato),
     accento: hex(piano?.tahrimaAccento) || hex(opt.accento) || COLORI_TAHRIMA.oro,
     rosso: hex(opt.rosso) || COLORI_TAHRIMA.rosso,
   };
   return { words, ctx: cT, blocchi, ritagli };
 }
 export { finestrePersonaTahrima };
+
+/**
+ * 16:9: quali tratti della linea del tempo hanno la camera coperta. Un video VERTICALE (9:16) inserito sul parlato, o una clip verticale
+ * messa in 16:9, si vede come card fluttuante al centro (mai ritagliato): 'card'. Ogni altro inserto (immagine, video orizzontale) copre la
+ * camera in un altro modo: 'inserto'. Fuori dal 16:9 niente cambia (restituisce sempre null).
+ */
+export function coperturaTahrima(piano, formato) {
+  if (formato !== '16:9') return () => null;
+  const tratti = [];
+  let t = 0;
+  for (const c of Array.isArray(piano?.clips) ? piano.clips : []) {
+    const d = Math.max(0, (Number(c?.end) || 0) - (Number(c?.start) || 0));
+    if (!c?.file || d <= 0) continue;
+    const ins = c.inserto;
+    const verticaleVideo = (ins?.tipo === 'video' && ins.orient === 'v' && !ins.scena3d) || (c.broll && c.orient === 'v');
+    if (ins || c.broll) tratti.push({ da: t, a: t + d, tipo: verticaleVideo ? 'card' : ins ? 'inserto' : null });
+    t += d;
+  }
+  return (a, b) => {
+    let tipo = null;
+    for (const k of tratti) {
+      if (!k.tipo || Math.min(b, k.a) - Math.max(a, k.da) <= 0.1) continue;
+      if (k.tipo === 'card') return 'card';
+      tipo = 'inserto';
+    }
+    return tipo;
+  };
+}
 
 /**
  * Cima della sagoma della persona (px dall'alto) tra a e b, dalle misure della maschera (piano.mento: [t, cima, mento] già lisciate

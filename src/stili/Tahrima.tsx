@@ -5,7 +5,7 @@
 // (a fine blocco sparisce tutto in un fotogramma, taglio netto).
 import React from 'react';
 import { Loop, OffthreadVideo, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
-import { COLORI, entrataTesto, geoDi, lineaVisibile, TAHRIMA, type BloccoTahrima, type ClipB, type Linea, type ZonaTesto } from '../../stili/tahrima.ts';
+import { COLORI, entrataTesto, geoDi, lineaVisibile, rettCard, TAHRIMA, TAHRIMA_169, type BloccoTahrima, type ClipB, type Linea, type ZonaTesto } from '../../stili/tahrima.ts';
 
 const ease = (p: number) => 1 - (1 - Math.min(1, Math.max(0, p))) ** 3;
 
@@ -177,4 +177,39 @@ export const TahrimaWatermark: React.FC<{ fontFamily: string; sfondoChiaro?: boo
       {G.watermark.testo}
     </div>
   );
+};
+
+/**
+ * Video verticale (9:16) dentro un montaggio 16:9 (solo blackden-tahrima-v1): una card che fluttua al centro del fotogramma. Mantiene il rapporto
+ * 9:16 originale (mai ritagliata né deformata, l'altezza è il 78% del fotogramma), angoli arrotondati, ombra morbida e un filetto sottile; entra con
+ * ease-out e poi ha una micro-fluttuazione lenta (pochi pixel, periodo di qualche secondo). Il testo dei beat sta ai lati, mai sopra (stili/tahrima.ts).
+ */
+export const CardVerticale: React.FC<{ src: string; startFrom?: number; endAt?: number; muted?: boolean }> = ({ src, startFrom, endAt, muted = true }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const G = TAHRIMA_169;
+  const r = rettCard(G);
+  const t = frame / fps;
+  const p = ease(t / 0.28);
+  const fluttua = Math.sin((t * 2 * Math.PI) / 6.5) * 5;
+  const inclina = Math.sin((t * 2 * Math.PI) / 9 + 1) * 0.3;
+  return (
+    <div
+      style={{
+        position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: G.card.raggio, overflow: 'hidden', background: COLORI.nero,
+        boxShadow: '0 34px 90px rgba(0,0,0,0.55), 0 8px 24px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.14)',
+        opacity: p, transform: `translateY(${(1 - p) * 18 + fluttua}px) scale(${0.96 + 0.04 * p}) rotate(${inclina}deg)`,
+      }}
+    >
+      <OffthreadVideo src={src} {...(startFrom ? { startFrom } : {})} {...(endAt ? { endAt } : {})} muted={muted} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+    </div>
+  );
+};
+
+/** Velo scuro e sfocato dietro la card: la camera (o il fondo sfocato) resta visibile ma scurita, mai barre nere piatte. */
+export const VeloCard: React.FC = () => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const p = ease(frame / fps / 0.28);
+  return <div style={{ position: 'absolute', inset: 0, background: `rgba(0,0,0,${TAHRIMA_169.card.velo * p})`, backdropFilter: `blur(${Math.round(12 * p)}px)` }} />;
 };

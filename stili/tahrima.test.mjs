@@ -198,7 +198,10 @@ test('SFX: wipe e pan sul ruolo whoosh a −18 dB, un soffio ogni 4 s al massimo
 test('disegno: niente filtro SVG per fotogramma (contorno cotto nel ritaglio), wipe orizzontale, flash invertito, watermark BLACK DEN al 40%', () => {
   const src = readFileSync(new URL('../src/stili/Tahrima.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /feMorphology|<filter|filter: `url|filter: 'url/, 'il filtro SVG per fotogramma (7:43 di Remotion) è tolto');
-  assert.doesNotMatch(src, /drop-shadow|blur\(/, 'niente ombre sfocate');
+  assert.doesNotMatch(src, /drop-shadow|textShadow|WebkitTextStroke/, 'niente ombre né stroke sul testo');
+  // la sfocatura c'è solo nel velo dietro la card (backdropFilter), mai sul testo o sul ritaglio
+  assert.equal((src.match(/blur\(/g) || []).length, 1);
+  assert.match(src.slice(src.indexOf('export const VeloCard')), /backdropFilter: `blur\(/);
   assert.match(src, /inset\(0 \$\{100 - p\}% 0 0\)/);
   assert.match(src, /mixBlendMode: 'difference'/);
   assert.equal(TAHRIMA.watermark.testo, 'BLACK DEN');
