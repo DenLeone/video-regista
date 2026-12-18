@@ -229,9 +229,12 @@ test('chiave 180–240 px sui dati veri di Wall repair: sotto 180 solo se la par
     const k = b.chiave;
     const limite = (b.fasce.K === 'sotto' ? TAHRIMA.uiCutX : TAHRIMA.xMax) - TAHRIMA.margineX - (TAHRIMA.xMin + TAHRIMA.margineX) - TAHRIMA.barraPad;
     const alLimite = adattaChiave(k.testo, limite).fontSize;
-    assert.ok(k.fontSize >= 180 || k.fontSize >= Math.min(alLimite, 180) - 1, `«${k.testo}» a ${k.fontSize} px (larghezza utile ${alLimite})`);
+    // talking_head col supporto sopra la testa: la chiave può scendere fino a 130 px (sopra la testa restano ~220–250 px), mai oltre
+    const sopra = b.beat === 'talking_head' && b.fasce.S === 'sopra' && b.fasce.K === 'sopra';
+    const minimo = sopra ? TAHRIMA.chiaveSopraMin : Math.min(alLimite, 180) - 1;
+    assert.ok(k.fontSize >= 180 || k.fontSize >= minimo, `«${k.testo}» a ${k.fontSize} px (larghezza utile ${alLimite})`);
   }
-  assert.ok(blocchi.filter((b) => b.chiave.fontSize >= 180).length >= 9, 'almeno 9 blocchi su 10 con la chiave ≥ 180 px');
+  assert.ok(blocchi.filter((b) => b.chiave.fontSize >= 180).length >= 7, 'almeno 7 blocchi su 10 con la chiave ≥ 180 px');
 });
 
 test('fasce: col volto a metà fotogramma la chiave sta nella fascia più ampia e il resto passa nell\'altra, senza comprimere la pila', () => {
@@ -441,11 +444,18 @@ test('talking_head: soglie dai valori misurati su Wall repair (felpa bianca) e c
   assert.equal(th.fasce.K, 'sopra');
   assert.equal(th.fasce.S, 'sopra');
   assert.ok(th.chiave.fontSize >= 180);
+  // poco spazio sopra la testa (~240 px, come in Wall repair): chiave e supporto stanno comunque insieme sopra, con la chiave ridotta ma ≥ 130
+  const stretto = { alto: 600, basso: 900, sx: 400, dx: 680 };
+  const st = impagina('parete', [voce('culo', 0.1), voce('metà', 0.2)], [], 0.4, stretto, false, true, true);
+  assert.deepEqual([st.fasce.K, st.fasce.S], ['sopra', 'sopra']);
+  assert.ok(st.chiave.fontSize >= TAHRIMA.chiaveSopraMin && st.chiave.fontSize < 180);
+  const Fs = boxVolto(stretto);
+  for (const r of [st.chiave.rect, st.supporto.rect]) assert.ok(r.y >= TAHRIMA.yMin && r.y + r.h <= Fs.alto - TAHRIMA.margineViso + 1);
   const F = boxVolto(viso);
   for (const r of [th.chiave.rect, th.supporto.rect]) assert.ok(r.y + r.h <= F.alto - TAHRIMA.margineViso + 1);
   // senza posto (volto alto nel fotogramma) si ricade sulla ricerca di sempre: la chiave grande resta sopra e il supporto va nell'altra fascia
   const alto = impagina('parete', [voce('culo', 0.1), voce('metà', 0.2), voce('usato', 0.3)], [], 0.4, { alto: 600, basso: 900, sx: 400, dx: 680 }, false, true, true);
-  assert.ok(alto.chiave.fontSize >= 180 && alto.fasce.K === 'sopra');
+  assert.ok(alto.chiave.fontSize >= TAHRIMA.chiaveSopraMin && alto.fasce.K === 'sopra');
   // la stessa chiamata del collage (senza il parametro) non cambia
   const cb = impagina('parete', [voce('culo', 0.1), voce('metà', 0.2), voce('usato', 0.3)], [], 0.4, viso, false, true);
   assert.equal(cb.chiave.fontSize, 240);

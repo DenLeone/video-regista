@@ -20,7 +20,8 @@ export const TAHRIMA = {
   barraPad: 20,
   // la stima di larghezza di Inter nei pesi pieni è corta di ~6% sul render vero (verificato con le zone disegnate): fattori prudenti
   corr900: 1.07, corr800: 1.045,
-  chiaveMax: 240, chiaveMin: 180, chiavePavimento: 100, // chiave: 180–240 px (sotto 180 solo se la parola non ci sta nella zona sicura, mai sotto 100)
+  chiaveMax: 240, chiaveMin: 180, chiaveSopraMin: 130, // talking_head: con supporto sopra la testa la chiave può scendere fino a 130 (spazio libero ~220–250 px)
+  chiavePavimento: 100, // chiave: 180–240 px (sotto 180 solo se la parola non ci sta nella zona sicura, mai sotto 100)
   chiaveLarghezzaMax: 896,
   supportoFont: 96, supportoMin: 72,
   connettoreMin: 30, connettoreMax: 40, // ≈ 1/6 della chiave
@@ -270,7 +271,7 @@ export function impagina(
   // piccola ma mai sotto 180; se non ci stanno così, si torna alla ricerca di sempre
   if (chiaveESupportoSopra && alt.sopra >= 170) {
     cercaSopra: for (const fk of ordine) {
-      if (fk > T.chiaveMax || fk < T.chiaveMin) continue;
+      if (fk > T.chiaveMax || fk < T.chiaveSopraMin) continue;
       for (const fs of sizeSup) {
         const p = prova(fk, { K: 'sopra', S: 'sopra', C: connettori.length && alt.sotto >= 60 ? 'sotto' : 'sopra' }, fs) ?? prova(fk, { K: 'sopra', S: 'sopra', C: 'sopra' }, fs);
         if (p && p.ch.fontSize === fk) { scelta = p; break cercaSopra; }
