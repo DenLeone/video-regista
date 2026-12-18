@@ -422,3 +422,30 @@ test('finestre della persona per tipo: lo split è un sottoinsieme (contorno sol
   const senza = wall({}, 0);
   assert.deepEqual(finestrePersonaTipi(senza.words, senza.ctx).split, []);
 });
+
+import { fondoTroppoChiaro } from './tahrima.ts';
+
+test('talking_head: soglie dai valori misurati su Wall repair (felpa bianca) e chiave+supporto insieme sopra la testa quando c\'è posto', () => {
+  // valori reali del run 50292497841: chiave «errore» luce 134 / 26% celle chiare, «neon» 118 / 29%: con le soglie di prima (150 e 35%) restavano bianche
+  assert.equal(fondoTroppoChiaro(134, 0.26), true);
+  assert.equal(fondoTroppoChiaro(118, 0.29), true);
+  assert.equal(fondoTroppoChiaro(60, 0.21), true, 'una striscia di felpa chiara pesa anche con la media bassa');
+  assert.equal(fondoTroppoChiaro(46, 0), false);
+  assert.equal(fondoTroppoChiaro(94, 0.15), false);
+  assert.equal(TAHRIMA.luceChiara, 115);
+  // volto in basso nel fotogramma: c'è la stanza sopra la testa, chiave e supporto stanno insieme lì (≥ 180 px), non sul corpo
+  const voce = (t, s) => ({ testo: t, startSec: s });
+  const viso = { alto: 1000, basso: 1300, sx: 400, dx: 680 };
+  const th = impagina('parete', [voce('culo', 0.1), voce('metà', 0.2), voce('usato', 0.3)], [voce('e', 0.1), voce('quindi', 0.2)], 0.4, viso, false, true, true);
+  assert.equal(th.fasce.K, 'sopra');
+  assert.equal(th.fasce.S, 'sopra');
+  assert.ok(th.chiave.fontSize >= 180);
+  const F = boxVolto(viso);
+  for (const r of [th.chiave.rect, th.supporto.rect]) assert.ok(r.y + r.h <= F.alto - TAHRIMA.margineViso + 1);
+  // senza posto (volto alto nel fotogramma) si ricade sulla ricerca di sempre: la chiave grande resta sopra e il supporto va nell'altra fascia
+  const alto = impagina('parete', [voce('culo', 0.1), voce('metà', 0.2), voce('usato', 0.3)], [], 0.4, { alto: 600, basso: 900, sx: 400, dx: 680 }, false, true, true);
+  assert.ok(alto.chiave.fontSize >= 180 && alto.fasce.K === 'sopra');
+  // la stessa chiamata del collage (senza il parametro) non cambia
+  const cb = impagina('parete', [voce('culo', 0.1), voce('metà', 0.2), voce('usato', 0.3)], [], 0.4, viso, false, true);
+  assert.equal(cb.chiave.fontSize, 240);
+});

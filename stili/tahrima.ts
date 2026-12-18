@@ -4,7 +4,7 @@
 // asset o la persona) e dà le misure già pronte. Riusa da gerarchia.ts solo funzioni pure (blocchi, classificazione, misure del testo):
 // niente di quel file cambia, quindi la #84 resta com'è.
 import {
-  agganciaReset, classificaBlocco, dividiInBlocchi, INCHIOSTRO, larghezzaTesto, LUCE_FONDO_CHIARO, luceMedia,
+  agganciaReset, classificaBlocco, dividiInBlocchi, INCHIOSTRO, larghezzaTesto, luceMedia,
   type Blocco, type Box, type Classificazione, type Livello, type Luce, type ParolaIn, type Rect,
 } from './gerarchia.ts';
 
@@ -34,7 +34,8 @@ export const TAHRIMA = {
   // spessore del contorno oro dello split_scene (px): si disegna dentro il ritaglio (ritaglio.py --contorno), non più con un filtro SVG per fotogramma
   contornoPx: 5,
   // leggibilità del talking_head: sotto questa luce il bianco piatto va bene; sopra (felpa chiara) si passa a inchiostro scuro o a barra oro
-  cellaChiara: 165, quotaChiara: 0.35,
+  // misurate su Wall repair (felpa bianca): chiave a luce 134 con il 26% di celle chiare, 118 con il 29%, 94 con il 15% → con le soglie di prima (150, 35%) il bianco restava
+  luceChiara: 115, cellaChiara: 150, quotaChiara: 0.2,
   watermark: { testo: 'BLACK DEN', opacita: 0.4, y: 1496, fontSize: 24 },
 } as const;
 
@@ -231,7 +232,7 @@ function disponiChiave(testo: string, fs: number, maxW: number): Adatta | null {
  * `sopraPreferito`: nel collage la fascia sopra la testa è bianca pulita, lì il testo si legge sempre. `destra`: blocchi alterni a destra.
  */
 export function impagina(
-  chiaveTesto: string, supporto: Voce[], connettori: Voce[], chiaveStart: number, viso: Box | null, destra: boolean, sopraPreferito = false,
+  chiaveTesto: string, supporto: Voce[], connettori: Voce[], chiaveStart: number, viso: Box | null, destra: boolean, sopraPreferito = false, chiaveESupportoSopra = false,
 ): Disposizione {
   const T = TAHRIMA;
   const F = boxVolto(viso);
@@ -265,7 +266,18 @@ export function impagina(
     return altezza('sopra') <= alt.sopra && altezza('sotto') <= alt.sotto ? { ch, fasce, sup, fsSup, con, fsCon, hS, hC } : null;
   };
   let scelta: Prova | null = null;
-  cerca: for (const fk of ordine) {
+  // talking_head: chiave e supporto insieme nella fascia libera sopra la testa (stanza dietro, non il corpo con la felpa), anche a costo di una chiave più
+  // piccola ma mai sotto 180; se non ci stanno così, si torna alla ricerca di sempre
+  if (chiaveESupportoSopra && alt.sopra >= 170) {
+    cercaSopra: for (const fk of ordine) {
+      if (fk > T.chiaveMax || fk < T.chiaveMin) continue;
+      for (const fs of sizeSup) {
+        const p = prova(fk, { K: 'sopra', S: 'sopra', C: connettori.length && alt.sotto >= 60 ? 'sotto' : 'sopra' }, fs) ?? prova(fk, { K: 'sopra', S: 'sopra', C: 'sopra' }, fs);
+        if (p && p.ch.fontSize === fk) { scelta = p; break cercaSopra; }
+      }
+    }
+  }
+  cerca: if (!scelta) for (const fk of ordine) {
     if (fk > T.chiaveMax) continue;
     for (const d of DISPOSIZIONI) for (const fs of sizeSup) {
       const p = prova(fk, d(A, B), fs);
@@ -341,7 +353,10 @@ export function entrataTesto(msDa: number, tipo: 'chiave' | 'testo'): { opacita:
   return { opacita: e, scala: tipo === 'chiave' ? T.popDa + (1 - T.popDa) * e : 1, dy: tipo === 'chiave' ? 0 : T.saleY * (1 - e) };
 }
 
-/** Quota (0–1) di celle chiare (≥ 165 su 255) della griglia di luce dentro il rettangolo: un fondo misto con una felpa chiara pesa anche se la media è bassa. */
+/** Il bianco piatto non si legge: luce media dietro il testo ≥ 115 oppure almeno il 20% di celle chiare (≥ 150). */
+export const fondoTroppoChiaro = (luce: number, quota: number): boolean => luce >= TAHRIMA.luceChiara || quota >= TAHRIMA.quotaChiara;
+
+/** Quota (0–1) di celle chiare (≥ 150 su 255) della griglia di luce dentro il rettangolo: un fondo misto con una felpa chiara pesa anche se la media è bassa. */
 export function quotaChiara(luce: Luce, r: Rect, W: number = TAHRIMA.W, H: number = TAHRIMA.H): number {
   const cw = W / luce.colonne, ch = H / luce.righe;
   const c0 = Math.max(0, Math.min(luce.colonne - 1, Math.floor(r.x / cw))), c1 = Math.max(c0, Math.min(luce.colonne - 1, Math.floor((r.x + r.w - 1) / cw)));
@@ -411,7 +426,7 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     const viso = negativo ? null : ctx.visoNelBlocco(a, resetSec);
     const ink = usato === 'collage_bianco';
     const destra = bi % 2 === 1;
-    const lay = impagina(chiaveTesto, sup, con, b.parole[chiaveIdx[0]].startSec, viso, destra, usato === 'collage_bianco');
+    const lay = impagina(chiaveTesto, sup, con, b.parole[chiaveIdx[0]].startSec, viso, destra, usato === 'collage_bianco' || usato === 'talking_head', usato === 'talking_head');
     // leggibilità: dove il testo cade sulla sagoma (vestiti scuri nel collage) o sui B-roll (split) niente testo libero, ma barra o etichetta opaca
     const sagoma = usato === 'collage_bianco' || usato === 'split_scene' ? rectDi(boxSagoma(viso)) : null;
     const suSagoma = (r: Rect) => Boolean(sagoma) && intersecaRect(r, sagoma as Rect);
@@ -431,7 +446,7 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     const luceTh = usato === 'talking_head' ? ctx.luceA?.((a + resetSec) / 2) ?? null : null;
     if (luceTh) {
       const misura = (r: Rect) => ({ luce: Math.round(luceMedia(luceTh, r)), quota: +quotaChiara(luceTh, r).toFixed(2) });
-      const chiaro = (m: { luce: number; quota: number }) => m.luce >= LUCE_FONDO_CHIARO || m.quota >= T.quotaChiara;
+      const chiaro = (m: { luce: number; quota: number }) => fondoTroppoChiaro(m.luce, m.quota);
       const mk = misura(lay.chiave.rect);
       if (!chiaro(mk)) leggibilita.push({ zona: 'chiave', luce: mk.luce, quotaChiara: mk.quota, scelta: 'bianco' });
       else if (trattamento === 'barra') leggibilita.push({ zona: 'chiave', luce: mk.luce, quotaChiara: mk.quota, scelta: 'barra_nera' }); // barra nera già opaca: il bianco ci sta
