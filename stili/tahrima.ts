@@ -79,7 +79,7 @@ export const geoDi = (f?: Formato | string | null): GeoTahrima => (f === '16:9' 
 export const CONTORNO_PX = TAHRIMA.contornoPx;
 
 export const COLORI = {
-  inchiostro: '#141416', nero: '#0B0B0C', bianco: '#FFFFFF', oro: '#F5B041',
+  inchiostro: '#141416', nero: '#0B0B0C', bianco: '#FFFFFF', oro: '#FF6A13',
   rosso: '#C0141C', rossoScuro: '#2A0709',
 } as const;
 

@@ -156,8 +156,8 @@ test('workflow e motore: formato_uscita 16:9 porta il formato nel brief; tahrima
   assert.match(r, /\{ formato: formatoGiro\(\), \.\.\.opz \}/);
   assert.match(r, /const righe = orizzontale \? 12 : 20, colonne = orizzontale \? 20 : 12/);
   assert.match(r, /luceFine\(path\.join\(MEDIA, c\.file\), c\.start, c\.end, \{ orizzontale \}\)/);
-  assert.match(r, /VARIANTE \|\| \(RIRENDER && PROVA_SECONDI\) \? \[\]/);
-  assert.match(r, /RIRENDER && PROVA_SECONDI > 0 && esplicito \? esplicito : dalBrief/);
+  assert.match(r, /VARIANTE \|\| cacheNonRiscritta\(\) \? \[\]/);
+  assert.match(r, /\(stileDelGiroVince\(\) \? esplicito : dalBrief\) \|\| esplicito/);
   const a = readFileSync(new URL('../scripts/stili/adatta-regia.mjs', import.meta.url), 'utf8');
   assert.match(a, /\(formato === '9:16' \|\| formato === '16:9'\) && words\.length/);
   assert.match(a, /contestoTahrima\(piano, validatedStyle, \{ visoCanvas, formato \}\)/);
@@ -269,4 +269,56 @@ test('renderer: card fluttuante 9:16 (angoli arrotondati, ombra, filetto, entrat
   assert.match(r, /orient: c\.inserto\.orient \|\| \(si\.orient === 'h' \? 'h' : 'v'\)/);
   assert.match(r, /scale='if\(gt\(iw,ih\),1920,1080\)':-2:flags=lanczos/);
   assert.ok(!/boxblur|gblur|overlay=/.test(r.slice(r.indexOf('export function comandiTaglio'), r.indexOf('function eseguiUno'))), 'nessuna sfocatura pre-cotta nel taglio');
+});
+
+
+import { dueFinestreDaUnaSorgente, scegliPoolBroll } from '../scripts/tahrima-broll.mjs';
+import { COLORI } from './tahrima.ts';
+
+test('accento e contorno: arancione brand .blackden #FF6A13 (non più oro), configurabile da style.json e da piano.tahrimaAccento', () => {
+  assert.equal(COLORI.oro, '#FF6A13');
+  const brand = readFileSync(new URL('../motion/bdm/brand.js', import.meta.url), 'utf8');
+  assert.match(brand, /accent:\s*'#FF6A13'/, 'è l\'arancione già usato dal repo');
+  const st = JSON.parse(readFileSync(new URL('./blackden-tahrima-v1/style.json', import.meta.url), 'utf8'));
+  assert.equal(st.subtitles.tahrima.accento, '#FF6A13');
+  const { blocchi } = costruisciTahrima(parole(), base({ accento: '#112233' }));
+  assert.ok(blocchi.every((b) => b.accento === '#112233'));
+  assert.ok(costruisciTahrima(parole(), base()).blocchi.every((b) => b.accento === '#FF6A13'));
+  // il contorno della sagoma usa lo stesso accento (regista.mjs lo passa a ritaglio.py come «#RRGGBB:5»)
+  const r = readFileSync(new URL('../scripts/regista.mjs', import.meta.url), 'utf8');
+  assert.match(r, /contorno: `\$\{ctx\.accento\}:\$\{CONTORNO_PX\}`/);
+});
+
+test('pool con UNA sola sorgente B-roll: due finestre diverse della stessa sorgente (una per lato dello split); 0 sorgenti → nessuna finestra', () => {
+  const sorgenti = [{ id: 'akatsuki', tipo: 'video', durata: 15, originale: '/x/a.mp4' }, { id: 'Parlato', tipo: 'video', durata: 80, originale: '/x/p.mp4', principale: true }];
+  const scelti = scegliPoolBroll(sorgenti, { max: 3 });
+  assert.equal(scelti.length, 1);
+  const due = dueFinestreDaUnaSorgente(sorgenti[0], scelti[0]);
+  assert.equal(due.length, 2);
+  assert.ok(due.every((f) => f.id === 'akatsuki' && f.da >= 0 && f.da + f.dur <= 15 - 0.1));
+  assert.ok(Math.abs(due[0].da - due[1].da) >= Math.min(due[0].dur, due[1].dur), 'finestre diverse, non sovrapposte');
+  // sorgente troppo corta: niente doppia finestra (si ricade sul collage)
+  assert.equal(dueFinestreDaUnaSorgente({ id: 'c', durata: 2 }, { id: 'c', da: 0, dur: 1.7 }), null);
+  assert.deepEqual(scegliPoolBroll([sorgenti[1]], { max: 3 }), [], '0 B-roll utili: nessun pool');
+  // con i due tagli (tah_br_0 e tah_br_1 dalla stessa sorgente) lo split scatta in 16:9
+  const { blocchi } = costruisciTahrima(parole(), base({ visoNelBlocco: () => VISO_C, broll: [{ file: 'tah_br_0.mp4', start: 0, end: 3.2 }, { file: 'tah_br_1.mp4', start: 0, end: 3.2 }] }));
+  assert.ok(blocchi.some((b) => b.beat === 'split_scene'));
+  const r = readFileSync(new URL('../scripts/regista.mjs', import.meta.url), 'utf8');
+  assert.match(r, /if \(scelti\.length === 1\) \{/);
+  assert.match(r, /dueFinestreDaUnaSorgente\(analisi\.sorgenti\.find/);
+});
+
+test('precedenza di style_id nel render: la prova lo usa sempre, il video intero solo se non è lo stile di base; in quel caso la cartella non si riscrive', () => {
+  const r = readFileSync(new URL('../scripts/regista.mjs', import.meta.url), 'utf8');
+  assert.match(r, /const stileDelGiroVince = \(\) => RIRENDER && Boolean\(stileEsplicito\(\)\) && \(PROVA_SECONDI > 0 \|\| stileEsplicito\(\) !== 'blackden-v1'\);/);
+  assert.match(r, /const cacheNonRiscritta = \(\) => RIRENDER && \(PROVA_SECONDI > 0 \|\| \(Boolean\(stileEsplicito\(\)\) && stileEsplicito\(\) !== 'blackden-v1'\)\);/);
+  // simulazione delle due regole
+  const vince = (o) => o.render && Boolean(o.stile) && (o.prova > 0 || o.stile !== 'blackden-v1');
+  const nonRiscrive = (o) => o.render && (o.prova > 0 || (Boolean(o.stile) && o.stile !== 'blackden-v1'));
+  assert.equal(vince({ render: true, stile: 'blackden-tahrima-v1', prova: 0 }), true);
+  assert.equal(nonRiscrive({ render: true, stile: 'blackden-tahrima-v1', prova: 0 }), true);
+  assert.equal(vince({ render: true, stile: 'blackden-v1', prova: 0 }), false, 'giro di sempre: vale il brief');
+  assert.equal(nonRiscrive({ render: true, stile: '', prova: 0 }), false, 'giro di sempre: la cartella si salva');
+  assert.equal(vince({ render: false, stile: 'blackden-tahrima-v1', prova: 0 }), false, 'un montaggio nuovo non cambia');
+  assert.equal(nonRiscrive({ render: true, stile: '', prova: 20 }), true, 'la prova non riscrive mai');
 });

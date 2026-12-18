@@ -26,7 +26,7 @@ test('tahrima: props con blocchi, ritagli e B-roll per lo split; la gerarchia e 
   assert.equal('gerarchia' in out, false);
   assert.deepEqual(out.tahrima.ritagli.map((r) => r.file), ['rit_000.webm', 'rit_002.webm']);
   assert.equal(out.tahrima.blocchi[0].beat, 'talking_head');
-  assert.ok(out.tahrima.blocchi.every((b) => b.accento === '#F5B041'));
+  assert.ok(out.tahrima.blocchi.every((b) => b.accento === '#FF6A13'));
   const g = adattaRegiaAParametricReel({ piano: piano(), style: caricaStileProduzione('blackden-gerarchia-v1').style }).props;
   assert.equal('tahrima' in g, false);
   assert.ok(g.gerarchia?.blocchi?.length >= 1, 'la #84 produce i suoi blocchi come prima');
@@ -43,8 +43,8 @@ test('contestoTahrima: B-roll distinti in ordine, override a mano del piano, acc
   assert.deepEqual(ctx.broll.map((b) => b.file), ['br1.mp4', 'br2.mp4']);
   assert.deepEqual(ctx.forzati, { 2: 'split_scene+flash' });
   assert.equal(ctx.accento, '#FF6A13');
-  assert.equal(contestoTahrima(piano(), style).ctx.accento, '#F5B041');
-  assert.equal(contestoTahrima({ ...piano(), tahrimaAccento: 'rosso' }, style).ctx.accento, '#F5B041', 'un colore non valido si ignora');
+  assert.equal(contestoTahrima(piano(), style).ctx.accento, '#FF6A13');
+  assert.equal(contestoTahrima({ ...piano(), tahrimaAccento: 'rosso' }, style).ctx.accento, '#FF6A13', 'un colore non valido si ignora');
 });
 
 test('regista.mjs: tahrima usa le stesse fasi della gerarchia (viso, AI, ritagli solo nei blocchi che li usano) e scrive tahrima.json', () => {

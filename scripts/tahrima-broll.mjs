@@ -23,3 +23,19 @@ export function scegliPoolBroll(sorgenti, { max = 3, dur = DUR_SPLIT, esiste = (
       return { id: s.id, da: +da.toFixed(2), dur: +d.toFixed(2) };
     });
 }
+
+/**
+ * Con UNA sola sorgente B-roll utile lo split_scene scatta lo stesso: due finestre diverse della stessa sorgente, una per lato.
+ * La seconda parte dopo la prima (con un respiro) se ci sta, se no prima. null se la sorgente è troppo corta per due finestre distinte.
+ */
+export function dueFinestreDaUnaSorgente(sorgente, prima, { dur = DUR_SPLIT } = {}) {
+  const durata = Number(sorgente?.durata) || 0;
+  const d = Math.min(dur, prima.dur, durata / 2 - 0.2);
+  if (!(d >= 1)) return null;
+  const respiro = 0.4;
+  const dopo = prima.da + prima.dur + respiro;
+  const avanti = dopo + d <= durata - 0.1;
+  const da2 = avanti ? dopo : Math.max(0, prima.da - d - respiro);
+  if (!avanti && prima.da - d - respiro < 0 && Math.abs(da2 - prima.da) < d) return null;
+  return [{ ...prima, dur: +d.toFixed(2) }, { id: prima.id, da: +da2.toFixed(2), dur: +d.toFixed(2) }];
+}

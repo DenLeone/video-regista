@@ -134,6 +134,11 @@ export function briefVariante(stile, gancio, n, dopo) {
 const PROVA_PEZZO = /^\s*(\d+(?:[.,]\d+)?)\s*-\s*(\d+(?:[.,]\d+)?)\s*$/.exec(process.env.PROVA_SECONDI || '');
 const PROVA_DA = PROVA_PEZZO ? Number(PROVA_PEZZO[1].replace(',', '.')) : 0;
 const PROVA_SECONDI = PROVA_PEZZO ? Math.max(1, Number(PROVA_PEZZO[2].replace(',', '.')) - PROVA_DA) : Math.max(0, Number(process.env.PROVA_SECONDI) || 0);
+// style_id esplicito in «render»: la prova (N secondi) lo usa sempre; il video intero solo se non è lo stile ufficiale di base (blackden-v1 o vuoto),
+// così i giri di sempre restano com'erano. In quel caso il giro non riscrive la cartella (regia, materiale, piano e brief salvati restano intatti).
+const stileEsplicito = () => String(process.env.STYLE_ID || '').trim();
+const stileDelGiroVince = () => RIRENDER && Boolean(stileEsplicito()) && (PROVA_SECONDI > 0 || stileEsplicito() !== 'blackden-v1');
+const cacheNonRiscritta = () => RIRENDER && (PROVA_SECONDI > 0 || (Boolean(stileEsplicito()) && stileEsplicito() !== 'blackden-v1'));
 const PROVA_NOME = PROVA_PEZZO ? `${PROVA_PEZZO[1]}-${PROVA_PEZZO[2]}s` : `${PROVA_SECONDI}s`;
 // Confronto stili: un solo scarico, 2 o 3 anteprime da 10 s, il server aspetta il tasto
 // e monta il video intero nello stile scelto senza riscaricare. Nomi separati da |.
@@ -1311,9 +1316,14 @@ async function preparaBrollTahrima(piano, analisi) {
   const finti = [{ file: 'x1', start: 0, end: 3 }, { file: 'x2', start: 0, end: 3 }];
   const nSplit = costruisciTahrima(words, { ...ctx, mascheraTra: () => true, broll: finti }).blocchi.filter((b) => b.beat === 'split_scene').length;
   if (!nSplit) return;
-  const { scegliPoolBroll } = await import('./tahrima-broll.mjs');
-  const scelti = scegliPoolBroll(analisi.sorgenti, { max: Math.max(2, Math.min(3, nSplit + 1)), esiste: (f) => fs.existsSync(String(f)) });
-  if (scelti.length < 2) { log(`tahrima: nel pool B-roll della cartella ci sono ${scelti.length} sorgenti (servono 2): lo split ripiega sul collage`); return; }
+  const { scegliPoolBroll, dueFinestreDaUnaSorgente } = await import('./tahrima-broll.mjs');
+  let scelti = scegliPoolBroll(analisi.sorgenti, { max: Math.max(2, Math.min(3, nSplit + 1)), esiste: (f) => fs.existsSync(String(f)) });
+  // una sola sorgente B-roll: due finestre diverse della stessa sorgente, una per lato dello split (si ripiega sul collage solo con 0 B-roll)
+  if (scelti.length === 1) {
+    const due = dueFinestreDaUnaSorgente(analisi.sorgenti.find((x) => x.id === scelti[0].id), scelti[0]);
+    if (due) { scelti = due; log('tahrima: 1 sola sorgente B-roll: due finestre diverse della stessa per i due lati dello split'); }
+  }
+  if (scelti.length < 2) { log(`tahrima: nel pool B-roll della cartella ci sono ${scelti.length} sorgenti utili: lo split ripiega sul collage`); return; }
   const perId = new Map(analisi.sorgenti.map((s) => [s.id, s]));
   const fatti = [];
   await pool(scelti.map((p, k) => async () => {
@@ -2428,10 +2438,11 @@ function scegliStile(brief) {
     try { INSIEME['suoni veri'] = Object.keys(preparaSuoni({ ROOT, WORK, rclone, remote, run, log, seme: String(process.env.CARTELLA || '').trim() })).length; }
     catch (e) { log('suoni veri non preparati, restano i sintetici', String(e.message).split('\n')[0]); }
   }
-  // una prova da N secondi in «render» con style_id esplicito prova QUELLO stile: lo «Stile:» del brief salvato nella cartella (es. «Claude Studio») non lo scavalca
+  // in «render» (prova da N secondi o video intero) con style_id esplicito, QUELLO stile vince: lo «Stile:» del brief salvato nella cartella
+  // (es. «Claude Studio») non lo scavalca. Il brief salvato resta com'è (vedi cacheNonRiscritta)
   const dalBrief = (/stile\s*:\s*([^\n.,;]+)/i.exec(brief || '') || [])[1]?.trim();
   const esplicito = String(process.env.STYLE_ID || '').trim();
-  const richiesto = (RIRENDER && PROVA_SECONDI > 0 && esplicito ? esplicito : dalBrief) || esplicito;
+  const richiesto = (stileDelGiroVince() ? esplicito : dalBrief) || esplicito;
   stileSuMisura = null;
   stileParametrico = null;
   LUT_STILE = null;
@@ -4838,8 +4849,8 @@ async function main() {
         ...(davinci ? [inSottofondo('rclone', ['copyto', davinci, remote(DEST, nome, path.basename(davinci))])] : []),
         inSottofondo('rclone', ['copyto', path.join(WORK, 'NOTE.txt'), remote(DEST, nome, 'NOTE.txt')]),
         // il piano di una prova è troncato: non deve coprire quello intero (lo legge "descrizione")
-        // una prova da N secondi fatta in «render» (regia già salvata) non riscrive la cartella: il brief e la regia salvati restano com'erano
-        ...(VARIANTE || (RIRENDER && PROVA_SECONDI) ? [] : ['regia.json', ...(PROVA_SECONDI ? [] : ['piano.json']), 'materiale.json']).map((f) => inSottofondo('rclone', ['copyto', path.join(WORK, f), remote(DEST, nome, CACHE, f)])),
+        // una prova da N secondi, o un render con style_id esplicito (non lo stile di base), non riscrive la cartella: brief, regia e piano salvati restano com'erano
+        ...(VARIANTE || cacheNonRiscritta() ? [] : ['regia.json', ...(PROVA_SECONDI ? [] : ['piano.json']), 'materiale.json']).map((f) => inSottofondo('rclone', ['copyto', path.join(WORK, f), remote(DEST, nome, CACHE, f)])),
         ...fs.readdirSync(WORK).filter((x) => /^colore-.+\.jpg$/.test(x)).map((f) => inSottofondo('rclone', ['copyto', path.join(WORK, f), remote(DEST, nome, CACHE, f)])),
       ];
       await Promise.all(copie);

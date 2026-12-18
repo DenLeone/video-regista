@@ -114,7 +114,7 @@ test('trattamenti della chiave a rotazione (piatto, evidenziatore, barra); targh
     assert.equal(b.sfondo, 'scuro');
     assert.equal(b.maschera, false);
   }
-  assert.equal(COLORI.oro, '#F5B041');
+  assert.equal(COLORI.oro, '#FF6A13');
 });
 
 test('accumulo parola per parola e reset: ogni parola parte al suo istante, il blocco si chiude prima del successivo', () => {
@@ -160,7 +160,7 @@ test('beat negativo: la parola gigante è la parola negativa, il testo sta sopra
 
 test('accento configurabile da parametro (oro di base) e rosso solo sul beat negativo', () => {
   const o = costruisciTahrima(parole(), base()).blocchi[0];
-  assert.equal(o.accento, '#F5B041');
+  assert.equal(o.accento, '#FF6A13');
   const c = costruisciTahrima(parole(), base({ accento: '#FF6A13', rosso: '#AA0000' })).blocchi;
   assert.ok(c.every((b) => b.accento === '#FF6A13' && b.rosso === '#AA0000'));
   assert.ok(c.filter((b) => b.sfondo === 'rosso').every((b) => b.beat === 'beat_negativo_rombo'));
@@ -173,7 +173,7 @@ test('stile: Inter 900 + Instrument Serif corsivo, oro, tahrima valido e opt-in;
   assert.equal(s.subtitles.fontWeight, 900);
   assert.equal(s.subtitles.accentFontId, 'instrument-serif');
   assert.equal(s.subtitles.accentItalic, true);
-  assert.equal(s.subtitles.tahrima.accento, '#F5B041');
+  assert.equal(s.subtitles.tahrima.accento, '#FF6A13');
   assert.equal(s.canvas.width, 1080); assert.equal(s.canvas.height, 1920);
   assert.equal(s.canvas.safeZone.yMin, 240); assert.equal(s.canvas.safeZone.yMax, 1530);
   assert.equal(s.sfxProfile.gainDb, -18);
@@ -305,7 +305,7 @@ test('split_scene con B-roll tagliati dal pool della cartella: scatta sui dati v
 
 test('tahrima.json: un record per blocco con tempo, chiave, beat, trattamento, corpo, maschera, fasce e ripieghi', () => {
   const { blocchi, report } = wall({}, 1);
-  const j = riassuntoTahrima(blocchi, report, { stile: 'blackden-tahrima-v1', accento: '#F5B041', rosso: '#C0141C' });
+  const j = riassuntoTahrima(blocchi, report, { stile: 'blackden-tahrima-v1', accento: '#FF6A13', rosso: '#C0141C' });
   assert.equal(j.stile, 'blackden-tahrima-v1');
   assert.equal(j.blocchi.length, blocchi.length);
   for (const [i, r] of j.blocchi.entries()) {
