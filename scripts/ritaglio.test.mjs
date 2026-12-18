@@ -111,8 +111,27 @@ def prova(usa_cv2):
     assert al[10, 10] == 0 and al[100, 140] == 0 and al[60, 30] == 0
     # dentro resta il colore della persona (qui 90)
     assert tuple(out[60, 80, :3]) == (90, 90, 90) and al[60, 80] == 255
+    # isola staccata (12×12 px, come una mano separata dalla maschera): sparisce dal contorno, la persona resta intera
+    b2 = np.zeros((H, W), np.float32)
+    b2[30:90, 50:110] = 1.0
+    b2[100:112, 130:142] = 1.0
+    pul2, bin2 = r.pulisci_alfa(b2)
+    assert not bin2[100:112, 130:142].any() and pul2[105, 135] == 0, (usa_cv2, 'isola rimasta')
+    assert bin2[30:90, 50:110].all(), (usa_cv2, 'la persona deve restare intera')
+    out2 = r.contorno_rgba(foto, b2, (255, 106, 19, 5))
+    assert out2[100:112, 130:142, 3].max() == 0 and out2[95:117, 125:147, 3].max() == 0, (usa_cv2, 'macchia attorno all isola')
+    assert out2[60, 47, 3] >= 250 and tuple(out2[60, 47, :3]) == (255, 106, 19), usa_cv2
+    # una componente grande a metà della persona (un secondo corpo) non si perde
+    b3 = np.zeros((H, W), np.float32)
+    b3[30:90, 20:70] = 1.0
+    b3[30:90, 90:140] = 1.0
+    assert r.pulisci_alfa(b3)[1][30:90, 90:140].all(), usa_cv2
 
 prova(True)
+# senza --contorno l'RGBA è quello di sempre: l'isola resta (pulisci_alfa serve solo al contorno)
+isola = np.zeros((120, 160), np.float32); isola[30:90, 50:110] = 1.0; isola[100:112, 130:142] = 1.0
+c = r.compone(np.full((120, 160, 3), 90, np.uint8), isola)
+assert c[105, 135, 3] == 255 and c[60, 80, 3] == 255 and c[10, 10, 3] == 0
 import importlib
 r2 = importlib.util.module_from_spec(spec); spec.loader.exec_module(r2)
 r = r2

@@ -97,17 +97,59 @@ def dilata_disco(b, px):
     return out
 
 
-def pulisci_alfa(alfa, area_min=0.0004):
-    """Pulizia morfologica dell'alfa prima del contorno: apertura 3×3 (toglie pixel isolati e filamenti sottili) e, con OpenCV, via le macchie
-    più piccole di `area_min` dell'immagine. Si tiene l'alfa morbido originale solo vicino a ciò che resta (bordo non indurito)."""
+def _isole_numpy(b, soglia):
+    """Senza OpenCV: etichetta le componenti connesse (8 vicini) su una copia ridotta 1/4 e restituisce (maschera con le sole componenti ≥ soglia px, area maggiore)."""
+    p = 4
+    piccola = b[::p, ::p]
+    h, w = piccola.shape
+    lab = np.zeros((h, w), np.int32)
+    aree = [0]
+    for y0 in range(h):
+        for x0 in range(w):
+            if not piccola[y0, x0] or lab[y0, x0]:
+                continue
+            k = len(aree)
+            lab[y0, x0] = k
+            coda = deque([(y0, x0)])
+            n = 0
+            while coda:
+                y, x = coda.popleft()
+                n += 1
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        yy, xx = y + dy, x + dx
+                        if 0 <= yy < h and 0 <= xx < w and piccola[yy, xx] and not lab[yy, xx]:
+                            lab[yy, xx] = k
+                            coda.append((yy, xx))
+            aree.append(n * p * p)
+    resta = np.zeros(len(aree), bool)
+    resta[1:] = np.array(aree[1:]) >= soglia
+    grande = max(aree[1:]) if len(aree) > 1 else 0
+    return resta, aree, grande, lab, p
+
+
+def pulisci_alfa(alfa, area_min=0.0004, rel_min=0.05):
+    """Pulizia morfologica dell'alfa prima del contorno: apertura 3×3 (toglie pixel isolati e filamenti sottili) e poi via le isole staccate:
+    le componenti connesse più piccole di `area_min` dell'immagine o del `rel_min` (5%) della più grande (macchie spurie di MediaPipe, come una
+    mano staccata dalla sagoma). Si tiene l'alfa morbido originale solo vicino a ciò che resta (bordo non indurito)."""
     b = alfa > 0.5
     b = _dilata(_erodi(b.astype(np.uint8), 1), 1).astype(bool)
+    soglia_abs = max(32, area_min * b.size)
     if cv2 is not None:
         n, lab, stat, _ = cv2.connectedComponentsWithStats(b.astype(np.uint8), connectivity=8)
-        soglia = max(32, area_min * b.size)
+        aree = stat[1:, cv2.CC_STAT_AREA]
+        soglia = max(soglia_abs, rel_min * (aree.max() if len(aree) else 0))
         resta = np.zeros(n, bool)
-        resta[1:] = stat[1:, cv2.CC_STAT_AREA] >= soglia
+        resta[1:] = aree >= soglia
         b = resta[lab]
+    elif b.any():
+        _, aree, grande, lab, p = _isole_numpy(b, soglia_abs)
+        soglia = max(soglia_abs, rel_min * grande)
+        resta = np.zeros(len(aree), bool)
+        resta[1:] = np.array(aree[1:]) >= soglia
+        piccola = resta[lab]
+        grande_mask = np.repeat(np.repeat(piccola, p, axis=0), p, axis=1)[: b.shape[0], : b.shape[1]]
+        b = b & _dilata(grande_mask.astype(np.uint8), p).astype(bool)  # la copia ridotta campiona 1 px su 4: si allarga di p per non mangiare il bordo
     vicino = _dilata(b.astype(np.uint8), 2).astype(bool)
     return (alfa * vicino).astype(np.float32), b
 
