@@ -191,6 +191,10 @@ export function contestoTahrima(piano, style, { visoCanvas = piano?.viso } = {})
   for (const c of Array.isArray(piano?.clips) ? piano.clips : []) {
     if (c?.broll && c.file && !broll.some((b) => b.file === c.file)) broll.push({ file: c.file, start: Number(c.start) || 0, end: Number(c.end) || (Number(c.start) || 0) + 3 });
   }
+  // B-roll tagliati apposta per lo split dal pool della cartella (regista.mjs, preparaBrollTahrima): non stanno nella linea del tempo
+  for (const c of Array.isArray(piano?.tahrimaBroll) ? piano.tahrimaBroll : []) {
+    if (c?.file && !broll.some((b) => b.file === c.file)) broll.push({ file: c.file, start: Number(c.start) || 0, end: Number(c.end) || (Number(c.start) || 0) + 3 });
+  }
   const opt = style?.subtitles?.tahrima || {};
   const hex = (v) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null);
   const cT = {

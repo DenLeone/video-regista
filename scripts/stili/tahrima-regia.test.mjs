@@ -49,12 +49,12 @@ test('contestoTahrima: B-roll distinti in ordine, override a mano del piano, acc
 
 test('regista.mjs: tahrima usa le stesse fasi della gerarchia (viso, AI, ritagli solo nei blocchi che li usano) e scrive tahrima.json', () => {
   const src = fs.readFileSync(new URL('../regista.mjs', import.meta.url), 'utf8');
-  assert.match(src, /async function preparaGerarchia\(piano, solo = null\) \{\n  if \(await tahrimaAttiva\(\)\) return preparaTahrima\(piano, solo\);/);
+  assert.match(src, /async function preparaGerarchia\(piano, solo = null, analisi = null\) \{\n  if \(await tahrimaAttiva\(\)\) return preparaTahrima\(piano, solo, analisi\);/);
   assert.match(src, /async function gerarchiaJsonDopoRitagli\(piano\) \{\n  if \(await tahrimaAttiva\(\)\) return tahrimaJsonDopoRitagli\(piano\);/);
   assert.match(src, /\(await tahrimaAttiva\(\)\) \? await finestreDellaTahrima\(piano\) : \[\]/);
   assert.match(src, /!\(await tahrimaAttiva\(\)\) && process\.env\.AZIONE !== 'kit'/, 'mai a pezzi: viso e maschera valgono per blocchi interi');
-  assert.match(src, /work\/tahrima\.json|'tahrima\.json'/);
-  assert.match(src, /ripieghi: report\.ripieghi, segnalazioni: report\.segnalazioni/);
+  assert.match(src, /'tahrima\.json'/);
+  assert.match(src, /riassuntoTahrima\(blocchi, report,/);
   // il ramo della gerarchia (#84) resta com'era: stessa guardia di formato e di stile
   assert.match(src, /async function gerarchiaAttiva\(\) \{\n  if \(stileCorrente !== 'ParametricReel' \|\| !stileParametrico \|\| formatoGiro\(\) !== '9:16'\) return false;/);
 });

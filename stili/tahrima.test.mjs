@@ -206,3 +206,124 @@ test('disegno: contorno oro netto (feMorphology dilate 5 px) sullo split, wipe o
   assert.ok(TAHRIMA.watermark.y + TAHRIMA.watermark.fontSize <= TAHRIMA.yMax, 'il watermark sta dentro la zona sicura');
   assert.equal(TAHRIMA.flashFrame, 2);
 });
+
+// ---- giro di correzioni 18/12, dopo il run 50287305332 su Wall repair ----
+import { contestoTahrima, caricaStileProduzione } from '../scripts/stili/adatta-regia.mjs';
+import { boxSagoma, impagina, larghezzaChiave, riassuntoTahrima } from './tahrima.ts';
+import { pianoWallRepair } from './tahrima-wall-repair.mjs';
+
+const wall = (extra = {}, broll = 2) => {
+  const piano = { ...pianoWallRepair(), ...extra };
+  if (broll) piano.tahrimaBroll = Array.from({ length: broll }, (_, i) => ({ file: `tah_br_${i}.mp4`, start: 0, end: 3.2 }));
+  const { style } = caricaStileProduzione('blackden-tahrima-v1');
+  const { words, ctx } = contestoTahrima(piano, style);
+  return { words, ctx, ...costruisciTahrima(words, ctx) };
+};
+const rettDi = (b) => ({ x: b.sx, y: b.alto, w: b.dx - b.sx, h: b.basso - b.alto });
+
+test('chiave 180–240 px sui dati veri di Wall repair: sotto 180 solo se la parola non ci sta in larghezza (prima 5 blocchi su 10 a 100–126 px)', () => {
+  const { blocchi } = wall();
+  assert.equal(blocchi.length, 10);
+  for (const b of blocchi) {
+    const k = b.chiave;
+    const limite = (b.fasce.K === 'sotto' ? TAHRIMA.uiCutX : TAHRIMA.xMax) - TAHRIMA.margineX - (TAHRIMA.xMin + TAHRIMA.margineX) - TAHRIMA.barraPad;
+    const alLimite = adattaChiave(k.testo, limite).fontSize;
+    assert.ok(k.fontSize >= 180 || k.fontSize >= Math.min(alLimite, 180) - 1, `«${k.testo}» a ${k.fontSize} px (larghezza utile ${alLimite})`);
+  }
+  assert.ok(blocchi.filter((b) => b.chiave.fontSize >= 180).length >= 9, 'almeno 9 blocchi su 10 con la chiave ≥ 180 px');
+});
+
+test('fasce: col volto a metà fotogramma la chiave sta nella fascia più ampia e il resto passa nell\'altra, senza comprimere la pila', () => {
+  const viso = { alto: 720, basso: 1030, sx: 400, dx: 680 };
+  const voce = (t, s) => ({ testo: t, startSec: s });
+  const d = impagina('muro', [voce('stesso', 0.2), voce('identico', 0.4), voce('lavoro', 0.5)], [voce('che', 0.1), voce('è', 0.3), voce('il', 0.35)], 0.6, viso, false);
+  assert.equal(d.chiave.fontSize, 240, 'la chiave non si stringe');
+  assert.ok(d.fasce.K !== d.fasce.S || d.fasce.K !== d.fasce.C, `tutto in una sola fascia: ${JSON.stringify(d.fasce)}`);
+  const F = boxVolto(viso);
+  for (const r of [d.chiave.rect, d.supporto?.rect, d.connettori?.rect].filter(Boolean)) {
+    assert.ok(r.y + r.h <= F.alto - TAHRIMA.margineViso + 1 || r.y >= F.basso + TAHRIMA.margineViso - 1, `sul volto ${JSON.stringify(r)}`);
+  }
+  // nel collage si preferisce la fascia sopra la testa (fondo bianco pulito) se la chiave ci sta
+  const c = impagina('muro', [voce('stesso', 0.2)], [], 0.6, viso, false, true);
+  assert.equal(c.fasce.K, 'sopra');
+  // il corpo scende sotto 180 solo se la parola lunga supera la larghezza (11 lettere in fascia bassa)
+  const l = impagina('velocemente', [], [], 0.6, { alto: 300, basso: 520, sx: 400, dx: 680 }, false);
+  assert.ok(l.chiave.fontSize < 180 && l.chiave.fontSize >= TAHRIMA.chiavePavimento);
+  assert.ok(l.chiave.w + TAHRIMA.barraPad <= (l.fasce.K === 'sotto' ? TAHRIMA.uiCutX : TAHRIMA.xMax) - TAHRIMA.margineX - TAHRIMA.xMin - TAHRIMA.margineX + 1);
+});
+
+test('leggibilità: sulla sagoma niente testo scuro libero (barra o etichetta opaca); sullo split etichette nere e barra; connettori sempre su targhetta oro', () => {
+  const visi = [{ alto: 720, basso: 1030, sx: 400, dx: 680 }, { alto: 500, basso: 800, sx: 380, dx: 700 }, { alto: 900, basso: 1200, sx: 450, dx: 750 }, null];
+  for (const viso of visi) {
+    const { blocchi } = costruisciTahrima(parole(), base({ visoNelBlocco: () => viso, durataSec: 24 }));
+    for (const b of blocchi) {
+      if (b.beat === 'collage_bianco') {
+        const rv = rettDi(boxSagoma(b.viso));
+        if (intersecaRect(b.chiave.rect, rv)) assert.equal(b.chiave.trattamento, 'barra', `chiave scura libera sulla sagoma: ${JSON.stringify(b.chiave.rect)}`);
+        for (const l of b.supporto?.linee ?? []) if (intersecaRect({ x: l.x, y: l.y, w: l.w, h: l.h }, rv)) assert.equal(l.etichetta, 'bianca', `riga scura libera sulla sagoma ${l.y}`);
+        assert.equal(b.connettori?.targhetta ?? true, true);
+      }
+      if (b.beat === 'split_scene') {
+        assert.equal(b.chiave.trattamento, 'barra');
+        assert.ok((b.supporto?.linee ?? []).every((l) => l.etichetta === 'nera'));
+        assert.equal(b.connettori?.targhetta ?? true, true);
+      }
+      if (b.beat === 'talking_head' || b.beat === 'beat_negativo_rombo') assert.ok((b.supporto?.linee ?? []).every((l) => !l.etichetta));
+    }
+  }
+  // dati veri: nel collage di Wall repair ogni riga che tocca la sagoma ha l'etichetta
+  const { blocchi } = wall();
+  for (const b of blocchi.filter((x) => x.beat === 'collage_bianco')) {
+    const rv = b.sagoma;
+    for (const l of b.supporto?.linee ?? []) if (intersecaRect({ x: l.x, y: l.y, w: l.w, h: l.h }, rv)) assert.equal(l.etichetta, 'bianca');
+    if (intersecaRect(b.chiave.rect, rv)) assert.equal(b.chiave.trattamento, 'barra');
+  }
+});
+
+test('split_scene con B-roll tagliati dal pool della cartella: scatta sui dati veri di Wall repair (nessun B-roll in timeline) e ripiega solo con meno di 2 B-roll', () => {
+  const con = wall({}, 2);
+  const split = con.blocchi.filter((b) => b.beat === 'split_scene');
+  assert.ok(split.length >= 2, `split_scene ${split.length} volte`);
+  assert.ok(split.every((b) => b.split.a.file !== b.split.b.file && b.sfx.length === 1 && b.sfx[0].tipo === 'wipe' && b.sfx[0].sec === b.startSec));
+  assert.ok(split.every((b) => b.maschera), 'lo split ha la persona ritagliata al centro');
+  assert.equal(con.report.ripieghi.filter((r) => r.voluto === 'split_scene').length, 0);
+  assert.equal(con.ctx.broll.length, 2);
+  // solo 1 B-roll nel pool: ripiego dichiarato sul collage
+  const uno = wall({}, 1);
+  assert.ok(uno.blocchi.every((b) => b.beat !== 'split_scene'));
+  assert.ok(uno.report.ripieghi.some((r) => r.voluto === 'split_scene' && r.usato === 'collage_bianco' && /2 B-roll/.test(r.motivo)));
+  // i B-roll della regia nel montaggio contano ancora e non si duplicano con quelli del pool
+  const piano = { ...pianoWallRepair(), tahrimaBroll: [{ file: 'tah_br_0.mp4', start: 0, end: 3 }, { file: 'tah_br_0.mp4', start: 0, end: 3 }, { file: 'tah_br_1.mp4', start: 1, end: 4 }] };
+  piano.clips = [...piano.clips, { file: 'seg_b.mp4', start: 0, end: 2, broll: true, orient: 'v' }];
+  const { style } = caricaStileProduzione('blackden-tahrima-v1');
+  assert.deepEqual(contestoTahrima(piano, style).ctx.broll.map((b) => b.file), ['seg_b.mp4', 'tah_br_0.mp4', 'tah_br_1.mp4']);
+});
+
+test('tahrima.json: un record per blocco con tempo, chiave, beat, trattamento, corpo, maschera, fasce e ripieghi', () => {
+  const { blocchi, report } = wall({}, 1);
+  const j = riassuntoTahrima(blocchi, report, { stile: 'blackden-tahrima-v1', accento: '#F5B041', rosso: '#C0141C' });
+  assert.equal(j.stile, 'blackden-tahrima-v1');
+  assert.equal(j.blocchi.length, blocchi.length);
+  for (const [i, r] of j.blocchi.entries()) {
+    assert.equal(r.blocco, i);
+    for (const k of ['da', 'a', 'chiave', 'beat', 'voluto', 'trattamento', 'corpo', 'maschera', 'fasce', 'flash', 'sfondo']) assert.ok(k in r, `manca ${k}`);
+    assert.ok(r.a > r.da);
+  }
+  assert.ok(j.ripieghi.length >= 1 && j.ripieghi[0].blocco >= 0);
+  assert.deepEqual(Object.keys(j.blocchi[0].fasce).sort(), ['C', 'K', 'S']);
+  JSON.stringify(j); // serializzabile
+});
+
+test('regista.mjs e workflow: B-roll per lo split dal pool, foglio dei beat e file di debug su Drive', () => {
+  const src = readFileSync(new URL('../scripts/regista.mjs', import.meta.url), 'utf8');
+  assert.match(src, /async function preparaBrollTahrima\(piano, analisi\)/);
+  assert.match(src, /comandiTaglio\(perId\.get\(p\.id\), p\.da, p\.dur, path\.join\(MEDIA, file\), false, false, 1, 1, piano\.fps \|\| 30\)/, 'stessa pipeline colore dei pezzi normali');
+  assert.match(src, /const file = `tah_br_\$\{k\}\.mp4`/, 'nomi che non pestano seg_NNN');
+  assert.match(src, /piano\.tahrimaBroll = fatti\.filter\(Boolean\)/);
+  assert.match(src, /ctx\.broll\.length >= 2\) return;/, 'se la regia ha già 2 B-roll non si taglia niente');
+  assert.match(src, /fogliBeatTahrima\(\{ blocchi: tahrimaProps\.blocchi/);
+  assert.match(src, /out: path\.join\(WORK, 'tahrima-beat\.jpg'\)/);
+  const yml = readFileSync(new URL('../.github/workflows/regista.yml', import.meta.url), 'utf8');
+  assert.match(yml, /--include '\/tahrima\.json' --include '\/tahrima-beat\.jpg'/);
+  assert.match(yml, /--include '\/gerarchia\.json'/, 'la #84 non perde il suo file');
+});

@@ -1286,9 +1286,35 @@ async function finestreDellaTahrima(piano) {
   const { words, ctx } = await contestoDellaTahrima(piano);
   return words.length ? finestrePersona(words, ctx) : [];
 }
-async function preparaTahrima(piano, solo = null) {
+// split_scene (17/12): se la regia non ha messo 2 B-roll diversi nel montaggio, due brevi clip si tagliano dal pool B-roll della cartella
+// (sorgenti già scaricate in «prepara»), con la stessa pipeline colore dei pezzi normali; stanno in piano.tahrimaBroll, fuori dalla linea del tempo
+async function preparaBrollTahrima(piano, analisi) {
+  if (!analisi?.sorgenti?.length) return;
+  const { costruisciTahrima } = await import(MOD_TAHRIMA);
+  const { words, ctx } = await contestoDellaTahrima(piano);
+  if (!words.length || ctx.broll.length >= 2) return;
+  const finti = [{ file: 'x1', start: 0, end: 3 }, { file: 'x2', start: 0, end: 3 }];
+  const nSplit = costruisciTahrima(words, { ...ctx, mascheraTra: () => true, broll: finti }).blocchi.filter((b) => b.beat === 'split_scene').length;
+  if (!nSplit) return;
+  const { scegliPoolBroll } = await import('./tahrima-broll.mjs');
+  const scelti = scegliPoolBroll(analisi.sorgenti, { max: Math.max(2, Math.min(3, nSplit + 1)), esiste: (f) => fs.existsSync(String(f)) });
+  if (scelti.length < 2) { log(`tahrima: nel pool B-roll della cartella ci sono ${scelti.length} sorgenti (servono 2): lo split ripiega sul collage`); return; }
+  const perId = new Map(analisi.sorgenti.map((s) => [s.id, s]));
+  const fatti = [];
+  await pool(scelti.map((p, k) => async () => {
+    const file = `tah_br_${k}.mp4`;
+    try {
+      await eseguiUno('ffmpeg', comandiTaglio(perId.get(p.id), p.da, p.dur, path.join(MEDIA, file), false, false, 1, 1, piano.fps || 30));
+      fatti[k] = { file, start: 0, end: p.dur, sorgente: p.id, daSorgente: p.da };
+    } catch (e) { log(`tahrima: B-roll ${k} per lo split non tagliato`, String(e.message).split('\n')[0]); }
+  }), 2);
+  piano.tahrimaBroll = fatti.filter(Boolean);
+  log(`tahrima: ${piano.tahrimaBroll.length} B-roll tagliati dal pool della cartella per ${nSplit} blocchi split (${scelti[0].dur} s ciascuno)`);
+}
+async function preparaTahrima(piano, solo = null, analisi = null) {
   await misuraViso(piano, solo);
   visoGiaMisurato.add(piano);
+  try { await preparaBrollTahrima(piano, analisi); } catch (e) { log('tahrima: B-roll per lo split non preparati', String(e.message).split('\n')[0]); }
   try { await classificaGerarchiaAI(piano); } catch (e) { log('tahrima: classificazione AI non riuscita, uso quella fissa', String(e.message).split('\n')[0]); }
 }
 async function tahrimaJsonDopoRitagli(piano) {
@@ -1296,15 +1322,8 @@ async function tahrimaJsonDopoRitagli(piano) {
     const { costruisciTahrima } = await import(MOD_TAHRIMA);
     const { words, ctx } = await contestoDellaTahrima(piano);
     const { blocchi, report } = costruisciTahrima(words, ctx);
-    const rect = (z) => (z ? { rect: z.rect, righe: z.linee.map((l) => l.parole.map((p) => p.testo).join(' ')), fontSize: z.fontSize } : null);
-    const out = blocchi.map((b, i) => ({
-      blocco: i, da: +b.startSec.toFixed(2), a: +b.resetSec.toFixed(2), beat: b.beat, voluto: b.voluto, maschera: b.maschera, flash: b.flash,
-      ...(b.variante ? { variante: b.variante } : {}), sfondo: b.sfondo,
-      chiave: { testo: b.chiave.testo, fontSize: b.chiave.fontSize, trattamento: b.chiave.trattamento, rect: b.chiave.rect, ridotta: b.chiave.ridotta },
-      supporto: rect(b.supporto), connettori: rect(b.connettori),
-      ...(b.split ? { split: [b.split.a.file, b.split.b.file].map((f) => f.replace(/\.[^.]+$/, '')) } : {}),
-    }));
-    fs.writeFileSync(path.join(WORK, 'tahrima.json'), JSON.stringify({ stile: stileParametrico, accento: ctx.accento, rosso: ctx.rosso, blocchi: out, ripieghi: report.ripieghi, segnalazioni: report.segnalazioni }, null, 1));
+    const { riassuntoTahrima } = await import(MOD_TAHRIMA);
+    fs.writeFileSync(path.join(WORK, 'tahrima.json'), JSON.stringify(riassuntoTahrima(blocchi, report, { stile: stileParametrico, accento: ctx.accento, rosso: ctx.rosso }), null, 1));
     const conteggio = {};
     for (const b of blocchi) conteggio[b.beat] = (conteggio[b.beat] || 0) + 1;
     log(`tahrima: ${blocchi.length} blocchi (${Object.entries(conteggio).map(([k, n]) => `${k} ${n}`).join(', ')})${report.ripieghi.length ? ` · ${report.ripieghi.length} ripieghi dichiarati in tahrima.json` : ''}`);
@@ -1356,8 +1375,8 @@ async function classificaGerarchiaAI(piano) {
   // nel log solo i numeri (repo pubblico): quanti blocchi ha classificato l'AI, il resto va col metodo fisso
   log(`sottotitoli a 3 livelli: ${blocchi.length} blocchi, ${piano.gerarchiaAI ? 'classificati dall\'AI' : 'classificazione fissa'}`);
 }
-async function preparaGerarchia(piano, solo = null) {
-  if (await tahrimaAttiva()) return preparaTahrima(piano, solo);
+async function preparaGerarchia(piano, solo = null, analisi = null) {
+  if (await tahrimaAttiva()) return preparaTahrima(piano, solo, analisi);
   if (!(await gerarchiaAttiva())) return;
   await misuraViso(piano, solo);
   visoGiaMisurato.add(piano);
@@ -3912,7 +3931,7 @@ async function confrontaStili(nome, analisi, testoMateriale, fogliUsati) {
       await fase(nome, `✂️ Taglio dei primi 10 s · ${uno.nomeStile}`, 'tagli');
       await tagliaSegmenti(copia, analisi);
       await risaltoPersona(copia);
-      await preparaGerarchia(copia);
+      await preparaGerarchia(copia, null, analisi);
       await ritagliPersona(copia);
       await gerarchiaJsonDopoRitagli(copia);
       await misuraViso(copia);
@@ -4495,7 +4514,7 @@ async function main() {
       tappa('risalto persona');
       if (!pezzi) await risaltoPersona(piano, solo);
       tappa('ritagli persona');
-      if (!pezzi) await preparaGerarchia(piano, solo);
+      if (!pezzi) await preparaGerarchia(piano, solo, analisi);
       if (!pezzi) await ritagliPersona(piano, solo);
       if (!pezzi) await gerarchiaJsonDopoRitagli(piano);
       if (!pezzi) await misuraViso(piano, solo);
@@ -4564,6 +4583,7 @@ async function main() {
     validaPiano(piano, solo);
     let propsRender = path.join(WORK, 'piano.json');
     let qaMod = null;
+    let tahrimaProps = null; // blackden-tahrima-v1: blocchi dei beat, per il foglio contatti di debug
     if (stile === 'ParametricReel' && stileParametrico) {
       const modAdatta = './stili/adatta-regia.mjs';
       const modQa = './stili/qa-visivo.mjs';
@@ -4574,6 +4594,7 @@ async function main() {
       for (const a of adapted.cropAvvisi || []) log(`⚠️ 4:3: ${a}`);
       if (adapted.props.formato === '4:3') log(`4:3 da 16:9: ${adapted.props.clips.filter((c) => c.cropX != null).length} clip ritagliate sul viso (1440×1080)`);
       propsRender = path.join(WORK, 'parametric-props.json');
+      tahrimaProps = adapted.props.tahrima?.blocchi?.length ? adapted.props.tahrima : null;
       fs.writeFileSync(propsRender, JSON.stringify(adapted.props, null, 1));
       log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${adapted.cardScartate?.length ? ` (${adapted.cardScartate.length} fuori dal viso: scartate)` : ''}, ${adapted.props.moduli.length} moduli${adapted.moduliScartati.length ? ` (${adapted.moduliScartati.length} scartati)` : ''}, ${adapted.props.formato}${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
     }
@@ -4638,6 +4659,14 @@ async function main() {
         } catch (e) {
           log('QA Visivo pre-render saltato:', String(e.message).slice(0, 120));
         }
+      }
+      // 🎙️ tahrima: foglio contatti dei beat (un fotogramma a piena composizione per blocco) tra i file di debug su Drive; non ferma mai il giro
+      if (tahrimaProps && !pezzi) {
+        try {
+          const { fogliBeatTahrima } = await import('./stili/tahrima-fogli.mjs');
+          const r = await misura('foglio beat tahrima', () => fogliBeatTahrima({ blocchi: tahrimaProps.blocchi, fps: piano.fps || 30, durataSec: durataPiano, entryPoint: ingressoRemotion(), propsPath: propsRender, out: path.join(WORK, 'tahrima-beat.jpg') }));
+          if (r) log(`tahrima: foglio dei beat con ${r.quadri.length} fotogrammi (tahrima-beat.jpg)`);
+        } catch (e) { log('tahrima: foglio dei beat non fatto', String(e.message).split('\n')[0].slice(0, 140)); }
       }
       await misura('Remotion', () => renderizza(outFile, stile, { props: propsRender }));
     }

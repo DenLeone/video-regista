@@ -115,13 +115,17 @@ export const TahrimaCue: React.FC<Props> = ({ blocco, daFotogramma, fontSans, fo
       const plate = serif && z.targhetta;
       const en = entrataTesto(ms(primo), 'testo');
       const padX = Math.round(z.fontSize * 0.45), padY = Math.round(z.fontSize * 0.12);
+      // etichetta opaca dietro la riga (testo scuro sulla sagoma → bianca; testo chiaro sui B-roll → nera): mai testo libero su fondo che non si legge
+      const eti = !serif && l.etichetta ? l.etichetta : null;
+      const padE = eti ? Math.round(z.fontSize * 0.2) : 0;
       return (
         <div
           key={i}
           style={{
-            position: 'absolute', ...(l.dx != null ? { right: T.W - l.dx + (plate ? -padX : 0) } : { left: plate ? l.x - padX : l.x }), top: plate ? l.y - padY : l.y, whiteSpace: 'nowrap', textTransform: 'lowercase',
+            position: 'absolute', ...(l.dx != null ? { right: T.W - l.dx + (plate ? -padX : 0) - padE } : { left: (plate ? l.x - padX : l.x) - padE }), top: plate ? l.y - padY : l.y, whiteSpace: 'nowrap', textTransform: 'lowercase',
             fontFamily: serif ? fontSerif : fontSans, fontStyle: serif ? 'italic' : 'normal', fontWeight: serif ? 400 : 800,
             fontSize: z.fontSize, lineHeight: serif ? 1.25 : 1, letterSpacing: serif ? '0em' : '-0.02em', color: z.colore,
+            ...(eti ? { background: eti === 'bianca' ? COLORI.bianco : COLORI.nero, padding: `0 ${padE}px`, color: eti === 'bianca' ? COLORI.inchiostro : COLORI.bianco } : {}),
             ...(plate
               ? {
                   background: blocco.accento, padding: `${padY}px ${padX}px`,
