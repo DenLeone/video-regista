@@ -55,6 +55,8 @@ export const SubtitleDisplayModeSchema = z.enum([
   'active-pill',
   'kinetic-stack',
   'word-pop',
+  // 16/12 (blackden-gerarchia-v1, opt-in): 3 livelli tipografici, parola gigante dietro la persona (stili/gerarchia.ts)
+  'gerarchia-3',
 ]);
 export type SubtitleDisplayMode = z.infer<typeof SubtitleDisplayModeSchema>;
 
@@ -220,6 +222,15 @@ export const SubtitlesSchema = z
     strokeColor: HexColorSchema,
     shadow: ShadowSchema,
     entryAnimation: EntryAnimationSchema,
+    /** gerarchia-3: fusione delle parole giganti col fondo (stili/gerarchia.ts, FusioneModo). Assente = bianco/overlay alternati. */
+    fusioneGiganti: z
+      .object({
+        sequenza: z.array(z.enum(['solido', 'overlay', 'softlight', 'exclusion', 'burn_scuro'])).min(1).max(8),
+        /** assente = opacità di base di ogni modalità (exclusion 0,88). */
+        opacita: z.number().min(0.2).max(1).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .superRefine((s, ctx) => {

@@ -14,6 +14,7 @@ import { costruisciLockups, paroleDopoLockups } from '../../src/motion/lockup.ts
 import { adattaFormato, boxCard, cropX43, dimensioni, eOrizzontale, formatoDalBrief, formatoValido, xNelCrop, zonaDelFormato } from '../../stili/formato.ts';
 import { ZONA } from '../zone.mjs';
 import { visoNelTempo } from '../viso-zone.mjs';
+import { costruisciGerarchia, dividiInBlocchi, validaClassificazioneAI } from '../../stili/gerarchia.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STILI_BASE = JSON.parse(
@@ -167,6 +168,68 @@ function estraiParole(piano, durationSec) {
   }
   words.sort((a, b) => a.startSec - b.startSec);
   return words;
+}
+
+// 16/12 sottotitoli a 3 livelli (displayMode «gerarchia-3», stile blackden-gerarchia-v1). L'arancione è quello di
+// motion/bdm/brand.js (letto, non copiato); il resto viene dal piano: tagli, viso, B-roll, luce dei B-roll, ritagli della persona.
+export function arancioneBrand(file = path.join(ROOT, 'motion', 'bdm', 'brand.js')) {
+  try { return fs.readFileSync(file, 'utf8').match(/accent:\s*'(#[0-9A-Fa-f]{6})'/)?.[1] || null; } catch { return null; }
+}
+export const eStileGerarchia = (style) => style?.subtitles?.displayMode === 'gerarchia-3';
+
+/**
+ * Cima della sagoma della persona (px dall'alto) tra a e b, dalle misure della maschera (piano.mento: [t, cima, mento] già lisciate
+ * sui vicini). Percentile alto sull'altezza (10% delle misure più in alto, mai la sola più alta): ignora i pixel spuri e una mano
+ * alzata per un attimo, ma non una testa che resta alta. null se nel tratto non ci sono misure.
+ */
+export function cimaDallaSagoma(mento, a, b, q = 0.1) {
+  const v = (Array.isArray(mento) ? mento : []).filter((m) => m[0] >= a - 0.15 && m[0] <= b + 0.15 && Number.isFinite(m[1])).map((m) => m[1]).sort((x, y) => x - y);
+  if (!v.length) return null;
+  return v[Math.ceil(q * (v.length - 1))]; // per arrotondamento in su il singolo valore più alto (uno spurio) non basta mai
+}
+
+/** Parole, contesto e ritagli per stili/gerarchia.ts dal piano (linea del tempo finale, 9:16). Lo usa anche regista.mjs. */
+export function contestoGerarchia(piano, { visoCanvas = piano?.viso, W = 1080, H = 1920, opzFusione = null } = {}) {
+  const linea = [];
+  let t = 0;
+  for (const c of Array.isArray(piano?.clips) ? piano.clips : []) {
+    const d = Math.max(0, (Number(c?.end) || 0) - (Number(c?.start) || 0));
+    if (!c?.file || d <= 0) continue;
+    linea.push({ c, da: t, a: t + d });
+    t += d;
+  }
+  const durataSec = Math.max(1, t || 8);
+  const alMomento = (s) => linea.find((k) => s >= k.da && s < k.a) || linea[linea.length - 1] || null;
+  const punti = (Array.isArray(visoCanvas) ? visoCanvas : []).map(([tt, x, y, s]) => ({ t: tt, x, y, s }));
+  const ritagli = linea.filter((k) => k.c.ritaglio?.file).map((k) => ({
+    file: k.c.ritaglio.file,
+    fromSec: +(k.da + (Number(k.c.ritaglio.da) || 0)).toFixed(3),
+    toSec: +Math.min(k.a, k.da + (Number(k.c.ritaglio.da) || 0) + (Number(k.c.ritaglio.dur) || 0)).toFixed(3),
+  }));
+  // la parola gigante va dietro la persona solo se i ritagli coprono tutto il tratto (a meno di 0,1 s)
+  const mascheraTra = (a, b) => {
+    let coperto = 0;
+    for (const r of ritagli) coperto += Math.max(0, Math.min(b, r.toSec) - Math.max(a, r.fromSec));
+    return coperto >= b - a - 0.1;
+  };
+  const words = estraiParole(piano, durataSec);
+  const blocchi = dividiInBlocchi(words);
+  const ai = Array.isArray(piano?.gerarchiaAI) ? blocchi.map((b, i) => validaClassificazioneAI(b.parole, piano.gerarchiaAI[i])) : undefined;
+  const ctx = {
+    tagli: linea.slice(1).map((k) => +k.da.toFixed(3)),
+    visoNelBlocco: (a, b) => visoNelTempo(punti, a, b - a, W, H),
+    eBroll: (s) => Boolean(alMomento(s)?.c.broll),
+    luceA: (s) => alMomento(s)?.c.luce || null,
+    // luce di qualunque clip (anche il parlato) per la fusione della parola gigante
+    luceFusioneA: (s) => alMomento(s)?.c.luceFusione || alMomento(s)?.c.luce || null,
+    cimaTesta: (a, b) => cimaDallaSagoma(piano?.mento, a, b),
+    fusione: { ...(opzFusione || {}), scelte: piano?.gerarchiaScelte && typeof piano.gerarchiaScelte === 'object' ? piano.gerarchiaScelte : undefined },
+    mascheraTra,
+    colori: { arancione: arancioneBrand() || '#FF6A13' },
+    ...(ai ? { ai } : {}),
+    durataSec,
+  };
+  return { words, blocchi, ctx, ritagli };
 }
 
 function estraiCard(piano, durationSec, hookEndSec) {
@@ -687,6 +750,12 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
       punchIns,
       sfxEnabled,
       sfxVolumeScale,
+      // solo con displayMode «gerarchia-3» nel 9:16: blocchi a 3 livelli già impaginati (gli altri stili non hanno la chiave)
+      ...(eStileGerarchia(validatedStyle) && formato === '9:16' && words.length ? (() => {
+        const { words: parole, ctx, ritagli } = contestoGerarchia(piano, { visoCanvas, opzFusione: validatedStyle.subtitles?.fusioneGiganti });
+        const blocchi = costruisciGerarchia(parole, ctx);
+        return blocchi.length ? { gerarchia: { blocchi, ritagli } } : {};
+      })() : {}),
     },
     safeZoneModifiche,
     regole,

@@ -27,5 +27,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: ffmpeg per le prove di resilienza (16/12)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: Tipi, sintassi e prove
         run: npm run controlli

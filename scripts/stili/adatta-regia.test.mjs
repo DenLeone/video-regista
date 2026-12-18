@@ -352,3 +352,66 @@ test('alternanza: pile e word-pop dentro le zone di zone.json, in 9:16 e in 16:9
     }
   }
 });
+
+// 16/12 sottotitoli a 3 livelli: blackden-gerarchia-v1 porta i blocchi già impaginati, gli altri stili non hanno la chiave
+test('gerarchia-3: blocchi nei props, arancione da brand.js, maschera solo con ritaglio e viso, niente chiave negli altri stili', async () => {
+  const { arancioneBrand, contestoGerarchia } = await import('./adatta-regia.mjs');
+  const brand = fs.readFileSync(new URL('../../motion/bdm/brand.js', import.meta.url), 'utf8');
+  assert.equal(arancioneBrand(), brand.match(/accent:\s*'(#[0-9A-Fa-f]{6})'/)[1]);
+  const testo = 'oggi vi mostro questo microfono da 49 euro che suona incredibile davvero';
+  const parole = testo.split(' ').map((w, i) => ({ w, at: 0.3 + i * 0.4, dur: 0.3 }));
+  const piano = {
+    clips: [
+      { file: 'a.mp4', start: 0, end: 3.2, ritaglio: { file: 'rit_000.webm', da: 0, dur: 3.2 } },
+      { file: 'b.mp4', start: 0, end: 2.4, broll: true, luce: { righe: 2, colonne: 1, valori: [240, 30] } },
+    ],
+    parole,
+    viso: [0, 0.5, 1, 1.5, 2, 2.5, 3].map((t) => [t, 0.5, 0.33, 0.14]),
+  };
+  const { style } = caricaStileProduzione('blackden-gerarchia-v1');
+  const out = adattaRegiaAParametricReel({ piano, style }).props;
+  assert.ok(out.gerarchia?.blocchi?.length >= 1);
+  assert.deepEqual(out.gerarchia.ritagli, [{ file: 'rit_000.webm', fromSec: 0, toSec: 3.2 }]);
+  for (const b of out.gerarchia.blocchi) {
+    assert.ok(['#FFFFFF', '#E0E0DC', '#2B2B2D'].includes(b.l1.colore), b.l1.colore); // mai arancione sulla parola gigante
+    assert.ok(b.l1.fusione && b.rigaInk);
+    assert.ok(b.parole.filter((p) => p.colore !== '#FFFFFF').length <= 1);
+  }
+  const primo = out.gerarchia.blocchi[0];
+  assert.equal(primo.broll, false);
+  assert.equal(primo.maschera, true, 'parola gigante sopra la testa e ritaglio presente: va dietro');
+  // senza ritaglio: niente maschera, la parola si sposta (fallback)
+  const senza = adattaRegiaAParametricReel({ piano: { ...piano, clips: piano.clips.map(({ ritaglio, ...c }) => c) }, style }).props;
+  assert.ok(senza.gerarchia.blocchi.every((b) => !b.maschera));
+  // tagli: l'inizio della seconda clip; B-roll riconosciuto
+  const { ctx } = contestoGerarchia(piano);
+  assert.deepEqual(ctx.tagli, [3.2]);
+  assert.equal(ctx.eBroll(4), true);
+  assert.deepEqual(ctx.luceA(4).valori, [240, 30]);
+  // blackden-v1 resta com'era
+  const v1 = adattaRegiaAParametricReel({ piano, style: caricaStileProduzione('blackden-v1').style }).props;
+  assert.equal('gerarchia' in v1, false);
+});
+
+test('cimaDallaSagoma: percentile alto sulle misure della maschera nel tratto, ignora uno spurio e null se mancano', async () => {
+  const { cimaDallaSagoma } = await import('./adatta-regia.mjs');
+  const mento = [[0.2, 600, 900], [0.5, 610, 905], [0.8, 590, 900], [1.1, 605, 900], [1.4, 595, 900], [1.7, 100, 900], [2.0, 600, 900], [3.5, 650, 900]];
+  // un valore spurio a 100 (mano alzata per un attimo) nel tratto 0–2: la singola più alta non basta, vale la seconda
+  assert.equal(cimaDallaSagoma(mento, 0, 2.1), 590);
+  // con più misure il percentile alto resta vicino alla testa
+  const lunga = Array.from({ length: 21 }, (_, i) => [i * 0.3, i === 4 ? 50 : 600 + (i % 3) * 5, 900]);
+  const cima = cimaDallaSagoma(lunga, 0, 6.3);
+  assert.ok(cima >= 595 && cima <= 610, String(cima)); // il singolo spurio a 50 resta fuori
+  assert.equal(cimaDallaSagoma(mento, 10, 12), null);
+  assert.equal(cimaDallaSagoma(undefined, 0, 2), null);
+  assert.equal(cimaDallaSagoma(mento, 3, 4), 650);
+});
+
+test('gerarchia-3: la cima della sagoma (piano.mento) alza le parole centrate nei props', async () => {
+  const { contestoGerarchia } = await import('./adatta-regia.mjs');
+  const piano = { clips: [{ file: 'a.mp4', start: 0, end: 3 }], parole: [{ w: 'oggi', at: 0.3, dur: 0.3 }], mento: [[0.5, 480, 900], [1.0, 470, 900], [1.5, 485, 900]], viso: [[0, 0.5, 0.33, 0.14]] };
+  const { ctx } = contestoGerarchia(piano);
+  assert.equal(ctx.cimaTesta(0, 2), 480); // con 3 misure la seconda più alta
+  const senza = contestoGerarchia({ ...piano, mento: undefined }).ctx;
+  assert.equal(senza.cimaTesta(0, 2), null);
+});

@@ -751,7 +751,7 @@ jobs:
           # 11/12 (Step 2): un solo rclone per tutti i file (prima uno per file: 35–38 s, ora un avvio solo)
           t0=$SECONDS
           if [ -d work ] && rclone copy work "gdrive:$dove" --include '/regia.json' --include '/piano.json' --include '/materiale.json' \
-               --include '/materiale.md' --include '/NOTE.txt' --include '/ERRORE.txt' --include '/fogli/*.jpg' --transfers 8 > /dev/null 2>&1; then
+               --include '/materiale.md' --include '/gerarchia.json' --include '/NOTE.txt' --include '/ERRORE.txt' --include '/fogli/*.jpg' --transfers 8 > /dev/null 2>&1; then
             echo "debug su Drive: $dove ($(( SECONDS - t0 )) s)"
           else
             echo "::warning::debug non copiato su Drive ($(( SECONDS - t0 )) s)"
