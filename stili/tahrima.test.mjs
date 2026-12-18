@@ -479,7 +479,7 @@ test('collage sul girato scurito: stessa misura di luce del talking_head; fondo 
     if (b.chiave.barra === 'oro') assert.equal(b.chiave.colore, '#1E1E20');
     for (const l of b.supporto?.linee ?? []) assert.equal(l.colore, '#1E1E20');
     assert.ok(b.leggibilita.length >= 1 && b.leggibilita.every((x) => x.scelta !== 'bianco'));
-    for (const x of b.leggibilita.filter((y) => y.scelta !== 'bianco')) assert.match(x.motivo ?? '', /luce 210|celle chiare/);
+    for (const x of b.leggibilita.filter((y) => y.scelta !== 'bianco')) assert.match(x.motivo ?? '', /luce 147|celle chiare/);
     if (b.connettori) assert.ok(b.leggibilita.some((x) => x.zona.startsWith('connettori') && x.scelta === 'targhetta_oro') || !b.connettori.targhetta);
     assert.equal(b.sfondo, 'scuro');
   }

@@ -9,8 +9,15 @@ import {
 } from './gerarchia.ts';
 
 export const TAHRIMA = {
+  formato: '9:16' as '9:16' | '16:9',
+  /** 16:9: il testo sta in una colonna laterale libera (dal lato opposto al volto); 9:16: nelle fasce sopra e sotto il volto. */
+  colonne: false,
   W: 1080,
   H: 1920,
+  /** box del volto quando non è misurato (da cui si tiene lontano il testo). */
+  defaultVolto: { alto: 430, basso: 1010, sx: 300, dx: 780 },
+  /** collage: il velo scuro sul girato toglie luce; la luce misurata sul girato originale si scala di ~0,7 prima del confronto con la soglia. */
+  luceVelo: 0.7,
   // zona sicura del 9:16 (tassativa): niente sopra 240, né sotto 1530; sotto 970 non oltre 920 (tasti di Instagram)
   xMin: 60, xMax: 1020, yMin: 240, yMax: 1530, uiCutX: 920, uiCutY: 970,
   // il testo finisce sopra il watermark (che sta a 1496): niente collisioni sul fondo della zona sicura
@@ -39,6 +46,28 @@ export const TAHRIMA = {
   luceChiara: 115, cellaChiara: 150, quotaChiara: 0.2,
   watermark: { testo: 'BLACK DEN', opacita: 0.4, y: 1496, fontSize: 24 },
 } as const;
+
+export type Formato = '9:16' | '16:9';
+type Num<T> = { -readonly [K in keyof T]: T[K] extends number ? number : T[K] extends string ? string : T[K] extends boolean ? boolean : T[K] extends object ? Num<T[K]> : T[K] };
+/** La geometria di un formato: stesse chiavi di TAHRIMA (9:16), numeri diversi. */
+export type GeoTahrima = Num<typeof TAHRIMA>;
+/**
+ * 16:9 nativo (1920×1080, zona sicura di zone.json «orizzontale»: x 96–1824, y 60–1000, in basso 80 px per la barra del lettore).
+ * Chiave 130–200 px, supporto 64→48, connettori 28–36. Il testo sta nella colonna laterale libera, il watermark in basso al centro dentro la zona sicura.
+ */
+export const TAHRIMA_169: GeoTahrima = {
+  ...TAHRIMA,
+  formato: '16:9', colonne: true, W: 1920, H: 1080,
+  defaultVolto: { alto: 150, basso: 760, sx: 760, dx: 1160 },
+  xMin: 96, xMax: 1824, yMin: 60, yMax: 1000, uiCutX: 1824, uiCutY: 1000,
+  testoYMax: 940, margineX: 24, barraPad: 16,
+  chiaveMax: 200, chiaveMin: 130, chiaveSopraMin: 130, chiavePavimento: 100, chiaveLarghezzaMax: 700,
+  supportoFont: 64, supportoMin: 48,
+  connettoreMin: 28, connettoreMax: 36,
+  gap: 16, margineViso: 24, saleY: 6,
+  watermark: { testo: 'BLACK DEN', opacita: 0.4, y: 968, fontSize: 18 },
+};
+export const geoDi = (f?: Formato | string | null): GeoTahrima => (f === '16:9' ? TAHRIMA_169 : TAHRIMA);
 
 export const CONTORNO_PX = TAHRIMA.contornoPx;
 
@@ -88,6 +117,8 @@ export type ContestoTahrima = {
   forzati?: Record<string, string>;
   accento?: string;
   rosso?: string;
+  /** formato di uscita: '16:9' nativo (1920×1080) o 9:16 (di base). */
+  formato?: Formato;
 };
 
 export type Linea = { x: number; y: number; w: number; h: number; /** colore della riga se diverso da quello della zona (talking_head su fondo chiaro: inchiostro scuro). */ colore?: string; /** etichetta opaca dietro la riga: bianca (testo scuro sulla sagoma) o nera (testo chiaro sui B-roll). */ etichetta?: 'bianca' | 'nera'; /** bordo destro se la riga è allineata a destra (il disegno ancora la riga lì: niente errori di stima). */ dx?: number; parole: { testo: string; startSec: number }[] };
@@ -119,6 +150,8 @@ export type BloccoTahrima = {
   /** beat negativo: la parola gigante semitrasparente dietro il testo. */
   fantasma?: { testo: string; fontSize: number; x: number; y: number; w: number };
   split?: { a: ClipB; b: ClipB };
+  /** formato in cui il blocco è impaginato: cambia misure, split (9:16 sopra/sotto, 16:9 sinistra/destra) e watermark. */
+  formato: Formato;
   /** fasce libere scelte: K chiave, S supporto, C connettori (sopra o sotto il volto). */
   fasce: Fasce;
   /** leggibilità del testo sul fondo (solo talking_head, e solo se la luce della clip è stata misurata). */
@@ -129,7 +162,7 @@ export type BloccoTahrima = {
   viso: Box | null;
 };
 export type Gruppo = 'K' | 'S' | 'C';
-export type Fascia = 'sopra' | 'sotto';
+export type Fascia = 'sopra' | 'sotto' | 'sinistra' | 'destra';
 export type Fasce = Record<Gruppo, Fascia>;
 export type ReportTahrima = { ripieghi: Ripiego[]; segnalazioni: string[] };
 
@@ -142,8 +175,8 @@ export const larghezzaSupporto = (testo: string, fontSize: number) => Math.round
 
 export type Adatta = { fontSize: number; righe: string[]; w: number; h: number; ridotta: boolean };
 /** La chiave più grande possibile tra 180 e 240 px dentro 896 px di larghezza; a due righe (una parola per riga) se serve; sotto 180 solo se non ci sta. */
-export function adattaChiave(testo: string, maxW: number = TAHRIMA.chiaveLarghezzaMax): Adatta {
-  const T = TAHRIMA;
+export function adattaChiave(testo: string, maxW: number = TAHRIMA.chiaveLarghezzaMax, geo: GeoTahrima = TAHRIMA): Adatta {
+  const T = geo;
   const parole = testo.split(' ').filter(Boolean);
   const prova = (righe: string[]) => {
     for (let f = T.chiaveMax; f >= T.chiavePavimento; f--) {
@@ -185,8 +218,8 @@ const inZona = (x: number, y: number, w: number, h: number) => {
 export const intersecaRect = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const rectDi = (b: Box): Rect => ({ x: b.sx, y: b.alto, w: b.dx - b.sx, h: b.basso - b.alto });
 /** Volto da non coprire: il viso con i capelli sopra, il mento sotto e il margine. */
-export function boxVolto(viso: Box | null): Box {
-  if (!viso) return { alto: 430, basso: 1010, sx: 300, dx: 780 };
+export function boxVolto(viso: Box | null, geo: GeoTahrima = TAHRIMA): Box {
+  if (!viso) return { ...geo.defaultVolto };
   const h = viso.basso - viso.alto, lw = viso.dx - viso.sx;
   return { alto: viso.alto - 0.35 * h, basso: viso.basso + 0.15 * h, sx: viso.sx - 0.4 * lw, dx: viso.dx + 0.4 * lw };
 }
@@ -195,10 +228,10 @@ type ZonaGrezza = Omit<ZonaTesto, 'colore' | 'targhetta' | 'angolo'>;
 export type Disposizione = { chiave: Omit<ChiaveOut, 'trattamento' | 'colore'>; supporto: ZonaGrezza | null; connettori: ZonaGrezza | null; fasce: Fasce };
 
 /** Area occupata dalla persona (testa con i capelli e corpo, larga ~3,4 volte il viso) fino al bordo basso. */
-export function boxSagoma(viso: Box | null): Box {
-  const v = viso ?? { alto: 560, basso: 830, sx: 400, dx: 680 };
+export function boxSagoma(viso: Box | null, geo: GeoTahrima = TAHRIMA): Box {
+  const v = viso ?? (geo.formato === '16:9' ? { alto: 200, basso: 560, sx: 830, dx: 1090 } : { alto: 560, basso: 830, sx: 400, dx: 680 });
   const h = v.basso - v.alto, lw = v.dx - v.sx, cx = (v.sx + v.dx) / 2;
-  return { alto: v.alto - 0.35 * h, basso: TAHRIMA.H, sx: Math.max(0, cx - 1.7 * lw), dx: Math.min(TAHRIMA.W, cx + 1.7 * lw) };
+  return { alto: v.alto - 0.35 * h, basso: geo.H, sx: Math.max(0, cx - 1.7 * lw), dx: Math.min(geo.W, cx + 1.7 * lw) };
 }
 
 // come si dividono i tre gruppi (K chiave, S supporto, C connettori) nelle due fasce libere, A = la fascia preferita, B = l'altra.
@@ -215,8 +248,8 @@ const DISPOSIZIONI: ((A: Fascia, B: Fascia) => Fasce)[] = [
 ];
 
 /** La chiave a `fs` px: una riga se ci sta in `maxW`, se no due (una parola per riga); null se nemmeno così. */
-function disponiChiave(testo: string, fs: number, maxW: number): Adatta | null {
-  const T = TAHRIMA;
+function disponiChiave(testo: string, fs: number, maxW: number, geo: GeoTahrima = TAHRIMA): Adatta | null {
+  const T = geo;
   if (larghezzaChiave(testo, fs) <= maxW) return { fontSize: fs, righe: [testo], w: larghezzaChiave(testo, fs), h: Math.round(fs * T.interlinea), ridotta: fs < T.chiaveMin };
   const parole = testo.split(' ').filter(Boolean);
   if (parole.length < 2) return null;
@@ -234,10 +267,12 @@ function disponiChiave(testo: string, fs: number, maxW: number): Adatta | null {
  */
 export function impagina(
   chiaveTesto: string, supporto: Voce[], connettori: Voce[], chiaveStart: number, viso: Box | null, destra: boolean, sopraPreferito = false, chiaveESupportoSopra = false,
+  geo: GeoTahrima = TAHRIMA,
 ): Disposizione {
+  if (geo.colonne) return impagina169(chiaveTesto, supporto, connettori, chiaveStart, viso, destra, geo);
   const T = TAHRIMA;
   const F = boxVolto(viso);
-  const alt: Record<Fascia, number> = { sopra: Math.max(0, F.alto - T.margineViso - T.yMin), sotto: Math.max(0, T.testoYMax - (F.basso + T.margineViso)) };
+  const alt: Record<'sopra' | 'sotto', number> = { sopra: Math.max(0, F.alto - T.margineViso - T.yMin), sotto: Math.max(0, T.testoYMax - (F.basso + T.margineViso)) };
   const sx = T.xMin + T.margineX;
   // sotto y 970 niente oltre x 920: la fascia bassa (che lo attraversa) è sempre stretta
   const limiteX = (f: Fascia) => (f === 'sotto' || T.yMin + alt.sopra > T.uiCutY ? T.uiCutX : T.xMax) - T.margineX;
@@ -335,6 +370,87 @@ const rettangolo = (linee: Linea[]): Rect => {
   return { x, y, w: Math.max(...linee.map((l) => l.x + l.w)) - x, h: Math.max(...linee.map((l) => l.y + l.h)) - y };
 };
 
+
+/**
+ * 16:9 nativo: composizione asimmetrica. Il testo sta tutto in UNA colonna laterale libera, dal lato opposto al volto (la più larga; a parità
+ * alterna), agganciato al bordo esterno della zona sicura e centrato in verticale sul volto; mai sul volto. La chiave è la più grande possibile
+ * tra 200 e 130 px (a due righe se serve) e scende fino a 100 (e, solo se una parola lunga non ci sta in colonna e altrimenti coprirebbe il volto, fino a 72).
+ * Sopra la chiave non c'è mai niente: chiave, supporto e connettori si impilano nella colonna.
+ */
+function impagina169(chiaveTesto: string, supporto: Voce[], connettori: Voce[], chiaveStart: number, viso: Box | null, destra: boolean, T: GeoTahrima): Disposizione {
+  const F = boxVolto(viso, T);
+  const sinistra = { x0: T.xMin, x1: Math.min(T.xMax, F.sx - T.margineViso) };
+  const dest = { x0: Math.max(T.xMin, F.dx + T.margineViso), x1: T.xMax };
+  const wS = Math.max(0, sinistra.x1 - sinistra.x0), wD = Math.max(0, dest.x1 - dest.x0);
+  const preferitaDestra = Math.abs(wS - wD) < 40 ? destra : wD > wS;
+  const altMax = T.testoYMax - T.yMin;
+  const sizeSup = [T.supportoFont, 60, 56, T.supportoMin];
+  const taglie: number[] = [];
+  for (let f = T.chiaveMax; f >= T.chiavePavimento; f -= 10) taglie.push(f);
+  for (let f = T.chiavePavimento - 8; f >= 72; f -= 8) taglie.push(f);
+
+  type Prova169 = { ch: Adatta; sup: Voce[][] | null; fsSup: number; con: Voce[][] | null; fsCon: number; hS: number; hC: number; tot: number };
+  const cerca = (aDestra: boolean, pavimento: number): { prova: Prova169; aDestra: boolean } | null => {
+    const col = aDestra ? dest : sinistra;
+    const Wc = Math.max(0, col.x1 - col.x0 - 2 * T.margineX);
+    for (const fk of taglie) {
+      if (fk < pavimento) break;
+      const ch = disponiChiave(chiaveTesto, fk, Wc - T.barraPad, T);
+      if (!ch) continue;
+      for (const fs of sizeSup) {
+        const sup = supporto.length ? avvolgi(supporto, Wc, (t) => larghezzaSupporto(t, fs), fs === T.supportoMin ? 3 : 2) : null;
+        if (supporto.length && !sup) continue;
+        const fsCon = Math.round(Math.min(T.connettoreMax, Math.max(T.connettoreMin, ch.fontSize / 6)));
+        const con = connettori.length ? avvolgi(connettori, Math.min(Wc, 560), (t) => larghezzaSerif(t, fsCon), 3) : null;
+        if (connettori.length && !con) continue;
+        const hS = sup ? Math.round(sup.length * fs) : 0, hC = con ? Math.round(con.length * fsCon * 1.25) : 0;
+        const parti = [ch.h, hS, hC].filter((h) => h > 0);
+        const tot = parti.reduce((a, b) => a + b, 0) + Math.max(0, parti.length - 1) * T.gap * 1.2;
+        if (tot <= altMax && ch.fontSize === fk) return { prova: { ch, sup, fsSup: fs, con, fsCon, hS, hC, tot }, aDestra };
+      }
+    }
+    return null;
+  };
+  // prima la colonna preferita con la chiave ≥ 100, poi l'altra; solo se nessuna regge si scende sotto 100 (mai sul volto)
+  const scelta = cerca(preferitaDestra, T.chiavePavimento) ?? cerca(!preferitaDestra, T.chiavePavimento) ?? cerca(preferitaDestra, 72) ?? cerca(!preferitaDestra, 72);
+  let aDestra = scelta?.aDestra ?? preferitaDestra;
+  let pr = scelta?.prova;
+  if (!pr) {
+    // niente regge neanche a 72 px (volto enorme): la chiave a due righe al pavimento, supporto al minimo, senza scappatoie
+    const ch = disponiChiave(chiaveTesto, 72, 9999, T) ?? adattaChiave(chiaveTesto, 9999, T);
+    const sup = supporto.length ? ([supporto] as Voce[][]) : null;
+    const con = connettori.length ? ([connettori] as Voce[][]) : null;
+    pr = { ch, sup, fsSup: T.supportoMin, con, fsCon: T.connettoreMin, hS: sup ? T.supportoMin : 0, hC: con ? Math.round(T.connettoreMin * 1.25) : 0, tot: ch.h };
+  }
+  const col = aDestra ? dest : sinistra;
+  const { ch, sup, fsSup, con, fsCon, hS, hC } = pr;
+  const lato: Fascia = aDestra ? 'destra' : 'sinistra';
+  const fasce: Fasce = { K: lato, S: lato, C: lato };
+  const bordo = aDestra ? col.x1 - T.margineX : col.x0 + T.margineX;
+  // la pila (chiave, supporto, connettori) è centrata in verticale sul volto, dentro la zona sicura
+  const gruppi: [Gruppo, number][] = [['K', ch.h], ['S', hS], ['C', hC]];
+  const presenti = gruppi.filter(([, h]) => h > 0);
+  const tot = presenti.reduce((a, [, h]) => a + h, 0) + Math.max(0, presenti.length - 1) * T.gap * 1.2;
+  const yc = (F.alto + F.basso) / 2;
+  let y = Math.max(T.yMin, Math.min(T.testoYMax - tot, Math.round(yc - tot / 2)));
+  const y0: Partial<Record<Gruppo, number>> = {};
+  for (const [g, h] of presenti) { y0[g] = Math.round(y); y += h + T.gap * 1.2; }
+
+  const linee = (righe: Voce[][], yIni: number, alt1: number, larg: (t: string) => number): Linea[] =>
+    righe.map((r, i) => {
+      const w = largRiga(r, larg);
+      return { x: Math.round(aDestra ? bordo - w : bordo), y: Math.round(yIni + i * alt1), w: Math.round(w), h: Math.round(alt1), ...(aDestra ? { dx: Math.round(bordo) } : {}), parole: r };
+    });
+  const xk = aDestra ? bordo - ch.w : bordo;
+  const out: Disposizione = {
+    chiave: { testo: chiaveTesto, righe: ch.righe, x: Math.round(xk), y: y0.K as number, w: Math.round(ch.w), h: ch.h, ...(aDestra ? { dx: Math.round(bordo) } : {}), fontSize: ch.fontSize, startSec: chiaveStart, rect: { x: Math.round(xk), y: y0.K as number, w: Math.round(ch.w), h: ch.h }, ridotta: ch.fontSize < T.chiaveMin },
+    supporto: null, connettori: null, fasce,
+  };
+  if (sup) { const l = linee(sup, y0.S as number, fsSup, (t) => larghezzaSupporto(t, fsSup)); out.supporto = { fontSize: fsSup, linee: l, rect: rettangolo(l) }; }
+  if (con) { const l = linee(con, y0.C as number, Math.round(fsCon * 1.25), (t) => larghezzaSerif(t, fsCon)); out.connettori = { fontSize: fsCon, linee: l, rect: rettangolo(l) }; }
+  return out;
+}
+
 // ---------------------------------------------------------------- i beat
 
 function personaLibera(ctx: Pick<ContestoTahrima, 'tagli' | 'eBroll'>, a: number, z: number): boolean {
@@ -377,7 +493,7 @@ export function elementiVisibili(b: BloccoTahrima, t: number): { etichette: numb
 }
 
 export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: { max?: number } = {}): { blocchi: BloccoTahrima[]; report: ReportTahrima } {
-  const T = TAHRIMA;
+  const T = geoDi(ctx.formato);
   const blocchi = dividiInBlocchi(words, { max: opz.max });
   const accento = ctx.accento || COLORI.oro, rosso = ctx.rosso || COLORI.rosso;
   const report: ReportTahrima = { ripieghi: [], segnalazioni: [] };
@@ -428,9 +544,9 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     const viso = negativo ? null : ctx.visoNelBlocco(a, resetSec);
     const ink = false; // testo sempre chiaro: il collage sta sul girato scurito, non su bianco
     const destra = bi % 2 === 1;
-    const lay = impagina(chiaveTesto, sup, con, b.parole[chiaveIdx[0]].startSec, viso, destra, usato === 'collage' || usato === 'talking_head', usato === 'talking_head');
+    const lay = impagina(chiaveTesto, sup, con, b.parole[chiaveIdx[0]].startSec, viso, destra, usato === 'collage' || usato === 'talking_head', usato === 'talking_head', T);
     // leggibilità: dove il testo cade sulla sagoma (vestiti scuri nel collage) o sui B-roll (split) niente testo libero, ma barra o etichetta opaca
-    const sagoma = usato === 'split_scene' ? rectDi(boxSagoma(viso)) : null;
+    const sagoma = usato === 'split_scene' ? rectDi(boxSagoma(viso, T)) : null;
     const suSagoma = (r: Rect) => Boolean(sagoma) && intersecaRect(r, sagoma as Rect);
     let trattamento: Trattamento = negativo ? 'piatto' : TRATTAMENTI[tr++ % TRATTAMENTI.length];
     if (usato === 'split_scene') trattamento = 'barra';
@@ -446,9 +562,11 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     const leggibilita: Leggibilita[] = [];
     let barraOro = false;
     // talking_head e collage (girato scurito, non nero): stessa misura della luce dietro ogni pezzo di testo
-    const luceTh = usato === 'talking_head' || usato === 'collage' ? ctx.luceA?.((a + resetSec) / 2) ?? null : null;
+    const luceGrezza = usato === 'talking_head' || usato === 'collage' ? ctx.luceA?.((a + resetSec) / 2) ?? null : null;
+    // collage: il girato è scurito dal velo (~0,7 della luce originale): si confronta la luce che si vede davvero, così l'inchiostro scatta solo su fondi davvero chiari (cielo), non sulla felpa scurita
+    const luceTh = luceGrezza && usato === 'collage' ? { ...luceGrezza, valori: luceGrezza.valori.map((v) => v * T.luceVelo) } : luceGrezza;
     if (luceTh) {
-      const misura = (r: Rect) => ({ luce: Math.round(luceMedia(luceTh, r)), quota: +quotaChiara(luceTh, r).toFixed(2) });
+      const misura = (r: Rect) => ({ luce: Math.round(luceMedia(luceTh, r, T.W, T.H)), quota: +quotaChiara(luceTh, r, T.W, T.H).toFixed(2) });
       const chiaro = (m: { luce: number; quota: number }) => fondoTroppoChiaro(m.luce, m.quota);
       const motivo = (m: { luce: number; quota: number }) => (m.luce >= T.luceChiara ? `luce ${m.luce} ≥ ${T.luceChiara}` : `${Math.round(m.quota * 100)}% celle chiare ≥ ${Math.round(T.quotaChiara * 100)}%`);
       const mk = misura(lay.chiave.rect);
@@ -467,7 +585,7 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
     const angolo = ANGOLI[bi % ANGOLI.length];
 
     const blocco: BloccoTahrima = {
-      startSec: a, resetSec, beat: usato, voluto, maschera: usato === 'split_scene',
+      startSec: a, resetSec, beat: usato, voluto, formato: T.formato as Formato, maschera: usato === 'split_scene',
       flash: false, sfondo: negativo ? 'rosso' : usato === 'collage' ? 'scuro' : 'trasparente', accento, rosso,
       chiave: { ...lay.chiave, trattamento, colore: colChiave, ...(barraOro ? { barra: 'oro' as const } : {}) },
       supporto: lay.supporto ? { ...lay.supporto, colore: colTesto, targhetta: false, angolo: 0 } : null,
@@ -522,6 +640,7 @@ export function riassuntoTahrima(blocchi: BloccoTahrima[], report: ReportTahrima
     rosso: opz.rosso ?? COLORI.rosso,
     blocchi: blocchi.map((b, i) => ({
       blocco: i,
+      formato: b.formato,
       da: +b.startSec.toFixed(2),
       a: +b.resetSec.toFixed(2),
       chiave: b.chiave.testo,

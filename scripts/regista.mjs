@@ -1269,7 +1269,7 @@ async function gerarchiaAttiva() {
 const MOD_TAHRIMA = '../stili/tahrima.ts';
 let tahrimaCache = { slug: undefined, attiva: false };
 async function tahrimaAttiva() {
-  if (stileCorrente !== 'ParametricReel' || !stileParametrico || formatoGiro() !== '9:16') return false;
+  if (stileCorrente !== 'ParametricReel' || !stileParametrico || !['9:16', '16:9'].includes(formatoGiro())) return false; // 4:3 no: niente tahrima
   if (tahrimaCache.slug !== stileParametrico) {
     let attiva = false;
     try { const { caricaStileProduzione, eStileTahrima } = await import(MOD_ADATTA); attiva = eStileTahrima(caricaStileProduzione(stileParametrico).style); } catch { /* stile non leggibile: niente tahrima */ }
@@ -1279,7 +1279,7 @@ async function tahrimaAttiva() {
 }
 async function contestoDellaTahrima(piano, opz = {}) {
   const { contestoTahrima, caricaStileProduzione } = await import(MOD_ADATTA);
-  return contestoTahrima(piano, caricaStileProduzione(stileParametrico).style, opz);
+  return contestoTahrima(piano, caricaStileProduzione(stileParametrico).style, { formato: formatoGiro(), ...opz });
 }
 // tutte le finestre in cui serve la persona (collage e split_scene) e solo quelle dello split, che vogliono il contorno oro dentro il ritaglio
 async function finestreDellaTahrima(piano) {
@@ -1331,11 +1331,13 @@ async function preparaTahrima(piano, solo = null, analisi = null) {
   try { await preparaBrollTahrima(piano, analisi); } catch (e) { log('tahrima: B-roll per lo split non preparati', String(e.message).split('\n')[0]); }
   // luce di ogni clip (griglia 12×20, media di 3 fotogrammi, la stessa della gerarchia): il talking_head passa a testo scuro dove il fondo è chiaro (felpa bianca)
   let nl = 0;
+  const orizzontale = formatoGiro() === '16:9';
   for (const [i, c] of piano.clips.entries()) {
-    if (c.luceFusione || (solo && !solo.has(i))) continue;
-    try { c.luceFusione = luceFine(path.join(MEDIA, c.file), c.start, c.end); nl++; } catch { /* senza luce: testo bianco, come prima */ }
+    // una luce misurata nell'altro formato (griglia 12×20 del 9:16) non vale per il 16:9: si rifà
+    if ((c.luceFusione && (c.luceFusioneOrizz === true) === orizzontale) || (solo && !solo.has(i))) continue;
+    try { c.luceFusione = luceFine(path.join(MEDIA, c.file), c.start, c.end, { orizzontale }); c.luceFusioneOrizz = orizzontale; nl++; } catch { /* senza luce: testo bianco, come prima */ }
   }
-  if (nl) log(`tahrima: luce misurata su ${nl} clip`);
+  if (nl) log(`tahrima: luce misurata su ${nl} clip${orizzontale ? ' (griglia 16:9)' : ''}`);
   try { await classificaGerarchiaAI(piano); } catch (e) { log('tahrima: classificazione AI non riuscita, uso quella fissa', String(e.message).split('\n')[0]); }
 }
 async function tahrimaJsonDopoRitagli(piano) {
@@ -1357,17 +1359,21 @@ async function finestreDellaGerarchia(piano) {
   return words.length ? finestreMaschera(words, ctx) : [];
 }
 // luce media di un B-roll in una griglia 6×10 (0–255), sul fotogramma a metà, ritagliato a 9:16 come nel render
-export function luceDelFotogramma(file, t, { righe = 10, colonne = 6 } = {}) {
+export function luceDelFotogramma(file, t, { righe = 10, colonne = 6, orizzontale = false } = {}) {
+  // orizzontale (16:9 nativo): il fotogramma intero, non il ritaglio centrale 9:16
+  const taglio = orizzontale ? "crop='min(iw,ih*16/9)':'min(ih,iw*9/16)'" : "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)'";
   const buf = execFileSync('ffmpeg', ['-v', 'error', '-ss', t.toFixed(3), '-i', file, '-frames:v', '1',
-    '-vf', `crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=${colonne}:${righe}:flags=area,format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 });
+    '-vf', `${taglio},scale=${colonne}:${righe}:flags=area,format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 });
   if (buf.length < righe * colonne) throw new Error('fotogramma vuoto');
   return { righe, colonne, valori: [...buf.subarray(0, righe * colonne)] };
 }
 // luce per la fusione e per la riga piccola: griglia più fine (12×20, celle di 90×96 px) e media di tre fotogrammi del pezzo (a 1/4, 1/2 e 3/4),
 // perché la persona si muove e una sola misura può cadere su un gesto
-export function luceFine(file, da, a) {
-  const l = [0.25, 0.5, 0.75].map((q) => luceDelFotogramma(file, da + (a - da) * q, { righe: 20, colonne: 12 }));
-  return { righe: 20, colonne: 12, valori: l[0].valori.map((_, i) => Math.round(l.reduce((s, x) => s + x.valori[i], 0) / l.length)) };
+export function luceFine(file, da, a, { orizzontale = false } = {}) {
+  // 9:16: griglia 12×20; 16:9 nativo: 20×12 (celle di 96×90 px sul fotogramma 1920×1080)
+  const righe = orizzontale ? 12 : 20, colonne = orizzontale ? 20 : 12;
+  const l = [0.25, 0.5, 0.75].map((q) => luceDelFotogramma(file, da + (a - da) * q, { righe, colonne, orizzontale }));
+  return { righe, colonne, valori: l[0].valori.map((_, i) => Math.round(l.reduce((s, x) => s + x.valori[i], 0) / l.length)) };
 }
 async function classificaGerarchiaAI(piano) {
   const chiave = process.env.GEMINI_API_KEY_GRATIS || process.env.GEMINI_API_KEY;
@@ -2419,7 +2425,10 @@ function scegliStile(brief) {
     try { INSIEME['suoni veri'] = Object.keys(preparaSuoni({ ROOT, WORK, rclone, remote, run, log, seme: String(process.env.CARTELLA || '').trim() })).length; }
     catch (e) { log('suoni veri non preparati, restano i sintetici', String(e.message).split('\n')[0]); }
   }
-  const richiesto = (/stile\s*:\s*([^\n.,;]+)/i.exec(brief || '') || [])[1]?.trim() || String(process.env.STYLE_ID || '').trim();
+  // una prova da N secondi in «render» con style_id esplicito prova QUELLO stile: lo «Stile:» del brief salvato nella cartella (es. «Claude Studio») non lo scavalca
+  const dalBrief = (/stile\s*:\s*([^\n.,;]+)/i.exec(brief || '') || [])[1]?.trim();
+  const esplicito = String(process.env.STYLE_ID || '').trim();
+  const richiesto = (RIRENDER && PROVA_SECONDI > 0 && esplicito ? esplicito : dalBrief) || esplicito;
   stileSuMisura = null;
   stileParametrico = null;
   LUT_STILE = null;
@@ -4826,7 +4835,8 @@ async function main() {
         ...(davinci ? [inSottofondo('rclone', ['copyto', davinci, remote(DEST, nome, path.basename(davinci))])] : []),
         inSottofondo('rclone', ['copyto', path.join(WORK, 'NOTE.txt'), remote(DEST, nome, 'NOTE.txt')]),
         // il piano di una prova è troncato: non deve coprire quello intero (lo legge "descrizione")
-        ...(VARIANTE ? [] : ['regia.json', ...(PROVA_SECONDI ? [] : ['piano.json']), 'materiale.json']).map((f) => inSottofondo('rclone', ['copyto', path.join(WORK, f), remote(DEST, nome, CACHE, f)])),
+        // una prova da N secondi fatta in «render» (regia già salvata) non riscrive la cartella: il brief e la regia salvati restano com'erano
+        ...(VARIANTE || (RIRENDER && PROVA_SECONDI) ? [] : ['regia.json', ...(PROVA_SECONDI ? [] : ['piano.json']), 'materiale.json']).map((f) => inSottofondo('rclone', ['copyto', path.join(WORK, f), remote(DEST, nome, CACHE, f)])),
         ...fs.readdirSync(WORK).filter((x) => /^colore-.+\.jpg$/.test(x)).map((f) => inSottofondo('rclone', ['copyto', path.join(WORK, f), remote(DEST, nome, CACHE, f)])),
       ];
       await Promise.all(copie);

@@ -185,8 +185,10 @@ export const eStileTahrima = (style) => style?.subtitles?.displayMode === 'tahri
  * (file diversi, in ordine) per lo split e le scelte a mano: piano.tahrimaBeat = {"<blocco>": "split_scene" | "split_scene+flash"},
  * piano.tahrimaAccento = "#RRGGBB" (accento al posto di quello dello stile).
  */
-export function contestoTahrima(piano, style, { visoCanvas = piano?.viso } = {}) {
-  const { words, ctx, blocchi, ritagli } = contestoGerarchia(piano, { visoCanvas });
+export function contestoTahrima(piano, style, { visoCanvas = piano?.viso, formato = '9:16' } = {}) {
+  // 16:9 nativo: viso e luce nello spazio 1920×1080; 9:16 (di base) com'era
+  const { width: W, height: H } = dimensioni(formato === '16:9' ? '16:9' : '9:16');
+  const { words, ctx, blocchi, ritagli } = contestoGerarchia(piano, { visoCanvas, W, H });
   const broll = [];
   for (const c of Array.isArray(piano?.clips) ? piano.clips : []) {
     if (c?.broll && c.file && !broll.some((b) => b.file === c.file)) broll.push({ file: c.file, start: Number(c.start) || 0, end: Number(c.end) || (Number(c.start) || 0) + 3 });
@@ -203,6 +205,7 @@ export function contestoTahrima(piano, style, { visoCanvas = piano?.viso } = {})
     luceA: ctx.luceFusioneA,
     broll,
     forzati: piano?.tahrimaBeat && typeof piano.tahrimaBeat === 'object' ? piano.tahrimaBeat : undefined,
+    formato: formato === '16:9' ? '16:9' : '9:16',
     accento: hex(piano?.tahrimaAccento) || hex(opt.accento) || COLORI_TAHRIMA.oro,
     rosso: hex(opt.rosso) || COLORI_TAHRIMA.rosso,
   };
@@ -790,9 +793,9 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
         const blocchi = costruisciGerarchia(parole, ctx);
         return blocchi.length ? { gerarchia: { blocchi, ritagli } } : {};
       })() : {}),
-      // solo con displayMode «tahrima» nel 9:16: blocchi con beat già impaginati e ritagli della persona
-      ...(eStileTahrima(validatedStyle) && formato === '9:16' && words.length ? (() => {
-        const { words: parole, ctx, ritagli } = contestoTahrima(piano, validatedStyle, { visoCanvas });
+      // solo con displayMode «tahrima» nel 9:16 e nel 16:9 nativo (non nel 4:3): blocchi con beat già impaginati e ritagli della persona
+      ...(eStileTahrima(validatedStyle) && (formato === '9:16' || formato === '16:9') && words.length ? (() => {
+        const { words: parole, ctx, ritagli } = contestoTahrima(piano, validatedStyle, { visoCanvas, formato });
         const { blocchi } = costruisciTahrima(parole, ctx);
         return blocchi.length ? { tahrima: { blocchi, ritagli } } : {};
       })() : {}),

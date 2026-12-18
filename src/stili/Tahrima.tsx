@@ -5,7 +5,7 @@
 // (a fine blocco sparisce tutto in un fotogramma, taglio netto).
 import React from 'react';
 import { Loop, OffthreadVideo, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
-import { COLORI, entrataTesto, lineaVisibile, TAHRIMA, type BloccoTahrima, type ClipB, type Linea, type ZonaTesto } from '../../stili/tahrima.ts';
+import { COLORI, entrataTesto, geoDi, lineaVisibile, TAHRIMA, type BloccoTahrima, type ClipB, type Linea, type ZonaTesto } from '../../stili/tahrima.ts';
 
 const ease = (p: number) => 1 - (1 - Math.min(1, Math.max(0, p))) ** 3;
 
@@ -21,16 +21,15 @@ type Props = {
 
 // (il contorno oro dello split non è più un filtro SVG per fotogramma: lo disegna ritaglio.py dentro il ritaglio, vedi fileContorno)
 
-const Pannello: React.FC<{ clip: ClipB; fps: number; top: number; da: 'sinistra' | 'destra'; progresso: number }> = ({ clip, fps, top, da, progresso }) => {
+// 9:16: due pannelli uno sopra l'altro (il primo entra da sinistra, il secondo da destra: wipe orizzontale). 16:9: uno a sinistra e uno a destra
+// (divisione verticale), il primo entra dall'alto e il secondo dal basso (wipe verticale).
+const Pannello: React.FC<{ clip: ClipB; fps: number; pos: number; da: 'sinistra' | 'destra'; progresso: number; verticale?: boolean; W: number; H: number }> = ({ clip, fps, pos, da, progresso, verticale, W, H }) => {
   const p = Math.round(progresso * 1000) / 10;
   const lunghezza = Math.max(1, Math.round((clip.end - clip.start) * fps));
+  const riquadro = verticale ? { left: pos, width: W / 2, top: 0, height: H } : { left: 0, width: W, top: pos, height: H / 2 };
+  const clipPath = verticale ? (da === 'sinistra' ? `inset(0 0 ${100 - p}% 0)` : `inset(${100 - p}% 0 0 0)`) : da === 'sinistra' ? `inset(0 ${100 - p}% 0 0)` : `inset(0 0 0 ${100 - p}%)`;
   return (
-    <div
-      style={{
-        position: 'absolute', left: 0, width: TAHRIMA.W, top, height: TAHRIMA.H / 2, overflow: 'hidden', background: COLORI.nero,
-        clipPath: da === 'sinistra' ? `inset(0 ${100 - p}% 0 0)` : `inset(0 0 0 ${100 - p}%)`,
-      }}
-    >
+    <div style={{ position: 'absolute', ...riquadro, overflow: 'hidden', background: COLORI.nero, clipPath }}>
       <Loop durationInFrames={lunghezza}>
         <OffthreadVideo src={staticFile(`media/${clip.file}`)} startFrom={Math.round(clip.start * fps)} muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       </Loop>
@@ -41,7 +40,8 @@ const Pannello: React.FC<{ clip: ClipB; fps: number; top: number; da: 'sinistra'
 export const TahrimaCue: React.FC<Props> = ({ blocco, daFotogramma, fontSans, fontSerif, ritaglio }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const T = TAHRIMA;
+  const T = geoDi(blocco.formato);
+  const verticale = T.formato === '16:9';
   const t = (daFotogramma + frame) / fps;
   const ms = (startSec: number) => (t - startSec) * 1000;
   const k = blocco.chiave;
@@ -141,8 +141,8 @@ export const TahrimaCue: React.FC<Props> = ({ blocco, daFotogramma, fontSans, fo
       ) : null}
       {blocco.split ? (
         <>
-          <Pannello clip={blocco.split.a} fps={fps} top={0} da="sinistra" progresso={wipeP} />
-          <Pannello clip={blocco.split.b} fps={fps} top={T.H / 2} da="destra" progresso={wipeP} />
+          <Pannello clip={blocco.split.a} fps={fps} pos={0} da="sinistra" progresso={wipeP} verticale={verticale} W={T.W} H={T.H} />
+          <Pannello clip={blocco.split.b} fps={fps} pos={verticale ? T.W / 2 : T.H / 2} da="destra" progresso={wipeP} verticale={verticale} W={T.W} H={T.H} />
         </>
       ) : null}
       {neg && blocco.fantasma ? (
@@ -164,14 +164,17 @@ export const TahrimaCue: React.FC<Props> = ({ blocco, daFotogramma, fontSans, fo
   );
 };
 
-/** BLACK DEN piccolo in basso al centro, ~40% di opacità, per tutto il video (dentro la zona sicura). */
-export const TahrimaWatermark: React.FC<{ fontFamily: string; sfondoChiaro?: boolean }> = ({ fontFamily, sfondoChiaro }) => (
-  <div
-    style={{
-      position: 'absolute', left: 0, width: TAHRIMA.W, top: TAHRIMA.watermark.y, textAlign: 'center', fontFamily, fontWeight: 900,
-      fontSize: TAHRIMA.watermark.fontSize, letterSpacing: '0.34em', color: sfondoChiaro ? COLORI.inchiostro : COLORI.bianco, opacity: TAHRIMA.watermark.opacita,
-    }}
-  >
-    {TAHRIMA.watermark.testo}
-  </div>
-);
+/** BLACK DEN piccolo in basso al centro, ~40% di opacità, per tutto il video (dentro la zona sicura del formato). */
+export const TahrimaWatermark: React.FC<{ fontFamily: string; sfondoChiaro?: boolean; formato?: string }> = ({ fontFamily, sfondoChiaro, formato }) => {
+  const G = geoDi(formato);
+  return (
+    <div
+      style={{
+        position: 'absolute', left: 0, width: G.W, top: G.watermark.y, textAlign: 'center', fontFamily, fontWeight: 900,
+        fontSize: G.watermark.fontSize, letterSpacing: '0.34em', color: sfondoChiaro ? COLORI.inchiostro : COLORI.bianco, opacity: G.watermark.opacita,
+      }}
+    >
+      {G.watermark.testo}
+    </div>
+  );
+};

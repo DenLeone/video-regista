@@ -30,7 +30,10 @@ export function frameBeat(blocchi, fps, durataSec, q = QUOTA_BLOCCO) {
 }
 
 /** Renderizza i fotogrammi con UN solo Chromium (renderStillsInsieme del QA visivo) e li mette in fila in un JPG (5 per riga, numero di blocco sopra). */
-export async function fogliBeatTahrima({ blocchi, fps, durataSec, entryPoint, propsPath, out, composition = 'ParametricReel', renderStills = null, larghezza = 360 }) {
+export async function fogliBeatTahrima({ blocchi, fps, durataSec, entryPoint, propsPath, out, composition = 'ParametricReel', renderStills = null, larghezza = null }) {
+  // 16:9 nativo: fotogrammi 1920×1080 → miniature più larghe (480 px), il 9:16 resta a 360
+  const orizz = (blocchi || [])[0]?.formato === '16:9';
+  larghezza = larghezza ?? (orizz ? 480 : 360);
   const quadri = frameBeat(blocchi, fps, durataSec);
   if (!quadri.length) return null;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tahrima-beat-'));
@@ -47,7 +50,7 @@ export async function fogliBeatTahrima({ blocchi, fps, durataSec, entryPoint, pr
     let contorno1x1 = null;
     const i = (blocchi || []).findIndex((b) => b.beat === 'split_scene');
     if (i >= 0) {
-      const r = ritaglio1x1(blocchi[i].viso);
+      const r = ritaglio1x1(blocchi[i].viso, orizz ? { W: 1920, H: 1080 } : {});
       contorno1x1 = path.join(path.dirname(path.resolve(out)), 'tahrima-contorno-1x1.jpg');
       execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', path.join(dir, `${String(i).padStart(3, '0')}.png`), '-vf', `crop=${r.w}:${r.h}:${r.x}:${r.y}`, '-frames:v', '1', '-q:v', '2', contorno1x1], { stdio: 'pipe' });
     }
