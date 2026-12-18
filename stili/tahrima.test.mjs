@@ -193,11 +193,9 @@ test('SFX: wipe e pan sul ruolo whoosh a −18 dB, un soffio ogni 4 s al massimo
   assert.ok(blocchi.filter((b) => b.beat === 'split_scene').every((b) => b.sfx.length === 1 && b.sfx[0].tipo === 'wipe' && b.sfx[0].sec === b.startSec));
 });
 
-test('disegno: contorno oro netto (feMorphology dilate 5 px) sullo split, wipe orizzontale, flash invertito, watermark BLACK DEN al 40%', () => {
+test('disegno: niente filtro SVG per fotogramma (contorno cotto nel ritaglio), wipe orizzontale, flash invertito, watermark BLACK DEN al 40%', () => {
   const src = readFileSync(new URL('../src/stili/Tahrima.tsx', import.meta.url), 'utf8');
-  assert.match(src, /feMorphology in="SourceAlpha" operator="dilate" radius=\{px\}/);
-  assert.match(src, /px=\{5\}/);
-  assert.match(src, /feComposite in="colore" in2="spessa" operator="in"/);
+  assert.doesNotMatch(src, /feMorphology|<filter|filter: `url|filter: 'url/, 'il filtro SVG per fotogramma (7:43 di Remotion) è tolto');
   assert.doesNotMatch(src, /drop-shadow|blur\(/, 'niente ombre sfocate');
   assert.match(src, /inset\(0 \$\{100 - p\}% 0 0\)/);
   assert.match(src, /mixBlendMode: 'difference'/);
@@ -205,6 +203,7 @@ test('disegno: contorno oro netto (feMorphology dilate 5 px) sullo split, wipe o
   assert.equal(TAHRIMA.watermark.opacita, 0.4);
   assert.ok(TAHRIMA.watermark.y + TAHRIMA.watermark.fontSize <= TAHRIMA.yMax, 'il watermark sta dentro la zona sicura');
   assert.equal(TAHRIMA.flashFrame, 2);
+  assert.equal(TAHRIMA.contornoPx, 5);
 });
 
 // ---- giro di correzioni 18/12, dopo il run 50287305332 su Wall repair ----
@@ -324,6 +323,102 @@ test('regista.mjs e workflow: B-roll per lo split dal pool, foglio dei beat e fi
   assert.match(src, /fogliBeatTahrima\(\{ blocchi: tahrimaProps\.blocchi/);
   assert.match(src, /out: path\.join\(WORK, 'tahrima-beat\.jpg'\)/);
   const yml = readFileSync(new URL('../.github/workflows/regista.yml', import.meta.url), 'utf8');
-  assert.match(yml, /--include '\/tahrima\.json' --include '\/tahrima-beat\.jpg'/);
+  assert.match(yml, /--include '\/tahrima\.json' --include '\/tahrima-beat\.jpg' --include '\/tahrima-contorno-1x1\.jpg'/);
   assert.match(yml, /--include '\/gerarchia\.json'/, 'la #84 non perde il suo file');
+});
+
+// ---- ultimo giro (18/12): leggibilità del talking_head, etichette che compaiono con la parola, finestre dello split ----
+import { elementiVisibili, finestrePersonaTipi, lineaVisibile, quotaChiara } from './tahrima.ts';
+
+const griglia = (fn, righe = 20, colonne = 12) => ({ righe, colonne, valori: Array.from({ length: righe * colonne }, (_, k) => fn(Math.floor(k / colonne), k % colonne)) });
+const thDi = (extra) => costruisciTahrima(parole(), base({ durataSec: 24, ...extra })).blocchi.filter((b) => b.beat === 'talking_head');
+
+test('talking_head su fondo chiaro (felpa bianca): testo scuro #1E1E20, chiave su barra oro piena; su fondo scuro o senza misura resta il bianco', () => {
+  const chiaro = thDi({ luceA: () => griglia(() => 210) });
+  assert.ok(chiaro.length >= 3);
+  for (const b of chiaro) {
+    assert.equal(b.chiave.trattamento, 'barra');
+    assert.equal(b.chiave.barra, 'oro');
+    assert.equal(b.chiave.colore, '#1E1E20');
+    for (const z of [b.supporto, b.connettori]) for (const l of z?.linee ?? []) assert.equal(l.colore, '#1E1E20');
+    assert.ok(b.leggibilita.length >= 2 && b.leggibilita.every((x) => x.scelta !== 'bianco' && x.luce >= 150));
+    assert.ok(b.leggibilita.some((x) => x.zona === 'chiave' && x.scelta === 'barra_oro'));
+    assert.ok((b.supporto?.linee ?? []).every((l) => !l.etichetta), 'niente box improvvisati: solo testo scuro');
+  }
+  const scuro = thDi({ luceA: () => griglia(() => 40) });
+  for (const b of scuro) {
+    assert.equal(b.chiave.barra, undefined);
+    assert.notEqual(b.chiave.colore, '#1E1E20');
+    assert.ok(b.leggibilita.length >= 1 && b.leggibilita.every((x) => x.scelta === 'bianco' && x.luce < 150));
+    for (const z of [b.supporto, b.connettori]) for (const l of z?.linee ?? []) assert.equal(l.colore, undefined);
+  }
+  for (const b of thDi({})) { assert.equal(b.leggibilita.length, 0); assert.equal(b.chiave.barra, undefined); }
+  for (const b of thDi({ luceA: () => null })) assert.equal(b.leggibilita.length, 0);
+});
+
+test('talking_head: la felpa chiara solo in basso cambia solo il testo che ci cade sopra; la media bassa non basta se una quota di celle è chiara', () => {
+  // metà alta scura, metà bassa chiara (la felpa): la chiave e il supporto in basso passano a scuro, quelli in alto restano bianchi
+  const g = griglia((r) => (r >= 10 ? 215 : 35));
+  const { blocchi } = costruisciTahrima(parole(), base({ durataSec: 24, luceA: () => g, visoNelBlocco: () => ({ alto: 560, basso: 830, sx: 400, dx: 680 }) }));
+  const th = blocchi.filter((b) => b.beat === 'talking_head');
+  for (const b of th) {
+    const k = b.chiave.rect;
+    const centro = k.y + k.h / 2;
+    assert.equal(b.chiave.barra === 'oro', centro >= 960 - 100 && quotaChiara(g, k) >= TAHRIMA.quotaChiara, `chiave a y ${k.y} quota ${quotaChiara(g, k)}`);
+    for (const l of b.supporto?.linee ?? []) {
+      const chiara = quotaChiara(g, { x: l.x, y: l.y, w: l.w, h: l.h }) >= TAHRIMA.quotaChiara;
+      assert.equal(l.colore === '#1E1E20', chiara, `riga a y ${l.y}`);
+    }
+  }
+  assert.ok(th.some((b) => b.chiave.barra === 'oro') && th.some((b) => b.leggibilita.some((x) => x.scelta === 'bianco')), 'serve almeno un caso per parte');
+  // quota di celle chiare: una striscia chiara stretta pesa anche se la media è bassa
+  const striscia = griglia((r, c) => (c < 4 ? 230 : 20));
+  assert.ok(quotaChiara(striscia, { x: 0, y: 200, w: 1080, h: 200 }) > 0.3);
+  assert.equal(quotaChiara(griglia(() => 30), { x: 100, y: 100, w: 300, h: 200 }), 0);
+  // collage, split e negativo non toccano la leggibilità del talking_head
+  const tutti = costruisciTahrima(parole(), base({ durataSec: 24, luceA: () => griglia(() => 210) })).blocchi;
+  for (const b of tutti.filter((x) => x.beat !== 'talking_head')) assert.equal(b.leggibilita.length, 0);
+  // e la scelta finisce in tahrima.json
+  const rj = riassuntoTahrima(tutti, { ripieghi: [], segnalazioni: [] }, { stile: 'x' });
+  const conLeg = rj.blocchi.filter((r) => r.leggibilita);
+  assert.equal(conLeg.length, tutti.filter((b) => b.beat === 'talking_head').length);
+  assert.ok(conLeg.every((r) => r.beat === 'talking_head' && r.barra === 'oro' && r.leggibilita.some((x) => x.scelta === 'barra_oro')));
+});
+
+test('etichette e targhette: nessuna è visibile prima dell\'entrata della propria parola (dati veri di Wall repair, a passi di 1/25 s)', () => {
+  const { blocchi } = wall();
+  let verificate = 0;
+  for (const b of blocchi) {
+    const righe = [...(b.supporto?.linee ?? []).filter((l) => l.etichetta).map((l) => ({ l, tipo: 'etichetta' })), ...(b.connettori?.targhetta ? b.connettori.linee.map((l) => ({ l, tipo: 'targhetta' })) : [])];
+    for (const { l, tipo } of righe) {
+      const w0 = l.parole[0].startSec;
+      assert.equal(lineaVisibile(l, w0 - 1 / 25), false, `${tipo} visibile un fotogramma prima della parola (${w0})`);
+      assert.equal(lineaVisibile(l, w0), true);
+      verificate++;
+    }
+    for (let t = b.startSec - 0.04; t < b.resetSec; t += 0.04) {
+      const atteso = {
+        etichette: (b.supporto?.linee ?? []).filter((l) => l.etichetta && l.parole[0].startSec <= t).length,
+        targhette: b.connettori?.targhetta ? b.connettori.linee.filter((l) => l.parole[0].startSec <= t).length : 0,
+      };
+      assert.deepEqual(elementiVisibili(b, t), atteso);
+    }
+    // prima che parta qualunque parola del blocco: zero etichette e zero targhette
+    const primaDi = Math.min(...[b.supporto, b.connettori].flatMap((z) => z?.linee ?? []).map((l) => l.parole[0].startSec));
+    if (Number.isFinite(primaDi)) assert.deepEqual(elementiVisibili(b, primaDi - 1 / 25), { etichette: 0, targhette: 0 });
+  }
+  assert.ok(verificate >= 6, `solo ${verificate} etichette o targhette provate`);
+  const src = readFileSync(new URL('../src/stili/Tahrima.tsx', import.meta.url), 'utf8');
+  assert.match(src, /l\.etichetta && lineaVisibile\(l, t\)/, 'lo sfondo dell\'etichetta dipende dalla prima parola della riga');
+  assert.match(src, /opacity: lineaVisibile\(l, t\) \? 1 : 0/, 'la targhetta idem');
+});
+
+test('finestre della persona per tipo: lo split è un sottoinsieme (contorno solo lì); senza B-roll per lo split restano solo i collage', () => {
+  const { words, ctx } = wall();
+  const { tutte, split } = finestrePersonaTipi(words, ctx);
+  assert.ok(split.length >= 2 && split.length < tutte.length);
+  for (const f of split) assert.ok(tutte.some((t) => t[0] === f[0] && t[1] === f[1]));
+  assert.deepEqual(finestrePersona(words, ctx), tutte);
+  const senza = wall({}, 0);
+  assert.deepEqual(finestrePersonaTipi(senza.words, senza.ctx).split, []);
 });

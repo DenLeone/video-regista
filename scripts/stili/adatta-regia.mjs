@@ -199,6 +199,8 @@ export function contestoTahrima(piano, style, { visoCanvas = piano?.viso } = {})
   const hex = (v) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null);
   const cT = {
     tagli: ctx.tagli, visoNelBlocco: ctx.visoNelBlocco, eBroll: ctx.eBroll, mascheraTra: ctx.mascheraTra, ai: ctx.ai, durataSec: ctx.durataSec,
+    // griglia di luce della clip (c.luceFusione, misurata in regista.mjs): serve a capire se dietro il testo del talking_head il fondo è troppo chiaro per il bianco
+    luceA: ctx.luceFusioneA,
     broll,
     forzati: piano?.tahrimaBeat && typeof piano.tahrimaBeat === 'object' ? piano.tahrimaBeat : undefined,
     accento: hex(piano?.tahrimaAccento) || hex(opt.accento) || COLORI_TAHRIMA.oro,
@@ -234,6 +236,7 @@ export function contestoGerarchia(piano, { visoCanvas = piano?.viso, W = 1080, H
   const punti = (Array.isArray(visoCanvas) ? visoCanvas : []).map(([tt, x, y, s]) => ({ t: tt, x, y, s }));
   const ritagli = linea.filter((k) => k.c.ritaglio?.file).map((k) => ({
     file: k.c.ritaglio.file,
+    ...(k.c.ritaglio.contorno ? { fileContorno: k.c.ritaglio.contorno } : {}), // blackden-tahrima-v1: stesso ritaglio con il contorno oro già disegnato
     fromSec: +(k.da + (Number(k.c.ritaglio.da) || 0)).toFixed(3),
     toSec: +Math.min(k.a, k.da + (Number(k.c.ritaglio.da) || 0) + (Number(k.c.ritaglio.dur) || 0)).toFixed(3),
   }));

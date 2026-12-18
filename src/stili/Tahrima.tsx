@@ -5,7 +5,7 @@
 // (a fine blocco sparisce tutto in un fotogramma, taglio netto).
 import React from 'react';
 import { Loop, OffthreadVideo, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
-import { COLORI, entrataTesto, TAHRIMA, type BloccoTahrima, type ClipB, type Linea, type ZonaTesto } from '../../stili/tahrima.ts';
+import { COLORI, entrataTesto, lineaVisibile, TAHRIMA, type BloccoTahrima, type ClipB, type Linea, type ZonaTesto } from '../../stili/tahrima.ts';
 
 const ease = (p: number) => 1 - (1 - Math.min(1, Math.max(0, p))) ** 3;
 
@@ -19,22 +19,7 @@ type Props = {
   ritaglio?: React.ReactNode;
 };
 
-// contorno spesso e netto sul canale alfa (non un'ombra sfocata): dilata la sagoma, la colora e ci rimette sopra la persona
-const Contorno: React.FC<{ id: string; colore: string; px: number }> = ({ id, colore, px }) => (
-  <svg width={0} height={0} style={{ position: 'absolute' }} aria-hidden>
-    <defs>
-      <filter id={id} x="-6%" y="-6%" width="112%" height="112%" colorInterpolationFilters="sRGB">
-        <feMorphology in="SourceAlpha" operator="dilate" radius={px} result="spessa" />
-        <feFlood floodColor={colore} floodOpacity="1" result="colore" />
-        <feComposite in="colore" in2="spessa" operator="in" result="bordo" />
-        <feMerge>
-          <feMergeNode in="bordo" />
-          <feMergeNode in="SourceGraphic" />
-        </feMerge>
-      </filter>
-    </defs>
-  </svg>
-);
+// (il contorno oro dello split non è più un filtro SVG per fotogramma: lo disegna ritaglio.py dentro il ritaglio, vedi fileContorno)
 
 const Pannello: React.FC<{ clip: ClipB; fps: number; top: number; da: 'sinistra' | 'destra'; progresso: number }> = ({ clip, fps, top, da, progresso }) => {
   const p = Math.round(progresso * 1000) / 10;
@@ -88,7 +73,7 @@ export const TahrimaCue: React.FC<Props> = ({ blocco, daFotogramma, fontSans, fo
             }}
           >
             {k.trattamento === 'barra' ? (
-              <i style={{ position: 'absolute', left: 0, right: 0, top: '2%', bottom: '2%', background: COLORI.nero, transformOrigin: aDestra ? 'right center' : 'left center', transform: `scaleX(${pBarra})` }} />
+              <i style={{ position: 'absolute', left: 0, right: 0, top: '2%', bottom: '2%', background: k.barra === 'oro' ? blocco.accento : COLORI.nero, transformOrigin: aDestra ? 'right center' : 'left center', transform: `scaleX(${pBarra})` }} />
             ) : null}
             {k.trattamento === 'evidenziatore' ? (
               <i style={{ position: 'absolute', left: 0, right: 0, top: '40%', height: '40%', background: blocco.accento, transformOrigin: 'left center', transform: `scaleX(${pEvid})` }} />
@@ -116,20 +101,20 @@ export const TahrimaCue: React.FC<Props> = ({ blocco, daFotogramma, fontSans, fo
       const en = entrataTesto(ms(primo), 'testo');
       const padX = Math.round(z.fontSize * 0.45), padY = Math.round(z.fontSize * 0.12);
       // etichetta opaca dietro la riga (testo scuro sulla sagoma → bianca; testo chiaro sui B-roll → nera): mai testo libero su fondo che non si legge
-      const eti = !serif && l.etichetta ? l.etichetta : null;
-      const padE = eti ? Math.round(z.fontSize * 0.2) : 0;
+      const eti = !serif && l.etichetta && lineaVisibile(l, t) ? l.etichetta : null;
+      const padE = !serif && l.etichetta ? Math.round(z.fontSize * 0.2) : 0; // lo spazio resta, l'etichetta compare con la prima parola
       return (
         <div
           key={i}
           style={{
             position: 'absolute', ...(l.dx != null ? { right: T.W - l.dx + (plate ? -padX : 0) - padE } : { left: (plate ? l.x - padX : l.x) - padE }), top: plate ? l.y - padY : l.y, whiteSpace: 'nowrap', textTransform: 'lowercase',
             fontFamily: serif ? fontSerif : fontSans, fontStyle: serif ? 'italic' : 'normal', fontWeight: serif ? 400 : 800,
-            fontSize: z.fontSize, lineHeight: serif ? 1.25 : 1, letterSpacing: serif ? '0em' : '-0.02em', color: z.colore,
+            fontSize: z.fontSize, lineHeight: serif ? 1.25 : 1, letterSpacing: serif ? '0em' : '-0.02em', color: l.colore ?? z.colore,
             ...(eti ? { background: eti === 'bianca' ? COLORI.bianco : COLORI.nero, padding: `0 ${padE}px`, color: eti === 'bianca' ? COLORI.inchiostro : COLORI.bianco } : {}),
             ...(plate
               ? {
                   background: blocco.accento, padding: `${padY}px ${padX}px`,
-                  transform: `rotate(${z.angolo}deg) translateY(${en.dy}px)`, transformOrigin: 'center center', opacity: en.opacita > 0 ? 1 : 0,
+                  transform: `rotate(${z.angolo}deg) translateY(${en.dy}px)`, transformOrigin: 'center center', opacity: lineaVisibile(l, t) ? 1 : 0,
                 }
               : {}),
           }}
@@ -140,8 +125,6 @@ export const TahrimaCue: React.FC<Props> = ({ blocco, daFotogramma, fontSans, fo
     });
   };
 
-  const fusoIdOro = 'tahrima-contorno-oro';
-  const fusoIdInk = 'tahrima-contorno-ink';
   const wipeP = ease(ms(blocco.startSec) / T.wipeMs);
 
   return (
@@ -169,13 +152,7 @@ export const TahrimaCue: React.FC<Props> = ({ blocco, daFotogramma, fontSans, fo
           {blocco.fantasma.testo}
         </div>
       ) : null}
-      {ritaglio && blocco.maschera ? (
-        <>
-          <Contorno id={fusoIdOro} colore={blocco.accento} px={5} />
-          <Contorno id={fusoIdInk} colore={COLORI.inchiostro} px={3} />
-          <div style={{ position: 'absolute', inset: 0, filter: `url(#${blocco.beat === 'split_scene' ? fusoIdOro : fusoIdInk})` }}>{ritaglio}</div>
-        </>
-      ) : null}
+      {ritaglio && blocco.maschera ? ritaglio : null}
       {chiave}
       {zona(blocco.supporto, false)}
       {zona(blocco.connettori, true)}

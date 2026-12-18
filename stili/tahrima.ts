@@ -4,8 +4,8 @@
 // asset o la persona) e dà le misure già pronte. Riusa da gerarchia.ts solo funzioni pure (blocchi, classificazione, misure del testo):
 // niente di quel file cambia, quindi la #84 resta com'è.
 import {
-  agganciaReset, classificaBlocco, dividiInBlocchi, larghezzaTesto,
-  type Blocco, type Box, type Classificazione, type Livello, type ParolaIn, type Rect,
+  agganciaReset, classificaBlocco, dividiInBlocchi, INCHIOSTRO, larghezzaTesto, LUCE_FONDO_CHIARO, luceMedia,
+  type Blocco, type Box, type Classificazione, type Livello, type Luce, type ParolaIn, type Rect,
 } from './gerarchia.ts';
 
 export const TAHRIMA = {
@@ -31,8 +31,14 @@ export const TAHRIMA = {
   // tempi
   entrataMs: 150, saleY: 8, popDa: 0.96, evidenziatoreMs: 150, barraMs: 180, wipeMs: 360, flashFrame: 2,
   maxNegativi: 2,
+  // spessore del contorno oro dello split_scene (px): si disegna dentro il ritaglio (ritaglio.py --contorno), non più con un filtro SVG per fotogramma
+  contornoPx: 5,
+  // leggibilità del talking_head: sotto questa luce il bianco piatto va bene; sopra (felpa chiara) si passa a inchiostro scuro o a barra oro
+  cellaChiara: 165, quotaChiara: 0.35,
   watermark: { testo: 'BLACK DEN', opacita: 0.4, y: 1496, fontSize: 24 },
 } as const;
+
+export const CONTORNO_PX = TAHRIMA.contornoPx;
 
 export const COLORI = {
   inchiostro: '#141416', nero: '#0B0B0C', bianco: '#FFFFFF', oro: '#F5B041',
@@ -71,6 +77,8 @@ export type ContestoTahrima = {
   /** c'è un ritaglio della persona che copre [a, b]? */
   mascheraTra: (a: number, b: number) => boolean;
   ai?: (Classificazione | null)[];
+  /** griglia di luce (0–255) della clip al tempo t: serve al talking_head per capire se il fondo è troppo chiaro per il testo bianco. */
+  luceA?: (t: number) => Luce | null;
   durataSec: number;
   /** B-roll del montaggio (file diversi, in ordine di comparsa): servono a `split_scene`. */
   broll: ClipB[];
@@ -80,12 +88,16 @@ export type ContestoTahrima = {
   rosso?: string;
 };
 
-export type Linea = { x: number; y: number; w: number; h: number; /** etichetta opaca dietro la riga: bianca (testo scuro sulla sagoma) o nera (testo chiaro sui B-roll). */ etichetta?: 'bianca' | 'nera'; /** bordo destro se la riga è allineata a destra (il disegno ancora la riga lì: niente errori di stima). */ dx?: number; parole: { testo: string; startSec: number }[] };
+export type Linea = { x: number; y: number; w: number; h: number; /** colore della riga se diverso da quello della zona (talking_head su fondo chiaro: inchiostro scuro). */ colore?: string; /** etichetta opaca dietro la riga: bianca (testo scuro sulla sagoma) o nera (testo chiaro sui B-roll). */ etichetta?: 'bianca' | 'nera'; /** bordo destro se la riga è allineata a destra (il disegno ancora la riga lì: niente errori di stima). */ dx?: number; parole: { testo: string; startSec: number }[] };
 export type ZonaTesto = { fontSize: number; colore: string; linee: Linea[]; rect: Rect; targhetta: boolean; angolo: number };
 export type ChiaveOut = {
   testo: string; righe: string[]; x: number; y: number; w: number; h: number; dx?: number; fontSize: number; startSec: number;
   trattamento: Trattamento; colore: string; rect: Rect; ridotta: boolean;
+  /** barra piena d'oro (testo scuro) al posto di quella nera: la chiave del talking_head su fondo chiaro. */
+  barra?: 'oro';
 };
+/** Come è stata scelta la leggibilità di un pezzo di testo del talking_head (per work/tahrima.json): luce dietro, quota di celle chiare, scelta. */
+export type Leggibilita = { zona: string; luce: number; quotaChiara: number; scelta: 'bianco' | 'inchiostro' | 'barra_oro' | 'barra_nera' };
 export type Ripiego = { blocco: number; voluto: BeatId; usato: BeatId; motivo: string };
 export type BloccoTahrima = {
   startSec: number;
@@ -107,6 +119,8 @@ export type BloccoTahrima = {
   split?: { a: ClipB; b: ClipB };
   /** fasce libere scelte: K chiave, S supporto, C connettori (sopra o sotto il volto). */
   fasce: Fasce;
+  /** leggibilità del testo sul fondo (solo talking_head, e solo se la luce della clip è stata misurata). */
+  leggibilita: Leggibilita[];
   /** area della persona (testa e corpo) dove il testo scuro libero non si legge: lì barra o etichetta opaca. */
   sagoma: Rect | null;
   sfx: { tipo: 'wipe' | 'pan'; sec: number }[];
@@ -327,6 +341,25 @@ export function entrataTesto(msDa: number, tipo: 'chiave' | 'testo'): { opacita:
   return { opacita: e, scala: tipo === 'chiave' ? T.popDa + (1 - T.popDa) * e : 1, dy: tipo === 'chiave' ? 0 : T.saleY * (1 - e) };
 }
 
+/** Quota (0–1) di celle chiare (≥ 165 su 255) della griglia di luce dentro il rettangolo: un fondo misto con una felpa chiara pesa anche se la media è bassa. */
+export function quotaChiara(luce: Luce, r: Rect, W: number = TAHRIMA.W, H: number = TAHRIMA.H): number {
+  const cw = W / luce.colonne, ch = H / luce.righe;
+  const c0 = Math.max(0, Math.min(luce.colonne - 1, Math.floor(r.x / cw))), c1 = Math.max(c0, Math.min(luce.colonne - 1, Math.floor((r.x + r.w - 1) / cw)));
+  const r0 = Math.max(0, Math.min(luce.righe - 1, Math.floor(r.y / ch))), r1 = Math.max(r0, Math.min(luce.righe - 1, Math.floor((r.y + r.h - 1) / ch)));
+  let n = 0, chiare = 0;
+  for (let i = r0; i <= r1; i++) for (let j = c0; j <= c1; j++) { n++; if ((luce.valori[i * luce.colonne + j] ?? 0) >= TAHRIMA.cellaChiara) chiare++; }
+  return n ? chiare / n : 0;
+}
+
+/** Una riga con etichetta o targhetta si vede solo da quando entra la sua prima parola: mai un rettangolo vuoto prima del testo. */
+export const lineaVisibile = (l: Linea, t: number): boolean => l.parole.length > 0 && t >= l.parole[0].startSec;
+/** Quante etichette (bianche o nere) e targhette (oro) sono visibili nel blocco al tempo t (sec): serve a provare che prima delle parole non ce n'è nessuna. */
+export function elementiVisibili(b: BloccoTahrima, t: number): { etichette: number; targhette: number } {
+  const etichette = (b.supporto?.linee ?? []).filter((l) => l.etichetta && lineaVisibile(l, t)).length;
+  const targhette = b.connettori?.targhetta ? b.connettori.linee.filter((l) => lineaVisibile(l, t)).length : 0;
+  return { etichette, targhette };
+}
+
 export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: { max?: number } = {}): { blocchi: BloccoTahrima[]; report: ReportTahrima } {
   const T = TAHRIMA;
   const blocchi = dividiInBlocchi(words, { max: opz.max });
@@ -388,18 +421,39 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
       for (const l of lay.supporto.linee) if (usato === 'split_scene') l.etichetta = 'nera'; else if (suSagoma({ x: l.x, y: l.y, w: l.w, h: l.h })) l.etichetta = 'bianca';
     }
     const testoChiaro = negativo || !ink;
-    const colChiave = trattamento === 'barra' ? COLORI.bianco : testoChiaro ? COLORI.bianco : COLORI.inchiostro;
+    let colChiave: string = trattamento === 'barra' ? COLORI.bianco : testoChiaro ? COLORI.bianco : COLORI.inchiostro;
     const colTesto = testoChiaro ? COLORI.bianco : COLORI.inchiostro;
     const targhetta = usato === 'collage_bianco' || usato === 'split_scene' || (!negativo && bi % 2 === 1);
+    // talking_head: dove la luce dietro il testo è troppo alta per il bianco piatto (felpa chiara) → inchiostro scuro #1E1E20; la chiave → barra oro piena
+    // con testo scuro (niente box improvvisati, ombre o stroke). La scelta di ogni pezzo va in work/tahrima.json. Senza luce misurata resta il bianco
+    const leggibilita: Leggibilita[] = [];
+    let barraOro = false;
+    const luceTh = usato === 'talking_head' ? ctx.luceA?.((a + resetSec) / 2) ?? null : null;
+    if (luceTh) {
+      const misura = (r: Rect) => ({ luce: Math.round(luceMedia(luceTh, r)), quota: +quotaChiara(luceTh, r).toFixed(2) });
+      const chiaro = (m: { luce: number; quota: number }) => m.luce >= LUCE_FONDO_CHIARO || m.quota >= T.quotaChiara;
+      const mk = misura(lay.chiave.rect);
+      if (!chiaro(mk)) leggibilita.push({ zona: 'chiave', luce: mk.luce, quotaChiara: mk.quota, scelta: 'bianco' });
+      else if (trattamento === 'barra') leggibilita.push({ zona: 'chiave', luce: mk.luce, quotaChiara: mk.quota, scelta: 'barra_nera' }); // barra nera già opaca: il bianco ci sta
+      else { trattamento = 'barra'; barraOro = true; colChiave = INCHIOSTRO; leggibilita.push({ zona: 'chiave', luce: mk.luce, quotaChiara: mk.quota, scelta: 'barra_oro' }); }
+      const righe = (z: typeof lay.supporto, nome: string) => (z?.linee ?? []).forEach((l, i) => {
+        const m = misura({ x: l.x, y: l.y, w: l.w, h: l.h });
+        if (chiaro(m)) { l.colore = INCHIOSTRO; leggibilita.push({ zona: `${nome}:${i}`, luce: m.luce, quotaChiara: m.quota, scelta: 'inchiostro' }); }
+        else leggibilita.push({ zona: `${nome}:${i}`, luce: m.luce, quotaChiara: m.quota, scelta: 'bianco' });
+      });
+      righe(lay.supporto, 'supporto');
+      righe(lay.connettori, 'connettori');
+    }
     const angolo = ANGOLI[bi % ANGOLI.length];
 
     const blocco: BloccoTahrima = {
       startSec: a, resetSec, beat: usato, voluto, maschera: usato === 'collage_bianco' || usato === 'split_scene',
       flash: false, sfondo: negativo ? 'rosso' : usato === 'collage_bianco' ? 'bianco' : 'trasparente', accento, rosso,
-      chiave: { ...lay.chiave, trattamento, colore: colChiave },
+      chiave: { ...lay.chiave, trattamento, colore: colChiave, ...(barraOro ? { barra: 'oro' as const } : {}) },
       supporto: lay.supporto ? { ...lay.supporto, colore: colTesto, targhetta: false, angolo: 0 } : null,
       connettori: lay.connettori ? { ...lay.connettori, colore: targhetta && !negativo ? COLORI.inchiostro : colTesto, targhetta, angolo } : null,
       fasce: lay.fasce,
+      leggibilita,
       sagoma,
       sfx: [],
       viso,
@@ -425,6 +479,13 @@ export function costruisciTahrima(words: ParolaIn[], ctx: ContestoTahrima, opz: 
   return { blocchi: out, report };
 }
 
+/** Le finestre della persona divise per beat: `tutte` (collage_bianco e split_scene) e `split` (solo lo split, che vuole il contorno oro nel ritaglio). */
+export function finestrePersonaTipi(words: ParolaIn[], ctx: Omit<ContestoTahrima, 'mascheraTra'>): { tutte: [number, number][]; split: [number, number][] } {
+  const { blocchi } = costruisciTahrima(words, { ...ctx, mascheraTra: () => true });
+  const f = (ok: (b: BloccoTahrima) => boolean) => blocchi.filter((b) => b.maschera && ok(b) && b.resetSec > b.startSec).map((b) => [b.startSec, b.resetSec] as [number, number]);
+  return { tutte: f(() => true), split: f((b) => b.beat === 'split_scene') };
+}
+
 /** Finestre [da, a] in cui serve il ritaglio della persona (beat collage_bianco e split_scene), come se la maschera ci fosse ovunque. */
 export function finestrePersona(words: ParolaIn[], ctx: Omit<ContestoTahrima, 'mascheraTra'>): [number, number][] {
   const { blocchi } = costruisciTahrima(words, { ...ctx, mascheraTra: () => true });
@@ -447,6 +508,7 @@ export function riassuntoTahrima(blocchi: BloccoTahrima[], report: ReportTahrima
       beat: b.beat,
       voluto: b.voluto,
       trattamento: b.chiave.trattamento,
+      ...(b.chiave.barra ? { barra: b.chiave.barra } : {}),
       corpo: b.chiave.fontSize,
       chiaveRidotta: b.chiave.ridotta,
       maschera: b.maschera,
@@ -454,6 +516,7 @@ export function riassuntoTahrima(blocchi: BloccoTahrima[], report: ReportTahrima
       ...(b.variante ? { variante: b.variante } : {}),
       sfondo: b.sfondo,
       fasce: b.fasce,
+      ...(b.leggibilita.length ? { leggibilita: b.leggibilita } : {}),
       rect: b.chiave.rect,
       supporto: zona(b.supporto),
       connettori: zona(b.connettori),

@@ -53,3 +53,87 @@ test('ritaglio.py: maschere (h, w, 1) di MediaPipe 1.4 e (h, w) arrivano fino al
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), 'ok');
 });
+
+// ---- blackden-tahrima-v1 (18/12): contorno opzionale dentro il ritaglio dello split_scene ----
+const PY_CONTORNO = `
+import sys, types, importlib.util
+from collections import deque
+import numpy as np
+for nome in ['mediapipe', 'mediapipe.tasks', 'mediapipe.tasks.python']:
+    sys.modules[nome] = types.ModuleType(nome)
+sys.modules['mediapipe.tasks.python'].BaseOptions = object
+sys.modules['mediapipe.tasks.python'].vision = object
+spec = importlib.util.spec_from_file_location('ritaglio', sys.argv[1])
+r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
+
+# 1) gli argomenti di sempre restano identici; --contorno è un'aggiunta opzionale (e un valore sbagliato lo spegne)
+base = ['a.mp4', 'o.webm', 'm.tflite', '3.2', '1.0', 'morbido']
+pos, c = r.estrai_opzioni(base)
+assert pos == base and c is None, (pos, c)
+pos, c = r.estrai_opzioni(base + ['--contorno', '#F5B041:5'])
+assert pos == base and c == (245, 176, 65, 5), (pos, c)
+pos, c = r.estrai_opzioni(['a.mp4', 'o.webm', 'm.tflite', '--contorno=#ff0000:4'])
+assert pos == ['a.mp4', 'o.webm', 'm.tflite'] and c == (255, 0, 0, 4), (pos, c)
+for sbagliato in ['#GGGGGG:5', '#F5B041', '#F5B041:0', '#F5B041:99', 'oro:5']:
+    pos, c = r.estrai_opzioni(base + ['--contorno', sbagliato])
+    assert pos == base and c is None, (sbagliato, pos, c)
+
+# 2) senza contorno l'RGBA è byte per byte quello di prima (gerarchia-3 e tutti gli altri usi non cambiano)
+h, w = 60, 50
+img = (np.arange(h * w * 3).reshape(h, w, 3) % 251).astype(np.uint8)
+alfa = np.clip(np.linspace(-0.3, 1.3, h * w, dtype=np.float32).reshape(h, w), 0, 1)
+assert r.compone(img, alfa).tobytes() == np.dstack([img, (alfa * 255).astype(np.uint8)]).tobytes()
+
+def prova(usa_cv2):
+    if not usa_cv2:
+        r.cv2 = None
+    H, W = 120, 160
+    foto = np.full((H, W, 3), 90, np.uint8)
+    a = np.zeros((H, W), np.float32)
+    a[30:90, 50:110] = 1.0             # la persona
+    a[10, 10] = 1.0; a[100, 140] = 1.0; a[20:22, 140:142] = 1.0   # pixel isolati di MediaPipe
+    a[60, 20:48] = 1.0                 # un filamento sottile di 1 px
+    pulita, b = r.pulisci_alfa(a)
+    assert pulita[10, 10] == 0 and pulita[100, 140] == 0 and pulita[20, 140] == 0, 'pixel isolati rimasti'
+    assert pulita[60, 30] == 0, 'filamento rimasto'
+    assert pulita[60, 80] == 1.0 and b[30:90, 50:110].all(), 'la persona deve restare intera'
+    out = r.contorno_rgba(foto, a, (245, 176, 65, 5))
+    assert out.shape == (H, W, 4) and out.dtype == np.uint8
+    al = out[..., 3].astype(int)
+    # spessore: a 3 px dal bordo pieno e dorato, a 9 px trasparente; il colore è quello chiesto
+    assert al[60, 50 - 3] >= 250 and tuple(out[60, 50 - 3, :3]) == (245, 176, 65), (usa_cv2, al[60, 47], out[60, 47])
+    assert al[60, 50 - 9] < 20 and al[30 - 9, 80] < 20, usa_cv2
+    ring = [al[60, 50 - k] for k in range(1, 6)]
+    assert min(ring) >= 200, ring
+    # continuo: tutto il perimetro dei lati dritti ha il contorno (niente buchi)
+    assert (al[35:85, 50 - 3] > 200).all() and (al[30 - 3, 55:105] > 200).all() and (al[35:85, 110 + 2] > 200).all()
+    # niente macchie dorate attorno ai pixel isolati
+    assert al[10, 10] == 0 and al[100, 140] == 0 and al[60, 30] == 0
+    # dentro resta il colore della persona (qui 90)
+    assert tuple(out[60, 80, :3]) == (90, 90, 90) and al[60, 80] == 255
+
+prova(True)
+import importlib
+r2 = importlib.util.module_from_spec(spec); spec.loader.exec_module(r2)
+r = r2
+prova(False)  # senza OpenCV (sola numpy)
+print('ok')
+`;
+
+test('ritaglio.py --contorno: argomenti vecchi identici, RGBA di prima senza contorno, pulizia dei pixel isolati e bordo continuo di px pixel (con e senza OpenCV)', { skip: !conNumpy && 'senza numpy' }, () => {
+  const r = spawnSync('python3', ['-I', '-c', PY_CONTORNO, SCRIPT], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  assert.equal(r.stdout.trim(), 'ok');
+});
+
+test('ritaglio.py: la seconda uscita col contorno si crea solo se chiesta (nessun cambio per gerarchia-3)', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(SCRIPT, 'utf8');
+  assert.match(src, /scrivi_c = None\n    if contorno:/, 'il secondo scrittore esiste solo con --contorno');
+  assert.match(src, /rgba = compone\(img, alfa\)\n            scrivi\.stdin\.write\(rgba\.tobytes\(\)\)/, 'l\'uscita normale è quella di sempre');
+  assert.match(src, /if scrivi_c is not None:\n                scrivi_c\.stdin\.write\(contorno_rgba\(img, alfa, contorno\)\.tobytes\(\)\)/);
+  // gerarchia-3 chiama il ritaglio senza --contorno
+  const reg = fs.readFileSync(new URL('./regista.mjs', import.meta.url), 'utf8');
+  assert.match(reg, /\.\.\.\(finestreGerarchia\.length \? \['morbido'\] : \[\]\), \.\.\.\(conContorno \? \['--contorno', contornoArg\] : \[\]\)/);
+  assert.match(reg, /const conContorno = Boolean\(contornoArg\) && finestreSplit\.some/, 'conContorno è falso se non c\'è tahrima (contornoArg nullo)');
+});

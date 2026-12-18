@@ -150,7 +150,7 @@ export type ParametricReelProps = {
   /** `displayMode: "gerarchia-3"`: blocchi già impaginati (stili/gerarchia.ts) e ritagli della persona per la parola gigante. */
   gerarchia?: { blocchi: BloccoOut[]; ritagli?: { file: string; fromSec: number; toSec: number }[] } | null;
   /** `displayMode: "tahrima"` (blackden-tahrima-v1, 9:16): blocchi con beat già impaginati (stili/tahrima.ts) e ritagli della persona. */
-  tahrima?: { blocchi: BloccoTahrima[]; ritagli?: { file: string; fromSec: number; toSec: number }[] } | null;
+  tahrima?: { blocchi: BloccoTahrima[]; ritagli?: { file: string; fileContorno?: string; fromSec: number; toSec: number }[] } | null;
 };
 
 function textStrokeStyle(strokePx: number, strokeColor: string): React.CSSProperties {
@@ -841,7 +841,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
                     const daR = Math.round(p.a * fps);
                     return (
                       <Sequence key={j} from={daR - da} durationInFrames={Math.max(1, Math.round(p.z * fps) - daR)}>
-                        <RitaglioPersona src={p.r.file} startSec={daR / fps} startFrom={Math.max(0, daR - Math.round(p.r.fromSec * fps))} clips={clips} stylePack={style} punchIns={punchIns} />
+                        <RitaglioPersona src={b.beat === 'split_scene' && p.r.fileContorno ? p.r.fileContorno : p.r.file} startSec={daR / fps} startFrom={Math.max(0, daR - Math.round(p.r.fromSec * fps))} clips={clips} stylePack={style} punchIns={punchIns} />
                       </Sequence>
                     );
                   })}

@@ -7,7 +7,8 @@ import path from 'node:path';
 import test from 'node:test';
 import sharp from 'sharp';
 import { DUR_SPLIT, eBrollDelPool, scegliPoolBroll } from './tahrima-broll.mjs';
-import { fogliBeatTahrima, frameBeat, QUOTA_BLOCCO } from './stili/tahrima-fogli.mjs';
+import { alleggeriscoTaglio, comandiTaglio } from './regista.mjs';
+import { fogliBeatTahrima, frameBeat, LATO_1X1, QUOTA_BLOCCO, ritaglio1x1 } from './stili/tahrima-fogli.mjs';
 
 const src = (id, extra = {}) => ({ id, tipo: 'video', durata: 40, originale: `/x/${id}.mp4`, ...extra });
 
@@ -65,4 +66,51 @@ test('foglio dei beat: crea tahrima-beat.jpg con tutti i fotogrammi (render fint
     assert.ok(m.width >= 5 * 360 && m.height >= 2 * 600, `${m.width}×${m.height}`);
     void execFileSync;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('ritaglio 1:1: quadrato nativo di 800 px attorno a testa e spalle, sempre dentro il fotogramma 1080×1920', () => {
+  const r = ritaglio1x1({ alto: 600, basso: 900, sx: 400, dx: 680 });
+  assert.deepEqual(r, { x: 140, y: 480, w: LATO_1X1, h: LATO_1X1 });
+  assert.deepEqual(ritaglio1x1({ alto: 20, basso: 300, sx: 0, dx: 200 }), { x: 0, y: 0, w: 800, h: 800 });
+  assert.deepEqual(ritaglio1x1({ alto: 1700, basso: 1900, sx: 900, dx: 1080 }), { x: 280, y: 1120, w: 800, h: 800 });
+  const nullo = ritaglio1x1(null);
+  assert.ok(nullo.x >= 0 && nullo.y >= 0 && nullo.x + nullo.w <= 1080 && nullo.y + nullo.h <= 1920);
+});
+
+test('foglio dei beat: con uno split_scene scrive anche tahrima-contorno-1x1.jpg dal fotogramma nativo (800×800, nessuna riduzione)', { skip: !conFfmpeg && 'senza ffmpeg' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tahrima-1x1-'));
+  try {
+    const blocchi = [
+      { startSec: 0, resetSec: 2, beat: 'talking_head', chiave: { testo: 'a' }, viso: null },
+      { startSec: 2, resetSec: 4, beat: 'split_scene', chiave: { testo: 'b' }, viso: { alto: 600, basso: 900, sx: 400, dx: 680 } },
+    ];
+    const out = path.join(dir, 'tahrima-beat.jpg');
+    const r = await fogliBeatTahrima({
+      blocchi, fps: 30, durataSec: 4, entryPoint: 'x', propsPath: 'y', out,
+      renderStills: async ({ targets }) => { for (const t of targets) await sharp({ create: { width: 1080, height: 1920, channels: 3, background: '#335' } }).png().toFile(t.outPng); },
+    });
+    assert.equal(r.contorno1x1, path.join(dir, 'tahrima-contorno-1x1.jpg'));
+    const m = await sharp(r.contorno1x1).metadata();
+    assert.deepEqual([m.format, m.width, m.height], ['jpeg', 800, 800]);
+    // senza split non si crea
+    const out2 = path.join(dir, 'b', 'foglio.jpg');
+    const r2 = await fogliBeatTahrima({ blocchi: [blocchi[0]], fps: 30, durataSec: 4, entryPoint: 'x', propsPath: 'y', out: out2,
+      renderStills: async ({ targets }) => { for (const t of targets) await sharp({ create: { width: 1080, height: 1920, channels: 3, background: '#335' } }).png().toFile(t.outPng); } });
+    assert.equal(r2.contorno1x1, null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('B-roll dello split: stesso filtro e risoluzione del taglio normale, ma codifica leggera (crf 23, veryfast, GOP di 1 s) e nessun audio', () => {
+  const sorgente = { originale: '/x/c.mp4', tipo: 'video', orient: 'v', colore: {} , durata: 40 };
+  const normale = comandiTaglio(sorgente, 3, 3.2, '/m/tah_br_0.mp4', false, false, 1, 1, 25);
+  const leggero = alleggeriscoTaglio(normale);
+  assert.equal(normale[normale.indexOf('-crf') + 1], '12', 'il master di sempre non cambia');
+  assert.equal(leggero[leggero.indexOf('-crf') + 1], '23');
+  assert.equal(leggero[leggero.indexOf('-preset') + 1], 'veryfast');
+  assert.equal(leggero[leggero.indexOf('-g') + 1], '25');
+  assert.equal(leggero[leggero.indexOf('-vf') + 1], normale[normale.indexOf('-vf') + 1], 'stessi filtri e stessi colori');
+  assert.ok(leggero.includes('-an'));
+  assert.equal(leggero[leggero.indexOf('-pix_fmt') + 1], 'yuv420p');
+  assert.equal(leggero.at(-1), '/m/tah_br_0.mp4');
+  assert.deepEqual(normale, comandiTaglio(sorgente, 3, 3.2, '/m/tah_br_0.mp4', false, false, 1, 1, 25), 'alleggeriscoTaglio non modifica l\'originale');
 });
