@@ -5,7 +5,7 @@
 # lunghi non bruciano minuti. Le finestre buone le sceglie scripts/hero-frame.mjs.
 #   python3 scripts/hero-frame.py <video> <uscita.json> [--max 45] [--fps 4] [--threads 2]
 # Uscita: {"fino": secondi analizzati, "secondi": [[t, nitidezza, moto, scossa], ...], "misure": {...}} (px tra due fotogrammi a 256 px)
-# `misure` (17/12, telemetria per clip, nel log del Regista: solo numeri): codec, risoluzione, fps, B-frame (ffprobe), dimensione, e
+# `misure` (17/12, telemetria per clip, nel log del Regista: solo numeri): codec, profilo, risoluzione, fps, B-frame (ffprobe), dimensione, e
 # i secondi spesi da ffmpeg (decodifica) contro quelli del resto di Python (OpenCV): dicono se la decodifica 4K è il collo di bottiglia.
 # --threads: tetto ai thread del decoder di ffmpeg, così non si ruba tutta la CPU ai fogli provino che girano insieme.
 import json, subprocess, sys, time
@@ -18,13 +18,13 @@ def sonda(video):
     """Codec, risoluzione, fps e B-frame del primo flusso video (ffprobe). {} se ffprobe non risponde: la telemetria non ferma la misura."""
     try:
         r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
-                            'stream=codec_name,pix_fmt,width,height,avg_frame_rate,has_b_frames:format=size', '-of', 'json', video],
+                            'stream=codec_name,profile,pix_fmt,width,height,avg_frame_rate,has_b_frames:format=size', '-of', 'json', video],
                            capture_output=True, timeout=60, check=True)
         j = json.loads(r.stdout)
         v = (j.get('streams') or [{}])[0]
         a, _, b = str(v.get('avg_frame_rate', '0/1')).partition('/')
         fps = float(a) / float(b or 1) if float(b or 1) else 0.0
-        return {'codec': v.get('codec_name'), 'pix_fmt': v.get('pix_fmt'), 'w': v.get('width'), 'h': v.get('height'),
+        return {'codec': v.get('codec_name'), 'profilo': v.get('profile'), 'pix_fmt': v.get('pix_fmt'), 'w': v.get('width'), 'h': v.get('height'),
                 'fps': round(fps, 2), 'b_frame': v.get('has_b_frames'), 'byte': int((j.get('format') or {}).get('size') or 0)}
     except Exception:
         return {}

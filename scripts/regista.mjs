@@ -76,7 +76,7 @@ import { chiaveProfilo, parlatoMancante, profiloTaglio, timelineSenzaParlato } f
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
 import { allineaParole } from './allinea.mjs';
 import { cronometro, notaScarico } from './tempi-prepara.mjs';
-import { CPU as CPU_HERO, HERO_THREADS, heroFrame } from './hero-frame.mjs';
+import { CPU as CPU_HERO, heroFrame } from './hero-frame.mjs';
 import { chiedeVoceBroadcast, pulisciVoceAsync, vocePulitaAttiva, volumeFinale } from './voce-pulita.mjs';
 import { fileMusicaGiro, generaMusica, musicaDelGiro, trascriviElevenLabs } from './sfx-cloud.mjs';
 import {
@@ -1697,7 +1697,6 @@ export function semaforo(max) {
     try { return await lavoro(); } finally { dentro--; avanti(); }
   };
 }
-let heroThreadInUso = 0; // thread che hero frame sta usando adesso (0 = fermo): i fogli ne tengono conto
 const subito = (lavoro) => lavoro();
 async function fogliProvino(file, id, durata, offset = 0, colore = null, slot = subito) {
   const n = Math.min(32, Math.max(4, Math.ceil(durata / 1.5)));
@@ -1747,7 +1746,7 @@ async function faiFogli(sorgenti, frasi, { forza = false } = {}) {
   for (const s of sorgenti) if (s.tipo === 'video' && !clip.includes(s)) s.fogli = [];
   if (!clip.length) return;
   const insieme = Math.max(1, Math.min(3, os.availableParallelism() - 1));
-  const slot = semaforo(() => Math.max(2, os.availableParallelism() - heroThreadInUso));
+  const slot = semaforo(() => Math.max(2, os.availableParallelism()));
   await pool(clip.map((s) => async () => {
     const fp = await fogliProvino(s.originale, s.id, s.durata, s.sync ? s.sync.offset : 0, s.colore, slot);
     s.fogli = fp.fogli;
@@ -3290,9 +3289,10 @@ export async function analizza(nome, brief, cache) {
   if (clipCache.size) log(`cache per clip: ${clipCache.size} file già visti`);
   // 🦸 Hero Frame (4/12, scripts/hero-frame.mjs): sui B-roll i tratti nitidi e fermi per la regia; una volta per clip (cache).
   // Anche quando l'analisi si riusa dalla cache del giro prima (Gita 4/12: nei rifacimenti da 02 saltava): si misurano solo i mancanti
-  // 17/12: parte in sottofondo (avviaHero) insieme ai fogli provino e si aspetta (await) prima di salvare la cache per clip. Le clip una alla volta:
-  // il decoder 4K usa già più core. Da solo (analisi anticipata, niente fogli) ha tutti i core; con i fogli ne tiene HERO_THREADS.
-  const heroBroll = async (threads) => {
+  // 19/12: parte in sottofondo (avviaHero) DOPO i fogli provino e si aspetta (await) prima di salvare la cache per clip. Le clip una alla volta,
+  // tutti i core: ffmpeg fissa i thread all'avvio e un 4K a 4 thread è ~43% più veloce che a 2 (misura locale), quindi non corre insieme ai fogli.
+  const heroBroll = async () => {
+    const threads = CPU_HERO;
     const broll = sorgenti.filter((s) => s.tipo === 'video' && !s.principale && !s.sync && !s.schermo && !s.reazione);
     let heroFatti = 0;
     for (const s of broll) {
@@ -3300,14 +3300,13 @@ export async function analizza(nome, brief, cache) {
       const c = daClip(s.originale)?.hero;
       if (c) { s.hero = c; continue; }
       if (!fs.existsSync(String(s.originale))) continue;
-      heroThreadInUso = threads;
       let h = null;
-      try { h = await SOTTO.misura('hero frame', () => heroFrame(s.originale, { dir: WORK, log, threads })); } finally { heroThreadInUso = 0; }
+      h = await SOTTO.misura('hero frame', () => heroFrame(s.originale, { dir: WORK, log, threads }));
       if (h) { s.hero = h; heroFatti++; }
     }
     if (broll.length) log(`hero frame: ${broll.filter((s) => s.hero).length}/${broll.length} B-roll con i tratti migliori (${heroFatti} misurati ora, ${threads} thread)`);
   };
-  const avviaHero = ({ conFogli }) => heroBroll(conFogli ? HERO_THREADS : CPU_HERO).catch((e) => log('hero frame: errore, il materiale resta senza i tratti migliori:', String(e.message).split('\n')[0]));
+  const avviaHero = () => heroBroll().catch((e) => log('hero frame: errore, il materiale resta senza i tratti migliori:', String(e.message).split('\n')[0]));
   for (const f of fs.readdirSync(SCARICO).sort()) {
     const src = path.join(SCARICO, f);
     const ext = path.extname(f).toLowerCase();
@@ -3455,13 +3454,12 @@ export async function analizza(nome, brief, cache) {
     }
     log(`analisi dalla cache${RIRENDER ? ' (solo render: niente trascrizione né fogli)' : intera ? ' (stessi file, trascrizione e sync già fatti)' : ''}`);
     SOTTO.nota('cache-analisi', RIRENDER ? 'hit, solo render' : intera ? 'hit, intera' : 'hit, correzione');
-    const heroP = RIRENDER ? null : avviaHero({ conFogli: true });
     if (RIRENDER) {
       for (const s of sorgenti) if (s.tipo === 'video') s.fogli = [];
     } else {
       await SOTTO.misura('fogli provino', () => faiFogli(sorgenti, cache.frasi, { forza: Boolean(CORREZIONE) }));
+      await avviaHero();
     }
-    await heroP;
     return {
       cartella: nome, brief, sorgenti, frasi: cache.frasi, foto, fps: fpsVideo(sorgenti),
       impronta, modoDiscorso: DISCORSO, taglio: PROFILO, chiaveTaglio: chiaveProfilo(PROFILO),
@@ -3619,13 +3617,13 @@ export async function analizza(nome, brief, cache) {
   }
   movRif.clear();
 
-  // B-roll definitivi (voce e sincronizzazione decise): hero frame parte in sottofondo e corre insieme ai fogli provino
-  const heroP = avviaHero({ conFogli: process.env.AZIONE !== 'prepara' });
+  // B-roll definitivi (voce e sincronizzazione decise): prima i fogli provino a tutti i core, poi hero frame a tutti i core in sottofondo
   if (process.env.AZIONE === 'prepara') {
     for (const s of sorgenti) if (s.tipo === 'video') s.fogli = [];
   } else {
     await SOTTO.misura('fogli provino', () => faiFogli(sorgenti, tutteFrasi));
   }
+  const heroP = avviaHero();
   // camere con audio muto e non sincronizzate: Denis deve saperlo (di solito un
   // ricevitore wireless collegato alla presa microfono ma spento, che esclude il microfono interno)
   const avvisi = sorgenti.filter((s) => s.provataVisiva).map((s) => s.sync

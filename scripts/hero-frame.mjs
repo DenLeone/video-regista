@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'hero-frame.py');
 export const MAX_SECONDI = 45;
-// Thread del decoder di ffmpeg mentre i fogli provino girano insieme (17/12): metà dei core, il resto resta ai riquadri.
-// Da solo (analisi anticipata) si usano tutti. HERO_THREADS nell'ambiente lo cambia.
+// Thread di ffmpeg se chi chiama non ne dice (HERO_THREADS nell'ambiente lo cambia): metà dei core. Il Regista passa CPU (19/12):
+// hero frame parte dopo i fogli provino e ffmpeg non cambia i thread a processo avviato, quindi niente 2+2 in parallelo.
 export const CPU = Math.max(1, os.availableParallelism());
 export const HERO_THREADS = Math.max(1, Math.min(CPU, Number(process.env.HERO_THREADS) || Math.floor(CPU / 2)));
 // nitidezza relativa al 90° percentile della clip (e mai sotto un minimo assoluto, per le clip tutte sfocate); scossa e moto
@@ -55,7 +55,7 @@ export function rigaMisure(m) {
   if (!m) return '';
   const peso = m.byte >= 1e9 ? `${(m.byte / 1e9).toFixed(1)} GB` : m.byte ? `${Math.round(m.byte / 1e6)} MB` : null;
   const parti = [
-    m.w && m.h ? `${m.w}×${m.h} ${m.codec || '?'}${m.pix_fmt ? ` ${m.pix_fmt}` : ''}` : (m.codec || null),
+    m.w && m.h ? `${m.w}×${m.h} ${m.codec || '?'}${m.profilo ? ` ${m.profilo}` : ''}${m.pix_fmt ? ` ${m.pix_fmt}` : ''}` : (m.codec || null),
     m.fps ? `${String(m.fps).replace('.', ',')} fps` : null,
     m.b_frame != null ? `B-frame ${m.b_frame}` : null,
     peso,
