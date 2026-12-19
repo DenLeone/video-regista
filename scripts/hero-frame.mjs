@@ -3,7 +3,7 @@
 // qui si scelgono le finestre. Una clip si misura una volta sola: il risultato va nella cache per clip (campo `hero`).
 // Freno: delle clip oltre MAX_SECONDI si guardano solo i primi MAX_SECONDI (i B-roll 4K lunghi costano CPU).
 // Soglie tarate su un video sintetico (fermo, sfocato, tremolante, panoramica lenta): da rivedere sul girato vero.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +11,10 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'hero-frame.py');
 export const MAX_SECONDI = 45;
+// Thread di ffmpeg se chi chiama non ne dice (HERO_THREADS nell'ambiente lo cambia): metà dei core. Il Regista passa CPU (19/12):
+// hero frame parte dopo i fogli provino e ffmpeg non cambia i thread a processo avviato, quindi niente 2+2 in parallelo.
+export const CPU = Math.max(1, os.availableParallelism());
+export const HERO_THREADS = Math.max(1, Math.min(CPU, Number(process.env.HERO_THREADS) || Math.floor(CPU / 2)));
 // nitidezza relativa al 90° percentile della clip (e mai sotto un minimo assoluto, per le clip tutte sfocate); scossa e moto
 // in px tra due fotogrammi a 256 px, 4 al secondo: la panoramica lenta ha scossa ~0, il tremolio della mano ≥ 0,6
 export const SOGLIE = { nitida: 0.5, sfocata: 0.3, minimo: 15, ferma: 0.4, mossa: 0.6, veloce: 6, finestra: 2, quante: 3 };
@@ -46,8 +50,23 @@ export function finestreHero(secondi, s = SOGLIE) {
 }
 
 let cv2 = null; // null = non ancora cercato
-/** Misura un B-roll e sceglie le finestre. null se OpenCV o ffmpeg non vanno: il materiale resta come prima */
-export function heroFrame(video, { dir = os.tmpdir(), log = () => {}, py = process.env.REGISTA_PYTHON || 'python3', max = MAX_SECONDI } = {}) {
+// «3840×2160 hevc · 29,97 fps · B-frame 2 · 1,3 GB · ffmpeg 88 s (2 thread) + python 4 s»: solo numeri (il log del Regista è pubblico)
+export function rigaMisure(m) {
+  if (!m) return '';
+  const peso = m.byte >= 1e9 ? `${(m.byte / 1e9).toFixed(1)} GB` : m.byte ? `${Math.round(m.byte / 1e6)} MB` : null;
+  const parti = [
+    m.w && m.h ? `${m.w}×${m.h} ${m.codec || '?'}${m.profilo ? ` ${m.profilo}` : ''}${m.pix_fmt ? ` ${m.pix_fmt}` : ''}` : (m.codec || null),
+    m.fps ? `${String(m.fps).replace('.', ',')} fps` : null,
+    m.b_frame != null ? `B-frame ${m.b_frame}` : null,
+    peso,
+    `ffmpeg ${m.s_ffmpeg ?? '?'} s (${m.thread ?? '?'} thread) + python ${m.s_python ?? '?'} s`,
+  ].filter(Boolean);
+  return parti.join(' · ');
+}
+
+/** Misura un B-roll e sceglie le finestre. null se OpenCV o ffmpeg non vanno: il materiale resta come prima.
+ *  Asincrona (17/12): le clip si misurano in sottofondo, mentre il resto di «prepara» va avanti. `threads` = tetto al decoder. */
+export async function heroFrame(video, { dir = os.tmpdir(), log = () => {}, py = process.env.REGISTA_PYTHON || 'python3', max = MAX_SECONDI, threads = HERO_THREADS } = {}) {
   if (cv2 === null) {
     cv2 = spawnSync(py, ['-c', 'import cv2, numpy'], { stdio: 'ignore' }).status === 0
       || (spawnSync(py, ['-m', 'pip', 'install', '--quiet', 'opencv-python-headless', 'numpy'], { stdio: 'ignore', timeout: 240_000 }),
@@ -58,10 +77,17 @@ export function heroFrame(video, { dir = os.tmpdir(), log = () => {}, py = proce
   const lavoro = fs.mkdtempSync(path.join(dir, 'hero-'));
   try {
     const out = path.join(lavoro, 'hero.json');
-    const r = spawnSync(py, [SCRIPT, video, out, '--max', String(max)], { encoding: 'utf8', timeout: 5 * 60_000 });
-    if (r.status !== 0 || !fs.existsSync(out)) return null;
+    const stato = await new Promise((ok) => {
+      const c = spawn(py, [SCRIPT, video, out, '--max', String(max), '--threads', String(threads)], { stdio: 'ignore' });
+      const tempo = setTimeout(() => c.kill('SIGKILL'), 5 * 60_000);
+      c.on('error', () => { clearTimeout(tempo); ok(-1); });
+      c.on('close', (code) => { clearTimeout(tempo); ok(code); });
+    });
+    if (stato !== 0 || !fs.existsSync(out)) return null;
     const j = JSON.parse(fs.readFileSync(out, 'utf8'));
-    return { ...finestreHero(j.secondi), fino: j.fino };
+    const riga = rigaMisure(j.misure);
+    if (riga) log(`hero frame, clip: ${riga}`);
+    return { ...finestreHero(j.secondi), fino: j.fino }; // le misure restano nel log: non vanno nella cache per clip
   } catch { return null; } finally { fs.rmSync(lavoro, { recursive: true, force: true }); }
 }
 export const azzeraHero = () => { cv2 = null; };
