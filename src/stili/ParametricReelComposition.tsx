@@ -53,6 +53,8 @@ import {
 } from './parametricHelpers.ts';
 import { StackedCue } from './StackedCue.tsx';
 import { GerarchiaCue } from './GerarchiaCue.tsx';
+import { CardVerticale, TahrimaCue, TahrimaWatermark, VeloCard } from './Tahrima.tsx';
+import type { BloccoTahrima } from '../../stili/tahrima.ts';
 import type { BloccoOut } from '../../stili/gerarchia.ts';
 
 export type ReelClip = {
@@ -147,6 +149,8 @@ export type ParametricReelProps = {
   sfxVolumeScale?: number;
   /** `displayMode: "gerarchia-3"`: blocchi già impaginati (stili/gerarchia.ts) e ritagli della persona per la parola gigante. */
   gerarchia?: { blocchi: BloccoOut[]; ritagli?: { file: string; fromSec: number; toSec: number }[] } | null;
+  /** `displayMode: "tahrima"` (blackden-tahrima-v1, 9:16): blocchi con beat già impaginati (stili/tahrima.ts) e ritagli della persona. */
+  tahrima?: { blocchi: BloccoTahrima[]; ritagli?: { file: string; fileContorno?: string; fromSec: number; toSec: number }[] } | null;
 };
 
 function textStrokeStyle(strokePx: number, strokeColor: string): React.CSSProperties {
@@ -198,7 +202,9 @@ const ClipLayer: React.FC<{
   fps: number;
   stylePack: StylePack;
   punchIns: ReelPunchIn[];
-}> = ({ clip, clipIndex, fps, stylePack, punchIns }) => {
+  /** blackden-tahrima-v1 in 16:9: i video verticali (inserti o clip) si vedono come card fluttuante al centro, non ritagliati. */
+  cardTahrima?: boolean;
+}> = ({ clip, clipIndex, fps, stylePack, punchIns, cardTahrima = false }) => {
   const localFrame = useCurrentFrame();
   const globalSec = clip.fromSec + localFrame / fps;
   const lenFrames = Math.max(1, Math.round(clip.durSec * fps));
@@ -231,6 +237,12 @@ const ClipLayer: React.FC<{
               transform: 'scale(1.15)',
             }}
           />
+          {cardTahrima && orizzontale && clip.orient !== 'h' ? (
+            <>
+              <VeloCard />
+              <CardVerticale src={src} startFrom={startFrom} endAt={endAt} />
+            </>
+          ) : (
           <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center' }}>
             <OffthreadVideo
               src={src}
@@ -245,6 +257,7 @@ const ClipLayer: React.FC<{
               }}
             />
           </AbsoluteFill>
+          )}
         </>
       ) : (
         <OffthreadVideo
@@ -264,7 +277,14 @@ const ClipLayer: React.FC<{
       )}
 
       {clip.inserto ? (
-        <InsertoOverlay inserto={clip.inserto} stylePack={stylePack} fps={fps} />
+        cardTahrima && orizzontale && clip.inserto.tipo === 'video' && clip.inserto.orient === 'v' && !clip.inserto.scena3d ? (
+          <>
+            <VeloCard />
+            <CardVerticale src={staticFile(`media/${clip.inserto.file}`)} startFrom={Math.round((clip.inserto.start || 0) * fps)} muted={!clip.inserto.audio} />
+          </>
+        ) : (
+          <InsertoOverlay inserto={clip.inserto} stylePack={stylePack} fps={fps} />
+        )
       ) : null}
     </AbsoluteFill>
   );
@@ -335,6 +355,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   sfxEnabled = true,
   sfxVolumeScale = 1,
   gerarchia = null,
+  tahrima = null,
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
@@ -364,7 +385,10 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   // Sottotitoli sincronizzati ai word timestamps reali: nuova battuta se piena, pausa > 0.7 s o cambio di modo.
   // gerarchia-3 con i blocchi pronti: i sottotitoli normali non si disegnano (li sostituisce GerarchiaCue, sezione 7g)
   const gerarchiaAttiva = styleMode === 'gerarchia-3' && Boolean(gerarchia?.blocchi?.length);
-  const subtitleLines = useMemo(() => (gerarchiaAttiva ? [] : groupSubtitleCues(words, style, 0.7)), [words, style, gerarchiaAttiva]);
+  // tahrima (17/12): idem, i blocchi con i beat sostituiscono i sottotitoli normali
+  const tahrimaAttiva = styleMode === 'tahrima' && Boolean(tahrima?.blocchi?.length);
+  const tahrimaCard = tahrimaAttiva && width > height; // 16:9: i video verticali diventano card fluttuanti
+  const subtitleLines = useMemo(() => (gerarchiaAttiva || tahrimaAttiva ? [] : groupSubtitleCues(words, style, 0.7)), [words, style, gerarchiaAttiva, tahrimaAttiva]);
 
   const activeLine = useMemo(() => {
     for (const line of subtitleLines) {
@@ -499,9 +523,10 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
             cards: cardsEnabled(style) ? cards : [],
             moduli,
             scala: sfxVolumeScale,
+            extra: tahrimaAttiva ? tahrima!.blocchi.flatMap((b) => b.sfx.map((x) => ({ evento: x.tipo, sec: x.sec }))) : [],
           })
         : [],
-    [sfxEnabled, style, fps, hook, punchIns, subtitleLines, styleMode, cards, moduli, sfxVolumeScale],
+    [sfxEnabled, style, fps, hook, punchIns, subtitleLines, styleMode, cards, moduli, sfxVolumeScale, tahrimaAttiva, tahrima],
   );
 
   // 🧩 grafiche 2.5D (src/motion): colori e font dallo stile
@@ -569,6 +594,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
                   fps={fps}
                   stylePack={style}
                   punchIns={punchIns}
+                  cardTahrima={tahrimaCard}
                 />
               </Sequence>
               <ClipAudio clip={clip} fps={fps} />
@@ -811,6 +837,40 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
             );
           })
         : null}
+
+      {/* 7h. blackden-tahrima-v1: un blocco con il suo beat per Sequence (fondo, B-roll, persona ritagliata, testo), watermark per tutto il video */}
+      {tahrimaAttiva
+        ? tahrima!.blocchi.map((b, i) => {
+            const da = Math.round(b.startSec * fps);
+            const durata = Math.max(1, Math.round(b.resetSec * fps) - da);
+            const pezzi = b.maschera
+              ? (tahrima!.ritagli ?? [])
+                  .map((r) => ({ r, a: Math.max(r.fromSec, b.startSec), z: Math.min(r.toSec, b.resetSec) }))
+                  .filter((p) => p.z - p.a > 1 / fps)
+              : [];
+            return (
+              <Sequence key={`tahrima-${i}`} from={da} durationInFrames={durata}>
+                <TahrimaCue
+                  blocco={b}
+                  daFotogramma={da}
+                  fontSans={fontFor('inter')}
+                  fontSerif={fontFor('instrument-serif')}
+                  ritaglio={pezzi.map((p, j) => {
+                    const daR = Math.round(p.a * fps);
+                    return (
+                      <Sequence key={j} from={daR - da} durationInFrames={Math.max(1, Math.round(p.z * fps) - daR)}>
+                        <RitaglioPersona src={b.beat === 'split_scene' && p.r.fileContorno ? p.r.fileContorno : p.r.file} startSec={daR / fps} startFrom={Math.max(0, daR - Math.round(p.r.fromSec * fps))} clips={clips} stylePack={style} punchIns={punchIns} />
+                      </Sequence>
+                    );
+                  })}
+                />
+              </Sequence>
+            );
+          })
+        : null}
+      {tahrimaAttiva ? (
+        <TahrimaWatermark fontFamily={fontFor('inter')} formato={tahrima!.blocchi[0]?.formato} />
+      ) : null}
 
       {/* 7. Sottotitoli parola per parola (4 displayMode + font misto + stroke pulito) */}
       {/* 7a. Scrim inferiore (blackden-cinema-v1): gradiente scuro morbidissimo sul bordo basso, solo mentre ci sono sottotitoli */}

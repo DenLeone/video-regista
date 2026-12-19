@@ -5,7 +5,7 @@
 // Pre-lap: il suono parte 3 fotogrammi (100 ms a 30 fps) prima dell'impatto visivo, così il picco cade sullo scatto della grafica.
 // Modulo puro (niente Remotion): lo provano i test in Node.
 
-export type EventoSfx = 'hook' | 'punch-in' | 'word-pop' | 'callout' | 'card' | 'fullscreen-in';
+export type EventoSfx = 'hook' | 'punch-in' | 'word-pop' | 'callout' | 'card' | 'fullscreen-in' | 'wipe' | 'pan';
 
 export const SFX_EVENTO: Record<EventoSfx, { ruolo: string; db: number }> = {
   hook: { ruolo: 'impatto', db: -18 }, // impatto basso e corto, al fotogramma 0
@@ -14,6 +14,9 @@ export const SFX_EVENTO: Record<EventoSfx, { ruolo: string; db: number }> = {
   callout: { ruolo: 'ui_in', db: -22 }, // dato che entra: click secco
   card: { ruolo: 'ui_in', db: -22 },
   'fullscreen-in': { ruolo: 'whoosh', db: -22 },
+  // 17/12 (blackden-tahrima-v1): wipe dello split e pan di rivelazione, il soffio a −18 dB (sfxProfile.gainDb −18 = come qui)
+  wipe: { ruolo: 'whoosh', db: -18 },
+  pan: { ruolo: 'whoosh', db: -18 },
 };
 
 export const PRELAP_FRAMES = 3;
@@ -47,6 +50,7 @@ export function eventiSfx({
   cards = [],
   moduli = [],
   scala = 1,
+  extra = [],
 }: {
   profilo: ProfiloSfx;
   fps: number;
@@ -56,6 +60,8 @@ export function eventiSfx({
   cards?: { startSec: number }[];
   moduli?: { startSec: number; tipo: string }[];
   scala?: number;
+  /** eventi dati dallo stile (es. wipe e pan di tahrima), sempre sul soffio ogni 4 s al massimo. */
+  extra?: { evento: EventoSfx; sec: number }[];
 }): ColpoSfx[] {
   const grezzi: { evento: EventoSfx; sec: number }[] = [];
   if (hook && profilo.popOnHook) grezzi.push({ evento: 'hook', sec: hook.startSec });
@@ -66,6 +72,7 @@ export function eventiSfx({
     const full = m.tipo === 'capitolo' || m.tipo === 'confronto';
     if (full ? profilo.onFullscreen !== false : profilo.onModulo !== false) grezzi.push({ evento: full ? 'fullscreen-in' : m.tipo === 'callout' ? 'callout' : 'card', sec: m.startSec });
   }
+  for (const e of extra) if (SFX_EVENTO[e.evento] && Number.isFinite(e.sec)) grezzi.push({ evento: e.evento, sec: e.sec });
   grezzi.sort((a, b) => a.sec - b.sec);
   const spostamento = profilo.gainDb - LIVELLO_GUIDA;
   const ultimo = new Map<string, number>();
