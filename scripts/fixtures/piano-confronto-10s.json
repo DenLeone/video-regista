@@ -1,0 +1,380 @@
+{
+ "titolo": "Aranzulla sostituito dall'AI?",
+ "tavola": "TAV. NUOVA",
+ "soggetto": "ARANZULLA E AI",
+ "clips": [
+  {
+   "file": "seg_000.mp4",
+   "start": 0,
+   "end": 4.32,
+   "orient": "v",
+   "audio": {
+    "file": "aI SOSTITUISCE grade.voce.wav",
+    "start": 0
+   },
+   "punch": false,
+   "sorgente": "aI SOSTITUISCE grade",
+   "daSorgente": 0,
+   "driveId": "1YKkaI6OfOXR_U05wojiTizd6C21kT-kr"
+  },
+  {
+   "file": "seg_001.mp4",
+   "start": 0,
+   "end": 4.28,
+   "orient": "v",
+   "audio": {
+    "file": "aI SOSTITUISCE grade.voce.wav",
+    "start": 4.75
+   },
+   "punch": false,
+   "sorgente": "aI SOSTITUISCE grade",
+   "daSorgente": 4.75,
+   "driveId": "1YKkaI6OfOXR_U05wojiTizd6C21kT-kr"
+  },
+  {
+   "file": "seg_002.mp4",
+   "start": 0,
+   "end": 1.4,
+   "orient": "v",
+   "audio": {
+    "file": "aI SOSTITUISCE grade.voce.wav",
+    "start": 9.02
+   },
+   "punch": false,
+   "sorgente": "aI SOSTITUISCE grade",
+   "daSorgente": 9.02,
+   "driveId": "1YKkaI6OfOXR_U05wojiTizd6C21kT-kr"
+  }
+ ],
+ "keywords": [
+  {
+   "at": 0,
+   "dur": 2.52,
+   "word": "RANZULLA O AI?",
+   "note": "hot take",
+   "filled": false,
+   "top": 380,
+   "gancio": true,
+   "oro": "AI?"
+  },
+  {
+   "at": 9.12,
+   "dur": 0.88,
+   "word": "SOLO PUBBLICITÀ",
+   "filled": false,
+   "top": 380
+  }
+ ],
+ "flickers": [],
+ "icone": [
+  {
+   "file": "img_logo_youtube.svg",
+   "at": 23.68,
+   "dur": 0.8
+  },
+  {
+   "file": "img_logo_youtube.png",
+   "at": 23.68,
+   "dur": 1.8
+  }
+ ],
+ "atti": [
+  17.64,
+  50.8
+ ],
+ "vuoto": {
+  "at": 57.44,
+  "dur": 1.64
+ },
+ "sponsor": null,
+ "sponsorAt": 0,
+ "parole": [
+  {
+   "at": 0,
+   "dur": 0.26,
+   "w": "Ho"
+  },
+  {
+   "at": 0.28,
+   "dur": 0.16,
+   "w": "appena"
+  },
+  {
+   "at": 0.44,
+   "dur": 0.26,
+   "w": "finito"
+  },
+  {
+   "at": 0.68,
+   "dur": 0.1,
+   "w": "di"
+  },
+  {
+   "at": 0.8,
+   "dur": 0.14,
+   "w": "vedere"
+  },
+  {
+   "at": 0.92,
+   "dur": 0.16,
+   "w": "il"
+  },
+  {
+   "at": 1.08,
+   "dur": 0.1,
+   "w": "video"
+  },
+  {
+   "at": 1.2,
+   "dur": 0.14,
+   "w": "su"
+  },
+  {
+   "at": 1.32,
+   "dur": 0.38,
+   "w": "Salvatore"
+  },
+  {
+   "at": 1.72,
+   "dur": 0.62,
+   "w": "Ranzulla"
+  },
+  {
+   "at": 2.32,
+   "dur": 0.64,
+   "w": "sostituito"
+  },
+  {
+   "at": 2.96,
+   "dur": 0.36,
+   "w": "dall'AI"
+  },
+  {
+   "at": 3.32,
+   "dur": 0.78,
+   "w": "ma"
+  },
+  {
+   "at": 4.08,
+   "dur": 0.23,
+   "w": "Hot"
+  },
+  {
+   "at": 4.6,
+   "dur": 0.3,
+   "w": "Take"
+  },
+  {
+   "at": 4.88,
+   "dur": 0.54,
+   "w": "Salvatore"
+  },
+  {
+   "at": 5.44,
+   "dur": 0.58,
+   "w": "Ranzulla"
+  },
+  {
+   "at": 6,
+   "dur": 0.28,
+   "w": "non"
+  },
+  {
+   "at": 6.28,
+   "dur": 0.22,
+   "w": "ci"
+  },
+  {
+   "at": 6.52,
+   "dur": 0.05,
+   "w": "ha"
+  },
+  {
+   "at": 6.56,
+   "dur": 0.34,
+   "w": "mai"
+  },
+  {
+   "at": 6.92,
+   "dur": 0.6,
+   "w": "insegnato"
+  },
+  {
+   "at": 7.52,
+   "dur": 0.44,
+   "w": "nulla"
+  },
+  {
+   "at": 7.96,
+   "dur": 0.64,
+   "w": "perché"
+  },
+  {
+   "at": 8.8,
+   "dur": 0.12,
+   "w": "il"
+  },
+  {
+   "at": 8.92,
+   "dur": 0.08,
+   "w": "suo"
+  },
+  {
+   "at": 9,
+   "dur": 0.34,
+   "w": "obiettivo"
+  },
+  {
+   "at": 9.36,
+   "dur": 0.2,
+   "w": "era"
+  },
+  {
+   "at": 9.56,
+   "dur": 0.14,
+   "w": "che"
+  },
+  {
+   "at": 9.68,
+   "dur": 0.24,
+   "w": "tu"
+  },
+  {
+   "at": 9.92,
+   "dur": 0.48,
+   "w": "scorressi"
+  }
+ ],
+ "sfx": {
+  "volume": 0.191
+ },
+ "fps": 25,
+ "viso": [
+  [
+   0,
+   0.4393,
+   0.4492,
+   0.1595
+  ],
+  [
+   0.5,
+   0.4489,
+   0.4521,
+   0.1612
+  ],
+  [
+   1,
+   0.4601,
+   0.4547,
+   0.1635
+  ],
+  [
+   1.5,
+   0.4731,
+   0.4582,
+   0.166
+  ],
+  [
+   2,
+   0.4849,
+   0.4616,
+   0.1689
+  ],
+  [
+   2.5,
+   0.4882,
+   0.4627,
+   0.1691
+  ],
+  [
+   3,
+   0.4919,
+   0.4637,
+   0.1708
+  ],
+  [
+   3.5,
+   0.4979,
+   0.4652,
+   0.1712
+  ],
+  [
+   4,
+   0.4992,
+   0.4652,
+   0.1716
+  ],
+  [
+   4.32,
+   0.5094,
+   0.4689,
+   0.201
+  ],
+  [
+   4.82,
+   0.5061,
+   0.4678,
+   0.2015
+  ],
+  [
+   5.32,
+   0.5028,
+   0.4655,
+   0.1999
+  ],
+  [
+   5.82,
+   0.4998,
+   0.4624,
+   0.1998
+  ],
+  [
+   6.32,
+   0.5013,
+   0.4593,
+   0.1989
+  ],
+  [
+   6.82,
+   0.5058,
+   0.456,
+   0.1987
+  ],
+  [
+   7.32,
+   0.5119,
+   0.4529,
+   0.197
+  ],
+  [
+   7.82,
+   0.5216,
+   0.4511,
+   0.197
+  ],
+  [
+   8.32,
+   0.5293,
+   0.4489,
+   0.1948
+  ],
+  [
+   8.6,
+   0.5424,
+   0.4528,
+   0.1906
+  ],
+  [
+   9.1,
+   0.5394,
+   0.4548,
+   0.1925
+  ],
+  [
+   9.6,
+   0.5364,
+   0.4568,
+   0.1944
+  ]
+ ]
+}
