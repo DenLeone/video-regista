@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { allineaParole, azzeraAllinea } from './allinea.mjs';
 import { DIR_ARCHIVIO } from './archivio.mjs';
 import { frasi, inviluppo, limitaParoleAlSuono, silenziSorgente } from './audio.mjs';
-import { differenze, nelTaglio, norm, quantile } from './prova-scribe.mjs';
+import { nelTaglio, norm, quantile } from './prova-scribe.mjs';
 import { ripetizioniDelParlato } from './regia.mjs';
 import { profiloTaglio } from './taglio.mjs';
 
@@ -28,10 +28,14 @@ const riga = (v) => `mediana ${ms(quantile(v, 0.5))} ms, p90 ${ms(quantile(v, 0.
 
 /** Parole uguali in due elenchi, in ordine: [[a, b]] (per confrontare i tempi della stessa parola) */
 export function coppie(A, B) {
-  const x = A.filter((p) => norm(p.w)), y = B.filter((p) => norm(p.w)), out = [];
-  const via = new Set(differenze(x, y).flatMap((d) => [...d.wOggetti, ...d.sOggetti]));
-  const a = x.filter((p) => !via.has(p)), b = y.filter((p) => !via.has(p));
-  for (let i = 0; i < Math.min(a.length, b.length); i++) if (norm(a[i].w) === norm(b[i].w)) out.push([a[i], b[i]]);
+  const a = A.filter((p) => norm(p.w)), b = B.filter((p) => norm(p.w)), L = b.length + 1, out = [];
+  const pari = (i, j) => norm(a[i].w) === norm(b[j].w) && Math.abs(a[i].s - b[j].s) < 3; // «e» a 40 s non è la «e» a 10 s
+  const t = new Uint16Array((a.length + 1) * L);
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) t[i * L + j] = Math.max(t[(i + 1) * L + j], t[i * L + j + 1], pari(i, j) ? t[(i + 1) * L + j + 1] + 1 : 0);
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (pari(i, j) && t[i * L + j] === t[(i + 1) * L + j + 1] + 1) out.push([a[i++], b[j++]]);
+    else if (t[(i + 1) * L + j] >= t[i * L + j + 1]) i++; else j++;
+  }
   return out;
 }
 
@@ -69,7 +73,7 @@ export default async function provaAllineatore({ modello, da }, { OUT, SCARICO }
       const db = inviluppo(wav), silenzi = silenziSorgente(db);
       const T = { whisper: { parole: d.whisper }, scribe: { parole: d.scribe } };
       passo = 'allineamento';
-      for (const k of ['fp32', 'int8']) {
+      for (const k of ['int8']) { // fp32 dava gli stessi numeri (giro 51108361917)
         azzeraAllinea();
         const t0 = Date.now(), righe = [];
         const a = allineaParole(wav, d.whisper, { dir, log: (...x) => righe.push(x.join(' ')), env: { ...process.env, ALLINEA_MODELLO: path.join(modelli, `${k}.onnx`), ALLINEA_MODELLO_URL: '', ALLINEA_DIZIONARIO_URL: '', ALLINEA_DIZIONARIO: path.join(modelli, 'dizionario.json') } });
@@ -86,9 +90,11 @@ export default async function provaAllineatore({ modello, da }, { OUT, SCARICO }
         const tolte = ripetizioniDelParlato(fr), tenute = fr.filter((f) => !tolte.has(f.id));
         const perse = nelTaglio(tenute, fr, { ehm: [], sicure }).parolePerse.length, montato = tenute.reduce((q, f) => q + f.fine - f.inizio, 0);
         // stessa parola, dentro le frasi: quanto dista da Scribe (non è la verità, ma è indipendente da Whisper)
-        const conScribe = chi === 'scribe' ? [] : uguali.map(([a, s]) => Math.abs(x.parole[posto.get(a)].s - s.s));
-        const t = (tot[chi] ||= { attacchi: [], code: [], conScribe: [], perse: 0, montato: 0, tolte: 0 });
-        t.attacchi.push(...b.attacchi); t.code.push(...b.code); t.conScribe.push(...conScribe); t.perse += perse; t.montato += montato; t.tolte += tolte.size;
+        const dopoPausa = (q) => silenzi.some(([a, b]) => b - a >= 0.25 && Math.abs(b - q.s) < 0.15);
+        const dist = ([a, s]) => Math.abs(x.parole[posto.get(a)].s - s.s);
+        const conScribe = chi === 'scribe' ? [] : uguali.map(dist), inizioFrase = chi === 'scribe' ? [] : uguali.filter(([, s]) => dopoPausa(s)).map(dist);
+        const t = (tot[chi] ||= { attacchi: [], code: [], conScribe: [], inizioFrase: [], perse: 0, montato: 0, tolte: 0 });
+        t.attacchi.push(...b.attacchi); t.code.push(...b.code); t.conScribe.push(...conScribe); t.inizioFrase.push(...inizioFrase); t.perse += perse; t.montato += montato; t.tolte += tolte.size;
         num(`${n} ${chi}: attacchi ${riga(b.attacchi)}`);
         num(`${n} ${chi} nel taglio: ${montato.toFixed(1)} s montati, parole sicure fuori ${perse}, frasi tolte ${tolte.size}`);
       }
@@ -99,7 +105,7 @@ export default async function provaAllineatore({ modello, da }, { OUT, SCARICO }
   for (const [chi, t] of Object.entries(tot)) {
     num(`TOTALE ${chi}: attacchi ${riga(t.attacchi)}`);
     num(`TOTALE ${chi}: code ${riga(t.code)}`);
-    if (t.conScribe.length) num(`TOTALE ${chi}: distanza da Scribe ${riga(t.conScribe)}`);
+    if (t.conScribe.length) { num(`TOTALE ${chi}: distanza da Scribe ${riga(t.conScribe)}`); num(`TOTALE ${chi}: distanza da Scribe a inizio frase ${riga(t.inizioFrase)}`); }
     num(`TOTALE ${chi} nel taglio: ${t.montato.toFixed(1)} s montati, parole sicure fuori ${t.perse}, frasi tolte ${t.tolte}`);
   }
   num(`${n} parlati su ${indice.length}`);
