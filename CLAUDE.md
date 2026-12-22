@@ -115,8 +115,9 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - `scripts/ritaglio.py --bordo <rvm.onnx>`: il bordo lo fa Robust Video Matting (ONNX su CPU, `modelloBordo` in regista.mjs lo scarica dalla
   release ufficiale e ne controlla lo sha256), il «dentro» e il prodotto in mano restano a MediaPipe (`fondi`): RVM da solo perde metà degli
   oggetti in mano (41% contro 79% su 36 foto COCO). La media di 3 fotogrammi di «morbido» resta sulla parte di MediaPipe: senza, il prodotto trema il doppio.
-- Acceso solo dove il ritaglio dura poco (gerarchia, tahrima, Kal Orizzontale): costa ~0,1 s in più a fotogramma (~1 min ogni 20 s di scritte
-  dietro). Focus e strati ritagliano tutto il video e restano com'erano. Il contorno oro di tahrima usa un'alfa lisciata (`liscia`).
+- I capelli visti solo da MediaPipe non contano (`capelli` in `fondi`): su una clip vera erano sfondo scuro sopra la testa e bucavano le lettere giganti.
+- Acceso solo dove il ritaglio dura poco (gerarchia, tahrima, Kal Orizzontale): su GitHub circa il doppio del tempo (17 s → 35 s per una clip
+  da 2,5 s da sola). Focus e strati ritagliano tutto il video e restano com'erano. Il contorno oro di tahrima usa un'alfa lisciata (`liscia`).
 - Modello assente, diverso o rotto: sola MediaPipe, con una riga nel log. RVM è GPL-3: si scarica al momento, non sta nel repo né nell'immagine.
 
 ## Motore unico (11/12, branch `feat/motore-unico-motion-v1`, da approvare da Denis)

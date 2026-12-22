@@ -207,7 +207,7 @@ test('il bordo fine non ferma mai il ritaglio: senza modello o con RVM rotto si 
   const fs = await import('node:fs');
   const src = fs.readFileSync(SCRIPT, 'utf8');
   assert.match(src, /bordo = Bordo\(modello_bordo\)\n        except Exception as e:/);
-  assert.match(src, /bordo\(img\)\), 0, 1\)\n                except Exception as e:[\s\S]{0,200}bordo = None/);
+  assert.match(src, /alfa = np\.clip\(fondi\(.*bordo\(img\).*\n                except Exception as e:[\s\S]{0,200}bordo = None/);
   const reg = fs.readFileSync(new URL('./regista.mjs', import.meta.url), 'utf8');
   assert.match(reg, /const bordo = finestreGerarchia\.length \|\| dietroKal\.length \? await modelloBordo\(\) : null;/, 'solo dove il ritaglio dura poco');
   assert.match(reg, /digest\('hex'\) !== RVM_SHA256\) throw/, 'mai un modello diverso da quello provato');
