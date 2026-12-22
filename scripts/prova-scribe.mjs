@@ -51,7 +51,7 @@ export function voceScoperta(parole, db, { minimo = 0.25, margine = 0.12 } = {})
   return tratti;
 }
 
-const quantile = (v, p) => { const a = [...v].sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : null; };
+export const quantile = (v, p) => { const a = [...v].sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : null; };
 /** Errore dei tempi: dopo ogni silenzio vero (≥ 0,25 s) la voce riparte a un istante misurato; quanto dista la parola più vicina? */
 export function erroreAttacchi(parole, silenzi) {
   const e = silenzi.filter(([a, b]) => a > 0.05 && b - a >= 0.25).map(([, b]) => Math.min(...parole.map((p) => Math.abs(p.s - b)))).filter((x) => x < 0.6);
@@ -80,7 +80,7 @@ export function differenze(W, S) {
   }
   return out.filter((d) => d.w.map((p) => norm(p.w)).join('') !== d.s.map((p) => norm(p.w)).join('')).map((d) => {
     const tutte = [...d.w, ...d.s];
-    return { da: Math.min(...tutte.map((p) => p.s)), a: Math.max(...tutte.map((p) => p.e)), w: d.w.map((p) => p.w), s: d.s.map((p) => p.w), sOggetti: d.s,
+    return { da: Math.min(...tutte.map((p) => p.s)), a: Math.max(...tutte.map((p) => p.e)), w: d.w.map((p) => p.w), s: d.s.map((p) => p.w), sOggetti: d.s, wOggetti: d.w,
       prima: a.slice(Math.max(0, d.i - 3), d.i).map((p) => p.w).join(' '), dopo: b.slice(d.j + d.s.length, d.j + d.s.length + 3).map((p) => p.w).join(' ') };
   });
 }
