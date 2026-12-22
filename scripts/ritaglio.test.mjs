@@ -184,13 +184,13 @@ if sys.argv[2] == 'cv2':
     # quello che vede solo RVM (un ciuffo sottile) resta
     ciuffo = rvm.copy(); ciuffo[250:300, 240:243] = 0.7
     assert abs(r.fondi(mp, ciuffo)[270, 241] - 0.7) < 1e-3
-    # una macchia scura sopra la testa che MediaPipe prende per capelli e RVM no: via (clip vera del 22/12, bucava le lettere giganti)
+    # una macchia di sfondo sopra il viso, che vede solo MediaPipe: via (clip vera del 22/12, bucava le lettere giganti)
     testa = mp.copy(); testa[150:300, 200:300] = 1.0
-    capelli = vuota(); capelli[150:330, 200:300] = 1.0
-    assert r.fondi(testa, rvm)[200, 250] > 0.9, 'senza la classe dei capelli la macchia resta: il test non è a vuoto'
-    f = r.fondi(testa, rvm, capelli)
+    viso = vuota(); viso[340:450, 210:290] = 1.0
+    assert r.fondi(testa, rvm)[200, 250] > 0.9, 'senza il viso la macchia resta: il test non è a vuoto'
+    f = r.fondi(testa, rvm, viso)
     assert f[155:270, 205:295].max() < 0.05, f[155:270, 205:295].max()
-    assert f[320, 250] == 1.0 and f[505:615, 375:465].min() > 0.95, 'capelli veri e prodotto restano'
+    assert f[320, 250] == 1.0 and f[505:615, 375:465].min() > 0.95, 'testa e prodotto restano'
     # ma non entra nella linea del contorno oro, che resta netta
     l = r.liscia(r.fondi(mp, ciuffo))
     assert l[270, 241] == 0 and l[600, 250] == 1.0 and l[600, 145] == 0

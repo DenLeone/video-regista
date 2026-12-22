@@ -94,18 +94,19 @@ class Bordo:
         return pha[0, 0]
 
 
-def fondi(mp_alfa, rvm, capelli=None):
+def fondi(mp_alfa, rvm, viso=None):
     """Alfa di RVM più quello che MediaPipe vede e RVM no: i pezzi interi (il prodotto in mano, una camicia bianca sul muro bianco)
     e il dentro della persona, lontano dal bordo, dove RVM può tremare. Lungo il bordo vince RVM.
-    `capelli` (classe 1 di MediaPipe): dove RVM non li conferma sono sfondo scuro sopra la testa, che bucava le lettere giganti."""
+    `viso` (classe 3 di MediaPipe): sopra un viso conta solo RVM, se no lo sfondo scuro preso per persona buca le lettere giganti."""
     h, w = rvm.shape
     p = max(1, round(max(h, w) / 480))  # la ricerca dei pezzi si fa a ~270×480
     k = max(h, w) / 1920 / p
     disco = lambda px: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(1, round(px * k)) + 1,) * 2)
     piccola = lambda a: (cv2.resize(a, (w // p, h // p), interpolation=cv2.INTER_AREA) > 0.5).astype(np.uint8)
     persona, fuori = piccola(mp_alfa), 1 - cv2.dilate(piccola(rvm), disco(14))
-    if capelli is not None:
-        persona &= 1 - (cv2.dilate(piccola(capelli), disco(14)) & fuori)
+    if viso is not None:
+        v = cv2.dilate(piccola(viso), disco(28))
+        persona[(np.cumsum(v, axis=0) == 0) & v.any(axis=0) & (fuori > 0)] = 0
     pezzi = cv2.morphologyEx(persona & fuori, cv2.MORPH_OPEN, disco(8))
     lato = 2 * max(1, round(7 * k)) + 1
     zona = cv2.blur((cv2.dilate(pezzi, disco(28)) | cv2.erode(persona, disco(21))).astype(np.float32), (lato, lato))
@@ -280,7 +281,7 @@ def main():
                 alfa = sum(ultimi) / len(ultimi)
             if bordo:
                 try:
-                    alfa = np.clip(fondi(alfa.astype(np.float32), bordo(img), piatta(r.confidence_masks[1].numpy_view()) if len(r.confidence_masks) > 1 else None), 0, 1)
+                    alfa = np.clip(fondi(alfa.astype(np.float32), bordo(img), piatta(r.confidence_masks[3].numpy_view()) if len(r.confidence_masks) > 3 else None), 0, 1)
                 except Exception as e:
                     print(f'ritaglio: bordo fine interrotto al fotogramma {n} ({type(e).__name__}), solo MediaPipe')
                     bordo = None
