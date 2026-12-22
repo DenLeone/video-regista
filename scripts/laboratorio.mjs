@@ -622,6 +622,7 @@ async function main() {
   briefLab = String(ric.brief || '');
   fs.mkdirSync(SCARICO, { recursive: true });
   if (ric.trascrivi) await trascrizioni(ric);
+  if (ric.scribe) await (await import('./prova-scribe.mjs')).default(ric.scribe, { OUT, SCARICO });
   if (ric.sfx) trovaSfx(ric);
   if (ric.estraiSfx) estraiSfx(ric);
   if (ric.ritmo) ritmo(ric);
