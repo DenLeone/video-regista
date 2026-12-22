@@ -111,6 +111,14 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   y 1530. Vale per le righe piccole degli strati (`BloccoUltra`) e per i sottotitoli dello stile in basso/centro (`Sottotitolo`); le
   parole giganti degli strati restano dove le mette lo stile.
 
+## Scontorno della persona (22/12)
+- `scripts/ritaglio.py --bordo <rvm.onnx>`: il bordo lo fa Robust Video Matting (ONNX su CPU, `modelloBordo` in regista.mjs lo scarica dalla
+  release ufficiale e ne controlla lo sha256), il «dentro» e il prodotto in mano restano a MediaPipe (`fondi`): RVM da solo perde metà degli
+  oggetti in mano (41% contro 79% su 36 foto COCO). La media di 3 fotogrammi di «morbido» resta sulla parte di MediaPipe: senza, il prodotto trema il doppio.
+- Acceso solo dove il ritaglio dura poco (gerarchia, tahrima, Kal Orizzontale): costa ~0,1 s in più a fotogramma (~1 min ogni 20 s di scritte
+  dietro). Focus e strati ritagliano tutto il video e restano com'erano. Il contorno oro di tahrima usa un'alfa lisciata (`liscia`).
+- Modello assente, diverso o rotto: sola MediaPipe, con una riga nel log. RVM è GPL-3: si scarica al momento, non sta nel repo né nell'immagine.
+
 ## Motore unico (11/12, branch `feat/motore-unico-motion-v1`, da approvare da Denis)
 - **Routing** (`stileParametricoDi`/`scegliStile` in regista.mjs, `risolviRoutingStile` in adatta-regia.mjs): prima `stili/<slug>/style.json`,
   poi gli alias legacy. Brief vuoto o «blackden-v1» → `ParametricReel` (non più Cinematico.tsx); la regia resta quella di Cinematico

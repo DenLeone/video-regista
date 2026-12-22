@@ -1157,7 +1157,7 @@ function preparaMediaPipe() {
       const venv = path.join(WORK, 'venv-ritaglio');
       run('python3', ['-m', 'venv', venv]);
       py = path.join(venv, 'bin', 'python');
-      run(py, ['-m', 'pip', 'install', '--quiet', 'mediapipe']);
+      run(py, ['-m', 'pip', 'install', '--quiet', 'mediapipe', 'onnxruntime']);
     }
     // nell'immagine dei giri (17/12) il modello è già sul disco: niente scarico
     const pronto = process.env.REGISTA_SELFIE_MODELLO;
@@ -1170,6 +1170,23 @@ function preparaMediaPipe() {
     return { py, modello };
   })();
   return mediapipePronto;
+}
+
+// Bordo fine dello scontorno (22/12, --bordo di ritaglio.py): Robust Video Matting, 15 MB dalla release ufficiale, sempre quel file
+// (sha256). Se non arriva si ritaglia con la sola MediaPipe, come prima: mai un errore.
+const RVM_URL = 'https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx';
+const RVM_SHA256 = '88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828';
+async function modelloBordo() {
+  const file = path.join(WORK, 'rvm_mobilenetv3.onnx');
+  if (fs.existsSync(file)) return file;
+  try {
+    const r = await fetchRiprova(RVM_URL, {}, 3);
+    if (!r.ok) throw new Error(String(r.status));
+    const dati = Buffer.from(await r.arrayBuffer());
+    if (crypto.createHash('sha256').update(dati).digest('hex') !== RVM_SHA256) throw new Error('file diverso da quello atteso');
+    fs.writeFileSync(file, dati);
+    return file;
+  } catch (e) { log(`bordo fine dello scontorno non disponibile (${String(e.message).split('\n')[0]}): solo MediaPipe`); return null; }
 }
 
 // "Soggetto in risalto" (stili su misura): sui pezzi già colorati la persona resta luminosa e nitida,
@@ -1541,6 +1558,9 @@ async function ritagliPersona(piano, solo = null) {
   const orizzTahrima = (await tahrimaAttiva()) && formatoGiro() === '16:9';
   try {
     const { py, modello } = await preparaMediaPipe();
+    // solo dove il ritaglio dura poco (gerarchia, tahrima, Kal Orizzontale): costa circa il doppio del tempo per fotogramma, e gli
+    // stili che ritagliano tutto il video (Focus, strati) si allungherebbero di minuti
+    const bordo = finestreGerarchia.length || dietroKal.length ? await modelloBordo() : null;
     let t = 0;
     const lavori = [];
     for (const [i, c] of piano.clips.entries()) {
@@ -1552,7 +1572,7 @@ async function ritagliPersona(piano, solo = null) {
         // tahrima: il contorno oro si disegna dentro il ritaglio solo dove c'è uno split_scene (stessa maschera, una sola segmentazione, due uscite)
         const conContorno = Boolean(contornoArg) && finestreSplit.some(([x, y]) => Math.min(y, t + dur) - Math.max(x, t) > 0.1);
         lavori.push(async () => {
-          await eseguiUno(py, [path.join(ROOT, 'scripts', 'ritaglio.py'), path.join(MEDIA, c.file), path.join(MEDIA, out), modello, (a - da).toFixed(3), da.toFixed(3), ...(finestreGerarchia.length ? ['morbido'] : []), ...(conContorno ? ['--contorno', contornoArg] : [])]);
+          await eseguiUno(py, [path.join(ROOT, 'scripts', 'ritaglio.py'), path.join(MEDIA, c.file), path.join(MEDIA, out), modello, (a - da).toFixed(3), da.toFixed(3), ...(finestreGerarchia.length ? ['morbido'] : []), ...(conContorno ? ['--contorno', contornoArg] : []), ...(bordo ? ['--bordo', bordo] : [])]);
           c.ritaglio = { file: out, da: +da.toFixed(3), dur: +(a - da).toFixed(3), ...(conContorno ? { contorno: out.replace(/\.webm$/, '.c.webm') } : {}) };
           // dove sono la testa e il mento: le parole dell'Elaborato si mettono sotto il mento (scripts/persona-misure.mjs)
           try { const m = JSON.parse(fs.readFileSync(path.join(MEDIA, `${out}.mento.json`), 'utf8')); if (m.campioni?.length) c.ritaglio.misure = m.campioni; } catch { /* nessuna misura: quota fissa */ }
@@ -1563,7 +1583,7 @@ async function ritagliPersona(piano, solo = null) {
     // più pezzi insieme (09/11): uno dopo l'altro, in Focus (persona ritagliata per tutto il video)
     // erano 6 s di calcolo per ogni secondo di video, la fase più lunga dopo il render
     await pool(lavori, RITAGLI_INSIEME);
-    log(`ritagli della persona: ${lavori.length}, ${Math.min(RITAGLI_INSIEME, lavori.length)} alla volta`);
+    log(`ritagli della persona: ${lavori.length}, ${Math.min(RITAGLI_INSIEME, lavori.length)} alla volta${bordo ? ', bordo fine' : ''}`);
     const mento = costruisciMento(piano.clips);
     if (mento.length) { piano.mento = mento; log(`misure di testa e mento: ${mento.length}, mento a ${Math.min(...mento.map((m) => m[2]))}–${Math.max(...mento.map((m) => m[2]))} px`); }
   } catch (e) {
