@@ -3,12 +3,15 @@
 # messo sopra le scritte grandi così sembrano passare dietro a Denis.
 # Segmentazione MediaPipe (modello selfie multiclass: tutto tranne lo sfondo = persona).
 #
-# Uso: python3 ritaglio.py <clip.mp4> <uscita.webm> <modello.tflite> [durata_s] [inizio_s] [morbido] [--contorno "#RRGGBB:px"]
+# Uso: python3 ritaglio.py <clip.mp4> <uscita.webm> <modello.tflite> [durata_s] [inizio_s] [morbido] [--contorno "#RRGGBB:px"] [--bordo <rvm.onnx>]
 # «morbido» (sottotitoli gerarchia-3): bordo sfumato di qualche pixel e media della maschera sugli ultimi 3 fotogrammi,
 # così la parola gigante dietro la persona non sfarfalla. Senza, tutto come prima.
 # --contorno (blackden-tahrima-v1, split_scene; opzionale e spento di base: senza, l'uscita è identica a prima, gerarchia-3 compresa):
 # oltre all'uscita normale scrive «<uscita>.c.webm» con la persona e un contorno pieno e netto di `px` pixel (1–12) del colore dato.
 # Prima di dilatare l'alfa si puliscono i pixel isolati di MediaPipe (apertura 3×3 e componenti piccole), così il bordo resta continuo.
+# --bordo (22/12): MediaPipe lavora a 256×256 e il bordo esce largo, con l'alone; in movimento la media di «morbido» lascia una doppia ombra.
+# Il bordo lo fa Robust Video Matting (ONNX su CPU, segue i capelli e il movimento), che però perde gli oggetti in mano: dove MediaPipe
+# vede persona o prodotto e RVM no, resta MediaPipe. Se RVM manca o si rompe si continua con la sola MediaPipe, come prima.
 
 import json
 from collections import deque
@@ -58,6 +61,62 @@ def estrai_opzioni(argv):
         pos.append(a)
         i += 1
     return pos, contorno
+
+
+def estrai_bordo(argv):
+    """Toglie `--bordo <rvm.onnx>` dagli argomenti. Ritorna (il resto, identico, percorso | None)."""
+    if '--bordo' not in argv:
+        return list(argv), None
+    i = argv.index('--bordo')
+    return argv[:i] + argv[i + 2:], (argv[i + 1] if i + 1 < len(argv) else None)
+
+
+class Bordo:
+    """Robust Video Matting: alfa della persona, con la memoria dei fotogrammi prima (un'istanza per clip)."""
+
+    def __init__(self, modello):
+        import onnxruntime as ort
+        o = ort.SessionOptions()
+        o.intra_op_num_threads = max(1, (os.cpu_count() or 2) // 2)  # fino a 3 clip insieme (RITAGLI_INSIEME in regista.mjs)
+        o.log_severity_level = 3
+        o.add_session_config_entry('session.intra_op.allow_spinning', '0')  # con più clip insieme l'attesa attiva ruba CPU alle altre
+        self.sess = ort.InferenceSession(modello, o, providers=['CPUExecutionProvider'])
+        self.uscite = ['pha', 'r1o', 'r2o', 'r3o', 'r4o']  # il colore ripulito (fgr) non serve: provato, il risultato è uguale
+        self.mem = [np.zeros((1, 1, 1, 1), np.float32)] * 4
+        self.primo = True
+
+    def __call__(self, img):
+        x = (img.astype(np.float32) / 255).transpose(2, 0, 1)[None]
+        scala = np.array([min(1.0, 512 / max(img.shape[:2]))], np.float32)
+        for _ in range(3 if self.primo else 1):  # il primo fotogramma si ripete: senza memoria il bordo parte incerto
+            pha, *self.mem = self.sess.run(self.uscite, {'src': x, **{f'r{i + 1}i': m for i, m in enumerate(self.mem)}, 'downsample_ratio': scala})
+        self.primo = False
+        return pha[0, 0]
+
+
+def fondi(mp_alfa, rvm, viso=None):
+    """Alfa di RVM più quello che MediaPipe vede e RVM no: i pezzi interi (il prodotto in mano, una camicia bianca sul muro bianco)
+    e il dentro della persona, lontano dal bordo, dove RVM può tremare. Lungo il bordo vince RVM.
+    `viso` (classe 3 di MediaPipe): sopra un viso conta solo RVM, se no lo sfondo scuro preso per persona buca le lettere giganti."""
+    h, w = rvm.shape
+    p = max(1, round(max(h, w) / 480))  # la ricerca dei pezzi si fa a ~270×480
+    k = max(h, w) / 1920 / p
+    disco = lambda px: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(1, round(px * k)) + 1,) * 2)
+    piccola = lambda a: (cv2.resize(a, (w // p, h // p), interpolation=cv2.INTER_AREA) > 0.5).astype(np.uint8)
+    persona, fuori = piccola(mp_alfa), 1 - cv2.dilate(piccola(rvm), disco(14))
+    if viso is not None:
+        v = cv2.dilate(piccola(viso), disco(28))
+        persona[(np.cumsum(v, axis=0) == 0) & v.any(axis=0) & (fuori > 0)] = 0
+    pezzi = cv2.morphologyEx(persona & fuori, cv2.MORPH_OPEN, disco(8))
+    lato = 2 * max(1, round(7 * k)) + 1
+    zona = cv2.blur((cv2.dilate(pezzi, disco(28)) | cv2.erode(persona, disco(21))).astype(np.float32), (lato, lato))
+    return np.maximum(rvm, mp_alfa * cv2.resize(zona, (w, h), interpolation=cv2.INTER_LINEAR))
+
+
+def liscia(alfa):
+    """L'alfa per la linea del contorno: i capelli semitrasparenti di RVM la rendono seghettata e sporca di colore."""
+    lato = 2 * max(1, alfa.shape[1] // 180) + 1
+    return np.clip((cv2.blur(alfa, (lato, lato)) - 0.35) / 0.3, 0, 1)
 
 
 def _erodi(b, r):
@@ -174,7 +233,8 @@ def compone(img, alfa):
 
 
 def main():
-    argv, contorno = estrai_opzioni(sys.argv[1:])
+    argv, modello_bordo = estrai_bordo(sys.argv[1:])
+    argv, contorno = estrai_opzioni(argv)
     src, out, modello = argv[0], argv[1], argv[2]
     durata = argv[3] if len(argv) > 3 else None
     inizio = argv[4] if len(argv) > 4 else None
@@ -197,6 +257,12 @@ def main():
                                      '-auto-alt-ref', '0', out_c], stdin=subprocess.PIPE)
     opzioni = vision.ImageSegmenterOptions(base_options=BaseOptions(model_asset_path=modello),
                                            running_mode=vision.RunningMode.VIDEO, output_confidence_masks=True)
+    bordo = None
+    if modello_bordo and cv2 is not None:
+        try:
+            bordo = Bordo(modello_bordo)
+        except Exception as e:
+            print(f'ritaglio: bordo fine non disponibile ({type(e).__name__}), solo MediaPipe')
     n = 0
     campioni = []  # [t, cima, mento] in frazioni dell'altezza: serve a mettere le parole sotto il mento e dietro la punta della testa
     passo = max(1, round(eval(fps) / 3))
@@ -213,6 +279,12 @@ def main():
             if morbido:
                 ultimi.append(sfuma(alfa, max(1, w // 400)))
                 alfa = sum(ultimi) / len(ultimi)
+            if bordo:
+                try:
+                    alfa = np.clip(fondi(alfa.astype(np.float32), bordo(img), piatta(r.confidence_masks[3].numpy_view()) if len(r.confidence_masks) > 3 else None), 0, 1)
+                except Exception as e:
+                    print(f'ritaglio: bordo fine interrotto al fotogramma {n} ({type(e).__name__}), solo MediaPipe')
+                    bordo = None
             if n % passo == 0 and len(r.confidence_masks) > 3:
                 # classi del modello multiclasse: 0 sfondo, 1 capelli, 2 pelle del corpo, 3 pelle del viso, 4 vestiti, 5 altro
                 viso = (piatta(r.confidence_masks[3].numpy_view()) > 0.5).sum(axis=1)
@@ -223,6 +295,8 @@ def main():
                     campioni.append([round(n / eval(fps), 2), round(float(righe_persona[0]) / h, 4), round(float(righe_viso[-1]) / h, 4)])
             rgba = compone(img, alfa)
             scrivi.stdin.write(rgba.tobytes())
+            if bordo and scrivi_c is not None:
+                alfa = liscia(alfa)
             if scrivi_c is not None:
                 scrivi_c.stdin.write(contorno_rgba(img, alfa, contorno).tobytes())
             n += 1
@@ -234,7 +308,7 @@ def main():
     leggi.wait()
     with open(out + '.mento.json', 'w') as f:
         json.dump({'inizio': float(inizio or 0), 'campioni': campioni}, f)
-    print(f'ritaglio: {n} fotogrammi {w}x{h}, {len(campioni)} misure del viso')
+    print(f'ritaglio: {n} fotogrammi {w}x{h}, {len(campioni)} misure del viso, bordo {"fine" if bordo else "MediaPipe"}')
 
 
 if __name__ == '__main__':

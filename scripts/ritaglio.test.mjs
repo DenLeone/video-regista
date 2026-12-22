@@ -145,6 +145,75 @@ test('ritaglio.py --contorno: argomenti vecchi identici, RGBA di prima senza con
   assert.equal(r.stdout.trim(), 'ok');
 });
 
+// ---- 22/12: bordo fine (Robust Video Matting) unito a MediaPipe ----
+const conCv2 = spawnSync('python3', ['-c', 'import numpy, cv2']).status === 0;
+const PY_BORDO = `
+import sys, types, importlib.util
+import numpy as np
+for nome in ['mediapipe', 'mediapipe.tasks', 'mediapipe.tasks.python']:
+    sys.modules[nome] = types.ModuleType(nome)
+sys.modules['mediapipe.tasks.python'].BaseOptions = object
+sys.modules['mediapipe.tasks.python'].vision = object
+spec = importlib.util.spec_from_file_location('ritaglio', sys.argv[1])
+r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
+
+base = ['a.mp4', 'o.webm', 'm.tflite', '3.2', '1.0', 'morbido']
+assert r.estrai_bordo(base) == (base, None)
+assert r.estrai_bordo(base + ['--bordo', '/x/rvm.onnx']) == (base, '/x/rvm.onnx')
+assert r.estrai_bordo(base + ['--bordo']) == (base, None)
+pos, b = r.estrai_bordo(base + ['--contorno', '#F5B041:5', '--bordo', 'r.onnx'])
+assert b == 'r.onnx' and r.estrai_opzioni(pos) == (base, (245, 176, 65, 5))
+
+if sys.argv[2] == 'cv2':
+    H, W = 960, 540
+    vuota = lambda: np.zeros((H, W), np.float32)
+    rvm = vuota(); rvm[300:900, 150:350] = 1.0
+    # il bordo: MediaPipe largo 6 px (l'alone) non allarga quello di RVM
+    mp = vuota(); mp[294:906, 144:356] = 1.0
+    f = r.fondi(mp, rvm)
+    assert f.shape == (H, W) and f.dtype == np.float32
+    assert f[600, 146] < 0.05 and f[600, 353] < 0.05 and f[296, 250] < 0.05, 'alone di MediaPipe rimasto'
+    assert f[600, 250] == 1.0
+    # il prodotto in mano, che RVM non vede, resta intero e pieno
+    mp[500:620, 350:470] = 1.0
+    f = r.fondi(mp, rvm)
+    assert f[505:615, 375:465].min() > 0.95, f[505:615, 375:465].min()
+    # dentro la persona un buco di RVM si chiude
+    buco = rvm.copy(); buco[560:600, 230:270] = 0.4
+    assert r.fondi(mp, buco)[560:600, 230:270].min() > 0.95
+    # quello che vede solo RVM (un ciuffo sottile) resta
+    ciuffo = rvm.copy(); ciuffo[250:300, 240:243] = 0.7
+    assert abs(r.fondi(mp, ciuffo)[270, 241] - 0.7) < 1e-3
+    # una macchia di sfondo sopra il viso, che vede solo MediaPipe: via (clip vera del 22/12, bucava le lettere giganti)
+    testa = mp.copy(); testa[150:300, 200:300] = 1.0
+    viso = vuota(); viso[340:450, 210:290] = 1.0
+    assert r.fondi(testa, rvm)[200, 250] > 0.9, 'senza il viso la macchia resta: il test non è a vuoto'
+    f = r.fondi(testa, rvm, viso)
+    assert f[155:270, 205:295].max() < 0.05, f[155:270, 205:295].max()
+    assert f[320, 250] == 1.0 and f[505:615, 375:465].min() > 0.95, 'testa e prodotto restano'
+    # ma non entra nella linea del contorno oro, che resta netta
+    l = r.liscia(r.fondi(mp, ciuffo))
+    assert l[270, 241] == 0 and l[600, 250] == 1.0 and l[600, 145] == 0
+print('ok')
+`;
+
+test('ritaglio.py --bordo: argomenti di prima identici; il bordo è di RVM, il prodotto in mano e il dentro restano di MediaPipe', { skip: !conNumpy && 'senza numpy' }, () => {
+  const r = spawnSync('python3', ['-I', '-c', PY_BORDO, SCRIPT, conCv2 ? 'cv2' : 'solo-numpy'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  assert.equal(r.stdout.trim(), 'ok');
+});
+
+test('il bordo fine non ferma mai il ritaglio: senza modello o con RVM rotto si va di sola MediaPipe', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(SCRIPT, 'utf8');
+  assert.match(src, /bordo = Bordo\(modello_bordo\)\n        except Exception as e:/);
+  assert.match(src, /alfa = np\.clip\(fondi\(.*bordo\(img\).*\n                except Exception as e:[\s\S]{0,200}bordo = None/);
+  const reg = fs.readFileSync(new URL('./regista.mjs', import.meta.url), 'utf8');
+  assert.match(reg, /const bordo = finestreGerarchia\.length \|\| dietroKal\.length \? await modelloBordo\(\) : null;/, 'solo dove il ritaglio dura poco');
+  assert.match(reg, /digest\('hex'\) !== RVM_SHA256\) throw/, 'mai un modello diverso da quello provato');
+  assert.match(reg, /solo MediaPipe`\); return null; \}/);
+});
+
 test('ritaglio.py: la seconda uscita col contorno si crea solo se chiesta (nessun cambio per gerarchia-3)', async () => {
   const fs = await import('node:fs');
   const src = fs.readFileSync(SCRIPT, 'utf8');
