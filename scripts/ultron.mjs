@@ -163,8 +163,16 @@ function loghiDelVideo() {
   } catch { return []; }
 }
 
-// fotogrammi del video montato nella fascia, ai tempi della prova: Claude giudica l'animazione sopra il video vero
-function sfondiFascia(video, m, dir, i, w, formato = 'verticale') {
+// da dove si prende il fotogramma al secondo t del montaggio: il video montato, oppure (22/12, mentre i pezzi renderizzano e il video
+// non c'è ancora) la sorgente della clip che sta lì, portata alla misura del video. clips: [{ da, a, file, start, lento, colore }]
+const quadroDaVideo = (video) => (t) => ({ file: video, t, vf: '' });
+export const quadroDaClip = (clips, w, h) => (t) => {
+  const c = clips.find((x) => t < x.a) || clips.at(-1);
+  return { file: c.file, t: c.start + Math.min(t - c.da, c.a - c.da) / (c.lento || 1), vf: `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},${c.colore ? `${c.colore},` : ''}` };
+};
+
+// fotogrammi del video nella fascia, ai tempi della prova: Claude giudica l'animazione sopra il video vero
+function sfondiFascia(quadro, m, dir, i, w, formato = 'verticale') {
   const f = FASCIA.verticale, y = Math.round((f.y * w) / f.w), hh = Math.round((w * f.h) / f.w);
   // orizzontale: il riquadro va accanto alla testa; per la revisione basta il lato destro del video, alla sua misura
   const k = w / ORIZZONTALE.w, lato = Math.round(FASCIA.orizzontale.w * k), ritaglio = formato === 'orizzontale'
@@ -172,7 +180,8 @@ function sfondiFascia(video, m, dir, i, w, formato = 'verticale') {
     : `crop=${w}:${hh}:0:${y},scale=${f.w}:${f.h}`;
   return [0.12, 0.28, 0.45, 0.62, 0.8, 0.94].map((k, j) => {
     const out = path.join(dir, `sf${i}-${j}.jpg`);
-    const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(+(m.at + m.dur * k).toFixed(2)), '-i', video, '-frames:v', '1', '-vf', ritaglio, out]);
+    const q = quadro(m.at + m.dur * k);
+    const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(+q.t.toFixed(2)), '-i', q.file, '-frames:v', '1', '-vf', `${q.vf}${ritaglio}`, out]);
     return r.status === 0 ? out : null;
   });
 }
@@ -192,9 +201,9 @@ export async function suoniGrafiche(fatti, { genera = generaSfx, log: scrivi = l
   return nuovi;
 }
 
-async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore = gemini, massimo = 3, sfxUscita }) {
-  let fatti = [];
-  const fps = fpsDi(video);
+// le animazioni degli spazi: clip trasparenti in `dir`, coi loro suoni. Il video montato non serve (solo `quadro` per lo sfondo della revisione)
+async function creaAnimazioni({ spazi, dir, durata, fps, w, formato, quadro, scrittore = gemini, massimo = 3 }) {
+  const fatti = [];
   for (const [i, m0] of spaziValidi(spazi, durata, massimo).entries()) {
     // ingresso sul fotogramma esatto: la grafica e il suo SFX partono insieme
     const m = { ...m0, at: aFotogramma(m0.at, fps) };
@@ -225,8 +234,8 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
       if (process.env.ULTRON_BDM !== '0') {
         try {
           const media = loghiDelVideo();
-          const scena = await creaScena({ prompt: m.prompt, dur: m.dur, formato, media, sfondi: sfondiFascia(video, m, dir, i, w, formato), gemini: scrittore });
-          const r = await renderScena({ ...scena, media, uscita: clip });
+          const scena = await cronometra('scrittura 3D', () => creaScena({ prompt: m.prompt, dur: m.dur, formato, media, sfondi: sfondiFascia(quadro, m, dir, i, w, formato), gemini: scrittore }));
+          const r = await cronometra('render 3D', () => renderScena({ ...scena, media, uscita: clip }));
           fatti.push({ tipo: m.modello ? `${m.modello} 3D` : 'animazione', at: m.at, dur: m.dur, clip, fascia: scena.opz, wav: r.wav, motore: 'bdm' });
           continue;
         } catch (e) { log(`animazione ${i + 1}: Black Den Motion non riuscito (${e.message.slice(0, 100)}), provo il motore di prima`); }
@@ -250,6 +259,11 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
       } catch (e2) { log(`anche la riserva è saltata: ${e2.message.slice(0, 100)}`); }
     } finally { if (fatti.length > prima && m.sfx_prompt) fatti[fatti.length - 1].sfx_prompt = m.sfx_prompt; }
   }
+  return fatti;
+}
+
+// sopra il video montato: posto lontano dal viso, suoni e sovrapposizione
+async function montaAnimazioni({ fatti, video, uscita, dir, durata, w, h, formato, t0, sfxUscita }) {
   if (!fatti.length) return null;
   // zone.json (tassative): le fasce stanno tra il bordo alto della zona sicura e la testa di Denis, mai sopra la faccia
   if (fatti.some((m) => m.fascia)) {
@@ -285,22 +299,41 @@ async function riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t
   return fatti.map(({ clip, wav, fascia, ...m }) => m);
 }
 
+async function scegliMomenti({ frasi, durata, brief, libero, quandoServe, occupati }) {
+  const { testo } = await cronometra('Gemini', () => gemini([{ text: PROMPT(frasi, durata, brief, libero, quandoServe) }], 'Rispondi solo con JSON valido.', true));
+  const momenti = pulisciMomenti(JSON.parse(testo.replace(/^```(?:json)?|```$/g, '')).momenti, durata, libero, { quandoServe, occupati });
+  log(`${momenti.length} momenti (${momenti.map((m) => m.tipo).join(', ')})`);
+  return momenti;
+}
+
+// ⏱️ 22/12: la parte lunga (momenti e scene 3D, 3–6 minuti) senza il video montato, mentre le altre macchine renderizzano i pezzi
+// (scripts/ultron-prima.mjs). Le frasi sono quelle del piano, coi tempi finali: niente trascrizione. Ridà { formato, fatti } per `pronte` di ultron()
+export async function preparaUltron({ dir, frasi, clips, durata, fps, w, h, brief = '', spazi = null, scrittore, libero = 0, quandoServe = false, occupati = [] }) {
+  const formato = w > h ? 'orizzontale' : 'verticale';
+  const comuni = { dir, durata, fps, w, formato, quadro: quadroDaClip(clips, w, h), scrittore };
+  if (Array.isArray(spazi)) return { formato, fatti: await creaAnimazioni({ ...comuni, spazi }) };
+  const momenti = await scegliMomenti({ frasi, durata, brief, libero, quandoServe, occupati });
+  return { formato, fatti: await creaAnimazioni({ ...comuni, spazi: momentiInSpazi(momenti), massimo: quandoServe ? 3 : 5 }) };
+}
+
 // sfxUscita: file .wav dove scrivere la traccia degli SFX (per il mix finale con ducking); se non serve, gli SFX vanno nel video
-export async function ultron({ video, uscita, brief = '', spazi = null, scrittore, libero = 0, quandoServe = false, occupati = [], sfxUscita }) {
+// pronte: quello che ha già fatto preparaUltron (null = si fa tutto qui)
+export async function ultron({ video, uscita, brief = '', spazi = null, scrittore, libero = 0, quandoServe = false, occupati = [], sfxUscita, pronte = null }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultron-'));
   const t0 = Date.now();
   try {
     const durata = durataDi(video), [w, h] = dimensioni(video);
     const formato = w > h ? 'orizzontale' : 'verticale';
-    if (Array.isArray(spazi)) return await riempiSpazi({ video, uscita, spazi, dir, durata, w, h, formato, t0, scrittore, sfxUscita });
+    const monta = (fatti) => montaAnimazioni({ fatti, video, uscita, dir, durata, w, h, formato, t0, sfxUscita });
+    if (pronte?.formato === formato) return await monta(pronte.fatti);
+    const comuni = { dir, durata, fps: fpsDi(video), w, formato, quadro: quadroDaVideo(video), scrittore };
+    if (Array.isArray(spazi)) return await monta(await creaAnimazioni({ ...comuni, spazi }));
     const { frasi } = await cronometra('audio+Groq', () => trascrivi(video, dir));
     if (!frasi.length) { log('nessun parlato: niente grafiche'); return null; }
-    const { testo } = await cronometra('Gemini', () => gemini([{ text: PROMPT(frasi, durata, brief, libero, quandoServe) }], 'Rispondi solo con JSON valido.', true));
-    const momenti = pulisciMomenti(JSON.parse(testo.replace(/^```(?:json)?|```$/g, '')).momenti, durata, libero, { quandoServe, occupati });
-    log(`${momenti.length} momenti (${momenti.map((m) => m.tipo).join(', ')})`);
+    const momenti = await scegliMomenti({ frasi, durata, brief, libero, quandoServe, occupati });
     if (!momenti.length) return null;
     // tutto in 3D (Black Den Motion sopra la testa nel verticale, accanto nell'orizzontale); ULTRON_BDM=0 torna ai modelli 2D
-    if (process.env.ULTRON_BDM !== '0') return await riempiSpazi({ video, uscita, spazi: momentiInSpazi(momenti), dir, durata, w, h, formato, t0, scrittore, massimo: quandoServe ? 3 : 5, sfxUscita });
+    if (process.env.ULTRON_BDM !== '0') return await monta(await creaAnimazioni({ ...comuni, spazi: momentiInSpazi(momenti), massimo: quandoServe ? 3 : 5 }));
     const fatti = [];
     for (const [i, m] of momenti.entries()) {
       const clip = path.join(dir, `m${i}.mov`);
@@ -326,6 +359,14 @@ export async function ultron({ video, uscita, brief = '', spazi = null, scrittor
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  const [video, uscita] = process.argv.slice(2);
+  const [video, uscita, risposta] = process.argv.slice(2);
+  // --prepara <richiesta.json> <risposta.json>: preparaUltron in un processo a parte (scripts/ultron-prima.mjs)
+  if (video === '--prepara') {
+    try {
+      const pronte = await preparaUltron({ ...JSON.parse(fs.readFileSync(uscita, 'utf8')), dir: path.dirname(risposta) });
+      fs.writeFileSync(risposta, JSON.stringify({ ...pronte, tempi: tempiUltron }));
+      process.exit(0);
+    } catch (e) { console.error(`ultron: ${e.message}`); process.exit(1); }
+  }
   try { console.log(JSON.stringify(await ultron({ video, uscita, brief: process.env.BRIEF || '' }))); } catch (e) { console.error(`ultron: ${e.message}`); process.exit(1); }
 }

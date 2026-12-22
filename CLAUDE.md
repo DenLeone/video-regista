@@ -166,6 +166,11 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Niente attese AI silenziose**: ogni chiamata di regia, rilettura, lettura, didascalie e giudice finisce in `[ai] {json}` nel
   registro (modello, esito ok/timeout/errore/budget/saltata, `attesa_s`, motivo, `poi`) e nella riga `tempi:` tra «(AI: …)».
   La tappa render si divide in «(dentro: QA visivo, Remotion, motion graphic, mix finale)». Test: `scripts/gemini-failfast.test.mjs`.
+- **Ultron mentre si aspettano i pezzi (22/12, `scripts/ultron-prima.mjs`)**: «unisci» sceglie i momenti e fa le scene 3D (`preparaUltron`) in un
+  processo a parte durante «attesa pezzi»; sul video finito restano posto lontano dal viso, suoni e sovrapposizione. Le frasi vengono dalle
+  parole del piano (niente Groq), lo sfondo della revisione dalle sorgenti (`quadroDaClip`). Se il processo cade o `richiestaUltron` sul piano
+  finale non è uguale, si rifà tutto come prima. Solo coi pezzi: su una macchina sola il render usa già tutta la CPU. In tempi.json:
+  `ultron in anticipo` (il lavoro), `motion graphic` (quello che resta), `ultron scrittura 3D` e `ultron render 3D`.
 - **QA visivo** (solo un avviso): i 4 still con un solo Chromium (`renderStillsInsieme`, PNG identici; se non riesce torna ai 4
   `npx remotion still` e lo scrive); parte AI con 40 s a chiamata, un retry sui 503 e budget 75 s (`QA_*`, `conBudget`; nel giro
   48802238897 un Gemini fermo 90 s l'aveva portato a 2:06). Test `scripts/stili/qa-budget.test.mjs`. Ultron vuoto scrive «nessuna motion graphic».

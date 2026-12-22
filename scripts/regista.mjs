@@ -4521,6 +4521,20 @@ async function main() {
     // render su più macchine: questa taglia solo il suo tratto, oppure (chi riunisce) solo le clip della copertina
     const impronta = improntaPiano(piano, stile);
     let solo = null, mio = null, pezzi = null;
+    // cosa si chiede a Ultron per questo piano; null = spento (solo sottotitoli, prove, «Motion graphic: no»)
+    const testoMotion = `${stileSuMisura?.testoAI || ''}\n${brief || ''}`;
+    const quandoServe = !vuoleMotion(testoMotion);
+    const richiestaUltron = (p) => {
+      if (SOLO_SOTTOTITOLI || PROVA_SECONDI || (quandoServe && rifiutaMotion(testoMotion))) return null;
+      // Ultron 2: con le schermate sopra la testa le motion graphic sono già nel render; restano gli spazi «animazione»
+      const spazi = !quandoServe && stileSuMisura?.grafica?.schermate === 'sopra' ? (p.schermate || []).filter((x) => x.tipo === 'animazione') : null;
+      // il gancio del render (30/11) sta in alto come le grafiche: Ultron parte dopo
+      const g0 = (p.keywords || []).find((k) => k.gancio);
+      // «quando serve»: mai sopra le grafiche dello stile (parola grande, icone, schede)
+      const occupati = quandoServe ? [...(p.keywords || []), ...(p.icone || []), ...(p.schermate || [])].map((k) => [k.at, k.at + (k.dur || 3)]) : [];
+      return { brief: briefPerAI(brief || ''), spazi, libero: g0 ? +(g0.at + g0.dur + 0.3).toFixed(2) : 0, quandoServe, occupati };
+    };
+    let ultronPrima = null; // ⏱️ 22/12: le scene 3D partono mentre si aspettano i pezzi (scripts/ultron-prima.mjs)
     if (PEZZO) {
       const pos = fotogrammiClip(piano.clips, piano.fps || 30);
       const { passo, intervalli } = dividi(pos.durata, PEZZO.n);
@@ -4538,6 +4552,19 @@ async function main() {
       // 16/12: «unisci» parte insieme ai pezzi e ha già scaricato e preparato tutto: qui aspetta che abbiano finito
       if (process.env.ATTENDI_PEZZI === '1' && process.env.PEZZI_TOKEN) {
         tappa('attesa pezzi');
+        try {
+          // una copia: le scene a mano entrano nel piano vero più avanti, ma tolgono grafiche e occupano spazi già adesso
+          const copia = structuredClone(piano);
+          if (!SOLO_SOTTOTITOLI) (await import('./scene-mano.mjs')).scenaNelPiano(copia, brief || '');
+          const richiesta = process.env.ULTRON_BDM === '0' ? null : richiestaUltron(copia);
+          const { avviaUltronPrima, clipSullaLinea, frasiDaParole } = await import('./ultron-prima.mjs');
+          const frasi = frasiDaParole(copia.parole);
+          if (richiesta && (richiesta.spazi || frasi.length)) {
+            const { dimensioni } = await import(MOD_FORMATO);
+            const { width: w, height: h } = dimensioni(stile === 'KalOrizzontale' ? '16:9' : stile === 'ParametricReel' ? formatoGiro() : '9:16');
+            ultronPrima = avviaUltronPrima({ richiesta, log, base: { clips: clipSullaLinea(piano.clips, analisi.sorgenti, filtroTecnico), frasi, durata: piano.clips.reduce((t, c) => t + c.end - c.start, 0), fps: piano.fps || 30, w, h } });
+          }
+        } catch (e) { log('Ultron in anticipo non partito:', String(e.message).slice(0, 160)); }
         const { aspettaPezzi, elencaJobsGiro } = await import('./attesa-pezzi.mjs');
         const a = await aspettaPezzi({ elenca: () => elencaJobsGiro(process.env), dormi: attesa, limiteMs: 55 * 60 * 1000 });
         log(`attesa pezzi: ${a.esito}, ${a.finiti}/${a.quanti} finiti dopo ${Math.round(a.ms / 1000)} s${a.errori ? ` (${a.errori} risposte dell'API non lette)` : ''}`);
@@ -4559,7 +4586,10 @@ async function main() {
         if ([...serve].every((i) => trovate.has(i))) { fotoCopertina = trovate; solo = new Set(); }
         else solo = serve;
       } else if (pezzi) solo = new Set();
-      else { ripiegoPezzi = true; log('pezzi delle altre macchine incompleti o di un altro piano: faccio tagli e render qui'); }
+      else {
+        ripiegoPezzi = true; log('pezzi delle altre macchine incompleti o di un altro piano: faccio tagli e render qui');
+        ultronPrima?.pulisci(); ultronPrima = null; // il render intero vuole tutta la CPU e il disco: Ultron dopo, come sempre
+      }
     }
     if (SOLO_SOTTOTITOLI) {
       const perFile = new Map(analisi.sorgenti.filter((s) => s.tipo === 'video').map((s) => [s.file, s]));
@@ -4610,7 +4640,7 @@ async function main() {
         log(avvisoOriginali);
       }
     }
-    fs.rmSync(SCARICO, { recursive: true, force: true });
+    if (!ultronPrima) fs.rmSync(SCARICO, { recursive: true, force: true }); // con Ultron al lavoro servono ancora: si tolgono quando ha finito
     if (musicaChiesta && !piano.beat) {
       try {
         let generata = null;
@@ -4744,22 +4774,20 @@ async function main() {
     // che il mix finale abbassa sotto la voce insieme alla musica
     const sfxGrafiche = outFile.replace(/(\.mp4)?$/i, '.sfx.wav');
     fs.rmSync(sfxGrafiche, { force: true });
-    const testoMotion = `${stileSuMisura?.testoAI || ''}\n${brief || ''}`;
-    const quandoServe = !vuoleMotion(testoMotion);
-    if (!SOLO_SOTTOTITOLI && !PROVA_SECONDI && !(quandoServe && rifiutaMotion(testoMotion))) {
+    const richiesta = richiestaUltron(piano);
+    if (richiesta) {
       await fase(nome, quandoServe ? '✨ Motion graphic dove servono' : '✨ Motion graphic sul parlato', 'render');
       try {
         const { ultron, tempiUltron } = await import('./ultron.mjs');
-        // Ultron 2: con le schermate sopra la testa le motion graphic sono già nel render; restano gli spazi «animazione»
-        const spazi = !quandoServe && stileSuMisura?.grafica?.schermate === 'sopra' ? (piano.schermate || []).filter((x) => x.tipo === 'animazione') : null;
-        // il gancio del render (30/11) sta in alto come le grafiche: Ultron parte dopo
-        const g0 = (piano.keywords || []).find((k) => k.gancio);
-        // «quando serve»: mai sopra le grafiche dello stile (parola grande, icone, schede)
-        const occupati = quandoServe ? [...(piano.keywords || []), ...(piano.icone || []), ...(piano.schermate || [])].map((k) => [k.at, k.at + (k.dur || 3)]) : [];
-        const fatte = await misura('motion graphic', () => ultron({ video: outFile, brief: briefPerAI(brief || ''), spazi, libero: g0 ? +(g0.at + g0.dur + 0.3).toFixed(2) : 0, quandoServe, occupati, sfxUscita: sfxGrafiche }).finally(() => { for (const [k, v] of Object.entries(tempiUltron)) DENTRO[`ultron ${k}`] = v; }));
+        const fatte = await misura('motion graphic', async () => {
+          const pronte = await ultronPrima?.prendi(richiesta) || null;
+          if (pronte) { DENTRO['ultron in anticipo'] = pronte.secondi; Object.assign(tempiUltron, pronte.tempi); }
+          return ultron({ ...richiesta, video: outFile, sfxUscita: sfxGrafiche, pronte });
+        }).finally(() => { for (const [k, v] of Object.entries(tempiUltron)) DENTRO[`ultron ${k}`] = v; });
         if (!fatte?.length) log('Ultron: nessuna motion graphic in questo video');
         if (fatte?.length) { motionFatte = fatte; log(`Ultron: ${fatte.length} motion graphic (${fatte.map((m) => m.tipo).join(', ')})`); }
       } catch (e) { log('Ultron saltato, il video resta senza motion graphic:', e.message.slice(0, 200)); }
+      finally { if (ultronPrima) { ultronPrima.pulisci(); fs.rmSync(SCARICO, { recursive: true, force: true }); } }
     }
     // 🎚️ mix finale (4/12, scripts/mix-finale.mjs): musica e SFX delle grafiche con sidechain sulla voce, loudnorm −14 LUFS, limiter −1 dBTP
     // In solo_sottotitoli l'audio originale resta intatto al 100%: nessun loudnorm o ricodifica.
