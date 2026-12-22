@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { trascrivi } from './doc169.mjs';
+import { lancia } from './richiesta.mjs';
 import { pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -70,12 +71,8 @@ const pulito = (t) => String(t).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, '
 
 async function lanciaRegista(cartella, brief) {
   if (process.env.PROVA) { log(`(prova) Regista: ${cartella} · ${brief}`); return true; }
-  const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/workflows/regista.yml/dispatches`, {
-    method: 'POST', headers: { authorization: `Bearer ${process.env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
-    body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME || 'main', inputs: { cartella, brief, origine: '97', macchine: '4' } }),
-  });
-  if (r.status !== 204) log(`Regista non partito per ${cartella}: GitHub ${r.status} ${(await r.text()).slice(0, 200)}`);
-  return r.status === 204;
+  try { await lancia({ cartella, brief, origine: '97', macchine: '4' }, { opaca: true }); return true; }
+  catch (e) { log(`Regista non partito per un reel: ${e.message}`); return false; }
 }
 
 export async function main() {

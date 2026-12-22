@@ -71,3 +71,7 @@ test('scripts/bot-check.sh: copia pulita senza node_modules, stessi comandi del 
   assert.match(s, /--test telegram\/test\/\*\.test\.ts/);
   assert.match(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'), /"app:check": "bash scripts\/bot-check\.sh"/);
 });
+
+test('wrangler.toml: i log del Worker sono accesi e senza la parte dopo «?» degli indirizzi (lì passano le chiavi)', () => {
+  assert.match(fs.readFileSync(path.join(ROOT, 'telegram/wrangler.toml'), 'utf8'), /\n\[observability\]\nenabled = true\nredact_query_string = true\n/);
+});

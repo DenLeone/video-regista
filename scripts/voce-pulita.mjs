@@ -81,21 +81,123 @@ export function pulisciVoce(file, { run, log, dir = os.tmpdir(), broadcast = fal
   } catch (e) { fs.rmSync(tmp, { force: true }); log(`voce pulita non riuscita su ${path.basename(file)}: ${String(e.message).split('\n')[0]}`); return null; }
 }
 
-/** Pulizia studio async: prima ElevenLabs Audio Isolation (se ELEVENLABS_API_KEY c'è), poi ripiego automatico su DeepFilterNet → ffmpeg. */
-export async function pulisciVoceAsync(file, { run, log, dir = os.tmpdir(), broadcast = false, chiave = process.env.ELEVENLABS_API_KEY, fetch: chiama = globalThis.fetch, url = URL_AUDIO_ISOLATION }) {
+// ✂️ A ElevenLabs vanno solo i tratti montati (22/12): prima partiva la traccia intera di ogni sorgente, in MP3. Adesso i pezzi che si
+// sentono nel video, con MARGINE_TRATTO secondi d'aria per parte, uno dietro l'altro in un solo FLAC (senza perdite); quello che torna si
+// rimette al campione da cui era partito. Il file resta lungo come prima e i tempi delle clip (`audio.start`) non cambiano. Fuori dai tratti
+// resta la voce di prima: nel video non si sente mai.
+export const SR_VOCE = 48000;
+export const MARGINE_TRATTO = 0.5; // s: dà il contesto alla pulizia e tiene giunte e dissolvenze lontane da quello che si sente
+const GIUNTA = 0.02; // s di dissolvenza ai bordi di ogni tratto, tutta dentro il margine
+const RITARDO_MAX = 0.12; // s: quanto può spostarsi l'audio in un giro di codifica (la testa dell'MP3 è 25–50 ms)
+export const LIMITI_ISOLATION = { secondi: 3600, byte: 500 * 1024 * 1024 }; // documentazione ElevenLabs, «Voice isolator»: 1 ora e 500 MB (FLAC e WAV accettati)
+
+/** I tratti (in campioni) del file della voce che si sentono nel montaggio: [[da, a], …] in ordine, uniti se si toccano. */
+export function trattiVoce(clips, file, campioni, margine = MARGINE_TRATTO) {
+  const usati = (clips || []).filter((c) => c.audio?.file === file && c.end > c.start)
+    .map((c) => [Math.max(0, Math.floor((c.audio.start - margine) * SR_VOCE)), Math.min(campioni, Math.ceil((c.audio.start + c.end - c.start + margine) * SR_VOCE))])
+    .filter(([da, a]) => a > da).sort((x, y) => x[0] - y[0]);
+  const uniti = [];
+  for (const [da, a] of usati) {
+    const u = uniti.at(-1);
+    if (u && da <= u[1]) u[1] = Math.max(u[1], a); else uniti.push([da, a]);
+  }
+  return uniti;
+}
+export const lunghi = (tratti) => tratti.reduce((t, [da, a]) => t + a - da, 0);
+
+/** I tratti uno dietro l'altro; ai bordi interni una dissolvenza breve, così la giunta non fa clic */
+export function compatta(pcm, tratti) {
+  const out = new Int16Array(lunghi(tratti)), g = Math.round(GIUNTA * SR_VOCE);
+  let k = 0;
+  tratti.forEach(([da, a], i) => {
+    const n = a - da;
+    for (let j = 0; j < n; j++) {
+      const f = Math.min(1, i ? (j + 1) / g : 1, i < tratti.length - 1 ? (n - j) / g : 1);
+      out[k + j] = Math.round(pcm[da + j] * f);
+    }
+    k += n;
+  });
+  return out;
+}
+
+/** Rimette i tratti puliti nella traccia di partenza, ognuno al suo campione, con la dissolvenza ai bordi. Stessa lunghezza */
+export function rimetti(pcm, puliti, tratti) {
+  const out = Int16Array.from(pcm), g = Math.round(GIUNTA * SR_VOCE);
+  let k = 0;
+  for (const [da, a] of tratti) {
+    const n = a - da;
+    for (let j = 0; j < n; j++) {
+      // i primi `g` campioni restano com'erano (lì `compatta` ha già sfumato la giunta), poi si passa alla voce pulita in altri `g`
+      const f = Math.max(0, Math.min(1, da > 0 ? (j - g) / g : 1, a < pcm.length ? (n - 1 - j - g) / g : 1));
+      out[da + j] = Math.round(pcm[da + j] * (1 - f) + (puliti[k + j] ?? 0) * f);
+    }
+    k += n;
+  }
+  return out;
+}
+
+/** Di quanti campioni `b` è in ritardo su `a` (stessa voce, passata da un codec): il massimo della correlazione, 0 se non si somigliano */
+export function ritardo(a, b, max = Math.round(RITARDO_MAX * SR_VOCE)) {
+  const PASSO = 6;
+  const giu = (x) => { const o = new Float32Array(Math.floor(x.length / PASSO)); for (let i = 0; i < o.length; i++) { let s = 0; for (let j = 0; j < PASSO; j++) s += x[i * PASSO + j]; o[i] = s; } return o; };
+  // la finestra di 3 s dove la voce è più forte, prima a 8 kHz su tutti gli spostamenti, poi al campione attorno al migliore
+  const cerca = (x, y, da, n, dal, al) => {
+    let meglio = { c: -Infinity, r: 0 };
+    let xx = 0;
+    for (let i = da; i < da + n; i++) xx += x[i] * x[i];
+    for (let r = dal; r <= al; r++) {
+      let xy = 0, yy = 0;
+      for (let i = da; i < da + n; i++) { const v = y[i + r] || 0; xy += x[i] * v; yy += v * v; }
+      const c = xx && yy ? xy / Math.sqrt(xx * yy) - Math.abs(r) * 1e-7 : -Infinity;
+      if (c > meglio.c) meglio = { c, r };
+    }
+    return meglio;
+  };
+  const A = giu(a), B = giu(b), n = Math.min(A.length, (3 * SR_VOCE) / PASSO);
+  if (n < 800) return 0;
+  let da = 0, forte = -1;
+  for (let i = 0; i + n <= A.length; i += Math.max(1, n >> 2)) { let e = 0; for (let j = i; j < i + n; j++) e += A[j] * A[j]; if (e > forte) { forte = e; da = i; } }
+  const lim = Math.ceil(max / PASSO), grosso = cerca(A, B, da, n, -lim, lim);
+  if (!(grosso.c >= 0.5)) return 0;
+  return cerca(a, b, da * PASSO, n * PASSO, grosso.r * PASSO - PASSO, grosso.r * PASSO + PASSO).r;
+}
+
+/** La traccia come campioni mono a 48 kHz (qualunque formato in ingresso) e viceversa: `run` è quello del Regista (solo testo) */
+export function leggiPcm(run, file) {
+  const tmp = `${file}.s16-${process.pid}`;
+  try {
+    run('ffmpeg', ['-y', '-v', 'error', '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', String(SR_VOCE), '-f', 's16le', tmp]);
+    const b = fs.readFileSync(tmp);
+    return new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~1)));
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+export function scriviPcm(run, pcm, file, codec = 'pcm_s16le') {
+  const tmp = `${file}.s16-${process.pid}`;
+  try {
+    fs.writeFileSync(tmp, Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+    run('ffmpeg', ['-y', '-v', 'error', '-f', 's16le', '-ar', String(SR_VOCE), '-ac', '1', '-i', tmp, '-c:a', codec, file]);
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+
+/** Pulizia studio async: prima ElevenLabs Audio Isolation (se ELEVENLABS_API_KEY c'è), poi ripiego automatico su DeepFilterNet → ffmpeg.
+ *  `clips` = le clip del piano INTERO (anche quelle di altre macchine: stesso volume dappertutto); senza, la traccia tutta. */
+export async function pulisciVoceAsync(file, { run, log, dir = os.tmpdir(), broadcast = false, clips = null, chiave = process.env.ELEVENLABS_API_KEY, fetch: chiama = globalThis.fetch, url = URL_AUDIO_ISOLATION }) {
   const segno = `${file}.pulita`;
   if (!fs.existsSync(file) || fs.existsSync(segno)) return null;
   if (chiave) {
     const tmp = file.replace(/\.wav$/i, '') + '.pulita-tmp.wav';
     const fuori = fs.mkdtempSync(path.join(dir, 'voce-11labs-'));
     try {
-      const mp3In = path.join(fuori, 'in.mp3');
-      const mp3Out = path.join(fuori, 'out.mp3');
-      const durata = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).trim());
-      if (!(durata > 0)) throw new Error('durata non leggibile');
-      run('ffmpeg', ['-y', '-v', 'error', '-i', file, '-ac', '1', '-ar', '48000', '-c:a', 'libmp3lame', '-b:a', '192k', mp3In]);
+      const pcm = leggiPcm(run, file);
+      if (!pcm.length) throw new Error('durata non leggibile');
+      const usati = clips ? trattiVoce(clips, path.basename(file), pcm.length) : [];
+      const tratti = usati.length ? usati : [[0, pcm.length]];
+      const grezzo = compatta(pcm, tratti), durata = grezzo.length / SR_VOCE;
+      const flac = path.join(fuori, 'voce.flac'), risposta = path.join(fuori, 'risposta'), livellata = path.join(fuori, 'livellata.wav');
+      scriviPcm(run, grezzo, flac, 'flac');
+      if (durata > LIMITI_ISOLATION.secondi || fs.statSync(flac).size > LIMITI_ISOLATION.byte) throw new Error('oltre i limiti di Audio Isolation');
       const form = new FormData();
-      form.append('audio', new Blob([fs.readFileSync(mp3In)], { type: 'audio/mpeg' }), 'voce.mp3');
+      form.append('audio', new Blob([fs.readFileSync(flac)], { type: 'audio/flac' }), 'voce.flac');
       const r = await chiama(url, {
         method: 'POST',
         headers: { 'xi-api-key': chiave },
@@ -105,12 +207,17 @@ export async function pulisciVoceAsync(file, { run, log, dir = os.tmpdir(), broa
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const buf = Buffer.from(await r.arrayBuffer());
       if (buf.length < 512) throw new Error('audio vuoto');
-      fs.writeFileSync(mp3Out, buf);
-      const radio = broadcast ? `,${CATENA_BROADCAST}` : '';
-      livella(run, mp3Out, tmp, `apad=whole_dur=${durata}${radio}`, durata, broadcast);
+      fs.writeFileSync(risposta, buf);
+      // la risposta è un MP3: la testa del codec può spostare la voce di qualche decina di ms. Si misura e si rimette a posto
+      const pulito = leggiPcm(run, risposta), rit = ritardo(grezzo, pulito);
+      const allineato = Int16Array.from({ length: grezzo.length }, (_, i) => pulito[i + rit] ?? 0);
+      const wav = path.join(fuori, 'pulita.wav');
+      scriviPcm(run, allineato, wav);
+      livella(run, wav, livellata, `apad=whole_dur=${durata}${broadcast ? `,${CATENA_BROADCAST}` : ''}`, durata, broadcast);
+      scriviPcm(run, rimetti(pcm, leggiPcm(run, livellata), tratti), tmp);
       fs.renameSync(tmp, file);
       fs.writeFileSync(segno, 'elevenlabs');
-      log(`voce pulita (elevenlabs): ${path.basename(file)}`);
+      log(`voce pulita (elevenlabs): ${path.basename(file)}, inviati ${durata.toFixed(1)} s su ${(pcm.length / SR_VOCE).toFixed(1)} (${tratti.length} tratti${rit ? `, riallineata di ${(rit / SR_VOCE * 1000).toFixed(1)} ms` : ''})`);
       return 'elevenlabs';
     } catch (e) {
       fs.rmSync(tmp, { force: true });
@@ -120,6 +227,53 @@ export async function pulisciVoceAsync(file, { run, log, dir = os.tmpdir(), broa
     }
   }
   return pulisciVoce(file, { run, log, dir, broadcast });
+}
+
+// 🎙️ Una pulizia sola per giro (22/12, come il brano ElevenLabs dal 10/12): con il render su più macchine ognuna mandava la stessa voce
+// (9 volte in 34 giri su 39). La prima macchina la pulisce prima del «via» e lascia i tratti puliti nella cache del giro su Drive; pezzi e
+// chi riunisce li rimettono nella loro copia. Se il pacco manca, è di un altro giro o non copre il piano, ognuno fa da sé come prima.
+export const PACCO_VOCE = 'voce-giro.json';
+export const flacVoce = (i) => `voce-giro-${i}.flac`;
+
+/** Prima macchina, dopo la pulizia: scrive in `dir` il pacco (json + un FLAC per voce). Ridà i nomi dei file da caricare */
+export function impaccaVoci({ file, media, dir, giro, clips, broadcast = false, run }) {
+  const voci = {}, nomi = [];
+  file.forEach((f, i) => {
+    const p = path.join(media, f);
+    if (!fs.existsSync(`${p}.pulita`)) return;
+    const pcm = leggiPcm(run, p), tratti = trattiVoce(clips, f, pcm.length);
+    if (!tratti.length) return;
+    scriviPcm(run, compatta(pcm, tratti), path.join(dir, flacVoce(i)), 'flac');
+    voci[f] = { flac: flacVoce(i), come: fs.readFileSync(`${p}.pulita`, 'utf8'), campioni: pcm.length, tratti };
+    nomi.push(flacVoce(i));
+  });
+  if (!nomi.length) return [];
+  fs.writeFileSync(path.join(dir, PACCO_VOCE), JSON.stringify({ giro, broadcast, voci }));
+  return [...nomi, PACCO_VOCE]; // il json per ultimo: se c'è, ci sono anche i FLAC
+}
+
+/** Le altre macchine: la voce già pulita del giro al posto della propria. Ridà come è stata pulita, o null (allora si pulisce qui) */
+export function voceDelGiro(file, { cartella, giro, clips, broadcast = false, run, log }) {
+  try {
+    if (!fs.existsSync(file) || fs.existsSync(`${file}.pulita`)) return null;
+    const nome = path.basename(file), pacco = JSON.parse(fs.readFileSync(path.join(cartella, PACCO_VOCE), 'utf8')), v = pacco.voci?.[nome];
+    if (pacco.giro !== giro || Boolean(pacco.broadcast) !== Boolean(broadcast) || !v) return null;
+    const pcm = leggiPcm(run, file);
+    // il piano può essere cambiato di un soffio dopo il «via» (gancio, chiusura): quello che si sente deve stare dentro i tratti puliti
+    const aria = 2 * GIUNTA;
+    const coperto = trattiVoce(clips, nome, pcm.length, aria).every(([da, a]) => v.tratti.some(([x, y]) => da >= x && a <= y));
+    const puliti = pcm.length === v.campioni && coperto ? leggiPcm(run, path.join(cartella, v.flac)) : null;
+    if (!puliti || puliti.length !== lunghi(v.tratti)) { log(`voce del giro non adatta (${pcm.length === v.campioni ? 'tratti' : 'traccia'} diversi): la pulisco qui`); return null; }
+    const tmp = file.replace(/\.wav$/i, '') + '.pulita-tmp.wav';
+    scriviPcm(run, rimetti(pcm, puliti, v.tratti), tmp);
+    fs.renameSync(tmp, file);
+    fs.writeFileSync(`${file}.pulita`, v.come);
+    log(`voce pulita (${v.come}) dal giro: ${nome}`);
+    return v.come;
+  } catch (e) {
+    if (e.code !== 'ENOENT') log(`voce del giro non letta: ${String(e.message).split('\n')[0]}`);
+    return null;
+  }
 }
 
 // livello in due passaggi (misura, poi guadagno lineare): preciso anche sulle clip corte e senza «pompare» la voce.

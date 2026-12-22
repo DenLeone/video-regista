@@ -4,7 +4,7 @@ declare module 'cloudflare:workers' {
       storage: {
         get(k: string): Promise<unknown>;
         put(k: string, v: unknown): Promise<void>;
-        delete(k: string): Promise<void>;
+        delete(k: string | string[]): Promise<void>; list(o: { prefix: string }): Promise<Map<string, unknown>>;
         setAlarm(quando: number): Promise<void>;
       };
     };

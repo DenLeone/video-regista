@@ -7,12 +7,22 @@ set -o pipefail
 # fuori da work/: il Regista la svuota all'inizio (16/11: il registro spariva e non arrivava su Drive)
 _MUTO_DIR="${RUNNER_TEMP:-/tmp}/registri"  # MAI «CARTELLA»: è la variabile del Regista (16/11: la sovrascriveva)
 mkdir -p "$_MUTO_DIR"
+# 🔒 22/12: cartella, brief e correzione non escono nemmeno dentro un avviso o un errore. Prima del taglio a 200 caratteri:
+# un testo tagliato a metà non combacia più con le maschere di GitHub (::add-mask::)
+_muto_oscura() {
+  awk 'BEGIN { n = split(ENVIRON["CARTELLA"] "\n" ENVIRON["RICHIESTO"] "\n" ENVIRON["ARCHIVIO"] "\n" ENVIRON["BRIEF_EXTRA"] "\n" ENVIRON["CORREZIONE"] "\n" ENVIRON["SORGENTE"] "\n" ENVIRON["BRIEF"], v, "\n") }
+    { for (i = 1; i <= n; i++) { t = v[i]; gsub(/^[ \t\r]+|[ \t\r]+$/, "", t); if (length(t) < 4) continue
+        resto = $0; fatto = ""
+        while ((p = index(resto, t)) > 0) { fatto = fatto substr(resto, 1, p - 1) "***"; resto = substr(resto, p + length(t)) }
+        $0 = fatto resto }
+      print; fflush() }'
+}
 _muto_pezzo="${PEZZO:+-pezzo${PEZZO%%/*}}"
 _MUTO_REG="$_MUTO_DIR/registro-${GITHUB_WORKFLOW:-giro}-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-1}-${GITHUB_JOB:-job}${_muto_pezzo}${DOC_FASE:+-$DOC_FASE}.txt"
 _MUTO_REG="$_MUTO_DIR/$(basename "$_MUTO_REG" | tr ' ' '_')"
 "$@" 2>&1 | tee -a "$_MUTO_REG" \
   | grep --line-buffered -E '\[fase\]|\] tempi:|\] fatto|\] archivio:|\] lancio da 05:|\] parlato più recente:|\] B-roll dall.archivio|\] riordino|##\[|::(error|warning)|Error:|ERRORE|[Nn]on riuscit|[Ff]allit|HTTP [0-9]{3}|exit code' \
-  | cut -c1-200
+  | _muto_oscura | cut -c1-200
 _muto_stato=${PIPESTATUS[0]}
 _muto_dove="${DIR_REGISTRI:-12 · Risorse/_registri}"
 if command -v rclone >/dev/null 2>&1 && rclone copyto "$_MUTO_REG" "${REGISTA_REMOTE:-gdrive}:$_muto_dove/$(basename "$_MUTO_REG")" >/dev/null 2>&1; then

@@ -79,6 +79,7 @@ import { cronometro, notaScarico } from './tempi-prepara.mjs';
 import { heroFrame } from './hero-frame.mjs';
 import { chiedeVoceBroadcast, pulisciVoceAsync, vocePulitaAttiva, volumeFinale } from './voce-pulita.mjs';
 import { fileMusicaGiro, generaMusica, musicaDelGiro, trascriviElevenLabs } from './sfx-cloud.mjs';
+import { impaccaVoci, voceDelGiro } from './voce-pulita.mjs';
 import {
   calcolaConcorrenzaFfmpeg,
   calcolaConcorrenzaRemotion,
@@ -173,7 +174,9 @@ function segnale(nome, dati = {}) {
     fs.mkdirSync(WORK, { recursive: true });
     fs.writeFileSync(f, JSON.stringify(dati));
     rclone('copyto', f, remoteGiro(`${nome}.json`));
+    return true;
   } catch (e) { log(`segnale ${nome} non scritto`, String(e.message).split('\n')[0]); }
+  return false;
 }
 // le foto per la copertina fatte dalle macchine dei pezzi: indice della clip → [3 jpg]
 let fotoCopertina = null;
@@ -683,7 +686,7 @@ function trovaCartella() {
     try { files = JSON.parse(rclone('lsjson', remote(SRC_DIR, nome), '--files-only', '--hash')); } catch (e) {
       const vero = cartellaUguale(nome);
       if (!vero) throw cartellaNonTrovata(nome, e);
-      if (vero !== nome) log(`cartella "${nome}" trovata come "${vero}"`);
+      if (vero !== nome) log('cartella trovata con un nome simile');
       nome = vero;
       files = JSON.parse(rclone('lsjson', remote(SRC_DIR, nome), '--files-only', '--hash'));
     }
@@ -1225,15 +1228,31 @@ function preparaAmbiente(piano) {
   } catch (e) { log('fondo della stanza non preparato', String(e.message).split('\n')[0]); }
 }
 
-async function voceStile(piano) {
+// cosa si fa alla voce in questo montaggio; null = resta com'è
+function sceltaVoce(piano) {
   const broadcast = piano.grafica?.voce === 'broadcast' || chiedeVoceBroadcast(BRIEF_PIENO);
   // 11/12: pulita di base (scripts/voce-pulita.mjs vocePulitaAttiva), salvo «Voce: originale» nel brief o nello stile
   const pulita = broadcast || piano.grafica?.voce === 'pulita' || vocePulitaAttiva(BRIEF_PIENO, piano.grafica?.voce);
-  if (piano.grafica?.voce !== 'podcast' && !pulita) return;
+  if (piano.grafica?.voce !== 'podcast' && !pulita) return null;
   // video già montato da Denis con l'audio finito («audio pronto», «già montato da me» nel brief, 19/11): la voce non si tocca
-  if (/(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) { log('voce già pronta (brief): la voce non si tocca'); return; }
-  for (const f of new Set(piano.clips.map((c) => c.audio?.file).filter(Boolean))) {
-    if (pulita) await pulisciVoceAsync(path.join(MEDIA, f), { run, log, dir: WORK, broadcast });
+  if (/(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) { log('voce già pronta (brief): la voce non si tocca'); return null; }
+  return { broadcast, pulita, file: [...new Set(piano.clips.map((c) => c.audio?.file).filter(Boolean))] };
+}
+// 🎙️ 22/12: con il render su più macchine la voce la pulisce solo la prima, prima del «via», e la lascia nella cache del giro
+async function voceDelGiroPrima(piano, nome) {
+  const v = SOLO_SOTTOTITOLI ? null : sceltaVoce(piano);
+  if (!v?.pulita) return;
+  try {
+    for (const f of v.file) await pulisciVoceAsync(path.join(MEDIA, f), { run, log, dir: WORK, broadcast: v.broadcast, clips: piano.clips });
+    for (const n of impaccaVoci({ file: v.file, media: MEDIA, dir: WORK, giro: GIRO_PEZZI, clips: piano.clips, broadcast: v.broadcast, run })) rclone('copyto', path.join(WORK, n), remote(SRC_DIR, nome, CACHE, n));
+  } catch (e) { log('voce pulita non salvata per le altre macchine', String(e.message).split('\n')[0]); }
+}
+async function voceStile(piano) {
+  const v = sceltaVoce(piano);
+  if (!v) return;
+  const { broadcast, pulita } = v;
+  for (const f of v.file) {
+    if (pulita && !voceDelGiro(path.join(MEDIA, f), { cartella: path.join(WORK, 'cache'), giro: GIRO_PEZZI, clips: piano.clips, broadcast, run, log })) await pulisciVoceAsync(path.join(MEDIA, f), { run, log, dir: WORK, broadcast, clips: piano.clips });
     if (piano.grafica?.voce !== 'podcast') continue;
     const p = path.join(MEDIA, f), segno = `${p}.podcast`;
     if (!fs.existsSync(p) || fs.existsSync(segno)) continue;
@@ -2920,7 +2939,7 @@ async function invia(payload) {
 let ultimaFase = '';
 const VERSIONE = 'v2';
 const fase = (nome, testo, step) => {
-  log(`[fase] ${testo}`);
+  log(`[fase] ${testo.replace(/“[^”]*”/g, '“…”')}`); // 🔒 le virgolette sono parole di Denis (la correzione): solo al bot, il log è pubblico
   if (step) { ultimaFase = step; tappa(step); }
   return invia({ tipo: 'fase', nome, testo: `${testo} (${trascorso()})`, step, minuti: Math.round((Date.now() - T0) / 60000), versione: VERSIONE });
 };
@@ -4125,7 +4144,8 @@ async function main() {
   }
   const vaiUsato = vai ? `_VAI_usato_${nomeVaiOriginale(vai)}` : null;
   // le macchine dei pezzi possono già scaricare (per Telegram e app solo dopo, quando gli originali sono su Drive)
-  if (PREPARA && !DA_TELEGRAM && !DA_R2) segnale('cartella', { cartella: nome, origine: SRC_DIR === OUT_DIR ? '98' : '97', t0: T0 });
+  let cartellaDetta = false; // 🔒 22/12: il nome alle altre macchine lo dice solo Drive, mai gli output del giro (pubblici)
+  if (PREPARA && !DA_TELEGRAM && !DA_R2) cartellaDetta = segnale('cartella', { cartella: nome, origine: SRC_DIR === OUT_DIR ? '98' : '97', t0: T0 });
 
   // Telegram e app: originali in 01/<nome> in sottofondo, risultato direttamente in 02/<nome>
   const DEST = DA_TELEGRAM || DA_R2 ? OUT_DIR : SRC_DIR;
@@ -4213,7 +4233,8 @@ async function main() {
       if (prova) await new Promise((r) => setTimeout(r, 5000));
       try {
         // solo i file della cache: la sottocartella kit (pezzi in piccolo, decine di MB) non serve al giro
-        if (!DA_ZERO || PEZZO) rclone('copy', remote(SRC_DIR, nome, CACHE), path.join(WORK, 'cache'), '--max-depth', '1');
+        // «da zero» ignora i giri di prima, non questo: «unisci» deve avere la regia e la voce appena salvate da «monta» (22/12)
+        if (!DA_ZERO || PEZZO || UNISCI) rclone('copy', remote(SRC_DIR, nome, CACHE), path.join(WORK, 'cache'), '--max-depth', '1');
         const leggiCache = (nomeFile) => {
           try { return JSON.parse(fs.readFileSync(path.join(WORK, 'cache', nomeFile), 'utf8')); }
           catch { return null; }
@@ -4472,9 +4493,11 @@ async function main() {
         try { await copiaOriginali; if (DA_R2) cancellaR2(R2_ID); copiaOriginali = null; }
         catch (e) { originali = false; log('originali non ancora su Drive: monto su questa macchina', e.message); }
       }
-      if (originali) {
+      if (originali && !cartellaDetta) cartellaDetta = segnale('cartella', { cartella: nome, origine: SRC_DIR === OUT_DIR ? '98' : '97', t0: T0 });
+      if (originali && !cartellaDetta) log('Drive non prende il nome del video per le altre macchine: monto su questa');
+      if (originali && cartellaDetta) {
         if (vai) { try { rclone('moveto', remote(SRC_DIR, nome, vai), remote(SRC_DIR, nome, vaiUsato)); } catch (e) { log('VAI non rinominato', e.message.split('\n')[0]); } }
-        if (DA_TELEGRAM || DA_R2) segnale('cartella', { cartella: nome, origine: SRC_DIR === OUT_DIR ? '98' : '97', t0: T0 });
+        const voceGiro = voceDelGiroPrima(piano, nome); // insieme al brano, si aspetta prima del «via»
         // 🎵 il brano ElevenLabs si genera qui, una volta, e va nella cache del giro prima del «via»
         if (musicaChiesta && musicaElevenLabs(musicaChiesta) && !piano.beat) {
           // +10 s (10/12): il mix ne usa fino a totale+3 e l'attacco del brano si taglia; con +3 era corto e ripartiva da capo alla fine
@@ -4482,8 +4505,9 @@ async function main() {
           if (g.file) { try { rclone('copyto', g.file, remote(SRC_DIR, nome, CACHE, fileMusicaGiro(promptMusica(regia)))); } catch (e) { log('brano ElevenLabs non salvato per le altre macchine', String(e.message).split('\n')[0]); } }
           log(`musica ElevenLabs per il giro: ${g.file ? (g.da === 'cache' ? 'dalla cache' : 'generata') : `non generata (${g.errore})`}`);
         }
+        await voceGiro;
         segnale('via');
-        fs.appendFileSync(process.env.GITHUB_OUTPUT, `pezzi_cartella<<REGISTA_FINE\n${nome}\nREGISTA_FINE\npezzi_origine=${SRC_DIR === OUT_DIR ? '98' : '97'}\npezzi_t0=${T0}\n`);
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, `pezzi_giro=${GIRO_PEZZI}\npezzi_origine=${SRC_DIR === OUT_DIR ? '98' : '97'}\npezzi_t0=${T0}\n`);
         log(`regia pronta e salvata: tagli e render passano alle altre macchine (${trascorso()})`);
         return;
       }

@@ -29,7 +29,9 @@ test('regista.yml dichiara input booleano solo_sottotitoli (default false) e lo 
   const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'regista.yml'), 'utf8');
   assert.match(yml, /solo_sottotitoli:\s*\n[\s\S]*?type:\s*boolean[\s\S]*?default:\s*false/);
   const occ = yml.match(/SOLO_SOTTOTITOLI:\s*\$\{\{\s*inputs\.solo_sottotitoli\s*\}\}/g) || [];
-  assert.ok(occ.length >= 4, `attese almeno 4 propagazioni SOLO_SOTTOTITOLI (monta, rilancio, pezzo, unisci), trovate ${occ.length}`);
+  assert.ok(occ.length >= 3, `attese almeno 3 propagazioni SOLO_SOTTOTITOLI (monta, pezzo, unisci), trovate ${occ.length}`);
+  // il rilancio (dal 22/12) rimanda tutti gli input dell'evento: la prova vera è in regista-privacy.test.mjs
+  assert.match(yml, /inputs: \(\(\.inputs \/\/ \{\} \| with_entries\(select\(\.value != null\)\)\) \+ \{tentativo: "2"\}\)/);
 });
 
 test('costruisciPianoSoloSottotitoli bypassa tagli, B-roll, zoom, SFX e card preservando video/audio e parole', () => {

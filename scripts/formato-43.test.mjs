@@ -9,6 +9,7 @@ import { visoNelTempo } from './viso-zone.mjs';
 import { adattaFormato, boxCard, cropX43, dimensioni, eOrizzontale, formatoDalBrief, formatoValido, xNelCrop, zonaDelFormato } from '../stili/formato.ts';
 import { origineZoom } from '../src/motion/zoom.ts';
 import { composizioneCopertina } from './copertina.mjs';
+import { variabili } from './richiesta.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const blackden = () => caricaStileProduzione('blackden-v1').style;
@@ -161,11 +162,11 @@ test('4:3: card e moduli non finiscono sul viso (visto nel canvas ritagliato), d
 test('workflow: regista.yml accetta formato_uscita (vuoto di base) e lo porta nel brief di tutte le macchine', () => {
   const y = fs.readFileSync(path.join(ROOT, '.github/workflows/regista.yml'), 'utf8');
   assert.match(y, /formato_uscita:\n\s+description:[^\n]*\n\s+required: false\n\s+default: ''/);
-  const usi = y.match(/BRIEF_EXTRA: "\$\{\{ inputs\.formato_uscita != '' && format\('\{0\}\. Formato: \{1\}', inputs\.brief, inputs\.formato_uscita\) \|\| inputs\.brief \}\}"/g) || [];
-  assert.equal(usi.length, 3, 'monta, render e pezzi');
-  assert.ok(!/BRIEF_EXTRA: \$\{\{ inputs\.brief \}\}/.test(y), 'nessun BRIEF_EXTRA senza formato');
-  // «Formato: {1}» ha i due punti seguiti da spazio: senza virgolette il YAML non è valido (rotto su main l'11/12)
-  assert.ok(!/^\s+BRIEF_EXTRA: \$\{\{[^\n]*: [^\n]*$/m.test(y), 'BRIEF_EXTRA con «: » deve stare tra virgolette');
+  // 22/12: il brief non passa più da env (log pubblico): lo prepara scripts/richiesta.mjs, su tutte e tre le macchine
+  assert.equal((y.match(/run: node scripts\/richiesta\.mjs leggi/g) || []).length, 3, 'monta, render e pezzi');
+  assert.equal((y.match(/\. "\$RUNNER_TEMP\/richiesta\.env"\n(?:.*\n){1,4}? +bash scripts\/muto\.sh node scripts\/regista\.mjs/g) || []).length, 3, 'caricato prima di regista.mjs');
+  assert.equal(variabili({ brief: 'Stile: Kal', formato_uscita: '4:3' }).BRIEF_EXTRA, 'Stile: Kal. Formato: 4:3');
+  assert.equal(variabili({ brief: 'Stile: Kal', formato_uscita: '' }).BRIEF_EXTRA, 'Stile: Kal');
   // i valori GitHub hanno un massimo di 25 input per workflow_dispatch
   const inputs = y.slice(y.indexOf('inputs:'), y.indexOf('\nenv:') > 0 ? y.indexOf('\nenv:') : undefined).match(/^ {6}[a-z_]+:$/gm) || [];
   assert.ok(inputs.length <= 25, `${inputs.length} input`);

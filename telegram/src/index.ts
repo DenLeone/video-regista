@@ -23,6 +23,7 @@ import { correggiStileSalvato, riceviEsitoStile } from './stile-api';
 import { gestisciApp } from './api';
 import { avvisoUtente } from './push';
 import STILI_BASE from '../../scripts/stili-base.json';
+import { dividi, gruppoGiro } from '../../scripts/richiesta-campi.mjs';
 import type { Ops, Segreti } from './ops';
 import { CODICI_FORMATO, flussoOrizzontale, formatoPerWorkflow, misureTelegram, type ScelteFormato } from './formato-uscita';
 import { briefVocale, capisciVocale, riepilogoVocale, trascriviVocale, type Comando } from './vocale';
@@ -100,6 +101,13 @@ export class Memoria extends DurableObject {
   async leggi(k: string): Promise<unknown> { return this.ctx.storage.get(k); }
   async scrivi(k: string, v: unknown) { await this.ctx.storage.put(k, v); }
   async cancella(k: string) { await this.ctx.storage.delete(k); }
+  // 🔒 i dati di un giro del Regista (22/12): si tengono 14 giorni, per i rilanci dello stesso giro
+  async salvaRichiesta(id: string, dati: Record<string, string>) {
+    const tutte = (await this.ctx.storage.list({ prefix: 'richiesta:' })) as Map<string, { quando: number }>;
+    const vecchie = [...tutte].filter(([, v]) => Date.now() - v.quando > 14 * 86400_000).map(([k]) => k).slice(0, 128);
+    if (vecchie.length) await this.ctx.storage.delete(vecchie);
+    await this.ctx.storage.put(`richiesta:${id}`, { dati, quando: Date.now() });
+  }
   // atomiche (dentro l'oggetto nessun'altra richiesta si inserisce tra get e put):
   // servono quando Telegram consegna più file nello stesso istante
   async aggiungi(k: string, v: unknown): Promise<number> {
@@ -345,8 +353,25 @@ async function gh(env: Env, path: string, init: RequestInit = {}) {
 // azione "render": rifà solo il render con la regia salvata (origine 98), senza AI;
 // secondi: render di prova, solo i primi N secondi (Cambia stile → 🧪 Prova)
 type Inputs = { formato?: string; cartella?: string; brief?: string; origine?: '97' | '98'; correzione?: string; telegram?: string; azione?: 'render'; secondi?: number; r2?: string; stili?: string };
-const dispatch = (env: Env, ref: string, inputs: Record<string, string>) =>
-  gh(env, `/actions/workflows/${WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref, inputs }) });
+// 🔒 22/12: il repo è pubblico e il titolo di un giro lo legge chiunque. Cartella, brief, correzione, stili, file e foto restano
+// nella memoria del bot (rotta /richiesta, letta dal giro con NOTIFY_TOKEN); a GitHub va un codice a caso, più la coda cifrata.
+// «squadra» resta coi vecchi input finché Den legge la cartella dal titolo («regista · <nome> · Squadra», bot/src/arrivi.js).
+async function inputsOpachi(env: Env, inputs: Record<string, string>): Promise<Record<string, string>> {
+  const { dati, pubblici } = dividi(inputs);
+  if (!Object.keys(dati).length || inputs.azione === 'squadra') return inputs;
+  const richiesta = crypto.randomUUID().replace(/-/g, '');
+  await mem(env).salvaRichiesta(richiesta, dati);
+  const coda = (await sha256Hex(`${env.TELEGRAM_BOT_TOKEN}|${gruppoGiro(inputs)}`)).slice(0, 16);
+  return { ...pubblici, richiesta, coda };
+}
+export const dispatch = async (env: Env, ref: string, inputs: Record<string, string>): Promise<Response> => {
+  const manda = (i: Record<string, string>) => gh(env, `/actions/workflows/${WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref, inputs: i }) });
+  const opachi = await inputsOpachi(env, inputs);
+  const r = await manda(opachi);
+  // un ramo col workflow di prima (Beta) non conosce il codice: gli input di sempre
+  if (r.status === 422 && opachi !== inputs && /\brichiesta\b/.test(await r.clone().text())) return manda(inputs);
+  return r;
+};
 
 async function avvia(env: Env, i: Inputs, imp: Imp): Promise<string | null> {
   const base: Record<string, string> = { cartella: i.cartella || '', brief: i.brief || '', origine: i.origine || '97', correzione: i.correzione || '' };
@@ -2764,6 +2789,26 @@ export default {
     if (req.method === 'GET' && url.pathname === '/statistiche') {
       if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
       try { return Response.json(await fotografa(await depsSocial(env))); } catch (e) { return Response.json({ video: [], errori: [(e as Error).message] }); }
+    }
+    // 🔒 richieste dei giri (22/12): GET ?id=a,b → { a: dati, … } per il giro e per Den (dal codice nel titolo alla cartella);
+    // POST { inputs } → { inputs } col codice al posto dei dati, da mandare a regista.yml. Entra il giro (NOTIFY_TOKEN)
+    // e la Squadra (STATO_APP_CHIAVE, la stessa nei due repo)
+    if (url.pathname === '/richiesta' && (req.method === 'GET' || req.method === 'POST')) {
+      const squadra = req.headers.get('x-squadra-chiave') || '';
+      const dentro = req.headers.get('x-regista-token') === env.NOTIFY_TOKEN
+        || (Boolean(env.STATO_APP_CHIAVE && squadra) && timingSafeEqual(await sha256Hex(squadra), await sha256Hex(env.STATO_APP_CHIAVE as string)));
+      if (!dentro) return new Response('no', { status: 401 });
+      if (req.method === 'POST') {
+        const corpo = await req.json().catch(() => null) as { inputs?: Record<string, string> } | null;
+        if (!corpo?.inputs || typeof corpo.inputs !== 'object') return new Response('servono gli inputs', { status: 400 });
+        return Response.json({ inputs: await inputsOpachi(env, corpo.inputs) });
+      }
+      const trovate: Record<string, Record<string, string>> = {};
+      for (const id of (url.searchParams.get('id') || '').split(',').filter((x) => /^[a-z0-9]{16,64}$/.test(x)).slice(0, 30)) {
+        const v = await leggi<{ dati: Record<string, string> }>(env, `richiesta:${id}`);
+        if (v) trovate[id] = v.dati;
+      }
+      return Response.json(trovate);
     }
     // chiave TikTok per caricare il video come bozza (workflow "pubblica", 📤 Pubblicatore della Squadra)
     // ✨ Motion: i testi scelti in chat, per il workflow (con la chiave del bot), letti una volta sola
