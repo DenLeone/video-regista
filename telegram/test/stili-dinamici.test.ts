@@ -60,6 +60,7 @@ const env: any = {
       scrivi: async (k: string, v: unknown) => { memoria.set(k, v); },
       cancella: async (k: string) => { memoria.delete(k); },
       aggiungi: async () => 1,
+      salvaRichiesta: async (id: string, dati: unknown) => { memoria.set(`richiesta:${id}`, { dati, quando: Date.now() }); },
       socialDopo: async () => {},
     }),
   },
@@ -83,6 +84,9 @@ async function manda(update: unknown) {
   await Promise.all(lavori);
   return chiamate.filter((c) => /^send|^edit|^answer/.test(c.metodo));
 }
+
+// 🔒 22/12: a GitHub va solo il codice, cartella, brief e stile restano nella memoria del bot
+const datiDi = (l: Chiamata | { corpo: any }) => (memoria.get(`richiesta:${l.corpo.inputs.richiesta}`) as { dati: Record<string, string> }).dati;
 
 const premi = (data: string) =>
   manda({ callback_query: { id: 'cb', data, from: { id: 1 }, message: { chat: { id: 1 }, message_id: 11 } } });
@@ -122,8 +126,8 @@ test('con solo blackden-v1 in stili/: scelta tra blackden-v1 e Kal Orizzontale (
   lanciati.length = 0;
   await premi('w:avvia');
   assert.equal(lanciati.length, 1);
-  assert.equal(lanciati[0].corpo.inputs.style_id, 'blackden-v1');
-  assert.match(lanciati[0].corpo.inputs.brief, /Stile: blackden-v1.*Serie: GOD MODE/);
+  assert.equal(datiDi(lanciati[0]).style_id, 'blackden-v1');
+  assert.match(datiDi(lanciati[0]).brief, /Stile: blackden-v1.*Serie: GOD MODE/);
 });
 
 test('con stili extra salvati da ultron in stili/: mostra 🎨 Stile (<attuale>) e passa style_id selezionato', async () => {
@@ -163,8 +167,8 @@ test('con stili extra salvati da ultron in stili/: mostra 🎨 Stile (<attuale>)
   lanciati.length = 0;
   await premi('w:avvia');
   assert.equal(lanciati.length, 1);
-  assert.equal(lanciati[0].corpo.inputs.style_id, 'hormozi-clean');
-  assert.match(lanciati[0].corpo.inputs.brief, /Stile: hormozi-clean.*Serie: VALE I SOLDI\?/);
+  assert.equal(datiDi(lanciati[0]).style_id, 'hormozi-clean');
+  assert.match(datiDi(lanciati[0]).brief, /Stile: hormozi-clean.*Serie: VALE I SOLDI\?/);
 
   // Ripulisce lo stato in memoria per non influenzare altri test
   impostaStiliLibreria([]);

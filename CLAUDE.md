@@ -121,6 +121,24 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   da 2,5 s da sola). Focus e strati ritagliano tutto il video e restano com'erano. Il contorno oro di tahrima usa un'alfa lisciata (`liscia`).
 - Modello assente, diverso o rotto: sola MediaPipe, con una riga nel log. RVM è GPL-3: si scarica al momento, non sta nel repo né nell'immagine.
 
+## Voce pulita: solo i tratti montati, una volta per giro (22/12)
+- A ElevenLabs Audio Isolation va UN FLAC (mono 48 kHz, senza perdite) coi soli tratti usati nel montato, 0,5 s di margine per parte, uniti se si
+  toccano (`trattiVoce`, `compatta`, `rimetti` in `scripts/voce-pulita.mjs`). La risposta si riallinea al campione (`ritardo`) e torna al suo posto nella
+  traccia intera: i tempi del piano non cambiano. Se ElevenLabs non va: DeepFilterNet o ffmpeg sulla traccia intera, come prima.
+- Su più macchine la pulisce solo «monta», prima del «via», e la lascia in `_regista` (`voce-giro.json` + FLAC, come il brano); pezzi e «unisci» la
+  rimettono (`voceDelGiro`). Prima erano 9 invii uguali a video.
+
+## Privacy del giro (22/12): niente nomi, brief o correzioni nei log di regista.yml
+- **Chi lancia**: il bot manda solo `richiesta` (codice a caso) e `coda` (la cartella, cifrata). I dati riservati (`RISERVATI` in
+  `scripts/richiesta-campi.mjs`: cartella, brief, correzione, stili, style_id, telegram, archivio, r2) stanno 14 giorni nella memoria del bot; il giro li
+  chiede a `/richiesta` con `NOTIFY_TOKEN`. Un lancio nuovo da uno script: `lancia` di `scripts/richiesta.mjs`, mai il dispatch a mano.
+- **Dentro il giro**: «Leggi la richiesta» li scrive in `$RUNNER_TEMP/richiesta.env`; ogni step che li usa comincia con `. "$RUNNER_TEMP/richiesta.env"`.
+  MAI in `env:`, `if:`, output, `$GITHUB_ENV` o `echo`: GitHub stampa env e valori delle condizioni dei job. Per gli `if:` ci sono gli output «si»/vuoto;
+  per cambiare un dato `… | node scripts/richiesta.mjs annota NOME`. Reti di sicurezza: `::add-mask::` e il filtro di `scripts/muto.sh`.
+- **Vecchi input**: ancora accettati (Den segue i montaggi dal titolo «regista · <cartella>»): lì il nome resta nel titolo, non nel log. L'azione `squadra`
+  li usa ancora per lo stesso motivo. Quando Den passa al codice si tolgono dal titolo.
+- Controllo: `scripts/regista-privacy.test.mjs` esegue gli step veri con Drive, GitHub e bot finti e cerca i nomi in tutto quello che uscirebbe.
+
 ## Motore unico (11/12, branch `feat/motore-unico-motion-v1`, da approvare da Denis)
 - **Routing** (`stileParametricoDi`/`scegliStile` in regista.mjs, `risolviRoutingStile` in adatta-regia.mjs): prima `stili/<slug>/style.json`,
   poi gli alias legacy. Brief vuoto o «blackden-v1» → `ParametricReel` (non più Cinematico.tsx); la regia resta quella di Cinematico

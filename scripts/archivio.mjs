@@ -388,6 +388,7 @@ if (process.argv[2] === 'collega' && process.argv[1] && path.resolve(process.arg
   const { execFileSync } = await import('node:child_process');
   const os = await import('node:os');
   const { AUDIO_EXT, IMAGE_EXT, VIDEO_EXT } = await import('./sorgenti.mjs');
+  const { annota } = await import('./richiesta.mjs'); // 🔒 22/12: nomi e motivi agli step dopo e al bot, mai nel log (pubblico)
   const rclone = (...a) => String(execFileSync('rclone', a, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }));
   const R = process.env.REGISTA_REMOTE || 'gdrive';
   const DIR_EDITARE = process.env.DIR_EDITARE || '01 · Da editare';
@@ -397,8 +398,8 @@ if (process.argv[2] === 'collega' && process.argv[1] && path.resolve(process.arg
   let nome = nomeChiesto;
   // il motivo va anche al bot (passo «Avvisa il bot se il giro si è fermato prima di montare»)
   const esce = (t) => {
-    console.log(`::error::${t}`);
-    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `errore=${t.replace(/\n/g, ' ')}\n`);
+    console.log(`::error::${t.replace(/«[^»]*»/g, '«…»')}`);
+    if (process.env.GITHUB_OUTPUT) annota('ERRORE_ARCHIVIO', t.replace(/\n/g, ' '));
     process.exit(1);
   };
   if (!sorgente || !nome) esce('servono la cartella di 05 e il nome del video');
@@ -413,8 +414,8 @@ if (process.argv[2] === 'collega' && process.argv[1] && path.resolve(process.arg
       catch (e) { esce(`in ${DIR_FATTI} c'è già «${nome}» e non riesco a rinominare la cartella di ${DIR_EDITARE} in «${scelta.nome}»`); }
     }
     nome = scelta.nome;
-    console.log(`in ${DIR_FATTI} c'è già un video con questo nome: uso «${nome}»${scelta.rinomina ? ` (rinominata anche in ${DIR_EDITARE})` : ''}`);
-    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `cartella_nuova<<REGISTA_NOME_END\n${nome}\nREGISTA_NOME_END\n`);
+    console.log(`in ${DIR_FATTI} c'è già un video con questo nome: uso il primo nome libero${scelta.rinomina ? ` (rinominata anche in ${DIR_EDITARE})` : ''}`);
+    if (process.env.GITHUB_OUTPUT) annota('CARTELLA', nome);
   }
   // già pronta in 01 (c'è la mappa): rilancio, niente da fare. Senza mappa = giro interrotto, si completa
   const giaPronta = (() => { try { return JSON.parse(rclone('lsjson', `${R}:${DIR_EDITARE}/${nome}/${MAPPA}`)).length > 0; } catch { return false; } })();

@@ -75,4 +75,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 🔒 i giri del Regista partono col codice, senza nome né brief (scripts/richiesta.mjs)
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
         run: bash scripts/muto.sh node scripts/tre-reel.mjs

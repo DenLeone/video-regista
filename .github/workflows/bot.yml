@@ -57,7 +57,7 @@ jobs:
           if ! cambiati=$(gh api "repos/$GITHUB_REPOSITORY/compare/$PRIMA...$GITHUB_SHA" --paginate --jq '.files[].filename'); then
             echo "si=1" >> "$GITHUB_OUTPUT"; echo "::warning::confronto non letto: pubblico comunque"; exit 0
           fi
-          if grep -qE '^(telegram/|scripts/(stili-base\.json|regole-stile\.json|stile-app\.mjs|stile-su-misura\.mjs|icone-concetto\.mjs)$|src/piano\.ts$|\.github/workflows/bot\.yml$)' <<< "$cambiati"; then
+          if grep -qE '^(telegram/|scripts/(stili-base\.json|regole-stile\.json|stile-app\.mjs|richiesta-campi\.mjs|stile-su-misura\.mjs|icone-concetto\.mjs)$|src/piano\.ts$|\.github/workflows/bot\.yml$)' <<< "$cambiati"; then
             echo "si=1" >> "$GITHUB_OUTPUT"; echo "pubblico: cambiati file del Worker"
           else
             echo "si=0" >> "$GITHUB_OUTPUT"; echo "niente da pubblicare: cambiati solo file che il bot usa nei test (check fatto)"
