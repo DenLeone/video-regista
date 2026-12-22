@@ -55,3 +55,8 @@ Far scaricare un proxy unico alle 8 macchine, al posto del 4K. Il download è gi
 `scripts/attesa-pezzi.mjs`, `regista.yml` (job `unisci`)
 
 Tempi veri di 26 giri (10–16/12): «unisci» partiva solo a pezzi finiti e rifaceva installazione, scarico, analisi dalla cache e regia (1:20–2:40) prima di poter riunire. Ora parte quando «monta» dà il via, fa tutto questo mentre i pezzi renderizzano, poi aspetta i job «pezzo» (API di GitHub, sola lettura) subito prima di scaricare i pezzi. Stesso render, stesso video. Nel registro: tappa «attesa pezzi».
+
+## 22/12 — Ultron lavora mentre si aspettano i pezzi
+`scripts/ultron-prima.mjs`, `scripts/ultron.mjs` (`preparaUltron`)
+
+Tempi veri di 8 giri a pezzi con almeno una grafica 3D (17–21/12): «unisci» fermo 1:57–5:16 ad aspettare i pezzi, poi 2:51–6:57 di motion graphic. Ora momenti e scene 3D si fanno durante l'attesa; sul video finito restano posto, suoni e sovrapposizione. Stesse scene, stesso video. Nei giri senza grafiche si risparmiano solo i ~15 s della scelta dei momenti.
