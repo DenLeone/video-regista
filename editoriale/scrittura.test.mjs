@@ -90,6 +90,8 @@ test('revisore: i suoi no tornano al modello, una risposta illeggibile non blocc
   assert.equal(s.slide.length, 4);
   assert.equal(prompt.length, 4);
   assert.match(prompt[2], /slide 3: fuori filo: altra notizia/);
+  assert.doesNotMatch(prompt[0], /LA TUA BOZZA/);
+  assert.match(prompt[2], /LA TUA BOZZA:\n\{"promessa"[\s\S]*cambia SOLO ciò che gli errori contestano/);
   assert.equal(s.revisore, 'ok');
   assert.deepEqual(s.tentativi.map((x) => [x.tentativo, x.revisore, x.rilievi.length]), [[1, 'rilievi', 1], [2, 'ok', 0]]);
   // bocciata 3 volte: l'errore porta i 3 tentativi coi rilievi; il testo privato di Denis resta fuori dal log

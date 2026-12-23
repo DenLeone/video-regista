@@ -121,7 +121,7 @@ const bloccoDatiPratici = (fonti) => {
   return d.length ? `\nDATI PRATICI DELLA FONTE, DA SCRIVERE ESATTI NELLE SLIDE (nome del repo, comando, cifra: copiali identici, mai riassunti in frasi generiche; almeno ${Math.min(3, d.length)} di questi compaiono nelle slide, meglio in un "elenco" o in "testo"):\n${d.map((x) => `- ${x}`).join('\n')}\n` : '';
 };
 
-export const PROMPT = (tema, note, errori = [], fonti = '', max = SLIDE_NEWS.max, { oggi = oggiRoma(), articolo = false, ricerca = false, testo = false, reel = '' } = {}) => `Sei l'autore di itsblackden, pagina Instagram italiana. Scrivi un carosello che si capisce da solo, anche tra un mese e anche per chi non ha visto altro. Un lettore intelligente, poco tempo, zero voglia di riassunti.
+export const PROMPT = (tema, note, errori = [], fonti = '', max = SLIDE_NEWS.max, { oggi = oggiRoma(), articolo = false, ricerca = false, testo = false, reel = '', bozza = null } = {}) => `Sei l'autore di itsblackden, pagina Instagram italiana. Scrivi un carosello che si capisce da solo, anche tra un mese e anche per chi non ha visto altro. Un lettore intelligente, poco tempo, zero voglia di riassunti.
 
 Data odierna: ${oggi}
 TEMA: ${tema}
@@ -169,7 +169,7 @@ ${reel ? `REEL COLLEGATO (dà solo il taglio: non nominarlo mai e non scrivere �
 - "fonte": UNA fonte autorevole: testata o ente, con la data se c'è${articolo ? '; qui è la testata dell\'articolo' : ''}.
 - "hashtag": esattamente ${LIMITI.hashtag} hashtag SPECIFICI (il prodotto, il tool, la persona, la serie, uno sulla categoria); mai generici come #viral #fyp #tech #ai #novita, mai la stessa parola in più forme.
 - slug: il tema in 2–4 parole (per il nome della cartella).
-${errori.length ? `\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI SENZA CREARNE ALTRI:\n- ${errori.join('\n- ')}\n` : ''}
+${errori.length ? `${bozza ? `\nLA TUA BOZZA:\n${JSON.stringify(bozza)}\n` : ''}\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI SENZA CREARNE ALTRI:\n- ${errori.join('\n- ')}\n${bozza ? `Parti dalla bozza e cambia SOLO ciò che gli errori contestano: le altre slide, la promessa e la copertina restano parola per parola. Slide «fuori filo»: toglila se ne restano almeno ${SLIDE_NEWS.min}, altrimenti mettici un fatto della fonte che risponde alla promessa. «Non è nella fonte»: togli quel fatto, non sostituirlo con uno a memoria.\n` : ''}` : ''}
 Rispondi SOLO con JSON: {"slug":"…","promessa":"…","slide":[{"layout":"copertina","titolo":"…","cerca":"…"},{"layout":"scena","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","passo":"…","titolo":"…","testo":"…"},{"layout":"chiusura","titolo":"…","testo":"…"}],"tesi":"…","numero_chiave":"…","fonte":"…","hashtag":["#…","#…","#…","#…","#…"]}
 Campi facoltativi delle slide: "kicker", "evidenzia":["…"], "data", "haFoto". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
 
@@ -320,13 +320,13 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
 export async function chiediScaletta(tema, note = '', opz = {}) {
   const chiedi = opz.gemini || gemini;
   if (!opz.gemini && !giriGemini(opz.env).length) throw new Error('manca GEMINI_API_KEY');
-  let errori = [];
+  let errori = [], bozza = null; // il giro dopo corregge la bozza: riscrivere da zero creava errori nuovi ogni volta (prova del 23/12)
   const tentativi = []; // cosa è stato contestato a ogni giro: va in stato.json
   // il testo privato incollato da Denis non finisce nel log (repo pubblico): lì solo il tipo di rilievo
   const inLog = (e) => (opz.testo ? tipoRilievo(e) : String(e).replace(/\s+/g, ' '));
   for (let t = 1; t <= 3; t++) {
     const max = SLIDE_NEWS.max;
-    const s = normalizzaScaletta({ ...(await chiedi(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema);
+    const s = normalizzaScaletta({ ...(await chiedi(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel, bozza }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema);
     errori = [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s)];
     const giro = { tentativo: t, regole: errori, revisore: 'non chiamato', rilievi: [], promessa: s.promessa || '', slide: s.slide.map(({ layout, kicker, numero, titolo, testo, elenco, domanda }) => ({ layout, kicker, numero, titolo, testo, elenco, domanda })) };
     tentativi.push(giro);
@@ -341,6 +341,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
       for (const e of errori) log(`tentativo ${t}, rilievo: ${inLog(e)}`);
     }
     if (!errori.length) { for (const a of avvisiScrittura(s)) log(`avviso, ${a}`); s.tentativi = tentativi; return s; }
+    bozza = { promessa: s.promessa, slide: s.slide, tesi: s.tesi, numero_chiave: s.numero_chiave, fonte: s.fonte, hashtag: s.hashtag };
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
   }
   throw Object.assign(new Error(`scaletta non valida dopo 3 tentativi (${errori.length} errori)`), { errori, tentativi });
