@@ -626,6 +626,7 @@ async function main() {
   if (ric.allineatore) await (await import('./prova-allineatore.mjs')).default(ric.allineatore, { OUT, SCARICO });
   if (ric.inizi) await (await import('./prova-inizi.mjs')).default(ric.inizi, { OUT, SCARICO });
   if (ric.taglio) await (await import('./prova-inizi.mjs')).provaTaglio(ric.taglio, { OUT, SCARICO });
+  if (ric.nascoste) await (await import('./prova-inizi.mjs')).provaNascoste(ric.nascoste, { OUT, SCARICO });
   if (ric.sfx) trovaSfx(ric);
   if (ric.estraiSfx) estraiSfx(ric);
   if (ric.ritmo) ritmo(ric);

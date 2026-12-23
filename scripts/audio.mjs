@@ -261,7 +261,7 @@ export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin =
   if (!parole.length) return [];
   const { fondo, voce } = sogliaVoce(db);
   const soglia = fondo + (voce - fondo) * 0.35;
-  const w = parole.map((p) => ({ w: String(p.w).trim(), s: p.s, e: Math.max(p.e, p.s + 0.05) })).filter((x) => x.w);
+  const w = parole.map((p) => ({ w: String(p.w).trim(), s: p.s, e: Math.max(p.e, p.s + 0.05), ...(p.groq ? { groq: p.groq } : {}) })).filter((x) => x.w);
 
   // 1) gruppi di voce tra due pause vere (ai bordi del file una "pausa" infinita)
   const pause = [{ da: -Infinity, a: 0 }, ...trovaPause(db, soglia, pausaMin), { da: durata, a: Infinity }];
@@ -285,7 +285,8 @@ export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin =
   // il "che" vero 1 s dopo in un gruppo "vuoto" buttato via → parole mozzate o sparite). Si uniscono
   // al gruppo prima se la pausa è breve, sennò a quello dopo
   // Se è staccato da tutti e due, resta un gruppo suo e si porta dietro la parola che lo copre di più
-  const dentro = (p, g) => Math.min(p.e, g.a) - Math.max(p.s, g.da);
+  // parole allineate: vale anche il tratto che copriva Groq (`groq`), se no il parlato che Groq non ha scritto esce dal taglio (23/12)
+  const dentro = (p, g) => Math.min(Math.max(p.e, p.groq?.[1] ?? p.e), g.a) - Math.max(Math.min(p.s, p.groq?.[0] ?? p.s), g.da);
   for (let k = 0; k < gruppi.length; k++) {
     const g = gruppi[k];
     if (g.parole.length) continue;

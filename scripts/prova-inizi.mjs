@@ -144,3 +144,35 @@ export async function provaTaglio({ da }, { OUT, SCARICO }) {
   num(`${fatti} clip su ${nomi.length}`);
   if (fatti < nomi.length) process.exitCode = 1;
 }
+
+/** 🕳️ come provaTaglio, dai db-N.json salvati (niente scarico): la regola nuova che ricorda dove Groq copriva la voce, e che parole sono quelle perse.
+ *  { "nascoste": { "da": "<cartella>" } } */
+export async function provaNascoste({ da }, { SCARICO }) {
+  const dir = path.join(SCARICO, 'nascoste'); fs.mkdirSync(dir, { recursive: true });
+  const { pausaMax, attacco, coda } = profiloTaglio({});
+  rclone('copy', `${REMOTE}:${da}`, dir, '--include', 'grezzi-*.json', '--include', 'db-*.json');
+  const tot = {}; let n = 0;
+  for (const nome of fs.readdirSync(dir).filter((x) => /^grezzi-/.test(x))) {
+    const k0 = nome.match(/\d+/)[0], d = JSON.parse(fs.readFileSync(path.join(dir, nome), 'utf8')), db = Float32Array.from(JSON.parse(fs.readFileSync(path.join(dir, `db-${k0}.json`), 'utf8')));
+    const durata = db.length * HOP, { fondo, voce } = sogliaVoce(db), soglia = fondo + (voce - fondo) * 0.35; n++;
+    const scritte = d.scribe ? new Set(coppie(d.whisper, d.scribe).map(([, s]) => s)) : null, S = d.scribe || [];
+    const R = regole(d.whisper, d.grezzi, d.silenzi), nuova = applica(d.whisper, d.grezzi, R['punteggio -1 entro 5']), prima = limitaParoleAlSuono(d.whisper, db);
+    const oggi = applica(d.whisper, d.grezzi, R.oggi);
+    const modi = { groq: [prima, false], oggi: [limitaParoleAlSuono(oggi, db), true], nuova: [limitaParoleAlSuono(nuova, db), true], 'nuova+voce': [limitaParoleAlSuono(nuova, db).map((p, i) => ({ ...p, groq: [prima[i].s, prima[i].e] })), true] };
+    for (const [k, [q, allineate]] of Object.entries(modi)) {
+      const fr = frasi(q, db, durata, { maxDur: 3, minDur: 0.6, pausaMax, attacco, coda, tagliaPause: true, allineate }).map((f, i) => ({ ...f, id: `F${i + 1}`, principale: 'V' }));
+      const in_ = (t) => fr.some((f) => t >= f.inizio && t <= f.fine);
+      let v = 0; for (let i = 0; i < db.length; i++) if (db[i] > soglia && !in_(i * HOP)) v++;
+      const t = ((tot[d.gruppo] ||= {})[k] ||= { mont: 0, voce: 0, scritte: 0, nascoste: 0, ridette: 0, ehm: 0, frasi: 0, muti: 0 });
+      t.mont += fr.reduce((a, f) => a + f.fine - f.inizio, 0); t.voce += v * HOP; t.frasi += fr.length; t.muti += fr.filter((f) => !f.testo.trim()).length;
+      S.forEach((p, i) => {
+        if (!norm(p.w) || in_((p.s + p.e) / 2)) return;
+        if (riempitivo(p.w)) { t.ehm++; return; }
+        if (scritte.has(p)) { t.scritte++; return; }
+        t.nascoste++; if (S.slice(Math.max(0, i - 8), i + 9).some((x) => x !== p && norm(x.w) === norm(p.w))) t.ridette++; // detta di nuovo lì vicino: falsa partenza
+      });
+    }
+  }
+  for (const [g, T] of Object.entries(tot)) for (const [k, t] of Object.entries(T)) num(`TOTALE ${g} ${k}: montato ${t.mont.toFixed(1)} s, voce fuori ${t.voce.toFixed(1)} s, frasi ${t.frasi} (senza testo ${t.muti}), fuori: scritte ${t.scritte}, nascoste ${t.nascoste} (ridette vicino ${t.ridette})`);
+  num(`${n} clip`);
+}
