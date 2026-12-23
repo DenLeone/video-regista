@@ -34,7 +34,8 @@ export function numeriDetti(testo) {
 }
 const cifre = (s) => [...numeriDetti(String(s ?? '').replace(/\p{L}+/gu, ' '))];
 
-export function promptImmagini({ pezzi, libreria = [], immagini = [], prove = true, moduli = true, brief = '' }) {
+export function promptImmagini({ pezzi, libreria = [], immagini = [], prove = true, moduli = true, occupate = [], brief = '' }) {
+  const conScheda = new Set(occupate.map(normFrase));
   const strumenti = [
     ...(prove || moduli ? ['Cifre, SOLO se Denis le dice:'] : []),
     ...(moduli ? ['- `{"tipo":"callout","valore":"400 € al mese","etichetta":"<2–4 parole che dice lì>"}`: scheda con UNA cifra che conta (prezzo, durata, percentuale, quantità, data). \`valore\` = cifra + unità per intero + al massimo 2 parole sue («180 milioni €», mai «180 M€» né «100» da solo).',
@@ -56,7 +57,7 @@ REGOLE DI DENIS
 - Dove c'è davvero qualcosa da vedere, circa una cosa ogni 8–12 secondi. Varia gli strumenti.
 
 PEZZI (id, secondi, testo)
-${pezzi.map((p) => `[${p.frase}] ${p.dur.toFixed(1)} s: ${p.testo}`).join('\n')}
+${pezzi.map((p) => `[${p.frase}] ${p.dur.toFixed(1)} s${conScheda.has(p.frase) ? ' (ha già una scheda: null)' : ''}: ${p.testo}`).join('\n')}
 ${libreria.length ? `\nCLIP DELLA LIBRERIA (cosa si vede davvero)\n${libreria.join('\n')}\n` : ''}
 Rispondi SOLO con un array JSON, un elemento per OGNI pezzo, nell'ordine: {"frase":"<id>","cosa":"<la cosa concreta, cifra o luogo che nomina, 1–6 parole, o niente>","mostra":<uno strumento o null>}`;
 }
@@ -89,7 +90,11 @@ export function filtraScelte(voci, pezzi, { nomi = new Set(), immagini = [], pro
     else if (m.tipo === 'grafico') ok = prove && m.valori?.length >= 2 && m.valori.every((x) => Number.isFinite(Number(x?.valore)) && detti.has(Number(x.valore)));
     else if (m.tipo === 'mappa') ok = prove && [m.luogo, m.da, m.a].filter(Boolean).length > 0 && [m.luogo, m.da, m.a].filter(Boolean).every((l) => !TROPPO_GRANDE.test(l.trim()) && brollPertinente(l, attorno(i)));
     else if (m.tipo === 'immagine') ok = immagini.includes(String(m.file)) && !usate.has(m.file);
-    else if (m.tipo === 'clip') ok = nomi.has(String(m.nome)) && !usate.has(m.nome) && Number(m.voto) >= REGOLE.voto && brollPertinente(m.si_vede, p.testo);
+    else if (m.tipo === 'clip') {
+      const perche = !nomi.has(String(m.nome)) ? 'clip inesistente' : usate.has(m.nome) ? 'clip ripetuta' : !(Number(m.voto) >= REGOLE.voto) ? 'clip voto basso' : !brollPertinente(m.si_vede, p.testo) ? 'clip parola non detta' : '';
+      if (perche) { no(perche); continue; }
+      ok = true;
+    }
     if (!ok) { no(m.tipo); continue; }
     usate.add(m.file || m.nome); if (m.tipo === 'confronto') confronti++;
     fine = da + dur; coperto += dur; scelte.push({ frase: p.frase, mostra: m });
@@ -129,9 +134,10 @@ async function soloGiuste(scelte, pezzi, catalogo, chiedi) {
 export async function immaginiDelDiscorso({ regia, pezzi, catalogo = {}, percorsi = [], registro = {}, immagini = [], prove, moduli, schede = true, verticale = true, brief, chiedi, log = () => {} }) {
   if (pezzi.length < 4) return regia;
   const righe = percorsi.map((p) => (catalogo[p]?.mostra ? rigaCatalogo(p, catalogo[p], { usi: registro[p]?.n || 0, verticale }) : null)).filter(Boolean);
-  const voci = leggiRisposta(await chiedi([{ text: promptImmagini({ pezzi, libreria: righe, immagini, prove, moduli, brief }) }]));
+  const occupate = (regia.keywords || []).filter((k) => !k.gancio && k.frase).map((k) => k.frase);
+  const voci = leggiRisposta(await chiedi([{ text: promptImmagini({ pezzi, libreria: righe, immagini, prove, moduli, occupate, brief }) }]));
   if (!voci) { log('immagini del discorso: nessuna risposta valida, la regia resta com\'era'); return regia; }
-  const filtrate = filtraScelte(voci, pezzi, { nomi: new Set(righe.map((r) => /`([^`]+)`/.exec(r)[1])), immagini, prove, moduli, occupate: (regia.keywords || []).filter((k) => !k.gancio && k.frase).map((k) => k.frase) });
+  const filtrate = filtraScelte(voci, pezzi, { nomi: new Set(righe.map((r) => /`([^`]+)`/.exec(r)[1])), immagini, prove, moduli, occupate });
   const { scartate } = filtrate, scelte = await soloGiuste(filtrate.scelte, pezzi, catalogo, chiedi);
   if (scelte.length < filtrate.scelte.length) scartate['clip non giusta'] = filtrate.scelte.length - scelte.length;
   const quante = {}; for (const s of scelte) quante[s.mostra.tipo] = (quante[s.mostra.tipo] || 0) + 1;

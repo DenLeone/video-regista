@@ -139,7 +139,11 @@ export async function provaRegia({ quanti = 8, stile = 'blackden-v1', da = '' } 
       const riga = /immagini del discorso: (\d+ proposte.*)/.exec(fs.readFileSync(`${o}.log`, 'utf8'))?.[1]; if (riga) num(`${i + 1}: ${riga}`); // solo numeri e nomi degli strumenti
       const r = JSON.parse(fs.readFileSync(o, 'utf8')), v = cosaSiVede(r, mats[i].frasi), q = {};
       for (const x of v.tratti) q[x.tipo] = (q[x.tipo] || 0) + 1;
-      let buco = 0, fine = 0, visti = 0; for (const x of [...v.tratti, { da: v.t, a: v.t }]) { buco = Math.max(buco, x.da - fine); visti += Math.max(0, x.a - Math.max(fine, x.da)); fine = Math.max(fine, x.a); }
+      const misura = (z) => { let buco = 0, fine = 0, visti = 0; for (const x of [...z.tratti, { da: z.t, a: z.t }]) { buco = Math.max(buco, x.da - fine); visti += Math.max(0, x.a - Math.max(fine, x.da)); fine = Math.max(fine, x.a); } return { buco, visti }; };
+      const { buco, visti } = misura(v);
+      // com'era: la regia di prima con lo stesso metro (schede comprese)
+      if (da) { const p = misura(cosaSiVede(JSON.parse(fs.readFileSync(path.join(OUT, `prima-${fatte[i]}.json`), 'utf8')), mats[i].frasi)); tot.prima = (tot.prima || 0) + p.visti; tot.buchiPrima = [...(tot.buchiPrima || []), p.buco]; }
+      tot.buchi = [...(tot.buchi || []), buco];
       const con = v.pezzi.map((p) => ({ ...p, mostra: nomeDi.get(p.stock.replace(/\.[a-z0-9]{2,4}$/i, '').toLowerCase())?.mostra })), veri = con.filter((p) => p.mostra);
       let voti = []; if (veri.length) { try { voti = JSON.parse(await chiediVeloce([{ text: `Un montatore severo ha messo queste clip sopra la voce. Per ogni riga di': "giusta" (la clip mostra la cosa concreta nominata nella frase), "legata" (stesso argomento, ma non è la cosa nominata), "riempitivo" (generica o fuori tema). Rispondi SOLO con un array JSON di stringhe, nell'ordine.\n${veri.map((p, n) => `${n + 1}. FRASE: «${p.testo}» — CLIP: ${p.mostra}`).join('\n')}` }])); } catch { voti = []; } }
       const c = (x) => voti.filter((y) => String(y).startsWith(x)).length;
@@ -147,6 +151,7 @@ export async function provaRegia({ quanti = 8, stile = 'blackden-v1', da = '' } 
       num(`${i + 1}: ${Math.round(v.t)} s, da vedere ${Math.round(visti)} s (${Math.round(100 * visti / v.t)}%), sola faccia al massimo ${Math.round(buco)} s, ${Object.entries(q).map(([a, b]) => `${a} ${b}`).join(', ') || 'niente'}; stock giusti ${c('giusta')}, legati ${c('legata')}, riempitivi ${c('riemp')}, nomi inventati ${con.length - veri.length}, in ${Math.round((Date.now() - T) / 1000)} s`);
     } catch (e) { num(`${i + 1}: regia non riuscita (${e.code || e.name})`); }
   } }));
+  if (da) num(`PRIMA, stesso metro: da vedere ${Math.round(100 * tot.prima / Math.max(1, tot.sec))}% del tempo, sola faccia al massimo ${Math.round(med(tot.buchiPrima))} s (mediana); ora ${Math.round(med(tot.buchi))} s`);
   num(`TOTALE: da vedere ${Math.round(100 * tot.visti / Math.max(1, tot.sec))}% del tempo, stock ${tot.stock}: giusti ${tot.giusti}, legati ${tot.legati}, riempitivi ${tot.riempitivi}, inventati ${tot.inventati}`);
 }
 if (process.argv[2] === 'regia' && process.argv[1]?.endsWith('prova-numeri.mjs')) {
