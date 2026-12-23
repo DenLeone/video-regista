@@ -1633,6 +1633,8 @@ async function ritagliPersona(piano, solo = null) {
 
 // con tanti video in parallelo Groq può andare al limite orario: si passa al modello turbo (quota separata).
 // 👂 le parole di Whisper ricontrollate da Scribe e da un giudice che ascolta (scripts/orecchio.mjs). Nel log solo quante (repo pubblico)
+// Spento di base (Denis 23/12: trova pochi errori per il tempo e le chiamate che costa): si accende solo con REGISTA_ORECCHIO=1
+export const orecchioAcceso = (env = process.env) => env.REGISTA_ORECCHIO === '1';
 async function ascoltaDiNuovo(p, parole) {
   if (!process.env.ELEVENLABS_API_KEY || !(process.env.GEMINI_API_KEY_GRATIS || process.env.GEMINI_API_KEY)) return parole;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orecchio-')), voce = path.join(MEDIA, p.voce), mp3 = path.join(dir, 'voce.mp3');
@@ -3616,8 +3618,9 @@ export async function analizza(nome, brief, cache) {
     if (!parole && process.env.GROQ_API_KEY) {
       parole = await SOTTO.misura('trascrizione', () => trascrivi(path.join(MEDIA, p.voce), 'it', nomiPerTrascrizione(brief, nome)));
       consumi.groqSec += p.durata;
-      // 👂 secondo orecchio (23/12, scripts/orecchio.mjs): corregge le parole capite male, prima della regia e dell'allineamento; poi restano in cache
-      if (parole?.length && process.env.REGISTA_ORECCHIO !== '0') parole = await SOTTO.misura('secondo orecchio', () => ascoltaDiNuovo(p, parole));
+      // 👂 secondo orecchio (23/12, scripts/orecchio.mjs): corregge le parole capite male, prima della regia e dell'allineamento; poi restano in cache.
+      // Spento di base: nessuna chiamata a Scribe né a Gemini
+      if (parole?.length && orecchioAcceso()) parole = await SOTTO.misura('secondo orecchio', () => ascoltaDiNuovo(p, parole));
     }
     // 🎯 allineamento forzato (4/12, scripts/allinea.mjs): una volta per clip, poi nella cache per clip; se non va, tempi di Groq
     if (parole?.length && !allineate) {

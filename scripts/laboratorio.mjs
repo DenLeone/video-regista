@@ -627,9 +627,6 @@ async function main() {
   if (ric.inizi) await (await import('./prova-inizi.mjs')).default(ric.inizi, { OUT, SCARICO });
   if (ric.taglio) await (await import('./prova-inizi.mjs')).provaTaglio(ric.taglio, { OUT, SCARICO });
   if (ric.nascoste) await (await import('./prova-inizi.mjs')).provaNascoste(ric.nascoste, { OUT, SCARICO });
-  if (ric.qualita) await (await import('./prova-qualita.mjs')).default(ric.qualita, { OUT, SCARICO });
-  if (ric.numeri) await (await import('./prova-numeri.mjs')).default(ric.numeri, { OUT });
-  if (ric.immagini) await (await import('./prova-numeri.mjs')).provaImmagini(ric.immagini);
   if (ric.regia) await (await import('./prova-numeri.mjs')).provaRegia(ric.regia, { OUT });
   if (ric.orecchio) await (await import('./prova-orecchio.mjs')).default(ric.orecchio, { OUT });
   if (ric.primadopo) await (await import('./prova-primadopo.mjs')).default(ric.primadopo, { OUT });

@@ -33,3 +33,9 @@ test('si corregge solo se il giudice sente due volte la versione di Scribe; senz
   assert.deepEqual((await secondoOrecchio({ ...base, trascrivi: async () => { throw new Error('HTTP 500'); }, chiedi: giudice(() => 'A') })).parole, W);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+test('spento di base (Denis 23/12): lo accende solo REGISTA_ORECCHIO=1', async () => {
+  process.env.CARTELLA ||= 'prova';
+  const { orecchioAcceso } = await import('./regista.mjs');
+  for (const v of [undefined, '', '0', 'true', 'sì']) assert.equal(orecchioAcceso({ REGISTA_ORECCHIO: v }), false);
+  assert.equal(orecchioAcceso({ REGISTA_ORECCHIO: '1' }), true);
+});

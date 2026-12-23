@@ -109,7 +109,8 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Libreria descritta**: `scripts/catalogo-broll.mjs` (workflow `catalogo-broll.yml`, ogni giorno, solo i file nuovi) scrive cosa si VEDE in `00 · Preparazione/_broll-catalogo.json`.
   La clip entra solo se `stock_perche` è nella frase, sulla parola che la nomina, per 2–4 s (`finestraStock`), poi si torna al viso.
 - **Secondo orecchio** (`scripts/orecchio.mjs`): subito dopo Whisper la voce la trascrive anche Scribe v2; dove non coincidono Gemini ascolta il pezzetto alla cieca due volte
-  (ordine scambiato) e si corregge solo con due voti uguali. Prima della regia e dell'allineamento, poi in cache. La spegne la variabile di repo `REGISTA_ORECCHIO=0`.
+  (ordine scambiato) e si corregge solo con due voti uguali. Prima della regia e dell'allineamento, poi in cache.
+  **Spento di base (Denis 23/12)**: 36 correzioni su 38 video e solo 2 dei 24 video con errori del Revisore non valgono 5–130 s e le chiamate in più. Lo accende solo la variabile di repo `REGISTA_ORECCHIO=1` (`orecchioAcceso`).
 - Prove: laboratorio `lab/regia-immagini.json` (sola regia sui discorsi veri, niente montaggi) e `lab/orecchio.json`. Test: `immagini-discorso.test.mjs`, `orecchio.test.mjs`.
 
 ## Inserti e sottotitoli (Denis 7/12, dopo il primo render vero su Gita)
