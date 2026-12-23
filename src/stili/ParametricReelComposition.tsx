@@ -20,8 +20,10 @@ import {
 import { computeEntryAnimation } from '../motion/entrata';
 import { sottotitoliSottoTaglio, type StylePack } from '../../stili/schema.ts';
 import { measureText } from '@remotion/layout-utils';
+import { loadFont as caricaSofia } from '@remotion/google-fonts/SofiaSans';
 import { Icone, usaFps } from '../comune';
 import type { Piano } from '../piano';
+import { tempiProve } from '../prove';
 import { ProveVisive } from '../ProveVisive';
 import { volumeMusica } from '../volumi';
 import { ZONA } from '../zone';
@@ -344,6 +346,9 @@ const InsertoOverlay: React.FC<{
   );
 };
 
+// etichette di mappe e grafici (src/GraficoCinetico.tsx, MappaVerticale.tsx), come in Cinematico
+caricaSofia('normal', { weights: ['600', '800'], subsets: ['latin'] });
+
 export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   style: styleIn,
   formato: formatoIn = '9:16',
@@ -530,10 +535,11 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
             cards: cardsEnabled(style) ? cards : [],
             moduli,
             scala: sfxVolumeScale,
-            extra: tahrimaAttiva ? tahrima!.blocchi.flatMap((b) => b.sfx.map((x) => ({ evento: x.tipo, sec: x.sec }))) : [],
+            extra: tahrimaAttiva ? tahrima!.blocchi.flatMap((b) => b.sfx.map((x) => ({ evento: x.tipo, sec: x.sec })))
+              : [...tempiProve(prove || {}).map((x) => ({ evento: 'fullscreen-in' as const, sec: x.at })), ...(prove?.icone || []).map((x) => ({ evento: 'card' as const, sec: x.at }))],
           })
         : [],
-    [sfxEnabled, style, fps, hook, punchIns, subtitleLines, styleMode, cards, moduli, sfxVolumeScale, tahrimaAttiva, tahrima],
+    [sfxEnabled, style, fps, hook, punchIns, subtitleLines, styleMode, cards, moduli, sfxVolumeScale, tahrimaAttiva, tahrima, prove],
   );
 
   // 🧩 grafiche 2.5D (src/motion): colori e font dallo stile
@@ -732,8 +738,8 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
         <div style={{ position: 'absolute', left: sz.xMin, top: style.subtitles.y + style.subtitles.fontSize * 0.3, width: style.subtitles.fontSize * 0.32, height: style.subtitles.fontSize * 0.32, backgroundColor: style.cinema.paletta.bianco }} />
       ) : null}
 
-      {/* 5d. 🗞️ Prove visive e loghi del piano (23/12): fuori dal viso, dentro le zone (src/prove.ts) */}
-      {prove ? <ProveVisive piano={prove as Piano} /> : null}
+      {/* 5d. 🗞️ Prove visive e loghi del piano (23/12): accanto al viso se ci stanno grandi, se no a tutto schermo (src/prove.ts) */}
+      {prove ? <ProveVisive piano={prove as Piano} fondo={style.canvas.backgroundColor} /> : null}
       {prove ? <Icone piano={prove as Piano} sopra={style.subtitles.y - 60} /> : null}
 
       {/* 6. Card Prova / Dati */}

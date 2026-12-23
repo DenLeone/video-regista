@@ -44,6 +44,21 @@ export function brollPertinente(perche, testo) {
   return [...a].some((r) => b.has(r));
 }
 
+// 🎞️ Quando entra e quando esce una clip della libreria dentro la frase (23/12): sulla parola che la nomina, 5 fotogrammi prima (Style Guide 4.1),
+// per 2–3,5 s (7.3); poi si torna al viso. `parole` = [{ at, w }] dall'inizio della frase. Niente rimasugli di viso sotto 0,8 s. null = non ci sta
+export function finestraStock(perche, parole, dur, durClip) {
+  const MIN = 1.2, MAX = 3.5, RESTO = 0.8, disp = durClip - 0.05;
+  if (dur <= 4 && dur <= disp) return { da: 0, a: dur };
+  const detta = parole.find((w) => brollPertinente(perche, w.w))?.at ?? 0;
+  let da = detta - 5 / 30;
+  if (da < RESTO) da = 0;
+  if (dur - da < MIN) da = Math.max(0, dur - 2);
+  if (da > 0 && da < RESTO) da = 0;
+  let a = Math.min(dur, da + Math.min(MAX, disp));
+  if (a < dur && dur - a < RESTO) a = dur - da <= Math.min(MAX + RESTO, disp) ? dur : dur - RESTO;
+  return a - da >= MIN ? { da: +da.toFixed(3), a: +a.toFixed(3) } : null;
+}
+
 export function risolviRegia(regia, analisi) {
   fpsRegia = analisi.fps || 30;
   const avvisi = [];
@@ -73,7 +88,9 @@ export function risolviRegia(regia, analisi) {
       const im = it.inserto && immagini.find((x) => baseNome(x.id) === baseNome(String(it.inserto)));
       const f = im && frasi.get(normFrase(it.frase));
       if (!f) continue;
-      if (!immaginePertinente(im.id, f.testo, { brief: analisi.brief, comuni })) { avvisi.push(`🖼️ ${f.id}: immagine «${im.id}» tolta, la frase non parla di quello che mostra`); cardTolte.push(`${f.id} ${im.id}`); delete it.inserto; delete it.inserto_da; }
+      // 23/12: un documento con le parole evidenziate dette in questa frase è la sua prova, anche se il nome del file non dice niente («IMG_2231»)
+      const letta = it.evidenzia && [it.evidenzia].flat().some((e) => brollPertinente(typeof e === 'string' ? e : e?.parole, f.testo));
+      if (!letta && !immaginePertinente(im.id, f.testo, { brief: analisi.brief, comuni })) { avvisi.push(`🖼️ ${f.id}: immagine «${im.id}» tolta, la frase non parla di quello che mostra`); cardTolte.push(`${f.id} ${im.id}`); delete it.inserto; delete it.inserto_da; }
       else cardMantenute.push(`${f.id} ${im.id}`);
     }
   }
@@ -372,6 +389,7 @@ export function risolviRegia(regia, analisi) {
   sequenza.forEach((it, idx) => {
     let clip = null;
     let paroleF = []; // parole della frase (per lo stacco dentro la frase)
+    let stockDentro = null; // clip della libreria su un tratto della frase (finestraStock)
     if (it.frase) {
       const intera = frasi.get(normFrase(it.frase));
       if (!intera) { avvisi.push(`frase ${it.frase} inesistente: saltata`); return; }
@@ -403,7 +421,13 @@ export function risolviRegia(regia, analisi) {
       if (it.stock && !it.broll) {
         const id = (analisi.stock || {})[chiaveStock(it.stock)];
         const b = id ? trovaSorgente(id) : null;
-        if (b && b.durata >= dur) {
+        const usatoFin = b ? clips.filter((c) => c.file === b.file).reduce((m, c) => Math.max(m, c.end), 0) : 0;
+        if (b && it.stock_perche) {
+          const fin = brollPertinente(it.stock_perche, f.testo)
+            ? finestraStock(it.stock_perche, paroleF.map((w) => ({ at: Math.max(0, w.s - f.inizio), w: w.w })), dur, b.durata) : null;
+          if (fin) stockDentro = { b, ...fin, usato: usatoFin };
+          else avvisi.push(`stock per ${f.id}: ${brollPertinente(it.stock_perche, f.testo) ? 'non ci sta' : 'quello che mostra non è nella frase'}, resta l'inquadratura`);
+        } else if (b && b.durata >= dur) {
           // un pezzo diverso per ogni frase sullo stesso video
           const usato = clips.filter((c) => c.file === b.file).reduce((m, c) => Math.max(m, c.end), 0);
           const da = usato + dur <= b.durata ? usato : Math.max(0, (b.durata - dur) / 2);
@@ -500,6 +524,14 @@ export function risolviRegia(regia, analisi) {
     // stacchi dentro la frase (ritmo veloce, Esplicativo; raffica di dettagli, 12K): dopo le parole
     // indicate si passa ad altre inquadrature per il resto della frase, con la voce che continua
     const pezzi = it.stacco && !clip.inserto && it.frase ? stacchiDentro(it, clip, paroleF) : null;
+    if (stockDentro && !pezzi && !clip.inserto && !clip.broll) {
+      const { b, da, a, usato } = stockDentro, lungo = a - da, tutto = clip.end - clip.start;
+      const x = usato + lungo <= b.durata ? usato : Math.max(0, (b.durata - lungo) / 2);
+      const viso = (p, q1) => ({ ...clip, start: +(clip.start + p).toFixed(3), end: +(clip.start + q1).toFixed(3), audio: { ...clip.audio, start: +(clip.audio.start + p).toFixed(3) } });
+      const vista = { file: b.file, start: +x.toFixed(3), end: +(x + lungo).toFixed(3), orient: b.orient, audio: { ...clip.audio, start: +(clip.audio.start + da).toFixed(3) }, broll: true, punch: false, stock: String(it.stock) };
+      for (const c of [...(da > 0 ? [viso(0, da)] : []), vista, ...(a < tutto - 0.02 ? [viso(a, tutto)] : [])]) { clips.push(c); t = q(t + (c.end - c.start)); }
+      return;
+    }
     if (pezzi) {
       for (const c of pezzi) { clips.push(c); t = q(t + (c.end - c.start)); }
       return;

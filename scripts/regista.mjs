@@ -620,9 +620,19 @@ const conFilo = (r) => {
   if (tolti.length || spostati.length) logUnaVolta(`filo del discorso:${spostati.length ? ` spostati ${spostati.join(', ')} prima della loro continuazione;` : ''}${tolti.length ? ` tolti ${tolti.join(', ')} (appesi)` : ''}`);
   return { ...r, sequenza: seq };
 };
-const perRegia = (r) => usaTuttoIlMateriale(DISCORSO ? { ...conFilo(conSequenza(r)), discorso: true, ...(SENZA_TAGLI ? { senzaTagli: true } : {}) } : r, analisiCorrente);
+// 23/12: dove il motore unico non disegna le prove (16:9, gerarchia, tahrima) non si chiedono; se la regia ne ha (stile cambiato, correzione) si
+// tolgono dalla sequenza, così l'immagine resta un inserto normale invece di sparire (regia.mjs toglie la scheda sotto una prova)
+// (stessa regola di `conProve` in stili/adatta-regia.mjs, che qui non si può caricare: vedi MOD_ADATTA; un test controlla che dicano lo stesso)
+export function proveNelloStile(slug, formato = '9:16') {
+  if (formato !== '9:16') return false;
+  try { return !/^(gerarchia-3|tahrima)$/.test(JSON.parse(fs.readFileSync(path.join(ROOT, 'stili', slug || STILE_PREDEFINITO, 'style.json'), 'utf8')).subtitles?.displayMode); } catch { return true; }
+}
+const proveNelVideo = () => stileConProve(motoreRegia(stileCorrente), stileSuMisura) && (stileCorrente !== 'ParametricReel' || proveNelloStile(stileParametrico, formatoGiro()));
+const senzaProve = (r) => (proveNelVideo() || !Array.isArray(r?.sequenza) ? r : { ...r, sequenza: r.sequenza.map(({ evidenzia, mappa, grafico, ...it }) => it) });
+const perRegia = (r0) => { const r = senzaProve(r0); return usaTuttoIlMateriale(DISCORSO ? { ...conFilo(conSequenza(r)), discorso: true, ...(SENZA_TAGLI ? { senzaTagli: true } : {}) } : r, analisiCorrente); };
 // per i test (scripts/discorso.test.mjs): un discorso risolto come nel giro vero, dalla sequenza di partenza alla regia
-export function _discorsoPerTest(analisi, regia, { brief = '', modello = 'gemini-3.8-flash', nuova = true, correzione = false } = {}) {
+export function _discorsoPerTest(analisi, regia, { brief = '', modello = 'gemini-3.8-flash', nuova = true, correzione = false, parametrico = null } = {}) {
+  if (parametrico) { stileCorrente = 'ParametricReel'; stileParametrico = parametrico; }
   analisiCorrente = analisi; DISCORSO = true; SENZA_TAGLI = senzaTagli(brief); DURATA_BRIEF = durataChiesta(brief); REGIA_NUOVA = nuova;
   consumi.ai = { chi: 'Gemini', modello };
   // correzioni e "Solo render" non hanno la sequenza di partenza (come nel giro vero)
@@ -1973,7 +1983,7 @@ function formulaStile() {
 // ogni motore e le prove visive della Style Guide 2.3–2.4 (21 discorsi su 37 video, quasi tutti con 0 secondi di immagini).
 // «Solo faccia» o «senza B-roll» nel brief: come prima. Coi video «senza tagli» anche (lì l'AI copia la sequenza identica).
 export const soloFaccia = (brief = '') => /\bsolo\s+(la\s+)?(faccia|volto)\b|\b(senza|niente|no)\s+b[\s_-]?roll\b/i.test(brief);
-export function immaginiNelDiscorso({ brief = BRIEF_PIENO, senza = SENZA_TAGLI, prove = stileConProve(motoreRegia(stileCorrente), stileSuMisura) && formatoGiro() === '9:16', moduli = stileCorrente === 'ParametricReel' } = {}) {
+export function immaginiNelDiscorso({ brief = BRIEF_PIENO, senza = SENZA_TAGLI, prove = proveNelVideo(), moduli = stileCorrente === 'ParametricReel' } = {}) {
   if (senza || soloFaccia(brief)) return 'Ignora le regole su durata, scaletta, inquadrature e B-roll.';
   return `**IMMAGINI SOPRA LA VOCE (Style Guide 2.3, 2.4 e 4.1).** Nella cartella c'è solo la faccia di Denis: le cose da far vedere le scegli tu, aggiungendole agli elementi della sequenza (stessa \`frase\`). Passa pezzo per pezzo e chiediti «che cosa sta nominando che si può VEDERE?»: ${[
     prove || moduli ? `un numero, un prezzo, un prima/dopo, un confronto → ${[prove ? '`grafico` (con 2 o più valori detti)' : '', moduli ? 'un modulo in `moduli` (`callout` per una cifra sola, `confronto` per due cose messe a paragone)' : ''].filter(Boolean).join(' o ')}` : '',
@@ -1986,6 +1996,7 @@ export function immaginiNelDiscorso({ brief = BRIEF_PIENO, senza = SENZA_TAGLI, 
 export const _promptPerTest = (o) => promptRegia(o);
 // per il laboratorio (scripts/prova-numeri.mjs): la regia vera di un discorso già analizzato, senza scrivere su Drive né avvisare Denis
 export async function _regiaPerProva(analisi, stile = STILE_PREDEFINITO) {
+  await caricaMotoreUnico();
   analisiCorrente = analisi; BRIEF_PIENO = String(analisi.brief || ''); SENZA_TAGLI = false; REGIA_NUOVA = true; stileSuMisura = null;
   stileCorrente = scegliStile(`Stile: ${stile}`).stile;
   for (const s of analisi.sorgenti) s.fogli = [];
@@ -2011,7 +2022,7 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   // 12/12: la libreria di Denis in ogni motore (blackden, Kal Orizzontale…), non solo negli stili su misura con «B-roll stock: sì»
   if (!stileSuMisura?.grafica.stock) { const lib = promptLibreria(libreriaPerAI(), { conShop: /\bshop\b/i.test(BRIEF_PIENO), catalogo: catalogoBrollLetto(), registro: registroStockLetto(), verticale: formatoGiro() === '9:16' }); if (lib) p += `\n\n${lib}`; }
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
-  if (stileConProve(motoreRegia(stileCorrente), stileSuMisura)) p += `\n\n${PROMPT_PROVE}`;
+  if (proveNelVideo()) p += `\n\n${PROMPT_PROVE}`;
   // 🧩 motore unico (11/12): le 4 grafiche di ParametricReel (stili/moduli.ts), con le regole anti-spam
   if (stileCorrente === 'ParametricReel') p += `\n\n${PROMPT_MODULI}`;
   if (vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) p += '\n\n## 3 GANCI (Hook Matrix)\nDenis vuole tre aperture visive dello stesso video: la cifra (il tuo gancio), una prova visiva e una domanda. Scrivi in cima alla regia `"gancio_domanda": "<domanda o contrasto, al massimo 6 parole, con le parole di Denis>"` (es. «Vale davvero 40 €?»). Se puoi, metti almeno una prova visiva (vedi PROVE VISIVE) nel video.';

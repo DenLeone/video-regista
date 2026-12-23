@@ -114,5 +114,5 @@ export async function chiediVeloce(parts) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await aggiornaCatalogoBroll({ chiedi: chiediVeloce }).catch((e) => { console.log(`catalogo B-roll non aggiornato (${e.code || e.name})`); process.exitCode = 1; });
+  await aggiornaCatalogoBroll({ chiedi: chiediVeloce, log: (m) => console.log('[catalogo] fatto', m) }).catch((e) => { console.log(`catalogo B-roll non aggiornato (${e.code || e.name})`); process.exitCode = 1; });
 }

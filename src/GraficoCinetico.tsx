@@ -15,7 +15,8 @@ export const GraficoCinetico: React.FC<{ g: Grafico; posto: Riquadro; len: numbe
   const entra = slancio(fr, 0, 10), esce = via(fr, len, 6);
   const alti = scalaGrafico(g.valori);
   const n = g.valori.length;
-  const pad = { x: 48, top: g.titolo ? 96 : 40, bottom: 70 };
+  const k = Math.max(1, posto.h / 540); // a tutto schermo (motore unico) il riquadro è più alto: testi in proporzione
+  const pad = { x: 48, top: (g.titolo ? 96 : 40) * k + (k > 1 ? 54 : 0), bottom: 70 * k };
   const W = posto.w - pad.x * 2, H = posto.h - pad.top - pad.bottom;
   const cresce = (i: number) => spring({ frame: fr - 6 - i * 3, fps, config: { damping: 200 }, durationInFrames: 15 });
   const passo = W / n;
@@ -25,7 +26,7 @@ export const GraficoCinetico: React.FC<{ g: Grafico; posto: Riquadro; len: numbe
     <AbsoluteFill>
       <div style={{ position: 'absolute', left: posto.left, top: posto.top, width: posto.w, height: posto.h, borderRadius: 14, overflow: 'hidden',
         backgroundColor: FONDO_GRAFICO, boxShadow: OMBRA_SCHEDA, opacity: entra * (1 - esce), transform: `translateY(${(1 - entra) * 30}px)` }}>
-        {g.titolo ? <div style={{ ...TESTO, position: 'absolute', left: pad.x, top: 28, fontSize: 42, fontWeight: 800 }}>{g.titolo}</div> : null}
+        {g.titolo ? <div style={{ ...TESTO, position: 'absolute', left: pad.x, top: 28 * k, fontSize: 42 * k, fontWeight: 800 }}>{g.titolo}</div> : null}
         <svg width={posto.w} height={posto.h} style={{ position: 'absolute', inset: 0 }}>
           <line x1={pad.x} x2={posto.w - pad.x} y1={pad.top + H} y2={pad.top + H} stroke="rgba(255,255,255,0.25)" strokeWidth={2} />
           {g.forma === 'barre'
@@ -41,9 +42,9 @@ export const GraficoCinetico: React.FC<{ g: Grafico; posto: Riquadro; len: numbe
           const p = punti[i], s = cresce(i);
           return (
             <React.Fragment key={i}>
-              <div style={{ ...TESTO, position: 'absolute', left: p.x - passo / 2, width: passo, textAlign: 'center', top: (g.forma === 'barre' ? pad.top + H - Math.max(4, H * alti[i]) * s : p.y) - 54,
-                fontSize: i === n - 1 ? 44 : 34, fontWeight: 800, color: i === n - 1 ? AMBRA : '#fff', opacity: s }}>{cifra(v.valore)}{g.unita ? ` ${g.unita}` : ''}</div>
-              <div style={{ ...TESTO, position: 'absolute', left: p.x - passo / 2, width: passo, textAlign: 'center', top: pad.top + H + 14, fontSize: 28, fontWeight: 600, opacity: 0.75 }}>{v.etichetta}</div>
+              <div style={{ ...TESTO, position: 'absolute', left: p.x - passo / 2, width: passo, textAlign: 'center', top: (g.forma === 'barre' ? pad.top + H - Math.max(4, H * alti[i]) * s : p.y) - 54 * k,
+                fontSize: (i === n - 1 ? 44 : 34) * k, fontWeight: 800, color: i === n - 1 ? AMBRA : '#fff', opacity: s }}>{cifra(v.valore)}{g.unita ? ` ${g.unita}` : ''}</div>
+              <div style={{ ...TESTO, position: 'absolute', left: p.x - passo / 2, width: passo, textAlign: 'center', top: pad.top + H + 14 * k, fontSize: 28 * k, fontWeight: 600, opacity: 0.75 }}>{v.etichetta}</div>
             </React.Fragment>
           );
         })}

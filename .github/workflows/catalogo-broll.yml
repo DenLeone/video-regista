@@ -1,0 +1,42 @@
+name: catalogo-broll
+
+# 🎞 Descrive i B-roll nuovi della libreria di Denis (scripts/catalogo-broll.mjs) in 00 · Preparazione/_broll-catalogo.json, così la regia
+# sceglie da quello che si VEDE e non dal nome del file. Una volta al giorno: senza file nuovi finisce subito. Non tocca i video.
+# Nel log (repo pubblico) solo numeri.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 4 * * *'
+
+concurrency:
+  group: catalogo-broll
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  catalogo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Drive (rclone) e ffmpeg
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+          command -v ffmpeg > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null; }
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Descrivi i file nuovi
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
+        run: bash scripts/muto.sh node --experimental-strip-types scripts/catalogo-broll.mjs

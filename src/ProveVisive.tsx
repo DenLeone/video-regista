@@ -1,20 +1,26 @@
 // 🗞️ Le prove visive del piano (documenti, mappe, grafici) nel loro posto: dentro le zone e mai sopra la faccia (src/prove.ts).
 import React from 'react';
-import { Sequence } from 'remotion';
+import { AbsoluteFill, Sequence, useVideoConfig } from 'remotion';
 import { f } from './comune';
 import { DocumentoEvidenziato } from './DocumentoEvidenziato';
 import { GraficoCinetico } from './GraficoCinetico';
 import { MappaVerticale } from './MappaVerticale';
-import { AR_MAPPA, postoProva } from './prove';
+import { Grana } from './motion/tema';
+import { AR_GRAFICO_SCHERMO, AR_MAPPA, FONDO_GRAFICO, LARGA_MIN, postoProva, postoSchermo } from './prove';
 import { LuceAnamorfica } from './LuceAnamorfica';
 import type { Piano } from './piano';
 
-export const ProveVisive: React.FC<{ piano: Piano }> = ({ piano }) => {
+// `fondo`: colore del fondo a tutto schermo (motore unico); senza, la prova sta solo accanto al viso, come prima
+export const ProveVisive: React.FC<{ piano: Piano; fondo?: string }> = ({ piano, fondo }) => {
+  const { width, height } = useVideoConfig();
   const pezzo = (key: string, at: number, dur: number, ar: number, dentro: (posto: NonNullable<ReturnType<typeof postoProva>>, len: number) => React.ReactNode) => {
-    const posto = postoProva(piano.viso, at, dur, ar);
+    const accanto = postoProva(piano.viso, at, dur, ar);
+    const pieno = Boolean(fondo && !(accanto && accanto.w >= LARGA_MIN));
+    const posto = pieno ? postoSchermo(key[0] === 'g' ? AR_GRAFICO_SCHERMO : ar, key[0] === 'd' ? 0.92 : 1) : accanto;
     const len = Math.max(2, f(dur));
     return posto ? (
       <Sequence key={key} from={f(at)} durationInFrames={len}>
+        {pieno ? <AbsoluteFill style={{ backgroundColor: key[0] === 'g' ? FONDO_GRAFICO : fondo }}><Grana frame={0} w={width} h={height} /></AbsoluteFill> : null}
         {dentro(posto, len)}
         <div style={{ position: 'absolute', left: posto.left, top: posto.top, width: posto.w, height: posto.h, borderRadius: 14, overflow: 'hidden' }}><LuceAnamorfica attiva={piano.hollywood} /></div>
       </Sequence>
