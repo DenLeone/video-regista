@@ -2011,7 +2011,8 @@ async function aggiungiImmagini(out, analisi, valida) {
     const { immaginiDelDiscorso } = await import('./immagini-ai.mjs'), { chiediVeloce } = await import('./catalogo-broll.mjs');
     const scadenza = Date.now() + 90_000;
     const nuova = await immaginiDelDiscorso({ regia, pezzi, catalogo: catalogoBrollLetto(), percorsi: Object.values(libreriaPerAI()).flat(), registro: registroStockLetto(),
-      immagini: (analisi.immagini || []).filter((x) => !x.icona).map((x) => x.id), prove: proveNelVideo(), moduli: stileCorrente === 'ParametricReel', brief: BRIEF_PIENO, log,
+      immagini: (analisi.immagini || []).filter((x) => !x.icona).map((x) => x.id), prove: proveNelVideo(), moduli: stileCorrente === 'ParametricReel', verticale: formatoGiro() === '9:16',
+      schede: proveNelloStile(stileParametrico), brief: BRIEF_PIENO, log, // gerarchia e tahrima usano le keywords per le parole giganti: lì le cifre restano un badge
       chiedi: (parts) => chiediVeloce(parts, { scadenza, timeoutMs: 45_000, primaIlModello: true }) });
     if (nuova !== regia) { const risultato = valida(nuova); out.regia = nuova; out.risultato = risultato; esito = 'ok'; }
   } catch (e) { log('immagini del discorso non aggiunte', String(e.message).split('\n')[0]); }

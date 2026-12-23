@@ -111,6 +111,7 @@ export function cosaSiVede({ sequenza, piano }, frasi) {
     t += d;
   }
   for (const m of piano?.moduli || []) tratti.push({ da: m.at, a: m.at + (m.dur || 2), tipo: 'modulo' });
+  for (const k of piano?.keywords || []) if (!k.gancio && k.at >= 2.5) tratti.push({ da: k.at, a: k.at + (k.dur || 2), tipo: 'scheda' });
   for (const k of piano?.icone || []) tratti.push({ da: k.at, a: k.at + k.dur, tipo: 'logo' });
   return { t, tratti: tratti.sort((a, b) => a.da - b.da), pezzi };
 }

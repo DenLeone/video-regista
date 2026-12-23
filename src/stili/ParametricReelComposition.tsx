@@ -74,6 +74,8 @@ export type ReelClip = {
   audio: { file: string; start: number } | null;
   muto: boolean;
   broll: boolean;
+  /** clip della libreria: sotto i sottotitoli un velo scuro (colori imprevedibili, l'oro spariva su un oggetto arancione). */
+  stock?: boolean;
   volume: number;
   jl: { inizio: number; fine: number } | null;
   /** 11/12: punto degli occhi (frazioni x, y della clip) su cui si ancora lo zoom; senza, FUOCO_DI_BASE. */
@@ -159,6 +161,8 @@ export type ParametricReelProps = {
   /** `displayMode: "tahrima"` (blackden-tahrima-v1, 9:16): blocchi con beat già impaginati (stili/tahrima.ts) e ritagli della persona. */
   tahrima?: { blocchi: BloccoTahrima[]; ritagli?: { file: string; fileContorno?: string; fromSec: number; toSec: number }[] } | null;
 };
+
+const VELO_STOCK = 'linear-gradient(to bottom, rgba(0,0,0,0) 50%, rgba(0,0,0,0.5) 65%, rgba(0,0,0,0.5) 77%, rgba(0,0,0,0.2) 100%)';
 
 function textStrokeStyle(strokePx: number, strokeColor: string): React.CSSProperties {
   if (strokePx <= 0) return {};
@@ -282,6 +286,8 @@ const ClipLayer: React.FC<{
           }}
         />
       )}
+
+      {clip.stock && !stylePack.cinema?.scrimInferiore ? <AbsoluteFill style={{ background: VELO_STOCK }} /> : null}
 
       {clip.inserto ? (
         cardTahrima && orizzontale && clip.inserto.tipo === 'video' && clip.inserto.orient === 'v' && !clip.inserto.scena3d ? (

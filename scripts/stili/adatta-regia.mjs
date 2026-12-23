@@ -711,6 +711,7 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
       durSec: Number(durSec.toFixed(4)),
       punch: soloSottotitoli ? false : Boolean(c.punch),
       orient: c.orient === 'h' ? 'h' : 'v',
+      ...(c.stock && !soloSottotitoli ? { stock: true } : {}),
       audio: soloSottotitoli ? null : (c.audio ? { file: c.audio.file, start: Number(c.audio.start) || 0 } : null),
       muto: soloSottotitoli ? false : Boolean(c.muto),
       broll: soloSottotitoli ? false : Boolean(c.broll),

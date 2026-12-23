@@ -128,6 +128,10 @@ test('le regole di Denis le fa rispettare il codice: niente cifre, luoghi o imma
   assert.equal(si(callout('300 €', 'dal 2019')), 0, 'cifra inventata nell\'etichetta');
   assert.equal(si({ tipo: 'grafico', ...GRAFICO }), 1); assert.equal(si({ tipo: 'grafico', ...GRAFICO, valori: [{ etichetta: 'a', valore: 500 }, { etichetta: 'b', valore: 250 }] }), 0);
   assert.equal(si({ tipo: 'mappa', luogo: 'Roma' }), 0, 'luogo mai nominato');
+  assert.equal(si(callout('300')), 0, 'cifra senza unità'); assert.equal(si(callout('300 € in tutto per averlo subito')), 0, 'troppo lunga');
+  const posti = [pezzi[0], { frase: 'F001', testo: 'in Europa e a Milano costa trecento euro', dur: 5 }, ...pezzi.slice(2)], posto = (luogo) => tieni([['F001', { tipo: 'mappa', luogo }]], posti).scelte.length;
+  assert.equal(posto('Milano'), 1); assert.equal(posto('Europa'), 0, 'un continente è un rettangolo vuoto');
+  assert.equal(tieni([['F001', callout('300 €')]], pezzi, { ...CON, occupate: ['F001'] }).scelte.length, 0, 'lì c\'è già una scheda della regia');
   const clip = { tipo: 'clip', nome: 'stacco_mare', si_vede: 'mare', voto: 9 };
   assert.equal(si(clip, 'F002'), 1); assert.equal(si({ ...clip, voto: 6 }, 'F002'), 0, 'stesso argomento non basta'); assert.equal(si(clip, 'F003'), 0, 'il mare non è in questa frase');
   assert.equal(si({ ...clip, nome: 'inventata' }, 'F002'), 0); assert.equal(si({ tipo: 'immagine', file: 'altro' }, 'F003'), 0);
@@ -145,14 +149,20 @@ test('le scelte entrano nella regia coi campi che il montaggio già conosce, e a
   const con = applicaImmagini(regia, [{ frase: 'F002', mostra: { tipo: 'clip', nome: 'stacco mare', si_vede: 'il mare' } }, { frase: 'F003', mostra: { tipo: 'callout', valore: '2 giorni', etichetta: 'batteria', dette: 'due giorni' } }]);
   assert.equal(con.sequenza.filter((x) => x.stock).length, 1, 'la frase divisa in due non ripete la clip'); assert.equal(regia.sequenza[1].stock, undefined);
   const { piano } = _discorsoPerTest(analisi(), { ...con, sequenza: con.sequenza.slice(0, 4) }, { parametrico: 'blackden-v1' });
-  assert.equal(piano.clips.filter((c) => c.stock).length, 1); assert.deepEqual(piano.moduli.map((m) => m.valore), ['2 giorni']);
+  assert.equal(piano.clips.filter((c) => c.stock).length, 1); assert.deepEqual(piano.keywords.map((k) => k.word), ['2 GIORNI']);
+  assert.deepEqual(nelReel(piano).cards.map((c) => c.metric), ['2 GIORNI'], 'la cifra è la scheda oro dello stile');
+  assert.equal(nelReel(piano).clips.filter((c) => c.stock).length, 1, 'il velo sotto i sottotitoli sa quali clip sono della libreria');
+  // gerarchia e tahrima: le keywords sono le parole giganti, lì resta il badge
+  assert.deepEqual(applicaImmagini(regia, [{ frase: 'F003', mostra: { tipo: 'callout', valore: '2 giorni', etichetta: 'batteria' } }], { schede: false }).moduli.map((m) => m.valore), ['2 giorni']);
   // una frase che ha già un'immagine scelta dalla regia non si tocca
   assert.equal(applicaImmagini({ sequenza: [{ frase: 'F002', inserto: 'articolo' }] }, [{ frase: 'F002', mostra: { tipo: 'clip', nome: 'a', si_vede: 'b' } }]).sequenza[0].stock, undefined);
   // l'AI non risponde o risponde male: la stessa regia di prima
   for (const t of ['', 'non so', '{"a":1}']) assert.equal(await immaginiDelDiscorso({ regia, pezzi: PEZZI, chiedi: async () => t }), regia);
   let visto = ''; const lib = '9-16/stacco_mare.mp4';
   const nuova = await immaginiDelDiscorso({ regia, pezzi: PEZZI, percorsi: [lib], catalogo: { [lib]: { mostra: 'onde sulla spiaggia', durata: 6, voto: 9 } }, chiedi: async ([{ text }]) => { visto = text; return '```json\n[{"frase":"F001","mostra":null},{"frase":"F002","cosa":"mare","mostra":{"tipo":"clip","nome":"stacco_mare","si_vede":"mare","voto":10}}]\n```'; } });
-  assert.equal(nuova.sequenza[1].stock, 'stacco_mare'); assert.match(visto, /`stacco_mare`: onde sulla spiaggia/);
+  assert.equal(nuova.sequenza[1].stock, undefined, 'il secondo giudice non ha detto «giusta»: resta il viso');
+  const conGiudice = await immaginiDelDiscorso({ regia, pezzi: PEZZI, percorsi: [lib], catalogo: { [lib]: { mostra: 'onde sulla spiaggia', durata: 6, voto: 9 } }, chiedi: async ([{ text }]) => (/montatore severo/.test(text) ? (assert.match(text, /mare.*onde sulla spiaggia/), '["giusta"]') : '[{"frase":"F002","cosa":"mare","mostra":{"tipo":"clip","nome":"stacco_mare","si_vede":"mare","voto":10}}]') });
+  assert.equal(conGiudice.sequenza[1].stock, 'stacco_mare'); assert.match(visto, /`stacco_mare`: onde sulla spiaggia/);
 });
 test('il prompt propone solo gli strumenti che lo stile sa disegnare', () => {
   const tutto = promptImmagini({ pezzi: PEZZI, libreria: ['x'], immagini: ['articolo'] }), poco = promptImmagini({ pezzi: PEZZI, prove: false, moduli: false });

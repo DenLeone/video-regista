@@ -6,7 +6,10 @@
 import { rigaCatalogo } from './catalogo-broll.mjs';
 import { brollPertinente, normFrase } from './regia.mjs';
 
-export const REGOLE = { gancio: 2.5, pausa: 3, massimo: 0.45, voto: 8 };
+export const REGOLE = { gancio: 2.5, pausa: 3, massimo: 0.45, voto: 8, scheda: 2.4 };
+// una cifra a schermo si capisce da sola: ha l'unità («180 milioni €», «90%», «100x») o è un anno; «100» e basta no
+const conUnita = (v) => /\p{L}|[€$£%]/u.test(v) || /^(19|20)\d\d$/.test(String(v).trim());
+const TROPPO_GRANDE = /^(il |la )?(mondo|terra|pianeta|europa|asia|africa|oceania|americhe|(nord|sud) ?america|occidente|oriente)$/i;
 
 const UNITA = { zero: 0, un: 1, uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10, undici: 11, dodici: 12, tredici: 13, quattordici: 14, quindici: 15, sedici: 16, diciassette: 17, diciotto: 18, diciannove: 19 };
 const DECINE = { venti: 20, trenta: 30, quaranta: 40, cinquanta: 50, sessanta: 60, settanta: 70, ottanta: 80, novanta: 90 };
@@ -34,10 +37,10 @@ const cifre = (s) => [...numeriDetti(String(s ?? '').replace(/\p{L}+/gu, ' '))];
 export function promptImmagini({ pezzi, libreria = [], immagini = [], prove = true, moduli = true, brief = '' }) {
   const strumenti = [
     ...(prove || moduli ? ['Cifre, SOLO se Denis le dice:'] : []),
-    ...(moduli ? ['- `{"tipo":"callout","valore":"40 €","etichetta":"prezzo","dette":"<parole esatte in cui dice la cifra>"}`: UNA cifra che conta (prezzo, durata, percentuale, quantità, data).',
+    ...(moduli ? ['- `{"tipo":"callout","valore":"400 € al mese","etichetta":"<2–4 parole che dice lì>"}`: scheda con UNA cifra che conta (prezzo, durata, percentuale, quantità, data). \`valore\` = cifra + unità per intero + al massimo 2 parole sue («180 milioni €», mai «180 M€» né «100» da solo).',
       '- `{"tipo":"confronto","titolo":"<2–4 parole>","variante":"pro-contro"|"prima-dopo","sinistra":{"etichetta":"…","voci":[{"testo":"…"}]},"destra":{"etichetta":"…","voci":[{"testo":"…"}]}}`: due cose messe a paragone da lui, con le sue parole (al massimo una volta).'] : []),
     ...(prove ? ['- `{"tipo":"grafico","forma":"barre"|"linea","titolo":"<2–4 parole>","unita":"€","valori":[{"etichetta":"…","valore":30},{"etichetta":"…","valore":45}]}`: due o più cifre dello stesso genere che dice lui.',
-      '- `{"tipo":"mappa","luogo":"<città o paese>"}` oppure `{"tipo":"mappa","da":"…","a":"…"}`: un posto che nomina e che conta per la storia.'] : []),
+      '- `{"tipo":"mappa","luogo":"<città o paese, mai un continente>"}` oppure `{"tipo":"mappa","da":"…","a":"…"}`: un posto che nomina e che conta per la storia.'] : []),
     ...(immagini.length ? [`- \`{"tipo":"immagine","file":"<id>"${prove ? ',"evidenzia":"<parole esatte che legge>"' : ''}}\`: un'immagine della sua cartella, sulla frase in cui parla di quello che mostra. Ci sono: ${immagini.join(', ')}.`] : []),
     ...(libreria.length ? ['- `{"tipo":"clip","nome":"<nome esatto>","si_vede":"<la parola della frase che la clip mostra>","voto":<1–10>}`: una clip della sua libreria (elenco sotto). Il voto dice quanto la clip mostra PROPRIO la cosa nominata: 10 = la cosa stessa, 5 = stesso argomento, 1 = riempitivo. Leggi la descrizione, non il nome.'] : []),
   ];
@@ -64,24 +67,27 @@ export function leggiRisposta(testo) {
 }
 
 /** Le scelte che rispettano le regole, sui tempi del montaggio: { scelte: [{ frase, mostra }], scartate: { motivo: quante } } */
-export function filtraScelte(voci, pezzi, { nomi = new Set(), immagini = [], prove = true, moduli = true } = {}) {
+export function filtraScelte(voci, pezzi, { nomi = new Set(), immagini = [], prove = true, moduli = true, occupate = [] } = {}) {
   const scartate = {}, scelte = [], no = (k) => { scartate[k] = (scartate[k] || 0) + 1; };
   const tempo = new Map(); let t = 0; pezzi.forEach((p, i) => { tempo.set(p.frase, { i, da: t, a: t + p.dur }); t += p.dur; });
+  // dove la regia ha già messo una scheda (keywords) non se ne aggiunge un'altra: nella prova la nuova, più piccola, toglieva quella buona
+  const schede = occupate.map((f) => tempo.get(normFrase(f))?.da).filter((x) => x != null);
   const totale = t; let fine = -Infinity, coperto = 0; const usate = new Set(); let confronti = 0;
   const attorno = (i) => [pezzi[i - 1], pezzi[i], pezzi[i + 1]].filter(Boolean).map((p) => p.testo).join(' ');
   for (const v of [...voci].filter((x) => tempo.has(normFrase(x.frase))).sort((a, b) => tempo.get(normFrase(a.frase)).i - tempo.get(normFrase(b.frase)).i)) {
     const m = v.mostra, { i, da } = tempo.get(normFrase(v.frase)), p = pezzi[i], detti = numeriDetti(attorno(i)), dice = (s) => cifre(s).every((n) => detti.has(n));
     if (da < REGOLE.gancio || i === 0) { no('gancio'); continue; }
     if (i === pezzi.length - 1) { no('ultima frase'); continue; }
-    const dur = { callout: 2.2, confronto: 3, clip: Math.min(3.5, p.dur) }[m.tipo] ?? Math.min(4.5, p.dur);
+    const dur = { callout: REGOLE.scheda, confronto: 3, clip: Math.min(3.5, p.dur) }[m.tipo] ?? Math.min(4.5, p.dur);
+    if (schede.some((s) => da < s + REGOLE.scheda + 0.5 && da + dur > s - 0.5)) { no('già una scheda'); continue; }
     if (da < fine + REGOLE.pausa) { no('troppo vicina'); continue; }
     if (coperto + dur > totale * REGOLE.massimo) { no('troppe'); continue; }
     if (![m.etichetta, m.titolo, m.sinistra?.etichetta, m.destra?.etichetta, ...(m.valori || []).map((x) => x?.etichetta)].every(dice)) { no('cifra non detta'); continue; }
     let ok = false;
-    if (m.tipo === 'callout') ok = moduli && cifre(m.valore).length > 0 && dice(m.valore);
+    if (m.tipo === 'callout') ok = moduli && cifre(m.valore).length > 0 && conUnita(m.valore) && String(m.valore).length <= 24 && dice(m.valore);
     else if (m.tipo === 'confronto') ok = moduli && !confronti && [m.sinistra, m.destra].every((l) => l?.etichetta && l.voci?.length && l.voci.every((x) => dice(x?.testo)));
     else if (m.tipo === 'grafico') ok = prove && m.valori?.length >= 2 && m.valori.every((x) => Number.isFinite(Number(x?.valore)) && detti.has(Number(x.valore)));
-    else if (m.tipo === 'mappa') ok = prove && [m.luogo, m.da, m.a].filter(Boolean).length > 0 && [m.luogo, m.da, m.a].filter(Boolean).every((l) => brollPertinente(l, attorno(i)));
+    else if (m.tipo === 'mappa') ok = prove && [m.luogo, m.da, m.a].filter(Boolean).length > 0 && [m.luogo, m.da, m.a].filter(Boolean).every((l) => !TROPPO_GRANDE.test(l.trim()) && brollPertinente(l, attorno(i)));
     else if (m.tipo === 'immagine') ok = immagini.includes(String(m.file)) && !usate.has(m.file);
     else if (m.tipo === 'clip') ok = nomi.has(String(m.nome)) && !usate.has(m.nome) && Number(m.voto) >= REGOLE.voto && brollPertinente(m.si_vede, p.testo);
     if (!ok) { no(m.tipo); continue; }
@@ -92,8 +98,8 @@ export function filtraScelte(voci, pezzi, { nomi = new Set(), immagini = [], pro
 }
 
 /** Le scelte dentro la regia, coi campi che già conosce (sequenza: stock, grafico, mappa, inserto; moduli). Una frase con già un'immagine non si tocca */
-export function applicaImmagini(regia, scelte) {
-  const per = new Map(scelte.map((s) => [s.frase, s.mostra])), moduli = [...(Array.isArray(regia.moduli) ? regia.moduli : [])];
+export function applicaImmagini(regia, scelte, { schede = true } = {}) {
+  const per = new Map(scelte.map((s) => [s.frase, s.mostra])), moduli = [...(Array.isArray(regia.moduli) ? regia.moduli : [])], keywords = [...(Array.isArray(regia.keywords) ? regia.keywords : [])];
   const sequenza = (regia.sequenza || []).map((it) => {
     const m = per.get(normFrase(it.frase)); if (!m || it.stock || it.broll || it.inserto || it.grafico || it.mappa) return it;
     per.delete(normFrase(it.frase)); // una frase divisa in due pezzi non mostra due volte la stessa cosa
@@ -101,22 +107,35 @@ export function applicaImmagini(regia, scelte) {
     if (m.tipo === 'grafico') return { ...it, grafico: { forma: m.forma, titolo: m.titolo, unita: m.unita, valori: m.valori.map((x) => ({ etichetta: x.etichetta, valore: Number(x.valore) })) } };
     if (m.tipo === 'mappa') return { ...it, mappa: m.da && m.a ? { da: m.da, a: m.a } : { luogo: m.luogo || m.da || m.a } };
     if (m.tipo === 'immagine') return { ...it, inserto: m.file, ...(m.evidenzia ? { evidenzia: [{ parole: m.evidenzia }] } : {}) };
+    // la cifra diventa la scheda che blackden-v1 ha già (metrica in oro): il badge del modulo è grande un terzo, sul telefono non si legge
+    if (m.tipo === 'callout' && schede) { keywords.push({ frase: it.frase, word: String(m.valore).toUpperCase(), note: m.etichetta, dur: REGOLE.scheda }); return it; }
     const altri = m.tipo === 'callout' ? { valore: m.valore, etichetta: m.etichetta, dette: m.dette, dur: 2.2 } : { variante: m.variante === 'prima-dopo' ? 'prima-dopo' : 'pro-contro', titolo: m.titolo, sinistra: m.sinistra, destra: m.destra, dur: 3 };
     moduli.push({ tipo: m.tipo, frase: it.frase, ...altri });
     return it;
   });
-  return { ...regia, sequenza, ...(moduli.length ? { moduli } : {}) };
+  return { ...regia, sequenza, ...(moduli.length ? { moduli } : {}), ...(keywords.length ? { keywords } : {}) };
+}
+
+// la regola d'oro di Denis: chi propone le clip si dà voti alti da solo (nella prova 3 su 8 erano solo «stesso argomento»), un secondo giudice le rivede
+async function soloGiuste(scelte, pezzi, catalogo, chiedi) {
+  const clip = scelte.filter((s) => s.mostra.tipo === 'clip'); if (!clip.length) return scelte;
+  const mostra = (n) => Object.entries(catalogo).find(([p]) => p.replace(/\\/g, '/').split('/').pop().replace(/\.[a-z0-9]{2,4}$/i, '') === n)?.[1].mostra;
+  let voti = []; try { voti = JSON.parse(await chiedi([{ text: `Un montatore severo ha messo queste clip sopra la voce. Per ogni riga di': "giusta" (la clip mostra la cosa concreta nominata nella frase), "legata" (stesso argomento, ma non è la cosa nominata), "riempitivo" (generica o fuori tema). Rispondi SOLO con un array JSON di stringhe, nell'ordine.\n${clip.map((s, n) => `${n + 1}. FRASE: «${pezzi.find((p) => p.frase === s.frase).testo}» — CLIP: ${mostra(s.mostra.nome)}`).join('\n')}` }])); } catch { voti = []; }
+  const via = new Set(clip.filter((_, n) => !/^giust/i.test(String(voti?.[n])))); // senza risposta: resta il viso
+  return scelte.filter((s) => !via.has(s));
 }
 
 /** `chiedi(parts)` → testo. Ridà la regia con le immagini, o la stessa se qualcosa non va */
-export async function immaginiDelDiscorso({ regia, pezzi, catalogo = {}, percorsi = [], registro = {}, immagini = [], prove, moduli, brief, chiedi, log = () => {} }) {
+export async function immaginiDelDiscorso({ regia, pezzi, catalogo = {}, percorsi = [], registro = {}, immagini = [], prove, moduli, schede = true, verticale = true, brief, chiedi, log = () => {} }) {
   if (pezzi.length < 4) return regia;
-  const righe = percorsi.map((p) => (catalogo[p]?.mostra ? rigaCatalogo(p, catalogo[p], { usi: registro[p]?.n || 0 }) : null)).filter(Boolean);
+  const righe = percorsi.map((p) => (catalogo[p]?.mostra ? rigaCatalogo(p, catalogo[p], { usi: registro[p]?.n || 0, verticale }) : null)).filter(Boolean);
   const voci = leggiRisposta(await chiedi([{ text: promptImmagini({ pezzi, libreria: righe, immagini, prove, moduli, brief }) }]));
   if (!voci) { log('immagini del discorso: nessuna risposta valida, la regia resta com\'era'); return regia; }
-  const { scelte, scartate } = filtraScelte(voci, pezzi, { nomi: new Set(righe.map((r) => /`([^`]+)`/.exec(r)[1])), immagini, prove, moduli });
+  const filtrate = filtraScelte(voci, pezzi, { nomi: new Set(righe.map((r) => /`([^`]+)`/.exec(r)[1])), immagini, prove, moduli, occupate: (regia.keywords || []).filter((k) => !k.gancio && k.frase).map((k) => k.frase) });
+  const { scartate } = filtrate, scelte = await soloGiuste(filtrate.scelte, pezzi, catalogo, chiedi);
+  if (scelte.length < filtrate.scelte.length) scartate['clip non giusta'] = filtrate.scelte.length - scelte.length;
   const quante = {}; for (const s of scelte) quante[s.mostra.tipo] = (quante[s.mostra.tipo] || 0) + 1;
   const durate = pezzi.map((p) => p.dur).sort((a, b) => a - b);
   log(`immagini del discorso: ${voci.length} proposte su ${pezzi.length} pezzi (mediana ${durate[durate.length >> 1].toFixed(1)} s), ${scelte.length} tenute (${Object.entries(quante).map(([k, n]) => `${k} ${n}`).join(', ') || 'nessuna'}), scartate ${Object.entries(scartate).map(([k, n]) => `${k} ${n}`).join(', ') || 'nessuna'}`);
-  return applicaImmagini(regia, scelte);
+  return applicaImmagini(regia, scelte, { schede });
 }
