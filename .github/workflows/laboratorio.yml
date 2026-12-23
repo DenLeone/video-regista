@@ -73,7 +73,33 @@ jobs:
         with:
           node-version: 22
 
+      # SOLO sul ramo di prova (23/12, sì di Denis): esporta l'allineatore italiano e lo mette tra i file pubblici del repo
+      - name: Pubblica il modello dell'allineatore
+        if: inputs.ricetta == 'lab/allineatore-pubblica.json'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view allineatore-it-v1 >/dev/null 2>&1; then echo "allineatore-it-v1 c'è già: non lo tocco"; exit 0; fi
+          d="$RUNNER_TEMP/modello"; mkdir -p "$d"
+          python3 -m venv "$RUNNER_TEMP/v" && py="$RUNNER_TEMP/v/bin/python"
+          "$py" -m pip install -q torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          "$py" -m pip install -q transformers==4.49.0 onnx==1.17.0 onnxruntime==1.20.1 'numpy<2.3'
+          "$py" scripts/esporta-allineatore.py jonatasgrosman/wav2vec2-large-xlsr-53-italian "$d"
+          mv "$d/int8.onnx" "$d/allineatore-it-int8.onnx"; mv "$d/dizionario.json" "$d/allineatore-it-dizionario.json"
+          curl -fsSL --retry 3 -o "$d/LICENSE-Apache-2.0.txt" https://www.apache.org/licenses/LICENSE-2.0.txt
+          rev=$(curl -fsSL https://huggingface.co/api/models/jonatasgrosman/wav2vec2-large-xlsr-53-italian | "$py" -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+          { echo "Modello per riagganciare le parole all'audio (scripts/allinea.py), italiano, ONNX int8 per CPU."; echo
+            echo "Derivato da [jonatasgrosman/wav2vec2-large-xlsr-53-italian](https://huggingface.co/jonatasgrosman/wav2vec2-large-xlsr-53-italian) (revisione $rev), di Jonatas Grosman, licenza Apache 2.0 (testo allegato)."; echo
+            echo "Modifiche: esportato in ONNX, lettere accentate sommate a quelle senza accento, separatore di parola sommato al blank, pesi in int8. Lo rifà \`scripts/esporta-allineatore.py\`."; echo
+            echo '```'; (cd "$d" && sha256sum allineatore-it-int8.onnx allineatore-it-dizionario.json); echo '```'; } > "$RUNNER_TEMP/note.md"
+          cat "$RUNNER_TEMP/note.md"
+          gh release create allineatore-it-v1 --target main --latest=false --title "Allineatore italiano v1" --notes-file "$RUNNER_TEMP/note.md" \
+            "$d/allineatore-it-int8.onnx" "$d/allineatore-it-dizionario.json" "$d/LICENSE-Apache-2.0.txt"
+
       - name: Prove
+        if: inputs.ricetta != 'lab/allineatore-pubblica.json'
         env:
           RICETTA: ${{ inputs.ricetta }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
