@@ -40,11 +40,12 @@ export default async function provaPrimaDopo({ da, video = 3, perVideo = 5 }, { 
       mat.sorgenti.push({ id, file: f, originale: f, tipo: 'video', stock: true, soloImmagini: 'repertorio', durata: Math.min(8, catalogo[p].durata || 4), orient: 'v' }); mat.stock[chiaveStock(nome)] = id;
     }
     for (const im of mat.immagini || []) if (im.driveId) await es('rclone', ['backend', 'copyid', `${REMOTE}:`, im.driveId, path.join(M, im.file)]).catch(() => {});
-    // 2. i due piani: com'era (stessa regia senza le aggiunte) e com'è
-    const piano = (seq) => { const p = _discorsoPerTest(structuredClone(mat), { ...r.regia, sequenza: seq }, { parametrico: 'blackden-v1' }).piano;
+    // 2. i due piani: com'era (la regia di prima, senza prove né loghi: il motore non li disegnava) e com'è
+    const era = fs.existsSync(path.join(tmp, `prima-${i}.json`)) ? JSON.parse(fs.readFileSync(path.join(tmp, `prima-${i}.json`), 'utf8')) : null;
+    const piano = (seq, regia = r.regia) => { const p = _discorsoPerTest(structuredClone(mat), { ...regia, sequenza: seq }, { parametrico: 'blackden-v1' }).piano;
       for (const c of p.clips) if (c.file === A.file) c.file = voce;
       if (p.icone) p.icone = p.icone.filter((x) => fs.existsSync(path.join(M, x.file))); return p; };
-    const dopo = piano(r.sequenza), prima = piano(r.sequenza.map(({ stock, stock_perche, grafico, mappa, evidenzia, ...x }) => x)); prima.moduli = []; delete prima.icone;
+    const dopo = piano(r.sequenza), prima = piano(r.sequenza.map(({ stock, stock_perche, grafico, mappa, evidenzia, ...x }) => x), era?.regia || { ...r.regia, moduli: [] }); delete prima.icone;
     await preparaMappe(dopo, { dir: tmp });
     const props = [prima, dopo].map((p) => adattaRegiaAParametricReel({ piano: p, style }).props), P = props[1];
     // 3. gli istanti: un B-roll, una prova, un modulo… a metà, prima di tipi diversi
