@@ -10,10 +10,12 @@ export const LUM_MIN = 0.3; // sotto questa luminanza media (0–1) la foto è �
 export const GAIN_MAX = 1.6; // tetto dell'esposizione (mai bruciare)
 export const CONTRASTO_MAX = 1.15; // tetto del contrasto
 export const SD_MIN = 0.14; // sotto questa deviazione standard della luminanza la foto è «piatta» (solo per chi lo chiede: Shop)
+export const ALTE_MAX = 0.98; // le luci (98° percentile) dopo il recupero stanno sotto: una foto scura con zone già chiare non si schiarisce, si brucerebbe
 export const LATO_MAX = 2000; // lato lungo massimo della foto rimandata alla pagina
 
 // Statistiche da pixel RGBA (campione piccolo): luminanza media, saturazione media e «tipo» della foto.
 export function statistiche(rgba) {
+  const massimi = [];
   let lum = 0, lum2 = 0, sat = 0, n = 0, croma = 0, sepia = 0;
   for (let k = 0; k + 3 < rgba.length; k += 4) {
     if (rgba[k + 3] < 8) continue;
@@ -21,6 +23,7 @@ export function statistiche(rgba) {
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
     const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     lum += y; lum2 += y * y;
+    massimi.push(mx);
     sat += mx ? d / mx : 0;
     n++;
     if (d > 0.04 && mx > 0.08) { // pixel con un colore riconoscibile: il tono sta tra l'arancio e il giallo? (virata seppia)
@@ -33,7 +36,8 @@ export function statistiche(rgba) {
   if (!n) return { lum: 0.5, sd: 0.3, sat: 0, tipo: 'colore' };
   const lumM = lum / n, satM = sat / n, sd = Math.sqrt(Math.max(0, lum2 / n - lumM * lumM));
   const tipo = satM < 0.06 ? 'grigia' : satM < 0.5 && croma > 0 && sepia / croma >= 0.75 ? 'virata' : 'colore';
-  return { lum: lumM, sd, sat: satM, tipo };
+  massimi.sort((a, b) => a - b);
+  return { lum: lumM, sd, sat: satM, tipo, alte: massimi[Math.floor((n - 1) * 0.98)] };
 }
 
 // Cosa fare di ogni foto, in base a tutte le foto del deck.
@@ -44,8 +48,9 @@ export function decidiTrattamento(stat, { uniforma = true, piatte = false } = {}
   const mix = uniforma && tipi.has('colore') && (tipi.has('virata') || tipi.has('grigia')); // colori insieme a seppia/b-n
   return stat.map((s) => {
     const buia = s.lum < LUM_MIN, piatta = piatte && s.sd !== undefined && s.sd < SD_MIN;
-    const gain = buia ? Math.min(GAIN_MAX, LUM_MIN / Math.max(s.lum, 0.02)) : 1;
-    const contrasto = Math.min(CONTRASTO_MAX, (buia ? 1 + (LUM_MIN - s.lum) : 1) + (piatta ? (SD_MIN - s.sd) : 0));
+    const margine = s.alte ? Math.max(1, ALTE_MAX / s.alte) : GAIN_MAX;
+    const gain = buia ? Math.min(GAIN_MAX, margine, LUM_MIN / Math.max(s.lum, 0.02)) : 1;
+    const contrasto = Math.min(CONTRASTO_MAX, (buia && gain > 1 ? 1 + (LUM_MIN - s.lum) : 1) + (piatta ? (SD_MIN - s.sd) : 0));
     const c = +Math.max(1, contrasto).toFixed(3);
     return { grigio: mix, gain: +gain.toFixed(3), contrasto: c, recuperata: gain > 1 || c > 1 };
   });

@@ -137,6 +137,7 @@ SCRIVI per chi sta decidendo se comprarlo: che cosa ci fa, che cosa gli manca, q
 - Niente che scade: mai «oggi», «solo per oggi», «fino a venerdì».
 - Niente «salva», «segui», «commenta», «link in bio», e niente domande finali.
 - OGNI CAMPO DICE UNA COSA SUA. "descrizione" = a che cosa serve e in che situazione, SENZA i numeri che stanno in "dati". "dati" = le cifre. "pro" e "contro" = che cosa comporta un dato o che cosa dicono le recensioni, mai il dato ricopiato. "verdetto" = a chi conviene E a chi no.
+- IL LIMITE viene da una recensione o dalle note. Se non ci sono, scrivi per chi non è adatto partendo da un dato che si legge: il peso, il prezzo, le misure, una funzione che la scheda dichiara assente. Mai un difetto inventato, e mai dire che manca qualcosa solo perché la schermata non ne parla.
 
 ADATTATI AL PRODOTTO ("tipo")
 - cibo: dati = gusto, peso, ingredienti, allergeni, conservazione, porzioni. Mai «come funziona», «prestazioni», «specifiche».

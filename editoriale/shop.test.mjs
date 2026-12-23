@@ -266,7 +266,7 @@ test('ZONA_SHOP: le zone del verticale strette con quelle di TikTok (mai più la
 });
 
 const NATURALE = { w: 2000, h: 2600, volti: [], fuoco: [0.5, 0.5], bordo: { colore: [0, 0, 0], uniforme: 0 }, luce: 100 };
-const foto = (nome) => ({ immagine: nome, analisi: NATURALE, prodotto: [0.35, 0.35, 0.3, 0.3] });
+const foto = (nome) => ({ immagine: nome, pulita: true, analisi: NATURALE, prodotto: [0.35, 0.35, 0.3, 0.3] });
 const tipi = (s, n) => slideShop(s, assegnaFoto(Array.from({ length: n }, (_, i) => foto(`f${i}`)))).map((x) => x.tipo);
 
 test('foto → pagine: 0 = errore, 1 = solo copertina, ogni foto una volta sola', () => {
@@ -317,7 +317,7 @@ test('htmlShop: niente asterischi, emoji o titoli fissi; carrello solo in fondo;
     assert.equal(h.includes('TikTok Shop'), i === html.length - 1);
     assert.match(h, /class="contatore"/);
   });
-  assert.match(html[3], /59,99 €[\s\S]*12\.873/);
+  assert.match(html[3], /59,99\s€[\s\S]*12\.873/);
 });
 
 test('captionShop: testo semplice, marchio giusto, riga TikTok Shop, max 2200', () => {

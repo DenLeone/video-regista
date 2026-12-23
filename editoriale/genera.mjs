@@ -20,7 +20,7 @@ import { LIMITI, PAROLE_VIETATE, captionCarosello, paroleVietate, pulisciHashtag
 import { FONT, LAYOUT_NEWS, SLIDE_NEWS, VOCI_ELENCO, layoutNews } from './design.ts';
 import { datoForte, renderizza, senzaNumero, taglioStimato } from './render.mjs';
 import { analizzaFoto, controllaOpenCV, coppieSimili, motivoMisure } from './immagini.mjs';
-import { PROMPT_REVISORE, erroriRevisore, erroriScrittura } from './scrittura.mjs';
+import { PROMPT_REVISORE, erroriRevisore, erroriScrittura, avvisiScrittura } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
@@ -136,11 +136,11 @@ ${reel ? `REEL COLLEGATO (dà solo il taglio: non nominarlo mai e non scrivere �
 - Come lo spieghi a voce a un amico sveglio: soggetto, verbo, cosa concreta («Claude Code ha un marketplace di plugin: ne bastano 3»). Ogni frase dice un fatto o spiega il fatto prima.
 - Titoli: CHI fa CHE COSA, con un nome, una cifra o un comando, ${LIMITI.paroleTitolo} parole al massimo (meglio 6–9). Mai un concetto astratto in apertura: niente «La continuità narrativa premia la sintesi», «Il paradosso di…», «L'era di…», «Il potere di…».
 - Il testo non ripete il titolo: comincia da ciò che il titolo non dice.
-- RITMO: le slide non sono tutte lunghe uguali. Almeno una breve (6–15 parole, una cosa sola) e almeno una distesa (25–${LIMITI.paroleTesto} parole, dove spieghi il perché).
+- RITMO: la lunghezza la decide il contenuto. Un fatto secco sta in 6–15 parole, un perché ne chiede 25–${LIMITI.paroleTesto}. Mai allungare o tagliare una frase buona solo per variare.
 - Niente tono da rassegna stampa: «fa discutere», «cresce l'attesa», «si prepara a», «resta da vedere», «un vero e proprio», «nel mondo di», «secondo quanto riportato». Niente frasi a effetto: «non è solo X, è Y», «non solo… ma anche», «c'è di più». Niente morale.
 - PAROLE VIETATE (anche al femminile o al plurale): ${PAROLE_VIETATE.map((p) => `«${p}»`).join(', ')}, «pazzesco». Al loro posto: il fatto che lo dimostra.
 - TUTTO IN ITALIANO. Le citazioni e gli slogan stranieri si traducono. In inglese restano solo nomi propri, titoli di opere, comandi e termini singoli che in italiano si dicono così (streaming, open source).
-- NIENTE CHE SCADE: mai «oggi», «ieri», «domani», «in queste ore», «questa settimana», «appena uscito», né un giorno della settimana da solo («non prima di giovedì»). Se il quando conta, scrivi la data: «dal 14 gennaio 2027».
+- NIENTE CHE SCADE: mai «oggi», «ieri», «domani», «in queste ore», «questa settimana», «appena uscito», né un giorno della settimana da solo («non prima di giovedì»). «Ancora oggi» e «al giorno d'oggi» vanno bene. Se il quando conta, scrivi la data: «dal 14 gennaio 2027».
 - Solo fatti veri e verificabili. Se non sei sicuro di una cifra, non metterla. Mai presentare come attuali versioni, prezzi o cariche superati: se un fatto è vecchio, dillo con la sua data. Se non sai qual è la versione più recente, non chiamarne nessuna «l'ultima» o «la nuova».
 - VALORE PRATICO: nomi di repo o di tool, comandi, prezzi e versioni della fonte vanno SCRITTI ESATTI, mai riassunti in «un comando semplice».
 
@@ -233,7 +233,7 @@ export function validaScaletta(s, max = SLIDE_NEWS.max) {
     if (v.length) e.push(`${k}: parole vietate: ${v.join(', ')}`);
   });
   e.push(...erroriQualita(s)); // doppioni fra slide, date che si contraddicono, promessa del titolo (qualita.mjs)
-  e.push(...erroriScrittura(s)); // lingua, tempi che scadono, frasi fatte, filo, ritmo, chiusura (scrittura.mjs)
+  e.push(...erroriScrittura(s)); // lingua, tempi che scadono, frasi fatte, filo, chiusura (scrittura.mjs)
   if ((s?.slide || []).slice(1, -1).some((x) => ['copertina', 'chiusura'].includes(x.layout))) e.push('"copertina" e "chiusura" stanno solo all\'inizio e alla fine');
   if (!s?.caption) e.push('manca la caption');
   else if (s.caption.length > LIMITI.caratteriCaption) e.push(`didascalia di ${s.caption.length} caratteri (massimo ${LIMITI.caratteriCaption}): accorcia "tesi" e "numero_chiave"`);
@@ -314,10 +314,11 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     // regole a posto: il secondo lettore controlla filo e promessa, che nessuna regola vede. Se non risponde valgono le sole regole
     if (!errori.length) {
       const parere = await gemini(PROMPT_REVISORE(s), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length)).catch(() => null);
-      if (!parere) log('revisore: nessun parere, valgono le sole regole');
+      s.revisore = parere ? 'ok' : 'saltato'; // va in stato.json: si vede subito se il filo l'hanno controllato solo le regole
+      log(`revisore: ${parere ? (parere.length ? `${parere.length} rilievi` : 'ok') : 'saltato, valgono le sole regole'}`);
       errori = parere || [];
     }
-    if (!errori.length) return s;
+    if (!errori.length) { for (const a of avvisiScrittura(s)) log(`avviso, ${a}`); return s; }
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
   }
   throw new Error(`scaletta non valida dopo 3 tentativi (${errori.length} errori)`);
@@ -870,7 +871,7 @@ async function main() {
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, analisi, ...r }) => r), null, 2));
-  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, video, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo };
+  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, revisore: scaletta.revisore || 'saltato', video, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo };
   // il primo orario libero di oggi: 13:30 col giro di pubblicazione, 17:30 / 20:30 li pubblica il bot
   const ora = PROVA ? ORARI[0] : orarioLibero(0, minutiRoma());
   if (ora !== ORARI[0]) stato.programmato = ora || 'a mano';

@@ -6,6 +6,8 @@ import { COLORI, DATI_SCHEDA_MIN, PILL_NON_PROVATO, RIGA_CARRELLO, SHOP, SLIDE_S
 import { adatta, carica, cssBase, documento, esc, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
 import { preparaImmagini } from './foto.mjs';
 import { apriBrowser } from './render.mjs';
+import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
+import { campiShop, controlloFoto, nuovoQa, qaPagina, qaTesti } from './qa.mjs';
 
 export const MANCA_FOTO = 'manca foto prodotto';
 
@@ -29,12 +31,12 @@ export function postoFoto(f, tipo) {
     const box = RIQUADRO[tipo], [bx, by, bw, bh] = a.bordo.dentro || [0, 0, 1, 1]; // si inquadra il prodotto, non il bianco attorno
     const k = Math.min((box.w * 0.88) / (bw * a.w), (box.h * 0.88) / (bh * a.h), 2);
     const w = box.w / (a.w * k), h = box.h / (a.h * k);
-    return { immagine: f.immagine, box, taglio: { x: bx + (bw - w) / 2, y: by + (bh - h) / 2, w, h, scala: +k.toFixed(3) }, riquadri: [], colore: `rgb(${a.bordo.colore.join(',')})`, catalogo: true };
+    return { immagine: f.immagine, pulita: f.pulita === true, box, taglio: { x: bx + (bw - w) / 2, y: by + (bh - h) / 2, w, h, scala: +k.toFixed(3) }, riquadri: [], colore: `rgb(${a.bordo.colore.join(',')})`, catalogo: true };
   }
   // senza volto e senza il riquadro del prodotto non si sa che cosa non tagliare
   if (!a.volti.length && !f.prodotto) return null;
   const t = taglioInPagina(a, PIENA[tipo], tipo === 'perChi' ? [] : HEADER, { tieni: f.prodotto ? [f.prodotto] : [], testa: tipo === 'perChi' ? 0 : 120 });
-  return t && { immagine: f.immagine, box: PIENA[tipo], ...t };
+  return t && { immagine: f.immagine, pulita: f.pulita === true, box: PIENA[tipo], ...t };
 }
 
 /**
@@ -145,9 +147,25 @@ export function htmlShop(slide, s, i, n) {
     html: `${foto}${dietroHeader ? '<div class="scrim-alto"></div>' : ''}${testataHtml(i, n)}${corpoShop(slide, s)}` });
 }
 
+/** Ultimo controllo sulle foto come sono in pagina: passate dal filtro (interfaccia, commissioni), misure a posto, mai due volte la stessa. */
+export async function qaFotoShop(slides, { analizza = analizzaFoto, simili = coppieSimili } = {}) {
+  const con = slides.map((x, i) => ({ foto: x.foto, i })).filter((x) => x.foto);
+  const e = [], no = (i, errore) => e.push({ controllo: controlloFoto(errore), dove: `pagina ${i + 1}`, errore });
+  const immagini = con.map((x) => x.foto.immagine), analisi = await analizza(immagini);
+  con.forEach(({ foto, i }, k) => {
+    if (!foto.pulita) no(i, 'foto non passata dal filtro commissioni e interfaccia');
+    const m = motivoMisure(analisi[k], { shop: true });
+    if (m) no(i, m);
+  });
+  for (const [, b] of (await simili(immagini)) || []) no(con[b].i, 'foto uguale o quasi a un\'altra');
+  return e;
+}
+
 // scrive dir/01.png …; lancia se una pagina non è pulita (meglio nessun carosello che uno sbagliato). Nei messaggi mai i testi: repo pubblico
-export async function renderizzaShop(slides, s, dir, { log = () => {} } = {}) {
+export async function renderizzaShop(slides, s, dir, { log = () => {}, analizza = analizzaFoto, simili = coppieSimili } = {}) {
   fs.mkdirSync(dir, { recursive: true });
+  const qa = nuovoQa('shop', dir);
+  qa.blocca([...qaTesti(campiShop(s), `${s.prodotto || ''} ${s.nomePulito || ''}`), ...await qaFotoShop(slides, { analizza, simili })]);
   const browser = await apriBrowser();
   const fatti = [];
   try {
@@ -158,7 +176,7 @@ export async function renderizzaShop(slides, s, dir, { log = () => {} } = {}) {
     if (tratte.recuperate.length) log(`foto: recuperate (scure o piatte) ${tratte.recuperate.length} su ${tratte.foto}`);
     for (const [i, sl] of slides.entries()) {
       const { problemi } = await carica(pagina, htmlShop(sl, s, i, slides.length));
-      if (problemi.length) throw new Error(`pagina ${i + 1} da non esportare: ${problemi.join('; ')}`);
+      qa.blocca(qaPagina(problemi, i + 1));
       const nome = `${String(i + 1).padStart(2, '0')}.png`;
       await pagina.screenshot({ path: path.join(dir, nome), type: 'png', clip: { x: 0, y: 0, width: SHOP.w, height: SHOP.h } });
       fatti.push(nome);
@@ -166,5 +184,6 @@ export async function renderizzaShop(slides, s, dir, { log = () => {} } = {}) {
   } finally {
     await browser.close();
   }
+  qa.fine();
   return fatti;
 }

@@ -12,7 +12,9 @@ import { decidiTrattamento, statistiche, SD_MIN } from './foto.mjs';
 const SCHEDA = { nome_pulito: 'Microfono Prova X1', gancio: 'Un gancio onesto', verdetto: 'Va bene così', descrizione: 'Funziona così, senza giri.', dati: [{ etichetta: 'Audio', valore: '48 kHz' }, { etichetta: 'Presa', valore: 'USB-C' }, { etichetta: 'Peso', valore: '300 g' }],
   pro: ['Suono pulito'], contro: ['Cavo corto'], fonte_giudizi: ['recensioni'], stelle: 4.5, recensioni: 120, prezzo: '59,99 €' };
 const PUNTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-const posti = (immagine = PUNTO) => assegnaFoto([{ immagine, analisi: { w: 1080, h: 1920, volti: [], fuoco: [0.5, 0.5], bordo: { colore: [0, 0, 0], uniforme: 0 }, luce: 60 }, prodotto: [0.4, 0.4, 0.2, 0.2] }]);
+// le foto di prova sono punti da 1 px: le misure vere si provano in immagini.test.mjs e qa.test.mjs
+const FINTE = { analizza: async (f) => f.map(() => ({ w: 1080, h: 1920, barraStato: false, testo: { righe: 0, area: 0 } })), simili: async () => [] };
+const posti = (immagine = PUNTO) => assegnaFoto([{ immagine, pulita: true, analisi: { w: 1080, h: 1920, volti: [], fuoco: [0.5, 0.5], bordo: { colore: [0, 0, 0], uniforme: 0 }, luce: 60 }, prodotto: [0.4, 0.4, 0.2, 0.2] }]);
 const pix = (n, [r, g, b]) => Uint8ClampedArray.from({ length: n * 4 }, (_, k) => [r, g, b, 255][k % 4]);
 async function browser(t) {
   const { apriBrowser } = await import('./render.mjs');
@@ -36,11 +38,11 @@ test('Shop: titolo con parola lunghissima rimpicciolito, mai spezzato; testo fuo
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-r-'));
   try {
     const lungo = normalizzaScheda({ ...SCHEDA, gancio: "L'INTRATTENIMENTOOOOO totale" }, 1);
-    const pagine = await renderizzaShop(slideShop(lungo, posti()), lungo, dir);
+    const pagine = await renderizzaShop(slideShop(lungo, posti()), lungo, dir, FINTE);
     assert.equal(pagine.length, 5);
     // una parola che non entra nemmeno a metà corpo → pagina bloccata, motivo chiaro e nessun testo del prodotto
     const rotto = normalizzaScheda({ ...SCHEDA, gancio: 'W'.repeat(60) }, 1);
-    await assert.rejects(renderizzaShop(slideShop(rotto, posti()), rotto, dir), (e) => {
+    await assert.rejects(renderizzaShop(slideShop(rotto, posti()), rotto, dir, FINTE), (e) => {
       assert.match(e.message, /^pagina 1 da non esportare: .*(spezzat|più largo|fuori|righe)/);
       assert.ok(!e.message.includes('WWW') && !e.message.includes('Microfono'), 'nessun testo nel messaggio');
       return true;
@@ -57,6 +59,9 @@ test('Shop: foto del prodotto a colori veri (mai bianco e nero), scura o piatta 
   const scura = { tipo: 'colore', lum: 0.15, sd: 0.2 }, piatta = { tipo: 'colore', lum: 0.5, sd: 0.04 }, giusta = { tipo: 'colore', lum: 0.5, sd: 0.25 };
   const [a, b, c] = decidiTrattamento([scura, piatta, giusta], { uniforma: false, piatte: true });
   assert.ok(a.recuperata && a.gain > 1 && a.gain <= 1.6);
+  // scura ma con luci già piene (viso illuminato, neon): non si schiarisce, brucerebbe
+  const neon = decidiTrattamento([{ tipo: 'colore', lum: 0.17, sd: 0.24, alte: 0.97 }], { uniforma: false, piatte: true })[0];
+  assert.ok(neon.gain <= 1.02 && !(neon.gain === 1 && neon.contrasto > 1));
   assert.ok(b.recuperata && b.gain === 1 && b.contrasto > 1 && b.contrasto <= 1.15);
   assert.deepEqual([c.gain, c.contrasto, c.recuperata], [1, 1, false]);
   assert.ok(!decidiTrattamento([piatta], { uniforma: false })[0].recuperata, 'senza «piatte» non si tocca');

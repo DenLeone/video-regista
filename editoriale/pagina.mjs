@@ -167,6 +167,8 @@ export const adattaJs = (G) => `<script>
     const lati = [['sinistra', G.x0 - r.left], ['destra', r.right - G.x1], ['alto', G.y0 - r.top], ['basso', r.bottom - G.y1]].filter(([, d]) => d > m).map(([l, d]) => l + ' +' + Math.round(d) + 'px');
     if (lati.length) problemi.push('testo fuori area sicura in ' + nome(el) + ' (' + lati.join(', ') + ')');
   }
+  const linee = (el) => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top / 8))).size; };
+  for (const el of tutti('.logo, .contatore, .kicker, .pill, .numero')) if (linee(el) > 1) problemi.push(nome(el) + ' va a capo');
   for (const el of tutti('.oro, .testo strong')) if (new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size > 1) problemi.push('enfasi spezzata su due righe');
   const rett = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
   const ostacoli = [...testi, ...tutti('.logo, .contatore')].map((el) => rett(riquadro(el))).filter((r) => r.w && r.h);
@@ -183,7 +185,7 @@ export const adattaJs = (G) => `<script>
 })();
 </script>`;
 
-export const documento = (G, css, slide) => `<!doctype html><html lang="it"><head><meta charset="utf-8"><style>${css}</style></head><body><div class="slide ${slide.classe}">${slide.html}${GRANA}</div>${adattaJs(G)}</body></html>`;
+export const documento = (G, css, slide) => `<!doctype html><html lang="it"><head><meta charset="utf-8"><style>${css}</style></head><body><div class="slide ${slide.classe}">${slide.html.replace(/(?<=\p{L})&#39;(?=[\p{L}\d«])/gu, '’').replace(/(?<=\d) (?=(?:W|Wh|mAh|g|kg|cm|mm|m|ml|GB|TB|€|\$)(?![\p{L}\d]))/gu, '\u00a0')}${GRANA}</div>${adattaJs(G)}</body></html>`;
 
 /** Il taglio di una foto con gli ostacoli veri della pagina (header e testi già misurati). null = la foto non regge. */
 export function taglioInPagina(analisi, box, ostacoli = [], { tieni = [], cima = null, testa = 0 } = {}) {

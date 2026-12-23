@@ -49,6 +49,8 @@ export function inglese(testo, ammessi = '') {
 
 // ───────────────────────── 2. tempi che scadono ─────────────────────────
 const GIORNO = '(?:lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)';
+// «ancora oggi», «al giorno d'oggi», «oggi come allora» valgono anche fra un anno: si tolgono prima di cercare. Un'offerta no: «ancora oggi in sconto» scade
+const SENZA_TEMPO = /(?<![\p{L}])(?:(?:ancora|tuttora) oggi(?! (?:in |a )?(?:offerta|sconto|promo))|al giorno d'oggi|a tutt'oggi|oggi(?:,)? come (?:allora|ieri|un tempo|una volta))(?![\p{L}])/gu;
 const SCADE = [
   /(?<!d')(?<![\p{L}])(?:oggi|ieri|domani|dopodomani|stasera|stamattina|stamane|stanotte)(?![\p{L}])/gu,
   /(?:in|nelle) (?:queste|prossime|ultime) (?:\d+ )?ore|ultim'ora|ultima ora|poche ore|pochi giorni fa|da poche ore/gu,
@@ -61,7 +63,7 @@ const SCADE = [
 ];
 /** Le espressioni di tempo che fra un giorno sono false. Il giorno della settimana vale solo con la data accanto. */
 export function tempiCheScadono(testo, ammessi = '') {
-  const t = piatto(pulito(testo)).replace(/\s+/g, ' '), noto = piatto(ammessi);
+  const t = piatto(pulito(testo)).replace(/\s+/g, ' ').replace(SENZA_TEMPO, ' · '), noto = piatto(ammessi);
   return [...new Set(SCADE.flatMap((re) => [...t.matchAll(re)].map((m) => m[0].trim())))].filter((x) => !noto.includes(x));
 }
 
@@ -108,9 +110,15 @@ export function sovrapposizione(a, b, minimo = 3) {
 }
 export const numeriDi = (t) => (pulito(t).match(/\d+(?:[.,]\d+)*/g) || []).map((x) => x.replace(/[.,]/g, ''));
 
-// ───────────────────────── 5. News: promessa, filo, ritmo, chiusura ─────────────────────────
+// ───────────────────────── 5. News: promessa, filo, chiusura ─────────────────────────
 export const RITMO = { slide: 3, scarto: 8 }; // con almeno 3 testi, tra il più corto e il più lungo ci sono almeno 8 parole
 const testoDi = (s) => [s.titolo, s.testo, ...(s.elenco || [])].filter(Boolean).join('. ');
+
+/** Avvisi per il log: non bloccano e non tornano al modello, che allungherebbe o taglierebbe frasi buone per una soglia. */
+export function avvisiScrittura(s) {
+  const lunghe = (s?.slide || []).slice(1).filter((x) => x.testo).map((x) => contaParole(x.testo));
+  return lunghe.length >= RITMO.slide && Math.max(...lunghe) - Math.min(...lunghe) < RITMO.scarto ? [`ritmo: testi tutti lunghi uguali (${lunghe.join(', ')} parole)`] : [];
+}
 
 /** Errori di scrittura di una scaletta News (vuoto = va bene). */
 export function erroriScrittura(s) {
@@ -151,10 +159,6 @@ export function erroriScrittura(s) {
     }
   }
 
-  // ritmo
-  const lunghe = slide.slice(1).filter((x) => x.testo).map((x) => contaParole(x.testo));
-  if (lunghe.length >= RITMO.slide && Math.max(...lunghe) - Math.min(...lunghe) < RITMO.scarto) e.push(`testi tutti lunghi uguali (${lunghe.join(', ')} parole): almeno uno breve e almeno uno disteso, con ${RITMO.scarto} parole di differenza`);
-
   // didascalia: non è la fotocopia della copertina
   if (s.tesi) {
     e.push(...erroriLingua('tesi', s.tesi, tema));
@@ -193,7 +197,7 @@ export function erroriRevisore(j, n) {
 const FOTO = /(?<![\p{L}])(?:(?:nella|nelle|dalla|dalle) (?:foto|immagin\p{L}+|schermat\p{L}+)(?! (?:notturn|scattat|macro|di notte))|nell'immagine|(?:foto|immagin\p{L}+|schermat\p{L}+) (?:mostra|mostrano|raffigura)|si ved(?:e|ono)|come mostrato)/gu;
 const PROVA = /(?<![\p{L}])(?:(?:l'ho|li ho|le ho|abbiamo|ho) (?:provat|testat|usat)[aeio]|provat[aeio] (?:da|per|in)|dopo (?:\d+|una|un|due|tre|qualche) (?:giorn|settiman|mes)\p{L}+ (?:di uso|d'uso|di prova|con)|mi (?:sono trovat|ha convint|e piaciut)|ci (?:ha convint|e piaciut)|nella mia esperienza|alla prova dei fatti|nell'uso (?:reale|quotidiano)|sul campo)/gu;
 const GIUDIZI = /(?<![\p{L}])(?:comod|silenzios|robust|resistent|morbid|buon|ottim|gustos|veloc|affidabil|solid|precis|pratic|maneggevol|facil|intuitiv|delicat|saporit|cremos|potent|elegant)[aeio]{1,2}(?![\p{L}])|(?<![\p{L}])legger[oai](?![\p{L}])/gu;
-export const HA_LIMITE = /(?<![\p{L}])(?:non|se|solo|evita\p{L}*|meglio|invece|no|manca|senza|purche)(?![\p{L}])/u;
+export const HA_LIMITE = /(?<![\p{L}])(?:non|se|solo|evita\p{L}*|meglio|invece|no|manca|senza|purche|niente|nessun\p{L}*|troppo)(?![\p{L}])/u;
 
 /** Errori di scrittura di una scheda Shop già normalizzata (vuoto = va bene). */
 export function erroriScritturaShop(s) {
@@ -221,6 +225,6 @@ export function erroriScritturaShop(s) {
   const testi = [['descrizione', s.descrizione], ['per_chi', s.perChi], ['verdetto', s.verdetto], ['caption', String(s.caption || '').replace(/#\S+/g, '')]];
   testi.forEach(([a, x], i) => testi.slice(i + 1).forEach(([b, y]) => { if (sovrapposizione(x, y, 4) >= 0.7) e.push(`${a} e ${b} dicono la stessa cosa: ognuno porta un'informazione sua`); }));
 
-  if (s.verdetto && !HA_LIMITE.test(piatto(s.verdetto))) e.push('verdetto: manca il limite: di\' anche a chi non conviene o quando non basta');
+  if (s.verdetto && !HA_LIMITE.test(piatto(s.verdetto))) e.push('verdetto: manca il limite: di\' anche per chi non è adatto, partendo da un dato della scheda (peso, prezzo, una funzione che non c\'è). Non inventare un difetto');
   return e;
 }

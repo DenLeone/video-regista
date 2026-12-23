@@ -208,7 +208,8 @@ export async function fotoPulite(candidate, { gemini, analizza = analizzaFoto, s
     const doppia = coppie ? coppie.some(([a, b]) => b === i && tenute.includes(a)) : i > 0;
     if (doppia) via(v.c, 'foto uguale o quasi a un\'altra'); else tenute.push(i);
   });
-  return tenute.map((i) => ({ ...vive[i].c, analisi: vive[i].analisi, prodotto: vive[i].e.prodotto || vive[i].c.prodotto || null }));
+  // `pulita` = passata da tutti i controlli: senza, renderizzaShop non la stampa
+  return tenute.map((i) => ({ ...vive[i].c, pulita: true, analisi: vive[i].analisi, prodotto: vive[i].e.prodotto || vive[i].c.prodotto || null }));
 }
 
 function comeParte(f) {

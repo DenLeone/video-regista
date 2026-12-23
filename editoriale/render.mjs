@@ -11,6 +11,7 @@ import { COLORI, LAYOUT_NEWS, NEWS, enfasiHtml, layoutNews, titoloOro } from './
 import { GRANA, adatta, carica, comeDataUri, cssBase, documento, due, esc, fontFace, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
 import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
 import { preparaFoto } from './foto.mjs';
+import { campiNews, controlloFoto, nuovoQa, qaPagina, qaTesti } from './qa.mjs';
 export { GRANA, comeDataUri, esc, fontFace };
 
 const CANDIDATI = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
@@ -237,6 +238,8 @@ export async function apriBrowser({ args = [] } = {}) {
 export async function renderizza(scaletta, dir, { log = null, compatta = null, analizza, simili, scarti = [] } = {}) {
   fs.mkdirSync(path.join(dir, 'jpg'), { recursive: true });
   const slides = scaletta.slide, n = slides.length;
+  const qa = nuovoQa('news', dir), tema = scaletta.tema || '';
+  qa.blocca(slides.flatMap((s, i) => qaTesti(campiNews(s, i), tema)));
   if (n && scaletta.fonte && layoutNews(slides[n - 1]) === 'chiusura') slides[n - 1].fonte ||= scaletta.fonte;
   await verificaFoto(slides, { ...(analizza ? { analizza } : {}), ...(simili ? { simili } : {}), scarti });
   for (const s of scarti) log?.(`foto pagina ${s.pagina} tolta: ${s.motivo}`);
@@ -272,10 +275,11 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
         let nuova = null;
         try { nuova = await compatta(slides[i], r.problemi); } catch (e) { log?.(`pagina ${due(i + 1)}: compattazione non riuscita (${String(e.message).split('\n')[0].slice(0, 120)})`); }
         if (!nuova) break;
+        if (qaTesti(campiNews(nuova, i), tema).length) { log?.(`pagina ${due(i + 1)}: testo accorciato male (lingua), resta quello di prima`); break; }
         slides[i] = nuova;
         log?.(`pagina ${due(i + 1)}: ${r.problemi.join('; ')} → testo accorciato ${tentativo + 1}/2`);
       }
-      if (r.problemi.length) throw new Error(`pagina ${due(i + 1)} da non esportare: ${r.problemi.join('; ')}`);
+      qa.blocca(qaPagina(r.problemi, due(i + 1)));
       const nome = `${due(i + 1)}.png`;
       await pagina.screenshot({ path: path.join(dir, nome), type: 'png' });
       await pagina.screenshot({ path: path.join(dir, 'jpg', `${due(i + 1)}.jpg`), type: 'jpeg', quality: 92 });
@@ -284,6 +288,8 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
   } finally {
     await browser.close();
   }
+  qa.corretto(scarti.map((x) => ({ controllo: controlloFoto(x.motivo), dove: `pagina ${x.pagina}`, errore: x.motivo, rimedio: 'foto tolta, pagina tipografica' })));
+  qa.fine();
   return fatti;
 }
 

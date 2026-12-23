@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PROMPT, chiediScaletta, normalizzaScaletta, validaScaletta } from './genera.mjs';
-import { erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, sovrapposizione, tempiCheScadono } from './scrittura.mjs';
+import { avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, sovrapposizione, tempiCheScadono } from './scrittura.mjs';
 import { PROMPT_SCHEDA, normalizzaScheda, validaScheda } from './shop.mjs';
 
 const tutto = (t) => [...inglese(t), ...tempiCheScadono(t), ...frasiFatte(t).map((x) => x.frase)];
@@ -10,13 +10,13 @@ const tutto = (t) => [...inglese(t), ...tempiCheScadono(t), ...frasiFatte(t).map
 test('lingua: le frasi buone passano (titoli di opere, comandi, date vere)', () => {
   for (const t of ['Guarda The Last of Us su Max, poi The Boys batte The Witcher', 'Il Signore degli Anelli, in inglese The Lord of the Rings', 'Lord of the Rings torna in sala', 'Call of Duty: Black Ops 7 costa 79,99 €',
     'Il plugin open source gira in locale', 'Installa con npm i -g foo and run it now', 'La cover di Back to Black di Amy Winehouse', 'Una app per il lavoro in team, tutto on demand', 'Avengers: Doomsday chiude la saga',
-    'Il venerdì è il giorno delle uscite', 'Esce giovedì 14 gennaio 2027', 'Ogni domenica 3 milioni di spettatori', 'Un anno fa costava il doppio', "Al giorno d'oggi si usa il cavo", 'Salva i file in locale prima di aggiornare', 'Netflix segna un punto con la pubblicità'])
+    'Il venerdì è il giorno delle uscite', 'Esce giovedì 14 gennaio 2027', 'Ogni domenica 3 milioni di spettatori', 'Un anno fa costava il doppio', "Al giorno d'oggi si usa il cavo", 'Ancora oggi è il più venduto', 'Lo standard è ancora oggi quello del 1998', 'Oggi come allora si firma a mano', 'Salva i file in locale prima di aggiornare', 'Netflix segna un punto con la pubblicità'])
     assert.deepEqual(tutto(t), [], t);
 });
 
 test('lingua: inglese, scadenze e frasi fatte si fermano', () => {
   for (const t of ['Apple says the new iPhone is coming soon', 'Disponibile coming soon', 'Il sistema è now available in Italia', 'the king is back', 'Lo slogan: your life, your rules', 'Un vero state of the art del settore']) assert.ok(inglese(t).length, t);
-  for (const t of ['Non prima di giovedì', 'Esce venerdì', 'Da oggi in Italia', 'Uscito 3 ore fa', 'Tra due giorni la risposta', 'Arriva la prossima settimana', 'Il modello appena uscito', 'Ieri il reel']) assert.ok(tempiCheScadono(t).length, t);
+  for (const t of ['Non prima di giovedì', 'Esce venerdì', 'Da oggi in Italia', 'Oggi esce il trailer', 'Domani la sentenza', 'Ancora oggi in offerta', 'Oggi arriva, domani si vende', 'Uscito 3 ore fa', 'Tra due giorni la risposta', 'Arriva la prossima settimana', 'Il modello appena uscito', 'Ieri il reel']) assert.ok(tempiCheScadono(t).length, t);
   for (const t of ['Una proposta interessante per tutti', 'Una soluzione potente e completa', 'Ideale per chi viaggia', "Cresce l'attesa per il lancio", 'Non è solo uno smartphone, è un compagno', 'Salva il post', 'Seguimi per altri consigli', 'Dimmi la tua nei commenti']) assert.ok(frasiFatte(t).length, t);
   // ciò che è già nel tema è un nome, non una svista
   assert.deepEqual(inglese('Si chiama the king is back', 'The King Is Back, il film'), []);
@@ -40,7 +40,11 @@ test('News: il deck buono passa; filo, promessa, ritmo e chiusura si controllano
   assert.match(con((s) => { s.slide[1].passo = 'come si ascoltava la musica'; s.slide[2].passo = 'come la musica si ascoltava prima'; }), /stesso "passo"/);
   assert.match(con((s) => { s.slide[3] = { layout: 'chiusura', titolo: 'Sony vende televisori', testo: 'I nuovi pannelli costano meno.' }; }), /non risponde alla copertina/);
   assert.match(con((s) => { s.slide[3].testo = s.slide[1].testo; }), /chiusura ripete la slide 2/);
-  assert.match(con((s) => { s.slide[1].testo = 'Per sentire un disco dovevi sederti.'; s.slide[3].testo = 'La musica resta in tasca.'; }), /lunghi uguali/);
+  // il ritmo è un avviso per il log, mai un errore che torna al modello
+  const piatto = deck(); piatto.slide[1].testo = 'Per sentire un disco dovevi sederti.'; piatto.slide[3].testo = 'La musica resta in tasca.';
+  assert.deepEqual(erroriScrittura(piatto), []);
+  assert.match(avvisiScrittura(piatto).join(), /ritmo: testi tutti lunghi uguali/);
+  assert.deepEqual(avvisiScrittura(deck()), []);
   assert.match(con((s) => { s.slide[1].testo += ' Con 150 dollari compravi altro.'; }), /il numero 150 \$ è già nella slide 2/);
   assert.match(con((s) => { s.slide[3].domanda = 'Walkman o smartphone?'; }), /«X o Y\?» forzata/);
   assert.match(con((s) => { s.slide[3].domanda = 'Lo useresti?'; }), /troppo generica/);
@@ -67,6 +71,11 @@ test('revisore: i suoi no tornano al modello, una risposta illeggibile non blocc
   assert.equal(s.slide.length, 4);
   assert.equal(prompt.length, 4);
   assert.match(prompt[2], /slide 3: fuori filo: altra notizia/);
+  assert.equal(s.revisore, 'ok');
+  // il revisore non risponde: il carosello si fa, ma il salto resta scritto (va in stato.json)
+  const muto = [grezza, {}];
+  const f2 = async () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(muto.shift()) }] } }] });
+  assert.equal((await chiediScaletta('Walkman', '', { fetch: f2, env: { GEMINI_API_KEY: 'p' }, attese: [] })).revisore, 'saltato');
 });
 
 test('prompt News: filo, ritmo, lingua e niente social', () => {
@@ -94,6 +103,8 @@ test('Shop: la scheda buona passa; brochure, foto descritte e prove inventate no
   assert.match(shop({ verdetto: 'Dopo due settimane di uso non lo cambierei.' }), /racconta una prova che non c'è/);
   assert.equal(shop({ verdetto: 'Dopo due settimane di uso non lo cambierei.', prova_denis: 'non fa grumi' }, 'preso io, non fa grumi'), '', 'con la nota di Denis sì');
   assert.match(shop({ verdetto: 'Conviene a chi ne prende una al giorno.' }), /manca il limite/);
+  // il limite può essere un dato oggettivo: nessun difetto inventato
+  for (const verdetto of ['Conviene a chi beve una dose al giorno. Non è adatto a chi evita il latte.', 'Conviene a chi salta la colazione. Troppo grande, 900 g, per provarlo una volta.', 'Conviene a chi salta la colazione. Nessuna versione vegana.']) assert.equal(shop({ verdetto }), '', verdetto);
   assert.match(shop({ caption: 'Solo per oggi in offerta, link in bio. #proteine' }), /«oggi»[\s\S]*manuale social/);
   assert.match(shop({ descrizione: 'Easy to mix and ready for your day.' }), /inglese non tradotto/);
 });
