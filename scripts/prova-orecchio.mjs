@@ -10,14 +10,18 @@ const REMOTE = process.env.REGISTA_REMOTE || 'gdrive', FATTI = '02 · Fatti';
 const num = (...a) => console.log('[prova] fatto', ...a); // SOLO numeri
 const es = (c, a) => new Promise((ok, no) => execFile(c, a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 4 * 60 * 1000 }, (e, o) => (e ? no(e) : ok(o))));
 
-export default async function provaOrecchio({ quanti = 14 } = {}, { OUT }) {
+export default async function provaOrecchio({ quanti = 14, revisionati = false } = {}, { OUT }) {
   const leggi = (p) => es('rclone', ['cat', `${REMOTE}:${p}`]).then(JSON.parse).catch(() => null);
-  const cart = JSON.parse(await es('rclone', ['lsjson', '--dirs-only', `${REMOTE}:${FATTI}`])).sort((a, b) => String(b.ModTime).localeCompare(String(a.ModTime))).slice(0, quanti * 3);
+  const cart = JSON.parse(await es('rclone', ['lsjson', '--dirs-only', `${REMOTE}:${FATTI}`])).sort((a, b) => String(b.ModTime).localeCompare(String(a.ModTime))).slice(0, revisionati ? 400 : quanti * 3);
+  if (revisionati) { // solo i video dove il Revisore aveva scritto un problema di testo: quanti di quelli prende?
+    const con = new Set((await es('rclone', ['lsf', `${REMOTE}:${FATTI}`, '-R', '--max-depth', '3', '--files-only', '--include', '*/_squadra/revisione.json'])).split('\n').filter(Boolean).map((p) => p.split('/')[0]));
+    cart.splice(0, cart.length, ...cart.filter((c) => con.has(c.Name)));
+  }
   const adatti = (await Promise.all(cart.map(async (c) => {
     const [piano, rev, file] = await Promise.all([leggi(`${FATTI}/${c.Name}/_regista/piano.json`), leggi(`${FATTI}/${c.Name}/_squadra/revisione.json`),
       es('rclone', ['lsjson', '--files-only', `${REMOTE}:${FATTI}/${c.Name}`]).then(JSON.parse).catch(() => [])]);
     const v = file.filter((f) => /\.mp4$/i.test(f.Name) && f.Size > 3e6 && f.Size < 6e8).sort((a, b) => b.Size - a.Size)[0];
-    return piano?.parole?.length > 40 && v ? { d: `${FATTI}/${c.Name}/${v.Name}`, piano, rev } : null;
+    return piano?.parole?.length > 40 && v && (!revisionati || (rev?.problemi || []).some((p) => p.tipo === 'testo')) ? { d: `${FATTI}/${c.Name}/${v.Name}`, piano, rev } : null;
   }))).filter(Boolean).slice(0, quanti);
   num(`video con parole e montato: ${adatti.length} su ${cart.length} cartelle`);
   const tot = { parole: 0, sospetti: 0, corrette: 0, doppi: 0, discordi: 0, conferma: 0, smentita: 0, altro: 0, rev: 0, presi: 0, conErrori: 0 }, dettagli = []; let k = 0;
@@ -46,6 +50,8 @@ export default async function provaOrecchio({ quanti = 14 } = {}, { OUT }) {
   } }));
   for (const d of dettagli) for (const x of [...d.corrette, ...d.sospetti]) { delete x.sOggetti; delete x.wOggetti; }
   fs.writeFileSync(path.join(OUT, 'orecchio.json'), JSON.stringify(dettagli, null, 1));
+  // quanti errori citati dal Revisore sono parole ancora nei sottotitoli, e fra i sospetti anche se non corretti
+  num(`citati dal Revisore e fra i sospetti: ${dettagli.filter((d) => [...d.corrette, ...d.sospetti].some((x) => { const w = x.w.map(norm).join(''); return w.length > 2 && norm(d.revisione.join(' ')).includes(w); })).length} video`);
   const cl = dettagli.flatMap((d) => d.corrette), corte = cl.filter((c) => c.w.join('').length <= 3 && c.s.join('').length <= 4).length;
   num(`TOTALE: parole ${tot.parole}, sospetti ${tot.sospetti} (giudicati due volte ${tot.doppi}, discordi ${tot.discordi}), corrette ${tot.corrette} in ${tot.conErrori} video, di cui paroline ${corte}`);
   num(`TOTALE controllo indipendente: confermate ${tot.conferma}, smentite ${tot.smentita}, altro ${tot.altro}; video con problemi di testo ${tot.rev}, presi ${tot.presi}`);

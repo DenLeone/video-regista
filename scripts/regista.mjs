@@ -1638,7 +1638,9 @@ async function ascoltaDiNuovo(p, parole) {
   try {
     run('ffmpeg', ['-y', '-v', 'error', '-i', voce, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '64k', mp3]);
     const { chiediVeloce } = await import('./catalogo-broll.mjs');
-    const r = await secondoOrecchio({ parole, voce, mp3, dir, chiedi: chiediVeloce, log });
+    // il giudice ha 60 s in tutto (nella prova del 23/12 con Gemini lento arrivava a 130): chi non risponde in tempo non corregge
+    let scadenza = 0; const chiedi = (parts) => chiediVeloce(parts, { scadenza: scadenza ||= Date.now() + 60_000, timeoutMs: 25_000 });
+    const r = await secondoOrecchio({ parole, voce, mp3, dir, chiedi, log });
     log(`${p.id}: secondo orecchio, ${r.sospetti.length} parole sospette, ${r.corrette.length} corrette`);
     return r.parole;
   } catch (e) { log(`${p.id}: secondo orecchio saltato (${e.code || e.name})`); return parole; } finally { fs.rmSync(dir, { recursive: true, force: true }); }

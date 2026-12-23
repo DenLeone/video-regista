@@ -99,12 +99,12 @@ export async function aggiornaCatalogoBroll({ log = console.log, massimo = 200, 
 }
 
 /** Gemini veloce, prima la chiave gratuita: basta per dire cosa si vede */
-export async function chiediVeloce(parts) {
+export async function chiediVeloce(parts, { scadenza = 0, timeoutMs } = {}) {
   const { chiamaGemini } = await import('./regista.mjs');
   for (const chiave of [process.env.GEMINI_API_KEY_GRATIS, process.env.GEMINI_API_KEY].filter(Boolean)) {
     for (const modello of ['gemini-flash-latest', 'gemini-flash-lite-latest']) {
       const r = await chiamaGemini(modello, JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } }),
-        { 'content-type': 'application/json', 'x-goog-api-key': chiave });
+        { 'content-type': 'application/json', 'x-goog-api-key': chiave }, { scadenza, timeoutMs });
       if (!r.risposta) continue;
       const t = ((await r.risposta.json()).candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('');
       if (t) return t;
