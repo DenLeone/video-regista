@@ -93,7 +93,9 @@ export async function provaImmagini({ quanti = 20 } = {}) {
     tot.n++; if (m.modoDiscorso) tot.discorso++; if (!extra.length && !(m.immagini || []).length) tot.soloVoce++; const st = (r?.sequenza || []).filter((x) => x.stock).length; if (st) tot.stock++;
     const n = (k) => (Array.isArray(p[k]) ? p[k].length : 0), cose = ['schermate', 'moduli', 'documenti', 'mappe', 'grafici', 'icone', 'iconeConcetto', 'etichette'].filter((k) => n(k)).map((k) => `${k} ${n(k)}`).join(', ');
     const visti = [...(p.clips || []).filter((x) => x.broll || x.inserto).map((x) => x.end - x.start), ...['schermate', 'moduli', 'documenti', 'mappe', 'grafici'].flatMap((k) => (p[k] || []).map((x) => x.dur || 0))].reduce((a, b) => a + b, 0);
-    return `${Math.round(t)} s, ${String(p.fps || 30)} fps, video di Denis ${vid.length} (oltre alla voce ${extra.length}), immagini ${(m.immagini || []).length}, discorso ${m.modoDiscorso ? 1 : 0}, stock chiesti ${st}, inserti chiesti ${(r?.sequenza || []).filter((x) => x.inserto || x.broll).length}, moduli chiesti ${(r?.moduli || []).length}, nel piano: ${cose || 0}, secondi con qualcosa da vedere ${Math.round(visti)}`;
+    const NOTI = /^(blackden-[a-z0-9-]+|Cinematico|Kal|KalOrizzontale|Kal Orizzontale|Ultra|Ultron|Pulito|Viral|ParametricReel)$/i, stile = [p.stileParametrico, p.style_id, r?.stile, p.stile, p.grafica?.nome, p.stileSlug].find((x) => typeof x === 'string' && NOTI.test(x)) || (p.stile || p.grafica ? 'altro' : '?');
+    const giorno = String(c.ModTime).slice(5, 10);
+    return `${giorno} ${stile} · ${Math.round(t)} s, video di Denis ${vid.length} (oltre alla voce ${extra.length}), immagini ${(m.immagini || []).length}, discorso ${m.modoDiscorso ? 1 : 0}, stock chiesti ${st}, inserti chiesti ${(r?.sequenza || []).filter((x) => x.inserto || x.broll).length}, moduli chiesti ${(r?.moduli || []).length}, nel piano: ${cose || 0}, secondi con qualcosa da vedere ${Math.round(visti)}`;
   }));
   righe.filter(Boolean).forEach((x, i) => num(`${i + 1}: ${x}`));
   num(`TOTALE ${tot.n}: discorso ${tot.discorso}, solo la voce in cartella ${tot.soloVoce}, con stock ${tot.stock}`);
