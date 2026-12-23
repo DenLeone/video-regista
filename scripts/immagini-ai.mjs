@@ -121,6 +121,28 @@ export function applicaImmagini(regia, scelte, { schede = true } = {}) {
   return { ...regia, sequenza, ...(moduli.length ? { moduli } : {}), ...(keywords.length ? { keywords } : {}) };
 }
 
+const nomeClip = (p) => String(p).replace(/\\/g, '/').split('/').pop().replace(/\.[a-z0-9]{2,4}$/i, '');
+/** Cerca e giudica: il codice trova le frasi che nominano una cosa che la clip mostra (i `temi` del catalogo), l'AI dice solo sì o no, coppia per coppia */
+export function coppieClip(pezzi, catalogo, percorsi, { registro = {}, perPezzo = 4 } = {}) {
+  const out = [];
+  for (const [i, p] of pezzi.entries()) {
+    if (i === 0 || i === pezzi.length - 1) continue;
+    out.push(...percorsi.filter((c) => catalogo[c]?.mostra && catalogo[c].voto >= 5).map((c) => ({ c, tema: (catalogo[c].temi || []).find((t) => brollPertinente(t, p.testo)) }))
+      .filter((x) => x.tema).sort((a, b) => (registro[a.c]?.n || 0) - (registro[b.c]?.n || 0) || catalogo[b.c].voto - catalogo[a.c].voto).slice(0, perPezzo)
+      .map(({ c, tema }) => ({ frase: p.frase, testo: p.testo, prima: pezzi[i - 1].testo, nome: nomeClip(c), si_vede: tema, mostra: catalogo[c].mostra })));
+  }
+  return out;
+}
+export async function clipGiuste(coppie, chiedi) {
+  if (!coppie.length) return [];
+  let v = []; try { v = JSON.parse(await chiedi([{ text: `Un creator italiano parla in camera. Per ogni riga decidi se la CLIP può coprire la sua faccia mentre dice la FRASE.
+- "giusta": la frase parla davvero di quella cosa concreta (oggetto, luogo, gesto, schermata) e la clip la fa vedere. Se nomina un prodotto o una marca precisa, la clip deve mostrare quello, o quella cosa in generale se lui parla in generale.
+- "no": la parola è usata in senso figurato o di passaggio, la clip mostra un'altra cosa, oppure è solo lo stesso argomento.
+Rispondi SOLO con un array JSON di stringhe, una per riga, nell'ordine.
+${coppie.map((c, n) => `${n + 1}. PRIMA: «${c.prima}» FRASE: «${c.testo}» CLIP: ${c.mostra}`).join('\n')}` }])); } catch { v = []; }
+  return v.length === coppie.length ? coppie.filter((_, n) => /^giust/i.test(String(v[n]))) : [];
+}
+
 // la regola d'oro di Denis: chi propone le clip si dà voti alti da solo (nella prova 3 su 8 erano solo «stesso argomento»), un secondo giudice le rivede
 async function soloGiuste(scelte, pezzi, catalogo, chiedi) {
   const clip = scelte.filter((s) => s.mostra.tipo === 'clip'); if (!clip.length) return scelte;

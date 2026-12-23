@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CATALOGO_BROLL, chiediVeloce, rigaCatalogo } from './catalogo-broll.mjs';
-import { immaginiDelDiscorso } from './immagini-ai.mjs';
+import { clipGiuste, coppieClip, filtraScelte, immaginiDelDiscorso } from './immagini-ai.mjs';
 import { normFrase } from './regia.mjs';
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive', FATTI = '02 · Fatti', num = (...a) => console.log('[prova] fatto', ...a);
@@ -47,7 +47,8 @@ Rispondi SOLO con un array JSON: [{"nome":"<nome_file_breve>","mostra":"<soggett
   fs.writeFileSync(path.join(OUT, 'da-girare.json'), JSON.stringify(lista, null, 1));
   num(`lista: ${lista.length} clip da ${testi.length} video, nominate in ${lista.map((c) => c.video).join(', ')} video`);
   // la prova: gli stessi discorsi con la libreria di oggi e con la lista girata
-  const finte = Object.fromEntries(lista.map((c) => [`9-16/${String(c.nome).replace(/[^\p{L}\p{N}_-]/gu, '_')}.mp4`, { mostra: c.mostra, durata: 6, voto: 9 }]));
+  const finte = Object.fromEntries(lista.map((c) => [`9-16/${String(c.nome).replace(/[^\p{L}\p{N}_-]/gu, '_')}.mp4`, { mostra: c.mostra, durata: 6, voto: 9, temi: c.parole }]));
+  const cerca = { oggi: [0, 0, 0, 0], girata: [0, 0, 0, 0] }, scelte = [];
   const esito = { oggi: [0, 0], girata: [0, 0] }; let sec = 0;
   await Promise.all(casi.map(async ({ r, mat }) => {
     const pezzi = r.sequenza.filter((it) => it.frase).map((it) => mat.frasi.find((f) => f.id === normFrase(it.frase))).filter(Boolean).map((f) => ({ frase: f.id, testo: f.testo, dur: f.fine - f.inizio }));
@@ -55,10 +56,17 @@ Rispondi SOLO con un array JSON: [{"nome":"<nome_file_breve>","mostra":"<soggett
     const base = { sequenza: r.sequenza.map(({ stock, stock_perche, ...x }) => x), keywords: r.regia.keywords || [] };
     for (const [k, cat] of [['oggi', catalogo], ['girata', { ...catalogo, ...finte }]]) {
       const n = await immaginiDelDiscorso({ regia: base, pezzi, catalogo: cat, percorsi: Object.keys(cat), prove: true, moduli: true, chiedi: (p) => chiediVeloce(p, { primaIlModello: true, timeoutMs: 60_000 }) }).catch(() => base);
+      // secondo metodo: il codice cerca, l'AI giudica
+      const co = coppieClip(pezzi, cat, Object.keys(cat)), ok = await clipGiuste(co, (p) => chiediVeloce(p, { primaIlModello: true, timeoutMs: 60_000 }));
+      const f = filtraScelte(ok.map((x) => ({ frase: x.frase, mostra: { tipo: 'clip', nome: x.nome, si_vede: x.si_vede, voto: 10 } })), pezzi, { nomi: new Set(co.map((x) => x.nome)), occupate: base.keywords.filter((q) => !q.gancio && q.frase).map((q) => q.frase) });
+      cerca[k][0] += co.length; cerca[k][1] += ok.length; cerca[k][2] += f.scelte.length;
+      for (const s of f.scelte) { const p = pezzi.find((x) => x.frase === s.frase); cerca[k][3] += Math.min(3.5, p.dur); scelte.push({ libreria: k, frase: p.testo, clip: cat[Object.keys(cat).find((q) => q.includes(`/${s.mostra.nome}.`))]?.mostra, parola: s.mostra.si_vede }); }
       for (const it of n.sequenza.filter((x) => x.stock)) { esito[k][0]++; esito[k][1] += Math.min(3.5, pezzi.find((p) => p.frase === normFrase(it.frase))?.dur || 0); }
     }
   }));
   for (const [k, [n, s]] of Object.entries(esito)) num(`libreria ${k}: ${n} clip giuste in ${casi.length} discorsi, ${s.toFixed(0)} s (${(100 * s / sec).toFixed(1)}% del tempo)`);
+  for (const [k, [c, g, n, s]] of Object.entries(cerca)) num(`cerca e giudica, libreria ${k}: ${c} coppie, ${g} giuste, ${n} montate, ${s.toFixed(0)} s (${(100 * s / sec).toFixed(1)}% del tempo)`);
+  fs.writeFileSync(path.join(OUT, 'scelte.json'), JSON.stringify(scelte, null, 1));
   // la lista da leggere: una pagina per clip in un video, così si guarda in privato con l'agente «guarda»
   lista.forEach((c, i) => fs.writeFileSync(path.join(tmp, `t${String(i).padStart(2, '0')}.txt`), [`${i + 1}. ${c.mostra}`, `COME: ${c.come}`, `PAROLE: ${(c.parole || []).join(', ')}`, `NOME: ${c.nome}   VIDEO: ${c.video}`].map((r) => r.replace(/(.{1,46})(\s|$)/g, '$1\n').trim()).join('\n\n')));
   for (let i = 0; i < lista.length; i++) await es('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x141416:s=1080x720', '-vf', `drawtext=textfile=${path.join(tmp, `t${String(i).padStart(2, '0')}.txt`)}:fontcolor=white:fontsize=36:line_spacing=10:x=40:y=40:expansion=none`, '-frames:v', '1', path.join(tmp, `p${String(i).padStart(2, '0')}.png`)]);
