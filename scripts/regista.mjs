@@ -2774,6 +2774,20 @@ function salvaTempi(dir, nome) {
 }
 process.on('exit', () => { if (TAPPE.length > 1) console.log(`[regista] tempi: ${rigaTempi()}`); });
 
+// ParametricReel legge i props dell'adattatore (adatta-regia), mai il piano grezzo: le clip senza `fromSec` danno
+// «The "from" prop of a sequence must be finite, but got NaN» (confronto stili del 21/12). Un posto solo per montaggio e confronto.
+export async function propsParametrici(piano, regia, slug = stileParametrico) {
+  const { adattaRegiaAParametricReel, caricaStileProduzione } = await import(MOD_ADATTA);
+  const { style: stylePack, modifiche } = caricaStileProduzione(slug);
+  const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia, formato: formatoGiro() });
+  for (const a of adapted.cropAvvisi || []) log(`⚠️ 4:3: ${a}`);
+  if (adapted.props.formato === '4:3') log(`4:3 da 16:9: ${adapted.props.clips.filter((c) => c.cropX != null).length} clip ritagliate sul viso (1440×1080)`);
+  const file = path.join(WORK, 'parametric-props.json');
+  fs.writeFileSync(file, JSON.stringify(adapted.props, null, 1));
+  log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${adapted.cardScartate?.length ? ` (${adapted.cardScartate.length} fuori dal viso: scartate)` : ''}, ${adapted.props.moduli.length} moduli${adapted.moduliScartati.length ? ` (${adapted.moduliScartati.length} scartati)` : ''}, ${adapted.props.formato}${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
+  return { file, adapted };
+}
+
 function renderizza(out, stile = STILI[0], { props = path.join(WORK, 'piano.json'), frames = null } = {}) {
   // controllo (27/11): cosa arriva davvero al render dello stile Elaborato (solo numeri, il log è pubblico)
   try {
@@ -4028,7 +4042,7 @@ async function confrontaStili(nome, analisi, testoMateriale, fogliUsati) {
       fs.mkdirSync(path.dirname(out), { recursive: true });
       await fase(nome, `🎬 Prova 10 s · ${uno.nomeStile}`, 'render');
       await pacchettoPronto;
-      renderizza(out, uno.stile);
+      renderizza(out, uno.stile, uno.stile === 'ParametricReel' && stileParametrico ? { props: (await propsParametrici(copia, uno.regia)).file } : {});
       const durataN = probe(out).durata;
       const anteprimaMp4 = process.env.NOTIFY_URL ? await codificaAnteprima(out, durataN) : null;
       await inviaVideo(anteprimaMp4, nome, `Prova 10 secondi · ${uno.nomeStile}`, durataN, {
@@ -4707,18 +4721,11 @@ async function main() {
     let qaMod = null;
     let tahrimaProps = null; // blackden-tahrima-v1: blocchi dei beat, per il foglio contatti di debug
     if (stile === 'ParametricReel' && stileParametrico) {
-      const modAdatta = './stili/adatta-regia.mjs';
       const modQa = './stili/qa-visivo.mjs';
-      const { adattaRegiaAParametricReel, caricaStileProduzione } = await import(modAdatta);
       qaMod = await import(modQa);
-      const { style: stylePack, modifiche } = caricaStileProduzione(stileParametrico);
-      const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia, formato: formatoDalBrief(BRIEF_PIENO || brief) });
-      for (const a of adapted.cropAvvisi || []) log(`⚠️ 4:3: ${a}`);
-      if (adapted.props.formato === '4:3') log(`4:3 da 16:9: ${adapted.props.clips.filter((c) => c.cropX != null).length} clip ritagliate sul viso (1440×1080)`);
-      propsRender = path.join(WORK, 'parametric-props.json');
-      tahrimaProps = adapted.props.tahrima?.blocchi?.length ? adapted.props.tahrima : null;
-      fs.writeFileSync(propsRender, JSON.stringify(adapted.props, null, 1));
-      log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${adapted.cardScartate?.length ? ` (${adapted.cardScartate.length} fuori dal viso: scartate)` : ''}, ${adapted.props.moduli.length} moduli${adapted.moduliScartati.length ? ` (${adapted.moduliScartati.length} scartati)` : ''}, ${adapted.props.formato}${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
+      const pp = await propsParametrici(piano, regia);
+      propsRender = pp.file;
+      tahrimaProps = pp.adapted.props.tahrima?.blocchi?.length ? pp.adapted.props.tahrima : null;
     }
     if (process.env.AZIONE === 'kit') { await preparaKit(piano, nome, DEST); return; }
     if (mio) {
