@@ -36,9 +36,9 @@ export const NEWS = {
   y0: 150, y1: 1230,
   scrimAlto: 180,
   scena: { fotoY0: 150, fotoY1: 760, testoY0: 800 },
-  titolo: { copertina: 150, copertinaTipo: 200, interno: 96, testo: 160, min: 60, righeCopertina: 4, righeTipo: 5, righeTesto: 4, righe: 3 }, // testo = pagine senza foto
+  titolo: { copertina: 150, copertinaTipo: 240, interno: 96, testo: 160, testoBreve: 190, min: 60, righeCopertina: 4, righeTipo: 5, righeTesto: 4, righe: 3 }, // testo = pagine senza foto
   corpo: { px: 36, min: 32 },
-  numero: { max: 340, min: 160 },
+  numero: { max: 340, maxTipo: 440, min: 160 }, // maxTipo = pagina senza foto
 } as const;
 
 export const SHOP = {

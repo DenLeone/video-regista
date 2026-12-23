@@ -101,6 +101,10 @@ export function cssNews() {
 .ampia .testo{font-size:var(--corpo,var(--ampio,42px));line-height:1.42}
 .ampia .blocco,.ampia .blocco.nota{font-size:42px;line-height:58px}
 .contenuto.pieno.aperta{justify-content:space-between}
+/* pagine tipografiche: un blocco solo, al centro ottico (un po' sopra la metà). Mai un buco tra titolo e testo, mai tutto il vuoto sotto */
+.contenuto.pieno.ottica::before{content:'';flex:2 0 0}
+.contenuto.pieno.ottica::after{content:'';flex:3 0 0}
+.ottica .titolo + .testo{margin-top:44px}
 .s-dato .numero + .titolo{margin-top:28px}
 .s-dato .numero.scende + .titolo{margin-top:72px}
 .barra{height:14px;background:${c.superficie};margin:28px 0 12px}
@@ -137,6 +141,9 @@ export function taglioStimato(slide, analisi) {
 /** Il corpo delle pagine senza foto: 50 px solo per una frase breve, poi scende con la lunghezza fino a 38 px (paragrafo pieno, ~40 parole). */
 export const corpoAmpio = (testo) => Math.round(Math.min(50, Math.max(38, 50 - (String(testo || '').replace(/\*+/g, '').trim().length - 70) * 0.08)));
 
+/** Una frase sola: il titolo può crescere e riempire la pagina. */
+const breve = (testo) => String(testo || '').replace(/\*+/g, '').trim().length <= 90;
+
 function corpo(slide, layout, variante) {
   const T = NEWS.titolo;
   const titolo = (max, righe, testo = slide.titolo) => `<h1 class="titolo" ${adatta(max, T.min, righe)}>${titoloOro(testo, slide.evidenzia)}</h1>`;
@@ -149,18 +156,18 @@ function corpo(slide, layout, variante) {
   switch (layout) {
     case 'copertina':
       return foto ? base('basso', `${kicker}${titolo(T.copertina, T.righeCopertina)}${par()}`)
-        : base('pieno aperta', `<div>${kicker}${titolo(T.copertinaTipo, T.righeTipo)}</div>${par()}`);
+        : base('pieno ottica', `${kicker}${titolo(T.copertinaTipo, T.righeTipo)}${par()}`);
     case 'scena':
       return base('scena', `${titolo(T.interno, 2)}${par()}`, ` data-alto="${NEWS.y1 - NEWS.scena.testoY0}"`);
     case 'testo':
       return variante % 2 ? base('basso ampia', `${kicker}${titolo(T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`)
-        : base('pieno aperta ampia', `<div>${kicker}${titolo(T.testo, T.righeTesto)}</div><div>${capoversi(slide.testo).map(par).join('')}</div>`);
+        : base('pieno ottica ampia', `${kicker}${titolo(breve(slide.testo) ? T.testoBreve : T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`);
     case 'dato': {
       const g = grafica(slide), t = senzaNumero(slide.titolo, slide.numero);
       const barra = g.tipo === 'percento' ? `<div class="barra"><i class="riempi" data-p="${g.p.toFixed(4)}" style="--p:${g.p.toFixed(4)}"></i></div><div class="nota">${esc(slide.etichetta)}</div>` : '';
-      const numero = `<div class="numero${/[gjpqy]/.test(slide.numero) ? ' scende' : ''}" ${adatta(NEWS.numero.max, NEWS.numero.min, 1)}>${esc(slide.numero)}</div>`;
+      const numero = `<div class="numero${/[gjpqy]/.test(slide.numero) ? ' scende' : ''}" ${adatta(foto ? NEWS.numero.max : NEWS.numero.maxTipo, NEWS.numero.min, 1)}>${esc(slide.numero)}</div>`;
       return foto ? base('basso', `${kicker}${numero}${barra}${titolo(T.interno, T.righe, t)}${par()}`)
-        : base('pieno aperta ampia', `<div>${kicker}${numero}${barra}${titolo(T.interno, T.righe, t)}</div>${par()}`);
+        : base('pieno ottica ampia', `${kicker}${numero}${barra}${titolo(breve(slide.testo) ? 120 : T.interno, T.righe, t)}${par()}`);
     }
     case 'elenco':
       return base('pieno', `${kicker}${titolo(T.interno, 2)}${elencoHtml(slide.elenco)}`);

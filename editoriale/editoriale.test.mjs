@@ -229,7 +229,7 @@ test('ritaglio senza foto: pagina piena, grassetti, due capoversi, impaginazione
   const r = { layout: 'scena', kicker: 'Anfiteatro Flavio', titolo: 'Cento giorni di giochi', testo: 'Tito lo inaugura nell\'80 d.C. con cento giorni di giochi. Muoiono **9.000 animali**.' };
   const a = htmlSlide(r, 2, 6, 0), b = htmlSlide(r, 4, 6, 1);
   assert.match(a, /class="slide s-testo"/, 'una «scena» senza foto è una pagina di testo');
-  assert.match(a, /class="contenuto pieno aperta ampia"/);
+  assert.match(a, /class="contenuto pieno ottica ampia"/);
   assert.match(b, /class="contenuto basso ampia"/);
   assert.equal((a.match(/<p class="testo">/g) || []).length, 2);
   assert.match(a, /<strong>9\.000 animali<\/strong>/);

@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LIMITI, PAROLE_VIETATE, captionCarosello, paroleVietate, pulisciHashtag } from './tema.ts';
 import { FONT, LAYOUT_NEWS, SLIDE_NEWS, VOCI_ELENCO, layoutNews } from './design.ts';
 import { datoForte, renderizza, senzaNumero, taglioStimato } from './render.mjs';
@@ -33,7 +33,7 @@ import { cercaTmdb } from './tmdb.mjs';
 import { ritagliaCentrale } from './ritaglio-copertina.mjs';
 export { avvisa };
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
 export const DIR_PREPARAZIONE = process.env.DIR_PREPARAZIONE || '00 · Preparazione';
 export const PIANO = 'piano-editoriale.json';
@@ -255,6 +255,10 @@ function giriGemini(env = process.env) {
     ...(g ? [[g, 'gemini-flash-lite-latest']] : []), ...(p ? [[p, 'gemini-flash-lite-latest']] : []),
   ];
 }
+// una chiave piena o muta (429, 503, 120 s senza risposta) si salta per 10 minuti: ritentarla a ogni domanda portava il giro oltre i 25 minuti (16 e 18/12).
+// Se sono tutte in pausa si provano lo stesso tutte.
+const PAUSA_CHIAVE = 10 * 60_000;
+const inPausa = new WeakMap(); // per funzione fetch: nei test ogni prova ha la sua
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // con la ricerca il JSON non si può imporre (responseMimeType non va insieme agli strumenti): si prende il
@@ -272,7 +276,12 @@ export function jsonDaTesto(t) {
 // `immagini` (Editoriale Shop, 8/12): [{ mime, dati (base64) }] dopo il testo, per leggere schermate e fotogrammi
 export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000], ricerca = false, info = {}, immagini = [] } = {}) {
   const parti = [{ text: testo }, ...immagini.map((i) => ({ inline_data: { mime_type: i.mime, data: i.dati } }))];
-  for (const [chiave, modello] of giriGemini(env)) {
+  if (!inPausa.has(fetch)) inPausa.set(fetch, new Map());
+  const ferme = inPausa.get(fetch), giri = giriGemini(env), nome = (g) => g.join(' ');
+  const pronti = giri.filter((g) => !(ferme.get(nome(g)) > Date.now()));
+  for (const giro of pronti.length ? pronti : giri) {
+    const [chiave, modello] = giro;
+    const ferma = () => ferme.set(nome(giro), Date.now() + PAUSA_CHIAVE);
     let conRicerca = ricerca;
     for (let t = 0; t <= attese.length; t++) {
       try {
@@ -287,6 +296,7 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
           log(`${modello}: ${r.status}`);
           if (r.status === 400 && conRicerca) { conRicerca = false; t--; log(`${modello}: riprovo senza ricerca`); continue; }
           if ([429, 500, 503].includes(r.status) && t < attese.length) { await pausa(attese[t]); continue; }
+          if ([429, 500, 503].includes(r.status)) ferma();
           break;
         }
         const j = await r.json();
@@ -297,7 +307,7 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
         if (conRicerca) info.ricerca = Boolean(ricerche || (g?.groundingChunks || []).length);
         log(`risposta da ${modello}${conRicerca ? `, ricerche web: ${ricerche}` : ''}`);
         return out;
-      } catch (e) { log(`${modello}: risposta non valida`); break; }
+      } catch (e) { const muta = e?.name === 'TimeoutError'; if (muta) ferma(); log(`${modello}: ${muta ? 'nessuna risposta in 120 s' : 'risposta non valida'}`); break; }
     }
   }
   throw new Error('Gemini non risponde (chiavi o modelli)');
@@ -790,7 +800,7 @@ function fontDiDenis(tmp) {
     try { rclone('copyto', remote(DIR_ASSETS, 'Fonts', f.file), path.join(tmp, f.file)); n++; } catch { /* resta Inter */ }
   }
   process.env.EDITORIALE_FONT_DIR = tmp;
-  log(`font del marchio: ${n}/${FONT.drive.length}`);
+  log(`font del marchio: ${n}/${FONT.drive.length}${n < FONT.drive.length ? ', ATTENZIONE: il logo esce in Inter' : ''}`);
 }
 
 async function main() {

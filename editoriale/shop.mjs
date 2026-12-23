@@ -347,7 +347,7 @@ function fontDiDenis(tmp) {
     try { rclone('copyto', remote(DIR_ASSETS, 'Fonts', f.file), path.join(tmp, f.file)); n++; } catch { /* resta Inter */ }
   }
   process.env.EDITORIALE_FONT_DIR = tmp;
-  log(`font del marchio: ${n}/${FONT.drive.length}`);
+  log(`font del marchio: ${n}/${FONT.drive.length}${n < FONT.drive.length ? ', ATTENZIONE: il logo esce in Inter' : ''}`);
 }
 
 // la foto del prodotto ritagliata dalla schermata. Se il riquadro manca, è sospetto o ffmpeg fallisce: niente foto ('').

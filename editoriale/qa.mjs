@@ -2,6 +2,7 @@
 // Il rapporto completo va in qa.json accanto alle pagine; negli errori (che finiscono nel log pubblico) mai i testi, solo dove e che cosa.
 import fs from 'node:fs';
 import path from 'node:path';
+import { FONT } from './design.ts';
 import { frasiFatte, inglese, tempiCheScadono } from './scrittura.mjs';
 
 export const CONTROLLI = {
@@ -13,6 +14,9 @@ export const CONTROLLI = {
   doppioni: 'stessa foto due volte',
   interfaccia: 'commissioni ed elementi dell\'app',
 };
+
+/** Con che font esce il logo: se manca quello del marchio la pagina ripiega su Inter, e deve vedersi in qa.json. */
+export const fontLogo = (dir = process.env.EDITORIALE_FONT_DIR || '') => (dir && FONT.drive.every((f) => fs.existsSync(path.join(dir, f.file))) ? FONT.drive[0].famiglia : 'Inter: manca il font del marchio');
 
 export const campiNews = (s, i) => [['kicker', s.kicker], ['titolo', s.titolo], ['testo', s.testo], ['etichetta', s.etichetta], ['domanda', s.domanda], ...(s.elenco || []).map((v, n) => [`voce ${n + 1}`, v])]
   .filter(([, t]) => t).map(([campo, testo]) => ({ dove: `pagina ${i + 1}, ${campo}`, testo }));
@@ -39,7 +43,7 @@ export function nuovoQa(tipo, dir) {
       const sue = voci.filter((v) => v.controllo === k);
       return { controllo: k, cosa, esito: k === 'interfaccia' && tipo === 'news' ? 'solo Shop' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
     });
-    fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, controlli }, null, 2));
+    fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, logo: fontLogo(), controlli }, null, 2));
     return controlli;
   };
   return {

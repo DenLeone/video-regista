@@ -2,10 +2,11 @@
 // adattamento dei testi e guardia prima dell'export. I valori stanno in design.ts.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { COLORI, FONT, GRANA as OPACITA_GRANA, MARCHIO, SCRIM } from './design.ts';
 import { calcolaTaglio, riquadriInPagina, stileTaglio } from './immagini.mjs';
 
-const QUI = path.dirname(new URL(import.meta.url).pathname);
+const QUI = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(QUI, '..');
 export const due = (n) => String(n).padStart(2, '0');
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

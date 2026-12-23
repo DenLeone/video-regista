@@ -64,3 +64,26 @@ test('OpenCV assente: errore chiaro, mai foto scartate in silenzio', async () =>
   process.env.EDITORIALE_PYTHON = '/non/esiste/python';
   try { assert.match((await prova(async (d) => { fs.writeFileSync(path.join(d, 'qa.json'), '{"controlli":[]}'); await renderizza({ slide: [{ layout: 'copertina', titolo: 'Prova', immagine: PNG }] }, d); })).errore, /OpenCV non disponibile/); } finally { if (prima === undefined) delete process.env.EDITORIALE_PYTHON; else process.env.EDITORIALE_PYTHON = prima; }
 });
+
+test('Gemini: una chiave piena si salta nelle domande dopo; se sono tutte piene si riprovano', async () => {
+  const { gemini } = await import('./genera.mjs');
+  const usate = [];
+  const env = { GEMINI_API_KEY_GRATIS: 'g', GEMINI_API_KEY: 'p' };
+  const fetch = async (_u, o) => { const k = o.headers['x-goog-api-key']; usate.push(k); return k === 'g' ? new Response('', { status: 429 }) : Response.json({ candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] }); };
+  await gemini('a', { fetch, env, attese: [0] });
+  await gemini('b', { fetch, env, attese: [0] });
+  assert.deepEqual(usate, ['g', 'g', 'p', 'p']);
+  let n = 0;
+  const piene = async () => { n++; return new Response('', { status: 503 }); };
+  for (let i = 1; i <= 2; i++) { await assert.rejects(gemini('c', { fetch: piene, env, attese: [] }), /non risponde/); assert.equal(n, 6 * i); }
+});
+
+test('logo: qa.json dice se il font del marchio manca', async () => {
+  const { fontLogo } = await import('./qa.mjs');
+  const { FONT } = await import('./design.ts');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'logo-'));
+  assert.match(fontLogo(d), /^Inter: manca/);
+  assert.match(fontLogo(''), /^Inter: manca/);
+  for (const f of FONT.drive) fs.writeFileSync(path.join(d, f.file), '');
+  assert.equal(fontLogo(d), 'Tactic Sans Wide');
+});

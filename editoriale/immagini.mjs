@@ -4,11 +4,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 
-const QUI = path.dirname(new URL(import.meta.url).pathname);
+const QUI = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(QUI, 'analizza-foto.py');
-const python = () => process.env.EDITORIALE_PYTHON || process.env.PYTHON || 'python3';
+const python = () => process.env.EDITORIALE_PYTHON || process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const EST = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 // ── misure ───────────────────────────────────────────────────────────────────
