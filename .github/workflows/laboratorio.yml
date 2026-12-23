@@ -24,6 +24,7 @@ concurrency:
 # write: i confronti leggeri vanno anche sul ramo laboratorio-esiti (si guardano da git, senza Drive)
 permissions:
   contents: write
+  actions: write
 
 jobs:
   prova:
@@ -82,6 +83,9 @@ jobs:
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           # il girato si scarica nel disco grande del runner (/mnt), un file alla volta
           LAB_SCARICO: /mnt/lab
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           sudo mkdir -p /mnt/lab && sudo chown "$USER" /mnt/lab
           bash scripts/muto.sh node scripts/laboratorio.mjs
