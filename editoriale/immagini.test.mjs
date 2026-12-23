@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { analizzaFoto, boxProdotto, calcolaTaglio, coppieSimili, esitiPulita, fotoPulite, motivoMisure, quasiUguali, riquadriInPagina, testaIntera } from './immagini.mjs';
+import { analizzaFoto, boxProdotto, calcolaTaglio, controllaOpenCV, coppieSimili, esitiPulita, fotoPulite, motivoMisure, quasiUguali, riquadriInPagina, scritteFuori, testaIntera } from './immagini.mjs';
 import { fotoShop } from './shop.mjs';
 import { taglioStimato, verificaFoto } from './render.mjs';
 import { layoutNews } from './design.ts';
@@ -49,7 +49,39 @@ test('misure: cosa si scarta e perché', () => {
   assert.match(motivoMisure(a({ testo: { righe: 8, area: 0.015, piccole: 8, bordi: 0 } })), /mappa, documento/);
   const bordi = a({ testo: { righe: 2, area: 0.004, piccole: 0, bordi: 2 } });
   assert.equal(motivoMisure(bordi), '');
-  assert.match(motivoMisure(bordi, { shop: true }), /bordo/);
+  assert.match(scritteFuori(bordi, null), /bordo/);
+});
+
+test('Shop: le scritte sulla confezione passano, quelle attorno no', () => {
+  const righe = (n, x, y) => Array.from({ length: n }, (_, i) => [x, y + i * 0.03, 0.2, 0.02]);
+  const foto = (r) => a({ righe: r, testo: { righe: r.length, area: r.length * 0.004, piccole: 0, bordi: 0 } });
+  const box = [0.25, 0.2, 0.5, 0.6], etichetta = foto(righe(14, 0.35, 0.3));
+  assert.equal(motivoMisure(etichetta, { shop: true }), '', 'in Shop le scritte non bocciano da sole');
+  assert.match(motivoMisure(etichetta), /mappa, documento/, 'in News sì');
+  assert.equal(scritteFuori(etichetta, box, true), '');
+  assert.match(scritteFuori(etichetta, box, false), /non risulta/, 'serve la conferma che siano stampate');
+  assert.match(scritteFuori(etichetta, null, true), /non risulta/, 'serve il riquadro del prodotto');
+  assert.match(scritteFuori(foto([...righe(6, 0.35, 0.3), ...righe(8, 0.02, 0.3)]), box, true), /attorno al prodotto/);
+  assert.match(scritteFuori(foto(righe(2, 0.35, 0.01)), box, false), /bordo/);
+});
+
+test('senza OpenCV ci si ferma con un errore chiaro, mai foto scartate in silenzio', async () => {
+  const prima = process.env.EDITORIALE_PYTHON;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nocv-'));
+  try {
+    process.env.EDITORIALE_PYTHON = path.join(dir, 'python-che-non-c-e');
+    await assert.rejects(controllaOpenCV(), /^Error: OpenCV non disponibile: Python non trovato/);
+    // Python c'è ma cv2 no: un modulo finto che non si importa, davanti a quello vero
+    fs.writeFileSync(path.join(dir, 'cv2.py'), 'raise ImportError("no")\n');
+    fs.writeFileSync(path.join(dir, 'py.sh'), `#!/bin/sh\nPYTHONPATH=${dir} exec python3 "$@"\n`, { mode: 0o755 });
+    process.env.EDITORIALE_PYTHON = path.join(dir, 'py.sh');
+    const foto = 'data:image/jpeg;base64,AAAA';
+    for (const f of [() => controllaOpenCV(), () => analizzaFoto([foto]), () => coppieSimili([foto, foto]), () => verificaFoto([{ layout: 'copertina', titolo: 'A', immagine: foto }]), () => fotoPulite([{ immagine: foto }], { gemini: async () => ({}) })])
+      await assert.rejects(f(), /OpenCV non disponibile: installa/);
+  } finally {
+    if (prima === undefined) delete process.env.EDITORIALE_PYTHON; else process.env.EDITORIALE_PYTHON = prima;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('doppioni: impronta quasi identica o tanti punti in comune', () => {
@@ -120,6 +152,10 @@ g = cv2.cvtColor(A, cv2.COLOR_BGR2GRAY); cv2.imwrite(d + '/a-grigia.jpg', cv2.re
 m = np.full((1200, 1200, 3), 235, np.uint8)
 for i in range(16): cv2.putText(m, 'Via Roma 12 settore nord', (60 + (i % 2) * 560, 80 + i * 70), cv2.FONT_HERSHEY_SIMPLEX, .9, (30, 30, 30), 2)
 cv2.imwrite(d + '/mappa.png', m)
+cv2.rectangle(m, (20, 20), (1180, 1180), (30, 30, 30), 6); cv2.imwrite(d + '/mappa-cornice.png', m)
+s = np.full((1200, 1200, 3), 250, np.uint8); cv2.rectangle(s, (180, 140), (1020, 1060), (60, 70, 150), -1)
+for i in range(16): cv2.putText(s, 'Proteine 900 g cacao', (230, 200 + i * 50), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (245, 245, 245), 2)
+cv2.imwrite(d + '/scatola.png', s)
 `;
 test('OpenCV: doppioni ritagliati o in grigio riconosciuti, foto diverse no; la mappa fitta scartata', conCv, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-'));
@@ -127,7 +163,11 @@ test('OpenCV: doppioni ritagliati o in grigio riconosciuti, foto diverse no; la 
     execFileSync(PYTHON, ['-c', DISEGNA, dir]);
     const f = (n) => path.join(dir, n);
     assert.deepEqual((await coppieSimili([f('a.jpg'), f('b.jpg'), f('a-taglio.jpg'), f('a-grigia.jpg')])).filter(([i]) => i === 0), [[0, 2], [0, 3]]);
-    const [foto, mappa, rotta] = await analizzaFoto([f('a.jpg'), f('mappa.png'), f('manca.jpg')]);
+    const [foto, mappa, rotta, cornice, scatola] = await analizzaFoto([f('a.jpg'), f('mappa.png'), f('manca.jpg'), f('mappa-cornice.png'), f('scatola.png')]);
+    assert.match(motivoMisure(cornice), /mappa, documento/, 'la cornice non nasconde le scritte');
+    assert.ok(scatola.testo.righe >= 10, 'le scritte sulla scatola si vedono');
+    assert.equal(scritteFuori(scatola, [0.15, 0.117, 0.7, 0.766], true), '', 'ma stanno sul prodotto');
+    assert.match(scritteFuori(scatola, [0.4, 0.4, 0.2, 0.2], true), /attorno/);
     assert.equal(motivoMisure(foto), '');
     assert.match(motivoMisure(mappa), /mappa, documento/);
     assert.equal(rotta, null, 'file illeggibile = non misurabile');

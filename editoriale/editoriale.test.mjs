@@ -7,18 +7,19 @@ import { captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chi
 import { aggiungiImmagini } from './finte.fixture.mjs';
 import { decidi, scegliCartella, cartelleDelGiorno, pubblicaCarosello } from './pubblica-ig.mjs';
 import { scegliProdotto, prodottiInCoda, leggiNotaShop, cartellaArchivio, cartellaArchivioGemini, stessaMarca, fattiOggi } from './shop.mjs';
-import { capoversi, datoForte, esc, grafica, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
+import { capoversi, corpoAmpio, datoForte, esc, grafica, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
 const buona = () => ({
   slug: 'Walkman 1979',
+  promessa: 'Capire perché il primo Walkman ha portato la musica fuori casa.',
   slide: [
     { layout: 'copertina', kicker: 'Tokyo, estate 1979', titolo: 'La musica esce di casa', evidenzia: ['musica'], cerca: 'Sony Walkman TPS-L2' },
-    { layout: 'dato', data: '1 luglio 1979', numero: '150 $', titolo: 'Il prezzo del primo Walkman', evidenzia: ['prezzo'], testo: 'Costava circa **150 dollari**.' },
-    { layout: 'scena', kicker: 'Il TPS-L2', titolo: 'Blu e argento, due cuffie', testo: 'Due prese per ascoltare **in due**.', cerca: 'Walkman TPS-L2 1979' },
-    { layout: 'dato', numero: '400 mln', titolo: 'Walkman venduti nel mondo', evidenzia: ['venduti'], testo: 'Fino al **2010**, cassette comprese.' },
-    { layout: 'scena', kicker: 'Pubblicità', titolo: 'Ascoltare camminando', testo: 'Lo slogan di **Sony** nel 1980.', cerca: 'Walkman advertisement' },
-    { layout: 'chiusura', kicker: 'Il verdetto', titolo: 'Ha inventato la colonna sonora personale', evidenzia: ['colonna'], testo: 'Se vuoi sentirlo davvero, cerca un **TPS-L2** usato e non spendere più di 150 dollari.', domanda: 'Walkman o smartphone?' },
+    { layout: 'dato', passo: 'quanto costava uscire con la musica', data: '1 luglio 1979', numero: '150 $', titolo: 'Il prezzo del primo Walkman', evidenzia: ['prezzo'], testo: 'Costava circa **150 dollari**.' },
+    { layout: 'scena', passo: 'com\'era fatto', kicker: 'Il TPS-L2', titolo: 'Blu e argento, due cuffie', testo: 'Due prese per ascoltare **in due**: i tecnici pensavano che da soli fosse maleducazione, e aggiunsero un tasto per parlarsi.', cerca: 'Walkman TPS-L2 1979' },
+    { layout: 'dato', passo: 'quanti lo hanno voluto', numero: '400 mln', titolo: 'Walkman venduti nel mondo', evidenzia: ['venduti'], testo: 'Fino al **2010**, cassette comprese.' },
+    { layout: 'scena', passo: 'il gesto che prima non esisteva', kicker: 'Pubblicità', titolo: 'Ascoltare camminando', testo: 'Lo slogan di **Sony** nel 1980.', cerca: 'Walkman advertisement' },
+    { layout: 'chiusura', kicker: 'Il verdetto', titolo: 'Ha inventato la colonna sonora personale', evidenzia: ['colonna'], testo: 'Se vuoi sentire un Walkman davvero, cerca un **TPS-L2** usato e non spendere più di 150 dollari.', domanda: 'Qual è stata la tua prima cassetta?' },
   ],
   tesi: 'Il Walkman ha portato la musica fuori casa.',
   numero_chiave: '400 milioni di pezzi venduti.',
@@ -69,7 +70,7 @@ test('scaletta: tutti gli errori che tornano a Gemini', () => {
 
 test('Gemini: 503 riprova lo stesso modello, poi cambia; gli errori tornano nel prompt con le fonti', async () => {
   const prompt = [];
-  const risposte = [{ status: 503 }, { status: 400 }, { j: { ...buona(), slide: buona().slide.slice(0, 2) } }, { j: buona() }];
+  const risposte = [{ status: 503 }, { status: 400 }, { j: { ...buona(), slide: buona().slide.slice(0, 2) } }, { j: buona() }, { j: { promessa_mantenuta: true, fuori_filo: [], non_italiano: [] } }];
   const fetch = async (url, o) => {
     prompt.push({ url, testo: JSON.parse(o.body).contents[0].parts[0].text, chiave: o.headers['x-goog-api-key'] });
     const r = risposte.shift();
@@ -79,10 +80,11 @@ test('Gemini: 503 riprova lo stesso modello, poi cambia; gli errori tornano nel 
   const s = await chiediScaletta('Walkman', '', { fetch, env: { GEMINI_API_KEY_GRATIS: 'g', GEMINI_API_KEY: 'p' }, attese: [0], fonti: 'Il TPS-L2 uscì nel 1979.' });
   assert.equal(s.slide.length, 6);
   assert.deepEqual(prompt.map((x) => [x.url.match(/models\/([^:]+)/)[1], x.chiave]),
-    [['gemini-flash-latest', 'g'], ['gemini-flash-latest', 'g'], ['gemini-flash-latest', 'p'], ['gemini-flash-latest', 'g']]);
+    [['gemini-flash-latest', 'g'], ['gemini-flash-latest', 'g'], ['gemini-flash-latest', 'p'], ['gemini-flash-latest', 'g'], ['gemini-flash-latest', 'g']]);
   assert.match(prompt[2].testo, /FONTI[\s\S]*TPS-L2 uscì nel 1979/);
   assert.doesNotMatch(prompt[2].testo, /ERRORI/);
   assert.match(prompt[3].testo, /ERRORI[\s\S]*sono 2/);
+  assert.match(prompt[4].testo, /revisore[\s\S]*PROMESSA: Capire perché/, 'a regole passate legge il revisore');
   await assert.rejects(chiediScaletta('x', '', { fetch, env: {} }), /GEMINI_API_KEY/);
 });
 
@@ -106,7 +108,7 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   assert.doesNotMatch(captionFinale(s), /Foto:/, 'i crediti stanno sulle pagine, non in didascalia');
   const lunga = captionFinale({ ...s, tesi: 'x'.repeat(900) });
   assert.ok(lunga.length <= 600);
-  assert.match(lunga, /Walkman o smartphone\?\nFonte: Sony, 1979\n#walkman #sony #anni80 #musica #tecnologia$/, 'si accorcia la tesi, mai domanda, fonte e hashtag');
+  assert.match(lunga, /…\n400 milioni di pezzi venduti\.\nFonte: Sony, 1979\n#walkman #sony #anni80 #musica #tecnologia$/, 'si accorcia la tesi, mai fonte e hashtag; la domanda sta solo nella slide');
 });
 
 test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivano sempre', async () => {
@@ -395,7 +397,7 @@ test('prompt: c\'è sempre la data di oggi e la regola contro i modelli superati
   const { PROMPT } = await import('./genera.mjs');
   const p = PROMPT('Claude', '', [], 'Claude è un modello.', 9, { oggi: '2026-12-07' });
   assert.match(p, /Data odierna: 2026-12-07/);
-  assert.match(p, /OGGI È IL 2026-12-07[^\n]*superati/);
+  assert.match(p, /Mai presentare come attuali versioni, prezzi o cariche superati/);
   assert.match(PROMPT('x', ''), new RegExp(`Data odierna: ${oggiRoma()}`));
   const a = PROMPT('Titolo', '', [], '[Articolo: Il Post, 2026-12-01]', 9, { oggi: '2026-12-07', articolo: true });
   assert.match(a, /FONTE PRIMARIA E VINCOLANTE[\s\S]*Il Post/);
@@ -404,7 +406,7 @@ test('prompt: c\'è sempre la data di oggi e la regola contro i modelli superati
 
 test('Gemini senza link: chiede la ricerca Google; se il modello la rifiuta (400) riprova senza', async () => {
   const corpi = [];
-  const risposte = [{ status: 400 }, { testo: '```json\n' + JSON.stringify(buona()) + '\n```' }];
+  const risposte = [{ status: 400 }, { testo: '```json\n' + JSON.stringify(buona()) + '\n```' }, { testo: '{"promessa_mantenuta":true}' }];
   const fetch = async (url, o) => {
     corpi.push(JSON.parse(o.body));
     const r = risposte.shift();
@@ -440,7 +442,7 @@ test('articolo: le sue foto vengono prima e la caption chiude con «Fonte: testa
   assert.equal(s.slide[0].fotoFonte, 'Articolo');
   assert.match(PROMPT_FOTO(voci), /F1 \[Articolo\]: Il Post · foto 1/);
   const c = captionFinale(s, art);
-  assert.equal(c, 'Il Walkman ha portato la musica fuori casa.\n400 milioni di pezzi venduti.\nWalkman o smartphone?\nFonte: Il Post, 1 dicembre 2026\n#walkman #sony #anni80 #musica #tecnologia');
+  assert.equal(c, 'Il Walkman ha portato la musica fuori casa.\n400 milioni di pezzi venduti.\nFonte: Il Post, 1 dicembre 2026\n#walkman #sony #anni80 #musica #tecnologia');
   const lunga = captionFinale({ ...s, tesi: 'x'.repeat(3000) }, art);
   assert.ok(lunga.length <= 600);
   assert.match(lunga, /Fonte: Il Post, 1 dicembre 2026/, 'la fonte non si taglia mai');
@@ -467,10 +469,10 @@ test('nota di Denis: direttiva editoriale prioritaria nel prompt (copertina, svi
   assert.ok(p.includes(`«${nota}»`));
   assert.match(p, /COPERTINA \(slide 1–2\): kicker e titolo esprimono QUESTO angolo/);
   assert.match(p, /ancorati ai fatti verificati/);
-  assert.match(p, /slide finale "chiusura" è dedicata proprio a questa conclusione/);
+  assert.match(p, /slide finale "chiusura" ne è la conclusione/);
   assert.match(p, /oggettivo e documentato/);
   // prima delle fonti e delle regole: si legge per prima
-  assert.ok(p.indexOf('DIRETTIVA EDITORIALE') < p.indexOf('FONTE PRIMARIA') && p.indexOf('FONTE PRIMARIA') < p.indexOf('REGOLE'));
+  assert.ok(p.indexOf('DIRETTIVA EDITORIALE') < p.indexOf('FONTE PRIMARIA') && p.indexOf('FONTE PRIMARIA') < p.indexOf('PRIMA IL FILO'));
   // senza nota niente direttiva
   assert.equal(direttivaNota('  '), '');
   assert.doesNotMatch(PROMPT('Titolo', '', [], '', 9, { oggi: '2026-12-07' }), /DIRETTIVA/);
@@ -577,10 +579,19 @@ test('Shop Fabbrica: Gemini sceglie la cartella video solo se esiste e ha la ste
 test('scaletta: niente più regole che forzano (dato, grassetti, domanda a bivio)', () => {
   const s = normalizzaScaletta({ ...buona(), slide: [
     { layout: 'copertina', titolo: 'La musica esce di casa' },
-    { layout: 'testo', titolo: 'Prima si ascoltava seduti', testo: 'Lo stereo stava in salotto e nessuno lo spostava.' },
-    { layout: 'elenco', titolo: 'Che cosa cambia', elenco: ['Le cuffie · due prese', 'La tasca · entra davvero', 'La strada · musica fuori'] },
+    { layout: 'testo', passo: 'come si faceva prima', titolo: 'Prima si ascoltava seduti', testo: 'Lo stereo stava in salotto e nessuno lo spostava.' },
+    { layout: 'elenco', passo: 'tre abitudini nuove', titolo: 'Che cosa cambia', elenco: ['Le cuffie · due prese', 'La tasca · entra davvero', 'La strada · musica fuori'] },
     { layout: 'chiusura', titolo: 'La musica ora cammina', testo: 'Le cuffie sono rimaste, la cassetta no.' }] }, 'Walkman');
   assert.deepEqual(validaScaletta(s), []);
   s.slide.splice(2, 0, { ...s.slide[1], titolo: 'Le radio portatili gracchiavano', testo: 'Pile pesanti, volume basso e una sola stazione.' }, { ...s.slide[1], titolo: 'I tecnici smontarono un registratore', testo: 'Tolsero microfono e altoparlante, rimase la lettura.' });
   assert.match(validaScaletta(s).join(), /tre slide "testo" di fila/);
+});
+
+test('pagine senza foto: il corpo cala con la lunghezza del testo (50 → 38 px)', () => {
+  const p = (n) => corpoAmpio('x'.repeat(n));
+  assert.deepEqual([p(30), p(70)], [50, 50]);
+  assert.ok(p(100) >= 47 && p(100) <= 48);
+  assert.ok(p(170) <= 42 && p(170) >= 38);
+  assert.equal(p(260), 38);
+  assert.match(htmlSlide({ layout: 'testo', titolo: 'T', testo: 'x'.repeat(260) }, 1, 4), /--ampio:38px/);
 });

@@ -154,9 +154,9 @@ test('verdetto: serve il testo pratico (cosa fare o scegliere), non solo la doma
 
 test('prompt: titoli parlati, valore pratico, verdetto salvabile, data solo se precisa, haFoto, didascalia da creator', () => {
   const p = PROMPT('Superpowers', '', [], '', 6, { oggi: '2026-12-14' });
-  for (const re of [/La continuità narrativa premia la sintesi/, /Il paradosso di/, /12 parole al massimo/, /SCRITTI ESATTI/, /SOLO se nasce davvero dal tema/, /MAI l'anno corrente da solo \(«2026»\)/, /haFoto: false/, /Ieri il reel, oggi le prove/, /hashtag" \(esattamente 5 hashtag SPECIFICI/])
+  for (const re of [/La continuità narrativa premia la sintesi/, /Il paradosso di/, /12 parole al massimo/, /SCRITTI ESATTI/, /di regola NON c'è/, /MAI l'anno corrente da solo \(«2026»\)/, /haFoto: false/, /Ieri il reel, oggi le prove/, /"hashtag": esattamente 5 hashtag SPECIFICI/])
     assert.match(p, re);
-  assert.match(p, /vietati gli attacchi fatti tipo «Ieri il reel, oggi le prove»/);
+  assert.match(p, /mai attacchi fatti \(«Ieri il reel, oggi le prove»/);
 });
 
 test('caption: parte dalla tesi detta da creator, senza attacco fisso', () => {

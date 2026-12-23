@@ -12,11 +12,20 @@ const python = () => process.env.EDITORIALE_PYTHON || process.env.PYTHON || 'pyt
 const EST = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 // ── misure ───────────────────────────────────────────────────────────────────
-const lancia = (args) => new Promise((ok) => {
+// Senza lo strumento di misura ci si ferma con un errore chiaro: scartare tutte le foto in silenzio darebbe News di solo testo
+// o un falso «manca foto prodotto». Una singola foto illeggibile invece vale null e si scarta da sola.
+export const SENZA_OPENCV = 'OpenCV non disponibile';
+const GUASTI = { 3: `${SENZA_OPENCV}: installa con «python -m pip install numpy opencv-python-headless»`, 4: `${SENZA_OPENCV}: manca il modello dei volti (pc/rotolo/modelli/face_detection_yunet_2023mar.onnx, oppure VISO_MODELLO)` };
+const lancia = (args) => new Promise((ok, ko) => {
   execFile(python(), [SCRIPT, ...args], { encoding: 'utf8', timeout: 120_000, maxBuffer: 1 << 26 }, (e, out) => {
-    try { ok(e ? null : JSON.parse(out)); } catch { ok(null); }
+    if (e?.code === 'ENOENT') return ko(new Error(`${SENZA_OPENCV}: Python non trovato (EDITORIALE_PYTHON per indicarlo)`));
+    if (e) return ko(new Error(GUASTI[e.code] || 'analisi delle foto non riuscita'));
+    try { ok(JSON.parse(out)); } catch { ko(new Error('analisi delle foto non riuscita')); }
   });
 });
+
+/** Da chiamare all'inizio di ogni giro, prima di Gemini e del render: lancia «OpenCV non disponibile» se manca qualcosa. */
+export const controllaOpenCV = () => lancia([]);
 
 // data: URI o percorsi → file veri in una cartella temporanea, poi `fn(file)`; quelli illeggibili restano null
 async function conFile(foto, fn) {
@@ -39,11 +48,11 @@ export async function analizzaFoto(foto) {
   return foto.map((_, i) => r?.[i] || null);
 }
 
-/** Coppie [i, j] di foto uguali o quasi (stesso scatto ritagliato, ridimensionato o ricolorato). null = confronto non riuscito. */
+/** Coppie [i, j] di foto uguali o quasi (stesso scatto ritagliato, ridimensionato o ricolorato). */
 export async function coppieSimili(foto) {
   if (foto.length < 2) return [];
   const r = await conFile(foto, (f) => lancia(['--simili', ...f]));
-  return r ? r.filter(([, , distanza, comuni, quota]) => quasiUguali({ distanza, comuni, quota })).map(([i, j]) => [i, j]) : null;
+  return r.filter(([, , distanza, comuni, quota]) => quasiUguali({ distanza, comuni, quota })).map(([i, j]) => [i, j]);
 }
 
 export const SIMILI = { distanza: 8, comuni: 40, quota: 0.1 };
@@ -56,14 +65,27 @@ export const SOGLIE = { righe: 6, area: 0.012, areaSola: 0.06, lato: 600, nitide
 /** Mappa, documento, tabella o grafica piena di scritte: almeno 6 righe di testo (1,2% della foto) oppure scritte su più del 6%. */
 export const scritteFitte = (a, s = SOGLIE) => (a.testo.righe >= s.righe && a.testo.area >= s.area) || a.testo.area >= s.areaSola;
 
-/** Perché la foto non può andare in pagina, guardando solo le misure ('' = passa). `shop` = regole dure sulle schermate. */
+/** Perché la foto non può andare in pagina, guardando solo le misure ('' = passa). `shop`: le scritte si giudicano dopo, sapendo dov'è il prodotto (scritteFuori). */
 export function motivoMisure(a, { shop = false } = {}, s = SOGLIE) {
   if (!a) return 'foto non misurabile';
   if (Math.min(a.w, a.h) < s.lato) return `foto troppo piccola (${a.w}×${a.h})`;
   if (a.barraStato) return 'schermata del telefono (barra di stato)';
-  if (scritteFitte(a, s)) return 'mappa, documento o schermata piena di scritte';
-  if (shop && a.testo.bordi >= 2) return 'scritte dell\'app sul bordo';
+  if (!shop && scritteFitte(a, s)) return 'mappa, documento o schermata piena di scritte';
   return '';
+}
+
+/**
+ * Shop: le scritte stampate su confezione ed etichetta (integratori, scatole, cibo) sono il prodotto e non contano; contano quelle FUORI dal suo riquadro.
+ * `prodotto` = [x, y, w, h] in frazioni; `confezione` = Gemini conferma che le scritte sono stampate sul prodotto. Senza queste due prove, molte scritte = bocciata.
+ */
+export function scritteFuori(a, prodotto, confezione = false, s = SOGLIE) {
+  const righe = a.righe || [];
+  if (scritteFitte(a, s) && !(prodotto && confezione)) return 'piena di scritte, e non risulta che siano sulla confezione';
+  if (!prodotto) return a.testo.bordi >= 2 ? 'scritte dell\'app sul bordo' : '';
+  const [x, y, w, h] = prodotto, m = 0.03;
+  const estranee = righe.filter(([rx, ry, rw, rh]) => { const cx = rx + rw / 2, cy = ry + rh / 2; return cx < x - m || cx > x + w + m || cy < y - m || cy > y + h + m; });
+  if (scritteFitte({ testo: { righe: estranee.length, area: estranee.reduce((t, r) => t + r[2] * r[3], 0) } }, s)) return 'scritte attorno al prodotto';
+  return estranee.filter((r) => r[1] < 0.08 || r[1] + r[3] > 0.92).length >= 2 ? 'scritte dell\'app sul bordo' : '';
 }
 
 // ── taglio ───────────────────────────────────────────────────────────────────
@@ -142,10 +164,11 @@ export function boxProdotto(b) {
 
 /** Il secondo sguardo di Gemini su OGNI immagine Shop, già ritagliata: se non risponde l'immagine è bocciata. */
 export const PROMPT_PULITA = (n) => `Guarda ${n > 1 ? `le ${n} immagini (nell'ordine 1…${n})` : "l'immagine"}. Devono andare su un carosello pubblico di un negozio.
-Rispondi solo JSON: {"immagini":[{"n":1,"interfaccia":true|false,"commissioni":true|false,"sovrascritte":true|false,"prodotto_intero":true|false,"box_prodotto":[ymin,xmin,ymax,xmax]|null}, …]} con UNA voce per immagine.
+Rispondi solo JSON: {"immagini":[{"n":1,"interfaccia":true|false,"commissioni":true|false,"sovrascritte":true|false,"scritte_confezione":true|false,"prodotto_intero":true|false,"box_prodotto":[ymin,xmin,ymax,xmax]|null}, …]} con UNA voce per immagine.
 - "interfaccia": si vede anche un solo elemento di un'app o del telefono (orario, batteria, rete, tasti, icone, cuori, carrello, frecce, prezzi, stelle, contatore delle foto, barra di ricerca).
 - "commissioni": si leggono commissioni, guadagni, percentuali di affiliazione, campioni gratuiti o dati del pannello creator.
 - "sovrascritte": scritte, sottotitoli, bollini o loghi aggiunti sopra la foto. Le scritte stampate sul prodotto o sulla confezione NON contano.
+- "scritte_confezione": true se le scritte che si leggono sono stampate sul prodotto, sull'etichetta o sulla scatola; false se non ce ne sono o se stanno altrove.
 - "prodotto_intero": il prodotto è riconoscibile e non tagliato dai bordi.
 - "box_prodotto": il riquadro stretto del prodotto, coordinate 0–1000; null se non si vede.`;
 
@@ -161,13 +184,13 @@ export function esitiPulita(j, n) {
     if (!v.prodotto_intero) return { ok: false, motivo: 'prodotto tagliato o non riconoscibile' };
     const b = v.box_prodotto;
     const valido = Array.isArray(b) && b.length === 4 && b.every((x) => Number.isFinite(x) && x >= 0 && x <= 1000) && b[2] > b[0] && b[3] > b[1];
-    return { ok: true, motivo: '', prodotto: valido ? [b[1] / 1000, b[0] / 1000, (b[3] - b[1]) / 1000, (b[2] - b[0]) / 1000] : null };
+    return { ok: true, motivo: '', confezione: v.scritte_confezione === true, prodotto: valido ? [b[1] / 1000, b[0] / 1000, (b[3] - b[1]) / 1000, (b[2] - b[0]) / 1000] : null };
   });
 }
 
 /**
  * Le foto Shop che possono andare in pagina, in ordine: [{ immagine, analisi, prodotto, … }]. `candidate` = [{ immagine, … }].
- * 1. misure (dimensione, barra di stato, scritte) → 2. secondo sguardo di Gemini → 3. doppioni. `scarti` riceve { n, motivo }.
+ * 1. misure (dimensione, barra di stato) → 2. secondo sguardo di Gemini → 3. scritte fuori dal prodotto → 4. doppioni. `scarti` riceve { n, motivo }.
  */
 export async function fotoPulite(candidate, { gemini, analizza = analizzaFoto, simili = coppieSimili, scarti = [], leggi = comeParte } = {}) {
   const analisi = await analizza(candidate.map((c) => c.immagine));
@@ -177,7 +200,7 @@ export async function fotoPulite(candidate, { gemini, analizza = analizzaFoto, s
   let risposta = null;
   try { risposta = await gemini(PROMPT_PULITA(vive.length), { immagini: vive.map(({ c }) => leggi(c.immagine)) }); } catch { /* nessuna risposta = tutte bocciate */ }
   const esiti = esitiPulita(risposta, vive.length);
-  vive = vive.map((v, i) => ({ ...v, e: esiti[i] })).filter(({ c, e }) => { if (!e.ok) via(c, e.motivo); return e.ok; });
+  vive = vive.map((v, i) => ({ ...v, e: esiti[i] })).filter(({ c, analisi: a, e }) => { const m = e.ok ? scritteFuori(a, e.prodotto, e.confezione) : e.motivo; if (m) via(c, m); return !m; });
   const coppie = await simili(vive.map(({ c }) => c.immagine));
   const tenute = [];
   vive.forEach((v, i) => {

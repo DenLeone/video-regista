@@ -62,7 +62,7 @@ export const DATI_SCHEDA_MIN = 3;
 export const ANIMATE = ['copertina', 'dato'] as const; // gli unici layout che diventano MP4
 
 // titoli Shop vietati: vanno bene per qualsiasi prodotto, quindi non dicono niente di questo
-export const TITOLI_VIETATI = ['come funziona', 'prezzo e voti', 'per chi è', 'per chi e', 'il verdetto', 'verdetto', 'pro e contro', 'scheda tecnica', 'caratteristiche', 'in breve'] as const;
+export const TITOLI_VIETATI = ['come funziona', 'prezzo e voti', 'per chi è', 'per chi e', 'il verdetto', 'verdetto', 'pro e contro', 'scheda tecnica', 'caratteristiche', 'in breve', 'perché sceglierlo', 'perche sceglierlo', 'cosa offre', 'i punti di forza', 'vantaggi e svantaggi'] as const;
 export const titoloGenerico = (t: string): boolean => (TITOLI_VIETATI as readonly string[]).includes(String(t || '').replace(/[*.!?:]/g, '').trim().toLowerCase());
 
 export const PILL_NON_PROVATO = 'Scheda tecnica, non ancora provato';

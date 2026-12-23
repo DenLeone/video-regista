@@ -1,0 +1,116 @@
+// ✍️ Le regole di scrittura: inglese, tempi che scadono, frasi fatte, filo, ritmo, ripetizioni (News e Shop)
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { PROMPT, chiediScaletta, normalizzaScaletta, validaScaletta } from './genera.mjs';
+import { erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, sovrapposizione, tempiCheScadono } from './scrittura.mjs';
+import { PROMPT_SCHEDA, normalizzaScheda, validaScheda } from './shop.mjs';
+
+const tutto = (t) => [...inglese(t), ...tempiCheScadono(t), ...frasiFatte(t).map((x) => x.frase)];
+
+test('lingua: le frasi buone passano (titoli di opere, comandi, date vere)', () => {
+  for (const t of ['Guarda The Last of Us su Max, poi The Boys batte The Witcher', 'Il Signore degli Anelli, in inglese The Lord of the Rings', 'Lord of the Rings torna in sala', 'Call of Duty: Black Ops 7 costa 79,99 €',
+    'Il plugin open source gira in locale', 'Installa con npm i -g foo and run it now', 'La cover di Back to Black di Amy Winehouse', 'Una app per il lavoro in team, tutto on demand', 'Avengers: Doomsday chiude la saga',
+    'Il venerdì è il giorno delle uscite', 'Esce giovedì 14 gennaio 2027', 'Ogni domenica 3 milioni di spettatori', 'Un anno fa costava il doppio', "Al giorno d'oggi si usa il cavo", 'Salva i file in locale prima di aggiornare', 'Netflix segna un punto con la pubblicità'])
+    assert.deepEqual(tutto(t), [], t);
+});
+
+test('lingua: inglese, scadenze e frasi fatte si fermano', () => {
+  for (const t of ['Apple says the new iPhone is coming soon', 'Disponibile coming soon', 'Il sistema è now available in Italia', 'the king is back', 'Lo slogan: your life, your rules', 'Un vero state of the art del settore']) assert.ok(inglese(t).length, t);
+  for (const t of ['Non prima di giovedì', 'Esce venerdì', 'Da oggi in Italia', 'Uscito 3 ore fa', 'Tra due giorni la risposta', 'Arriva la prossima settimana', 'Il modello appena uscito', 'Ieri il reel']) assert.ok(tempiCheScadono(t).length, t);
+  for (const t of ['Una proposta interessante per tutti', 'Una soluzione potente e completa', 'Ideale per chi viaggia', "Cresce l'attesa per il lancio", 'Non è solo uno smartphone, è un compagno', 'Salva il post', 'Seguimi per altri consigli', 'Dimmi la tua nei commenti']) assert.ok(frasiFatte(t).length, t);
+  // ciò che è già nel tema è un nome, non una svista
+  assert.deepEqual(inglese('Si chiama the king is back', 'The King Is Back, il film'), []);
+  assert.deepEqual(tempiCheScadono('Mercoledì torna su Netflix', 'Mercoledì, la serie'), []);
+});
+
+const deck = (x = {}) => normalizzaScaletta({
+  slug: 'Walkman', promessa: 'Perché il Walkman ha cambiato il modo di ascoltare musica.', tesi: 'Nel 1979 Sony mise due prese cuffie su un registratore senza microfono.', numero_chiave: '', fonte: 'Sony, 1979', hashtag: ['#walkman', '#sony', '#anni80', '#musica', '#cassette'],
+  slide: [
+    { layout: 'copertina', titolo: 'Il Walkman porta la musica fuori casa' },
+    { layout: 'testo', passo: 'come si ascoltava prima', titolo: 'Lo stereo stava in salotto', testo: 'Per sentire un disco dovevi sederti lì. Le radio portatili avevano un solo altoparlante e la stazione la sceglieva qualcun altro.' },
+    { layout: 'dato', passo: 'quanto costava provarci', numero: '150 $', titolo: 'Il prezzo del primo modello', testo: 'Mezzo stipendio di uno studente.' },
+    { layout: 'chiusura', titolo: 'Ascoltare è diventato un gesto privato', testo: 'Ogni paio di cuffie in metropolitana viene da quella musica in tasca.' },
+  ], ...x }, 'Walkman');
+const con = (f) => { const s = deck(); f(s); return erroriScrittura(s).join('\n'); };
+
+test('News: il deck buono passa; filo, promessa, ritmo e chiusura si controllano', () => {
+  assert.deepEqual(validaScaletta(deck()), []);
+  assert.match(con((s) => { s.promessa = ''; }), /manca "promessa"/);
+  assert.match(con((s) => { delete s.slide[1].passo; }), /slide 2: manca "passo"/);
+  assert.match(con((s) => { s.slide[1].passo = 'come si ascoltava la musica'; s.slide[2].passo = 'come la musica si ascoltava prima'; }), /stesso "passo"/);
+  assert.match(con((s) => { s.slide[3] = { layout: 'chiusura', titolo: 'Sony vende televisori', testo: 'I nuovi pannelli costano meno.' }; }), /non risponde alla copertina/);
+  assert.match(con((s) => { s.slide[3].testo = s.slide[1].testo; }), /chiusura ripete la slide 2/);
+  assert.match(con((s) => { s.slide[1].testo = 'Per sentire un disco dovevi sederti.'; s.slide[3].testo = 'La musica resta in tasca.'; }), /lunghi uguali/);
+  assert.match(con((s) => { s.slide[1].testo += ' Con 150 dollari compravi altro.'; }), /il numero 150 \$ è già nella slide 2/);
+  assert.match(con((s) => { s.slide[3].domanda = 'Walkman o smartphone?'; }), /«X o Y\?» forzata/);
+  assert.match(con((s) => { s.slide[3].domanda = 'Lo useresti?'; }), /troppo generica/);
+  assert.match(con((s) => { s.tesi = 'Il Walkman porta la musica fuori di casa'; }), /è il titolo della copertina/);
+  assert.match(con((s) => { s.slide[1].testo = 'Lo stereo stava nel salotto di tutti e nessuno lo portava mai fuori da lì.'; }), /slide 2: il testo ripete il titolo/);
+});
+
+test('News: la domanda non si ripete in didascalia', () => {
+  const s = deck(); const slide = s.slide.map((x) => ({ ...x })); slide.at(-1).domanda = 'Qual è stata la tua prima cassetta?';
+  const n = normalizzaScaletta({ ...s, slide }, 'Walkman');
+  assert.equal(n.slide.at(-1).domanda, 'Qual è stata la tua prima cassetta?');
+  assert.doesNotMatch(n.caption, /cassetta\?/);
+});
+
+test('revisore: i suoi no tornano al modello, una risposta illeggibile non blocca', async () => {
+  assert.equal(erroriRevisore({}, 4), null);
+  assert.deepEqual(erroriRevisore({ promessa_mantenuta: true }, 4), []);
+  const e = erroriRevisore({ promessa_mantenuta: false, perche: 'manca il perché', fuori_filo: [{ slide: 3, motivo: 'altra notizia' }, { slide: 9, motivo: 'non esiste' }], non_italiano: [{ slide: 2, testo: 'bla' }] }, 4);
+  assert.equal(e.length, 3);
+  const prompt = [], grezza = { ...deck() };
+  const risposte = [grezza, { promessa_mantenuta: true, fuori_filo: [{ slide: 3, motivo: 'altra notizia' }] }, grezza, { promessa_mantenuta: true }];
+  const fetch = async (_u, o) => { prompt.push(JSON.parse(o.body).contents[0].parts[0].text); return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(risposte.shift()) }] } }] }); };
+  const s = await chiediScaletta('Walkman', '', { fetch, env: { GEMINI_API_KEY: 'p' }, attese: [] });
+  assert.equal(s.slide.length, 4);
+  assert.equal(prompt.length, 4);
+  assert.match(prompt[2], /slide 3: fuori filo: altra notizia/);
+});
+
+test('prompt News: filo, ritmo, lingua e niente social', () => {
+  const p = PROMPT('Walkman', '', [], '', 7, { oggi: '2026-12-23', reel: 'Il primo Walkman' });
+  for (const r of [/PRIMA IL FILO, POI LE SLIDE/, /mai una raccolta di notizie/, /TUTTO IN ITALIANO/, /NIENTE CHE SCADE/, /RITMO/, /non nominarlo mai/, /Mai «X o Y\?»/]) assert.match(p, r);
+  assert.doesNotMatch(p, /dossier prove|Parte 1/);
+});
+
+// ── Shop ──
+const SCHEDA = {
+  prodotto: 'Proteine Prova 900 g', nome_pulito: 'Proteine Prova · 900 g', categoria: 'Integratore', tipo: 'cibo', prezzo: '24,90 €', stelle: 4.4, recensioni: 310,
+  gancio: '30 porzioni, e il cacao si sente', descrizione: 'Polvere da sciogliere in acqua o latte quando la colazione è povera di proteine.',
+  dati: [{ etichetta: 'Peso', valore: '900 g' }, { etichetta: 'Gusto', valore: 'Cacao' }, { etichetta: 'Allergeni', valore: 'Latte, soia' }],
+  pro: ['Chi lo compra scrive che non fa grumi'], contro: ['Con il latte diventa molto dolce, secondo tre recensioni'], fonte_giudizi: ['recensioni'],
+  per_chi: 'Per chi salta la colazione. Chi evita il lattosio deve cercare altro.', prova_denis: '', verdetto: 'Conviene a chi ne prende una al giorno. Se la usi ogni tanto scade prima di finire.',
+  caption: 'Un barattolo dura un mese con una dose al giorno. #proteine #integratori #colazione',
+  titoli: { prodotto: 'Una dose nel bicchiere', scheda: 'Che cosa c\'è nel barattolo', prezzo: 'Meno di un euro a dose', pro_contro: 'Che cosa scrive chi le beve', per_chi: 'Buona se salti la colazione', chiusura: 'Un mese di colazioni' },
+};
+const shop = (x = {}, nota = '') => erroriScritturaShop(normalizzaScheda({ ...SCHEDA, ...x }, 1, nota)).join('\n');
+
+test('Shop: la scheda buona passa; brochure, foto descritte e prove inventate no', () => {
+  assert.deepEqual(validaScheda(normalizzaScheda(SCHEDA, 1)), []);
+  assert.match(shop({ verdetto: 'Una proposta interessante, se ti piace il cacao.' }), /verdetto: frase da brochure/);
+  assert.match(shop({ pro: ['Nella foto si vede il misurino'] }), /pro 1: descrive la foto/);
+  assert.match(shop({ verdetto: 'Dopo due settimane di uso non lo cambierei.' }), /racconta una prova che non c'è/);
+  assert.equal(shop({ verdetto: 'Dopo due settimane di uso non lo cambierei.', prova_denis: 'non fa grumi' }, 'preso io, non fa grumi'), '', 'con la nota di Denis sì');
+  assert.match(shop({ verdetto: 'Conviene a chi ne prende una al giorno.' }), /manca il limite/);
+  assert.match(shop({ caption: 'Solo per oggi in offerta, link in bio. #proteine' }), /«oggi»[\s\S]*manuale social/);
+  assert.match(shop({ descrizione: 'Easy to mix and ready for your day.' }), /inglese non tradotto/);
+});
+
+test('Shop: niente ridondanza fra paragrafo ed elenco, niente giudizi senza fonte', () => {
+  assert.match(shop({ descrizione: 'Barattolo da 900 g da sciogliere nel latte.' }), /ripete i numeri della scheda \(900\)/);
+  assert.match(shop({ descrizione: 'Gusto cacao, contiene allergeni latte e soia.' }), /elenco dei dati scritto a parole/);
+  assert.match(shop({ pro: ['Allergeni: latte, soia'] }), /dato ricopiato/);
+  assert.match(shop({ pro: ['Cremosa e comoda da portare'], fonte_giudizi: ['dati'] }), /giudizio senza fonte/);
+  assert.match(shop({ stelle: null, recensioni: null }), /non si leggono voti/);
+  assert.match(shop({ per_chi: SCHEDA.verdetto }), /per_chi e verdetto dicono la stessa cosa/);
+  assert.match(validaScheda(normalizzaScheda({ ...SCHEDA, titoli: { ...SCHEDA.titoli, scheda: 'Le specifiche del barattolo' } }, 1)).join(), /come di un apparecchio/);
+});
+
+test('prompt Shop: si adatta al prodotto e non finge una prova', () => {
+  const senza = PROMPT_SCHEDA(2), conNota = PROMPT_SCHEDA(2, 'lo uso da un mese');
+  for (const r of [/ADATTATI AL PRODOTTO/, /cibo: dati = gusto, peso/, /OGNI CAMPO DICE UNA COSA SUA/, /Nessuno l'ha provato/]) assert.match(senza, r);
+  assert.doesNotMatch(conNota, /Nessuno l'ha provato/);
+  assert.ok(sovrapposizione('batteria carica veloce', 'batterie da caricare velocemente') >= 0.9);
+});

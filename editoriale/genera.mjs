@@ -19,7 +19,8 @@ import { pathToFileURL } from 'node:url';
 import { LIMITI, PAROLE_VIETATE, captionCarosello, paroleVietate, pulisciHashtag } from './tema.ts';
 import { FONT, LAYOUT_NEWS, SLIDE_NEWS, VOCI_ELENCO, layoutNews } from './design.ts';
 import { datoForte, renderizza, senzaNumero, taglioStimato } from './render.mjs';
-import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
+import { analizzaFoto, controllaOpenCV, coppieSimili, motivoMisure } from './immagini.mjs';
+import { PROMPT_REVISORE, erroriRevisore, erroriScrittura } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
@@ -99,7 +100,7 @@ export function direttivaNota(note) {
   return `DIRETTIVA EDITORIALE PRIORITARIA DI DENIS (vale più di ogni altra scelta di taglio, ma mai più dei fatti verificati): «${n}»
 - COPERTINA (slide 1–2): kicker e titolo esprimono QUESTO angolo, la tesi di Denis, non il titolo neutro della fonte. Restano ancorati ai fatti verificati: niente affermazioni che le fonti non sostengono.
 - SVILUPPO: usa i dati e i fatti delle fonti per argomentare e dimostrare questa tesi, una prova per slide.
-- CHIUSURA: la slide finale "chiusura" è dedicata proprio a questa conclusione, argomentata coi fatti mostrati prima.
+- PROMESSA e CHIUSURA: la promessa è questa tesi; la slide finale "chiusura" ne è la conclusione, coi fatti mostrati prima.
 - TONO: oggettivo e documentato, da itsblackden: la tesi si dimostra coi fatti, mai con aggettivi o slogan. Se un fatto delle fonti la contraddice, non nasconderlo: dillo e spiega.
 `;
 }
@@ -120,42 +121,54 @@ const bloccoDatiPratici = (fonti) => {
   return d.length ? `\nDATI PRATICI DELLA FONTE, DA SCRIVERE ESATTI NELLE SLIDE (nome del repo, comando, cifra: copiali identici, mai riassunti in frasi generiche; almeno ${Math.min(3, d.length)} di questi compaiono nelle slide, meglio in un "elenco" o in "testo"):\n${d.map((x) => `- ${x}`).join('\n')}\n` : '';
 };
 
-export const PROMPT = (tema, note, errori = [], fonti = '', max = SLIDE_NEWS.max, { oggi = oggiRoma(), articolo = false, ricerca = false, testo = false, reel = '' } = {}) => `Sei il caporedattore di itsblackden, pagina Instagram italiana. Scrivi un carosello blackden-v1: la «Parte 2 / dossier prove» del Reel uscito ieri. Chi lo vede ti segue già (arriva dal Feed) e guarda in media 2–3 slide: la copertina deve chiudere da sola in 1 secondo, ogni slide dopo è una prova.
+export const PROMPT = (tema, note, errori = [], fonti = '', max = SLIDE_NEWS.max, { oggi = oggiRoma(), articolo = false, ricerca = false, testo = false, reel = '' } = {}) => `Sei l'autore di itsblackden, pagina Instagram italiana. Scrivi un carosello che si capisce da solo, anche tra un mese e anche per chi non ha visto altro. Un lettore intelligente, poco tempo, zero voglia di riassunti.
 
 Data odierna: ${oggi}
 TEMA: ${tema}
-${reel ? `REEL COLLEGATO (la Parte 1, uscito ieri): ${reel}\n` : ''}${direttivaNota(note)}${bloccoFonti(fonti, { articolo, ricerca, testo })}${bloccoDatiPratici(fonti)}
-REGOLE
-- SCRIVI COME PARLA UN CREATOR, NON COME UN SAGGIO: frasi corte, soggetto + verbo + cosa concreta («Claude Code ha un marketplace di plugin: 3 da installare oggi»). Vietati i titoli astratti o da tema scolastico: niente «La continuità narrativa premia la sintesi», «L'autodisciplina non salverà…», «Il paradosso di…», «L'era di…», «Il potere di…» (un nome astratto in apertura è sempre sbagliato). Ogni titolo dice CHI fa CHE COSA, con un nome, una cifra o un comando, in ${LIMITI.paroleTitolo} parole al massimo (meglio 8–10). Niente morale, niente «in un mondo in cui», niente conclusioni filosofiche, niente giri di parole: il lettore deve poter DARE UN'AZIONE alla slide (provare, installare, scegliere, evitare).
-- VALORE PRATICO: se la fonte contiene dati pratici (nomi di repo o di tool, comandi di installazione, cifre, prezzi, versioni) vanno nelle slide SCRITTI ESATTI, copiati dalla fonte: mai riassunti in «un comando semplice» o «un tool open source». Un comando o un nome di repo sta in un "elenco" o in "testo", su UNA riga.
-- OGGI È IL ${oggi}: racconta lo stato attuale. Mai presentare come attuali modelli, versioni, prodotti, prezzi o cariche superati: se un fatto è vecchio, dillo con la sua data («nel 2023…»). Se non sei sicuro di quale sia la versione più recente, non chiamare nessuna «l'ultima» o «la nuova».
-- STRUTTURA RIGIDA, da ${SLIDE_NEWS.min} a ${max} slide (mai riempitive: ogni slide porta un fatto NUOVO):
-  1. "copertina": titolo = la tesi in UNA frase (massimo ${LIMITI.caratteriTitolo} caratteri), "kicker" facoltativo (massimo ${LIMITI.caratteriKicker} caratteri), "cerca". Kicker, titolo e testo insieme al massimo ${LIMITI.paroleCopertina} parole.
-  in mezzo: una prova nuova e verificabile per slide, col layout che le serve. Nessun layout è obbligatorio, mai più di due uguali di fila:
+${reel ? `REEL COLLEGATO (dà solo il taglio: non nominarlo mai e non scrivere «parte 2»): ${reel}\n` : ''}${direttivaNota(note)}${bloccoFonti(fonti, { articolo, ricerca, testo })}${bloccoDatiPratici(fonti)}
+1. PRIMA IL FILO, POI LE SLIDE
+- "promessa": una frase che dice che cosa saprà o saprà fare il lettore alla fine. La copertina la fa, ogni slide la porta avanti, la chiusura la mantiene.
+- "passo", per ogni slide di mezzo: in poche parole, che cosa aggiunge alla promessa. Se due slide hanno lo stesso passo, una è di troppo. Se una slide si può togliere senza danno, toglila.
+- UNA storia sola. La fonte parla di cinque novità dello stesso marchio? Scegline una e lascia fuori le altre: mai una raccolta di notizie.
+- Ordine: che cosa succede → perché → che cosa cambia. Se è la storia di una saga, un marchio o un prodotto, segui la sua storia dall'inizio; mai trame o finali (niente spoiler).
+
+2. COME SI SCRIVE
+- Come lo spieghi a voce a un amico sveglio: soggetto, verbo, cosa concreta («Claude Code ha un marketplace di plugin: ne bastano 3»). Ogni frase dice un fatto o spiega il fatto prima.
+- Titoli: CHI fa CHE COSA, con un nome, una cifra o un comando, ${LIMITI.paroleTitolo} parole al massimo (meglio 6–9). Mai un concetto astratto in apertura: niente «La continuità narrativa premia la sintesi», «Il paradosso di…», «L'era di…», «Il potere di…».
+- Il testo non ripete il titolo: comincia da ciò che il titolo non dice.
+- RITMO: le slide non sono tutte lunghe uguali. Almeno una breve (6–15 parole, una cosa sola) e almeno una distesa (25–${LIMITI.paroleTesto} parole, dove spieghi il perché).
+- Niente tono da rassegna stampa: «fa discutere», «cresce l'attesa», «si prepara a», «resta da vedere», «un vero e proprio», «nel mondo di», «secondo quanto riportato». Niente frasi a effetto: «non è solo X, è Y», «non solo… ma anche», «c'è di più». Niente morale.
+- PAROLE VIETATE (anche al femminile o al plurale): ${PAROLE_VIETATE.map((p) => `«${p}»`).join(', ')}, «pazzesco». Al loro posto: il fatto che lo dimostra.
+- TUTTO IN ITALIANO. Le citazioni e gli slogan stranieri si traducono. In inglese restano solo nomi propri, titoli di opere, comandi e termini singoli che in italiano si dicono così (streaming, open source).
+- NIENTE CHE SCADE: mai «oggi», «ieri», «domani», «in queste ore», «questa settimana», «appena uscito», né un giorno della settimana da solo («non prima di giovedì»). Se il quando conta, scrivi la data: «dal 14 gennaio 2027».
+- Solo fatti veri e verificabili. Se non sei sicuro di una cifra, non metterla. Mai presentare come attuali versioni, prezzi o cariche superati: se un fatto è vecchio, dillo con la sua data. Se non sai qual è la versione più recente, non chiamarne nessuna «l'ultima» o «la nuova».
+- VALORE PRATICO: nomi di repo o di tool, comandi, prezzi e versioni della fonte vanno SCRITTI ESATTI, mai riassunti in «un comando semplice».
+
+3. LE SLIDE, da ${SLIDE_NEWS.min} a ${max}. Meno è meglio: ognuna porta un fatto NUOVO.
+  prima. "copertina": titolo = la promessa in una frase (massimo ${LIMITI.caratteriTitolo} caratteri), "kicker" facoltativo, "cerca". Tutto insieme al massimo ${LIMITI.paroleCopertina} parole.
+  in mezzo. Il layout lo decide il contenuto. Nessuno è obbligatorio, mai più di due uguali di fila:
      · "scena": un momento, una persona, un oggetto o un luogo che una foto vera può mostrare ("cerca"); titolo e testo.
      · "testo": una spiegazione che non ha bisogno di foto; titolo e testo.
-     · "dato": SOLO se esiste un numero forte che si capisce da solo. "numero" (una QUANTITÀ all'italiana, una riga corta: "150 $", "4 mln", "65.000"), titolo = che cosa conta (senza ripetere il numero), testo = il contesto di QUEL numero. Se è una percentuale, "etichetta" = percentuale di che cosa. Nessun numero forte = nessun "dato".
-     · "elenco": da ${VOCI_ELENCO.min} a ${VOCI_ELENCO.max} voci vere, titolo e "elenco", senza testo.
-  ultima. "chiusura": la conclusione. "titolo" = la conclusione in una frase; "testo" = 1–2 frasi concrete. "domanda" SOLO se nasce davvero dal tema, altrimenti lasciala fuori.
-- NIENTE DOPPIONI: fatti, nomi propri, titoli di opere e cifre compaiono in UNA sola slide. Due slide non possono ripetere gli stessi nomi o gli stessi fatti, nemmeno con parole diverse: ogni pagina aggiunge qualcosa che le altre non dicono.
-- DATA: il campo "data" (compare sopra il titolo) va messo SOLO quando c'è un riferimento temporale preciso e utile a capire la slide («13 novembre 2026», «Estate 2026», «1989»). MAI l'anno corrente da solo («${oggi.slice(0, 4)}») e MAI la stessa data su più slide: senza una data vera lascia il campo fuori.
-- DATE COERENTI: lo stesso fatto ha UNA data in tutto il carosello. Mai «novembre 2026» in una slide e «dicembre 2026» in un'altra per la stessa cosa; se non sei sicuro del mese, scrivi solo l'anno.
-- PROMESSA MANTENUTA: se copertina o tesi promettono una guida, una selezione, un elenco o «N titoli/punti», UNA slide di mezzo è un "elenco": da ${VOCI_ELENCO.min} a ${VOCI_ELENCO.max} voci secche, una riga ciascuna (massimo ${LIMITI.caratteriVoceElenco} caratteri IN TUTTO, titolo e nota compresi: il titolo della voce al massimo 24 e la nota il resto, niente asterischi, es. «Endgame · il punto di partenza»), i titoli o i punti veri. Non basta commentare che la lista esiste: va scritta.
-- Slide 2–${max - 1}: massimo ${LIMITI.paroleTesto} parole di testo. Il grassetto è facoltativo: al massimo UN nome o una cifra tra **doppi asterischi**, mai qualcosa che è già nel titolo.
-- Racconta IL TEMA: se è «la storia di» una saga, un marchio o un prodotto, segui la sua storia dall'inizio (nascita, persone, svolte, numeri), non la trama di un singolo capitolo. Mai raccontare trame o finali (niente spoiler).
-- OGNI slide porta almeno un fatto concreto e verificabile: un nome di persona, una data, una cifra, un luogo, un titolo di opera. Il lettore deve imparare qualcosa a ogni pagina.
-- Racconta una storia con un filo: causa → svolta → conseguenza, non un elenco di capitoli.
-- PAROLE VIETATE (anche al femminile o al plurale): ${PAROLE_VIETATE.map((p) => `«${p}»`).join(', ')}, «pazzesco». Al loro posto: il fatto che lo dimostra.
-- titolo: massimo ${LIMITI.caratteriTitolo} caratteri e ${LIMITI.paroleTitolo} parole. kicker: massimo ${LIMITI.caratteriKicker}. numero: massimo ${LIMITI.caratteriNumero}. data: massimo ${LIMITI.caratteriData}.
-- testo: italiano semplice, MASSIMO ${LIMITI.paroleTesto} parole per slide.
-- evidenzia: facoltativa, UNA sola parola copiata identica dal titolo (andrà in oro), mai di due lettere.
-- cerca: in inglese, 2–5 parole per trovare una foto vera (Wikimedia Commons o foto stock) di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo, il prodotto).
-- haFoto: false su una slide (non copertina) quando una foto vera NON esiste o sarebbe generica: software, repo, comandi, plugin, interfacce, modelli AI, dati astratti (Commons e stock darebbero solo tastiere, codice o server qualunque). La pagina resta pulita, solo testo: è meglio di una foto debole. In quel caso niente "cerca".
-- Solo fatti veri e verificabili. Se non sei sicuro di una cifra, non metterla.
-- didascalia: NON scriverla intera, la componiamo noi in 5 righe (massimo ${LIMITI.caratteriCaption} caratteri in tutto). Dai solo i pezzi: "tesi" (la prima riga della didascalia: UNA frase detta come la direbbe un creator a un amico, concreta e col nome o la cifra, massimo 140 caratteri; vietati gli attacchi fatti tipo «Ieri il reel, oggi le prove», «Oggi parliamo di», «Scopri come»), "numero_chiave" (il numero chiave con cosa conta, una riga), "fonte" (UNA sola fonte autorevole: testata o ente, con la data se c'è${articolo ? '; qui è la testata dell\'articolo' : ''}), "hashtag" (esattamente ${LIMITI.hashtag} hashtag SPECIFICI: il nome del prodotto, del tool, della persona o della serie, uno sulla categoria; mai generici come #viral #fyp #perte #content #tech #ai #novita, mai la stessa parola ripetuta in più forme).
+     · "dato": SOLO se c'è un numero forte che si capisce da solo. "numero" (una QUANTITÀ all'italiana: "150 $", "4 mln", "65.000"), titolo = che cosa conta, senza ripetere il numero, testo = da dove viene o che cosa comporta QUEL numero. Percentuale: "etichetta" = percentuale di che cosa. Il numero non compare in altre slide. Nessun numero forte = nessun "dato".
+     · "elenco": da ${VOCI_ELENCO.min} a ${VOCI_ELENCO.max} voci vere, titolo e "elenco", senza testo. Una riga a voce, massimo ${LIMITI.caratteriVoceElenco} caratteri IN TUTTO, es. «Endgame · il punto di partenza», niente asterischi.
+  ultima. "chiusura": la risposta alla copertina. "titolo" = la conclusione, "testo" = 1–2 frasi su che cosa farne. Non è un riassunto delle slide prima. Niente saluti, niente «salva», «segui», «commenta», «condividi».
+     "domanda" di regola NON c'è. Solo se il tema lascia davvero aperta una questione, una domanda precisa di almeno 5 parole. Mai «X o Y?».
+- PROMESSA MANTENUTA: se la copertina promette una guida, una selezione o «N titoli/punti», una slide di mezzo è un "elenco" con le voci vere.
+- NIENTE DOPPIONI: fatti, nomi propri, titoli di opere e cifre stanno in UNA sola slide.
+- Testo: massimo ${LIMITI.paroleTesto} parole. Grassetto facoltativo: al massimo UN nome o una cifra tra **doppi asterischi**, mai qualcosa che è già nel titolo. evidenzia: facoltativa, UNA parola copiata identica dal titolo (andrà in oro), mai di due lettere.
+- "data" (compare sopra il titolo): SOLO un riferimento preciso e utile («13 novembre 2026», «1989»). MAI l'anno corrente da solo («${oggi.slice(0, 4)}»), MAI la stessa data su più slide. Lo stesso fatto ha UNA data in tutto il carosello; se non sei sicuro del mese, scrivi solo l'anno.
+- Massimi in caratteri: titolo ${LIMITI.caratteriTitolo}, kicker ${LIMITI.caratteriKicker}, numero ${LIMITI.caratteriNumero}, data ${LIMITI.caratteriData}.
+- cerca: in inglese, 2–5 parole per trovare una foto vera di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo).
+- haFoto: false (mai in copertina) quando una foto vera non esiste o sarebbe generica: software, repo, comandi, interfacce, modelli AI, dati astratti. La pagina di solo testo è meglio di una foto debole. In quel caso niente "cerca".
+
+4. DIDASCALIA: la componiamo noi (massimo ${LIMITI.caratteriCaption} caratteri), dai solo i pezzi.
+- "tesi": UNA frase, massimo 140 caratteri, che aggiunge un fatto o un motivo che in copertina non c'è. Mai il titolo riscritto, mai attacchi fatti («Ieri il reel, oggi le prove», «Ecco», «Scopri», «Sapevi che»).
+- "numero_chiave": il numero più utile con che cosa conta, una riga; "" se non c'è.
+- "fonte": UNA fonte autorevole: testata o ente, con la data se c'è${articolo ? '; qui è la testata dell\'articolo' : ''}.
+- "hashtag": esattamente ${LIMITI.hashtag} hashtag SPECIFICI (il prodotto, il tool, la persona, la serie, uno sulla categoria); mai generici come #viral #fyp #tech #ai #novita, mai la stessa parola in più forme.
 - slug: il tema in 2–4 parole (per il nome della cartella).
-${errori.length ? `\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI:\n- ${errori.join('\n- ')}\n` : ''}
-Rispondi SOLO con JSON: {"slug":"…","slide":[{"layout":"copertina","titolo":"…","cerca":"…"},{"layout":"scena","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","titolo":"…","testo":"…"},{"layout":"chiusura","titolo":"…","testo":"…"}],"tesi":"…","numero_chiave":"…","fonte":"…","hashtag":["#…","#…","#…","#…","#…"]}
+${errori.length ? `\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI SENZA CREARNE ALTRI:\n- ${errori.join('\n- ')}\n` : ''}
+Rispondi SOLO con JSON: {"slug":"…","promessa":"…","slide":[{"layout":"copertina","titolo":"…","cerca":"…"},{"layout":"scena","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","passo":"…","titolo":"…","testo":"…"},{"layout":"chiusura","titolo":"…","testo":"…"}],"tesi":"…","numero_chiave":"…","fonte":"…","hashtag":["#…","#…","#…","#…","#…"]}
 Campi facoltativi delle slide: "kicker", "evidenzia":["…"], "data", "haFoto". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
@@ -167,6 +180,7 @@ export function normalizzaScaletta(j, tema) {
     // i nomi vecchi (ritaglio, verdetto) e le slide con voci diventano i layout nuovi (design.ts)
     const out = { layout: layoutNews({ layout: String(s?.layout || '').trim().toLowerCase(), elenco: vociVere }, Boolean(s?.cerca) && !senzaFoto), titolo };
     if (s?.kicker || s?.data) out.kicker = taglia(s.kicker || s.data, LIMITI.caratteriKicker);
+    if (s?.passo) out.passo = taglia(s.passo, 120); // il ruolo della slide nel filo: non si vede in pagina
     if (s?.data) out.data = taglia(s.data, LIMITI.caratteriData);
     if (out.layout === 'elenco') out.elenco = vociVere;
     else if (s?.testo) out.testo = String(s.testo).replace(/\s+/g, ' ').trim();
@@ -183,10 +197,10 @@ export function normalizzaScaletta(j, tema) {
     if (ev.length) out.evidenzia = ev; // blackden-v1: una sola (validaScaletta lo controlla)
     return out;
   });
-  const fuori = { tema, slug: slugga(j?.slug || tema), slide, tesi: taglia(j?.tesi, 200), numero_chiave: taglia(j?.numero_chiave, 120), fonte: taglia(j?.fonte, 120), hashtag: pulisciHashtag(j?.hashtag) };
+  const fuori = { tema, slug: slugga(j?.slug || tema), promessa: taglia(j?.promessa, 200), slide, tesi: taglia(j?.tesi, 200), numero_chiave: taglia(j?.numero_chiave, 120), fonte: taglia(j?.fonte, 120), hashtag: pulisciHashtag(j?.hashtag) };
   if (j?.reel_collegato) fuori.reel_collegato = taglia(j.reel_collegato, 200);
   togliDateRiempitive(fuori, Number(oggiRoma().slice(0, 4))); // «2026» da solo o la stessa data su più slide: riempitivi
-  fuori.caption = captionCarosello({ tesi: fuori.tesi, numero: fuori.numero_chiave, domanda: slide.at(-1)?.domanda, fonte: fuori.fonte, hashtag: fuori.hashtag });
+  fuori.caption = captionCarosello({ tesi: fuori.tesi, numero: fuori.numero_chiave, fonte: fuori.fonte, hashtag: fuori.hashtag });
   return fuori;
 }
 
@@ -219,6 +233,7 @@ export function validaScaletta(s, max = SLIDE_NEWS.max) {
     if (v.length) e.push(`${k}: parole vietate: ${v.join(', ')}`);
   });
   e.push(...erroriQualita(s)); // doppioni fra slide, date che si contraddicono, promessa del titolo (qualita.mjs)
+  e.push(...erroriScrittura(s)); // lingua, tempi che scadono, frasi fatte, filo, ritmo, chiusura (scrittura.mjs)
   if ((s?.slide || []).slice(1, -1).some((x) => ['copertina', 'chiusura'].includes(x.layout))) e.push('"copertina" e "chiusura" stanno solo all\'inizio e alla fine');
   if (!s?.caption) e.push('manca la caption');
   else if (s.caption.length > LIMITI.caratteriCaption) e.push(`didascalia di ${s.caption.length} caratteri (massimo ${LIMITI.caratteriCaption}): accorcia "tesi" e "numero_chiave"`);
@@ -296,6 +311,12 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     const max = SLIDE_NEWS.max;
     const s = normalizzaScaletta({ ...(await gemini(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema);
     errori = [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s)];
+    // regole a posto: il secondo lettore controlla filo e promessa, che nessuna regola vede. Se non risponde valgono le sole regole
+    if (!errori.length) {
+      const parere = await gemini(PROMPT_REVISORE(s), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length)).catch(() => null);
+      if (!parere) log('revisore: nessun parere, valgono le sole regole');
+      errori = parere || [];
+    }
     if (!errori.length) return s;
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
   }
@@ -684,15 +705,15 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   return trovate;
 }
 
-// la didascalia «Parte 2» in 5 righe (captionCarosello di tema.ts), mai oltre 600 caratteri. Se il carosello
+// la didascalia (captionCarosello di tema.ts, senza la domanda: sta già nell'ultima slide), mai oltre 600 caratteri. Se il carosello
 // nasce da un articolo la riga «Fonte:» è la sua testata con la data. I crediti delle foto sono scritti in basso
 // su ogni pagina: in didascalia non ci stanno più (blackden-v1, 10/12).
 const dataLunga = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`)) : '');
 export function captionFinale(scaletta, articolo = null) {
   const fonte = articolo ? [articolo.testata, dataLunga(articolo.data)].filter(Boolean).join(', ') : scaletta.fonte;
-  const pezzi = { tesi: scaletta.tesi, numero: scaletta.numero_chiave, domanda: scaletta.slide?.at(-1)?.domanda, fonte, hashtag: scaletta.hashtag };
+  const pezzi = { tesi: scaletta.tesi, numero: scaletta.numero_chiave, fonte, hashtag: scaletta.hashtag };
   let c = captionCarosello(pezzi);
-  // troppo lunga: si accorcia la tesi, mai domanda, fonte e hashtag
+  // troppo lunga: si accorcia la tesi, mai fonte e hashtag
   if (c.length > LIMITI.caratteriCaption) {
     const via = c.length - LIMITI.caratteriCaption + 1;
     c = captionCarosello({ ...pezzi, tesi: `${String(pezzi.tesi || '').slice(0, Math.max(0, String(pezzi.tesi || '').length - via)).trim()}…` });
@@ -772,6 +793,7 @@ function fontDiDenis(tmp) {
 }
 
 async function main() {
+  await controllaOpenCV(); // senza, ci si ferma subito: mai un carosello senza foto per colpa dell'ambiente
   const oggi = oggiRoma();
   const pub = remote(DIR_PUBBLICARE);
   let cartelle = [];

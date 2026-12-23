@@ -96,8 +96,8 @@ export function cssNews() {
 .contenuto.scena{top:${G.scena.testoY0}px}
 .s-copertina .titolo{line-height:.9}
 .s-copertina .testo{margin-top:28px}
-/* pagina senza foto: titolo e testo più grandi, così la pagina è piena anche con poche righe */
-.ampia .testo{font-size:var(--corpo,50px);line-height:1.38}
+/* pagina senza foto: titolo più grande; il corpo dipende da quanto è lungo il testo (corpoAmpio) */
+.ampia .testo{font-size:var(--corpo,var(--ampio,42px));line-height:1.42}
 .ampia .blocco,.ampia .blocco.nota{font-size:42px;line-height:58px}
 .contenuto.pieno.aperta{justify-content:space-between}
 .s-dato .numero + .titolo{margin-top:28px}
@@ -133,6 +133,9 @@ export function taglioStimato(slide, analisi) {
   return taglioInPagina(analisi, box, [{ x: NEWS.x0, y: NEWS.testa, w: 180, h: 32 }, { x: NEWS.x1 - 76, y: NEWS.testa, w: 76, h: 32 }, { x: 0, y: cima, w: NEWS.w, h: alto }], { cima, testa: 110 })?.taglio || null;
 }
 
+/** Il corpo delle pagine senza foto: 50 px solo per una frase breve, poi scende con la lunghezza fino a 38 px (paragrafo pieno, ~40 parole). */
+export const corpoAmpio = (testo) => Math.round(Math.min(50, Math.max(38, 50 - (String(testo || '').replace(/\*+/g, '').trim().length - 70) * 0.08)));
+
 function corpo(slide, layout, variante) {
   const T = NEWS.titolo;
   const titolo = (max, righe, testo = slide.titolo) => `<h1 class="titolo" ${adatta(max, T.min, righe)}>${titoloOro(testo, slide.evidenzia)}</h1>`;
@@ -141,7 +144,7 @@ function corpo(slide, layout, variante) {
   const box = boxFoto(layout);
   const foto = box && slide.immagine ? fotoHtml(slide.immagine, box, { taglio: slide.taglio, riquadri: slide.riquadri }) : '';
   const scrim = foto && box === PIENA ? '<div class="scrim-alto"></div><div class="scrim-testo"></div>' : '';
-  const base = (classe, dentro, attr = '') => `${foto}${scrim}<div class="contenuto ${classe}"${attr}>${dentro}</div>`;
+  const base = (classe, dentro, attr = '') => `${foto}${scrim}<div class="contenuto ${classe}"${/ampia/.test(classe) ? ` style="--ampio:${corpoAmpio(slide.testo)}px"` : ''}${attr}>${dentro}</div>`;
   switch (layout) {
     case 'copertina':
       return foto ? base('basso', `${kicker}${titolo(T.copertina, T.righeCopertina)}${par()}`)

@@ -21,7 +21,8 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { paroleVietate } from './tema.ts';
 import { DATI_SCHEDA_MIN, FONT, RIGA_CARRELLO, titoloGenerico } from './design.ts';
-import { boxProdotto, fotoPulite } from './immagini.mjs';
+import { controllaOpenCV, boxProdotto, fotoPulite } from './immagini.mjs';
+import { erroriScritturaShop } from './scrittura.mjs';
 import { MANCA_FOTO, assegnaFoto, marchio, renderizzaShop, slideShop } from './shop-pagine.mjs';
 import { gemini as geminiVero, oggiRoma, slugga } from './genera.mjs';
 import { chiediSquadra, allaSquadra } from './squadra.mjs';
@@ -119,19 +120,37 @@ export function dentroShop({ x, y, w, h }, z = ZONA_SHOP) {
 export const senzaMarcatori = (s) => marchio(String(s ?? '').replace(/\*+/g, ''));
 
 // ── scheda prodotto (Gemini Vision sulle schermate) ───────────────────────────
+const TIPI = ['cibo', 'elettronica', 'casa', 'cura', 'moda', 'altro'];
 export const LIMITI_SHOP = { dati: 6, pro: 3, contro: 3, gancio: 60, titolo: 44, parole: 40, caption: 2200, nome: 48 };
 
 export const PROMPT_SCHEDA = (n, nota = '', errori = []) => `Sei il redattore di itsblackden: schede di prodotti oneste, per TikTok Shop. Ti mando ${n} schermate della scheda di un prodotto (pagina del negozio, recensioni).${nota ? `\nNote di Denis (valgono più della scheda): ${nota}` : '\nDenis NON ha lasciato note: il prodotto non risulta provato, non scrivere mai come se lo fosse.'}
-Leggi SOLO quello che si vede. Il nome del prodotto esatto come sulla scheda; "nome_pulito" è quello da mostrare: marca, modello e 1-2 dati chiave, max ${LIMITI_SHOP.nome} caratteri, mai il titolo SEO del negozio (niente UFFICIALE, NUOVO, elenchi di usi, virgole, parentesi, parole in maiuscolo), es. "Anker Laptop Power Bank 25.000 mAh · 165W".
-Solo unità metriche: cm, m, g, kg, ml (mai ft, in, oz, lbs). Numeri all'italiana (25.000 mAh, 1,5 kg). Prezzo, prezzo barrato, sconto, stelle e numero di recensioni: solo se si leggono nelle schermate, altrimenti "" o null. Mai inventare un numero.
-Tono oggettivo, asciutto, italiano: niente hype, niente superlativi vuoti, niente emoji. Pro e contro solo se stanno in una recensione leggibile, in un dato della scheda o in una nota di Denis: se mancano, liste vuote. Mai descrivere la foto.
-Titoli: parlano di QUESTO prodotto e del suo tipo (cibo, elettronica, casa…). Vietati quelli buoni per tutto: «Come funziona», «Prezzo e voti», «Per chi è», «Il verdetto», «Pro e contro».
-Puoi mettere in **grassetto** UNA cosa importante per testo, o niente. Il marchio si scrive solo itsblackden.
+LEGGI
+- SOLO quello che si vede. Prezzo, prezzo barrato, sconto, stelle e numero di recensioni: solo se si leggono, altrimenti "" o null. Mai inventare un numero.
+- "prodotto" esatto come sulla scheda; "nome_pulito" è quello da mostrare: marca, modello e 1-2 dati chiave, max ${LIMITI_SHOP.nome} caratteri, mai il titolo SEO del negozio (niente UFFICIALE, NUOVO, elenchi di usi, virgole, parentesi, parole in maiuscolo), es. "Anker Laptop Power Bank 25.000 mAh · 165W".
+- Solo unità metriche: cm, m, g, kg, ml (mai ft, in, oz, lbs). Numeri all'italiana (25.000 mAh, 1,5 kg).
+
+SCRIVI per chi sta decidendo se comprarlo: che cosa ci fa, che cosa gli manca, quando non gli serve.
+- Tutto in italiano: le scritte inglesi della scheda si traducono. Restano solo marca, modello e termini singoli.
+- Niente brochure: «proposta interessante», «soluzione potente e completa», «ideale per», «design elegante», «alta qualità», «ottimo rapporto qualità prezzo», «compagno perfetto». Al loro posto il fatto.
+- Mai descrivere la foto o la schermata («nella foto si vede…»).
+- ${nota ? 'Il parere d\'uso è solo quello scritto nelle note di Denis: non aggiungerne altri.' : 'Nessuno l\'ha provato: mai «l\'ho provato», «dopo una settimana», «si sente la differenza», né giudizi come comodo, silenzioso, buono, resistente senza una recensione che lo dica.'}
+- Niente che scade: mai «oggi», «solo per oggi», «fino a venerdì».
+- Niente «salva», «segui», «commenta», «link in bio», e niente domande finali.
+- OGNI CAMPO DICE UNA COSA SUA. "descrizione" = a che cosa serve e in che situazione, SENZA i numeri che stanno in "dati". "dati" = le cifre. "pro" e "contro" = che cosa comporta un dato o che cosa dicono le recensioni, mai il dato ricopiato. "verdetto" = a chi conviene E a chi no.
+
+ADATTATI AL PRODOTTO ("tipo")
+- cibo: dati = gusto, peso, ingredienti, allergeni, conservazione, porzioni. Mai «come funziona», «prestazioni», «specifiche».
+- elettronica: dati = quelli che cambiano l'uso (autonomia, potenza, porte, compatibilità, che cosa c'è nella scatola).
+- casa: misure, materiale, capienza, montaggio, lavaggio. cura: formato, ingredienti principali, uso, durata. moda: materiale, taglie, vestibilità, lavaggio. altro: ciò che serve a decidere.
+- Titoli: una frase su QUESTO prodotto, che non andrebbe bene per un altro. Vietati «Come funziona», «Prezzo e voti», «Per chi è», «Il verdetto», «Pro e contro», «Caratteristiche», «Perché sceglierlo».
+- Pro e contro solo da una recensione leggibile, da un dato della scheda o da una nota di Denis ("fonte_giudizi"). Se mancano, liste vuote: la pagina non si fa, ed è giusto così.
+- Puoi mettere in **grassetto** UNA cosa importante per testo, o niente. Il marchio si scrive solo itsblackden.
 Rispondi solo JSON:
 {
  "prodotto": "<nome esatto>",
  "nome_pulito": "<nome breve da mostrare>",
  "categoria": "<2-3 parole>",
+ "tipo": "cibo" | "elettronica" | "casa" | "cura" | "moda" | "altro",
  "prezzo": "<es. 39,99 €, o "">",
  "prezzo_barrato": "<o "">",
  "sconto": "<es. -25%, o "">",
@@ -139,7 +158,7 @@ Rispondi solo JSON:
  "recensioni": <numero intero o null>,
  "gancio": "<frase di copertina, max ${LIMITI_SHOP.gancio} caratteri>",
  "evidenzia": "<una parola del gancio, o "">",
- "descrizione": "<che cos'è e a cosa serve, max ${LIMITI_SHOP.parole} parole, senza ripetere i dati della scheda>",
+ "descrizione": "<che cos'è e a cosa serve, max ${LIMITI_SHOP.parole} parole, senza le cifre che stanno in dati>",
  "dati": [{"etichetta": "<es. Batteria; per il cibo: Gusto, Peso, Ingredienti, Conservazione>", "valore": "<es. 25.000 mAh>"}] (0-${LIMITI_SHOP.dati}, solo quelli che si leggono),
  "pro": ["<breve>"] (0-${LIMITI_SHOP.pro}),
  "contro": ["<breve e concreto>"] (0-${LIMITI_SHOP.contro}),
@@ -147,11 +166,11 @@ Rispondi solo JSON:
  "per_chi": "<facoltativo: a chi serve e a chi no, max ${LIMITI_SHOP.parole} parole, o "">",
  "prova_denis": "<la frase delle note di Denis che racconta come si è trovato usandolo, copiata identica; "" se non c'è>",
  "titoli": {"prodotto": "…", "scheda": "…", "prezzo": "…", "pro_contro": "…", "per_chi": "…", "chiusura": "…"} (max ${LIMITI_SHOP.titolo} caratteri l'uno),
- "verdetto": "<max 30 parole: a chi conviene e a chi no, solo da ciò che si legge>",
- "caption": "<didascalia TikTok: 2-4 frasi oggettive, poi 3-5 hashtag>",
+ "verdetto": "<max 30 parole: a chi conviene e a chi no, solo da ciò che si legge${nota ? ' o dalle note' : ''}>",
+ "caption": "<didascalia TikTok: 2-3 frasi con un'informazione che non è già nel verdetto né nella descrizione, poi 3-5 hashtag specifici>",
  "foto_prodotto": {"schermata": <indice da 0>, "box_2d": [ymin, xmin, ymax, xmax]}
 }
-"foto_prodotto": la foto principale del prodotto (quella grande della scheda), coordinate 0-1000, stretta sul prodotto: dentro niente prezzo, tasti, scritte o icone dell'app; null se non c'è.${errori.length ? `\nLa risposta precedente aveva questi errori, correggili: ${errori.join('; ')}` : ''}`;
+"foto_prodotto": la foto principale del prodotto (quella grande della scheda), coordinate 0-1000, stretta sul prodotto: dentro niente prezzo, tasti, scritte o icone dell'app; null se non c'è.${errori.length ? `\nLa risposta precedente aveva questi errori, correggili senza crearne altri:\n- ${errori.join('\n- ')}` : ''}`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 const lista = (v, max) => (Array.isArray(v) ? v : []).map((x) => taglia(x, 90)).filter(Boolean).slice(0, max);
@@ -224,6 +243,7 @@ export function normalizzaScheda(j = {}, nSchermate = 0, nota = '') {
     prodotto: taglia(j.prodotto, 90),
     nomePulito: pulisciNome(taglia(j.nome_pulito, 90), taglia(j.prodotto, 90)),
     categoria: taglia(j.categoria, 40),
+    tipo: TIPI.includes(j.tipo) ? j.tipo : 'altro',
     prezzo: taglia(j.prezzo, 20),
     prezzoBarrato: taglia(j.prezzo_barrato, 20),
     sconto: taglia(j.sconto, 12),
@@ -268,6 +288,8 @@ export function validaScheda(s) {
   if (conta(s.verdetto) > 30) e.push('verdetto oltre 30 parole');
   const vietate = paroleVietate([s.gancio, s.descrizione, s.perChi, s.verdetto, s.caption, ...s.pro, ...s.contro, ...Object.values(s.titoli)].join('\n'));
   if (vietate.length) e.push(`parole vietate (blackden-v1): ${vietate.join(', ')}`);
+  if (s.tipo === 'cibo') for (const [k, t] of Object.entries(s.titoli)) if (/funziona|prestazion|specific|tecnic/i.test(t)) e.push(`titoli.${k}: parla di un cibo come di un apparecchio`);
+  e.push(...erroriScritturaShop(s)); // lingua, brochure, prove inventate, ripetizioni fra i campi (scrittura.mjs)
   return e;
 }
 
@@ -359,6 +381,7 @@ async function avvisaShop(testo) {
 }
 
 async function main() {
+  await controllaOpenCV(); // senza, ci si ferma subito: mai un falso «manca foto prodotto» per colpa dell'ambiente
   const chiave = (process.env.CHIAVE = inputEvento('chiave') || process.env.CHIAVE || '');
   const auto = String(inputEvento('auto') || process.env.AUTO || '').trim();
   if (!chiave && auto === 'ordina') return smistaSfusi(true);

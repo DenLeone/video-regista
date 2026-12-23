@@ -1,0 +1,226 @@
+// ✍️ Editoriale: come si scrive (News e Shop). Regole pure, senza rete: le usano i prompt (che le dicono) e i validatori (che le fanno rispettare).
+// Ogni errore è una frase che torna al modello: dice dove, che cosa non va e che cosa fare. Nei messaggi c'è al massimo il pezzo di frase sbagliato.
+import { domandaChiusa } from './tema.ts';
+
+const piatto = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`]/g, "'").toLowerCase();
+const pulito = (t) => String(t ?? '').replace(/\*+/g, '');
+export const contaParole = (t) => pulito(t).split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+// ───────────────────────── 1. inglese non tradotto ─────────────────────────
+// parole inglesi che in italiano non esistono (fuori le ambigue: a, in, no, me, do, come, more, all, or, are, per)
+const EN = new Set(('the of and with for from your you is was were this that these those its it will can has have been not now but what how why when who best than into by on to at be my we our they their there here just only even over under after before while because '
+  + 'new coming soon available release released launch launched free limited update updated watch must get gets make makes made every first last next most right back up out').split(' '));
+// parole italiane di servizio: qui una sequenza inglese finisce di sicuro
+const IT = new Set(('il lo la i gli le un uno una di a da in con su per tra fra e ed o ma se che chi cui non piu poi del dello della dei degli delle al allo alla ai agli alle dal dallo dalla dai dagli dalle nel nello nella nei negli nelle sul sullo sulla sui sugli sulle '
+  + 'come quando dove perche anche ancora ogni solo quello quella questo questa sono era ha hanno ho si ci ne mai senza dopo prima').split(' '));
+// le sole parole che un titolo inglese lascia minuscole («Lord of the Rings»): «Coming soon» non è un nome
+const PICCOLE = new Set('the of and with for from to at by on into under over'.split(' '));
+const maiuscola = (s) => /^[\p{Lu}\p{N}]/u.test(s);
+
+/**
+ * I pezzi di frase in inglese rimasti nel testo. Restano ammessi: nomi e titoli con le iniziali maiuscole («The Last of Us»), comandi e codice,
+ * termini singoli («open source», «streaming») e ciò che è già scritto nel tema (`ammessi`).
+ */
+export function inglese(testo, ammessi = '') {
+  const noto = ` ${piatto(ammessi).replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+  const t = pulito(testo).replace(/`[^`]*`|https?:\/\/\S+|\/[a-z][\w:-]*[^.;]*|\b(?:npm|npx|pip|pip3|brew|git|curl|docker|sudo|claude|gh)\s+[^.;]*/gi, ' · ');
+  const trovati = [];
+  for (const frase of t.split(/[.!?;:()«»“”"·\n]+|\s[–—-]\s/)) {
+    const p = [...frase.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’&-]*/gu)].map((m) => { const k = piatto(m[0]); return { s: m[0], k, en: EN.has(k) || /^(it's|don't|you're|we're|can't|i'm|that's|let's)$/.test(k), it: IT.has(k) }; });
+    let gruppo = [];
+    const chiudi = () => {
+      while (gruppo.length && !gruppo.at(-1).en && !maiuscola(gruppo.at(-1).s)) gruppo.pop();
+      const en = gruppo.filter((x) => x.en).length, altre = gruppo.filter((x) => !x.en);
+      const nome = altre.length > 0 && maiuscola(gruppo[0].s) && altre.every((x) => maiuscola(x.s)) && gruppo.every((x) => !x.en || maiuscola(x.s) || PICCOLE.has(x.k));
+      const pezzo = gruppo.map((x) => x.s).join(' ');
+      if (en >= 2 && !nome && !noto.includes(` ${piatto(pezzo).replace(/[^\p{L}\p{N}]+/gu, ' ')} `)) trovati.push(pezzo);
+      gruppo = [];
+    };
+    p.forEach((x, i) => {
+      if (x.it) return chiudi();
+      if (x.en || maiuscola(x.s)) return gruppo.push(x);
+      // una parola minuscola sconosciuta fa parte della frase inglese solo se sta tra due parole inglesi («the best way to»)
+      if (gruppo.at(-1)?.en && p[i + 1]?.en) gruppo.push(x); else chiudi();
+    });
+    chiudi();
+  }
+  return [...new Set(trovati)];
+}
+
+// ───────────────────────── 2. tempi che scadono ─────────────────────────
+const GIORNO = '(?:lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)';
+const SCADE = [
+  /(?<!d')(?<![\p{L}])(?:oggi|ieri|domani|dopodomani|stasera|stamattina|stamane|stanotte)(?![\p{L}])/gu,
+  /(?:in|nelle) (?:queste|prossime|ultime) (?:\d+ )?ore|ultim'ora|ultima ora|poche ore|pochi giorni fa|da poche ore/gu,
+  /(?<![\p{L}\d])(?:\d+|un|una|due|tre|qualche) (?:ore|ora|giorno|giorni) fa/gu,
+  /(?<![\p{L}])(?:tra|fra) (?:\d+|un|una|due|tre|qualche|poche|pochi) (?:ore|ora|giorno|giorni)/gu,
+  /(?:questa|prossima|scorsa) settimana|settimana (?:prossima|scorsa)|(?:questo|prossimo|scorso) (?:weekend|fine settimana)/gu,
+  /(?<![\p{L}])appena (?:uscit|annunciat|arrivat|lanciat|rilasciat|pubblicat|presentat)[aeio]/gu,
+  // «prima di giovedì», «esce venerdì»: sì; «giovedì 14 gennaio», «ogni domenica», «la domenica»: no
+  new RegExp(`(?<!(?<![\\p{L}])(?:ogni|la|il|le|i) )(?<![\\p{L}])${GIORNO}(?![\\p{L}])(?! \\d)`, 'gu'),
+];
+/** Le espressioni di tempo che fra un giorno sono false. Il giorno della settimana vale solo con la data accanto. */
+export function tempiCheScadono(testo, ammessi = '') {
+  const t = piatto(pulito(testo)).replace(/\s+/g, ' '), noto = piatto(ammessi);
+  return [...new Set(SCADE.flatMap((re) => [...t.matchAll(re)].map((m) => m[0].trim())))].filter((x) => !noto.includes(x));
+}
+
+// ───────────────────────── 3. frasi fatte ─────────────────────────
+const re = (s) => new RegExp(`(?<![\\p{L}])(?:${s})`, 'gu');
+const BROCHURE = re([
+  'proposta interessante', 'soluzione (?:\\p{L}+ e )?(?:potente|completa|ideale|perfetta|pratica|versatile|definitiva)', '(?:ideale|perfett[aoie]) per', 'compagn[oa] (?:ideale|perfett[oa])', '(?:ottimo|buon|eccellente) rapporto qualita',
+  'design (?:elegante|moderno|accattivante|raffinato|minimal)', 'esperienza (?:unica|immersiva|completa|senza pari)', '(?:alta|altissima|ottima) qualita', 'prestazioni (?:elevate|eccellenti|al top|straordinarie)', "all'avanguardia", "di ultima generazione",
+  'al livello successivo', 'non puo mancare', 'tutto cio (?:di cui|che)', "di(?:re|ci|')? addio a", 'fa la differenza', 'unisce \\p{L}+ e', 'coniuga', 'pensat[oa] per chi', 'a portata di mano', 'senza compromessi', 'porta con se', 'un must', 'must have', 'perche sceglier',
+].join('|'));
+const RASSEGNA = re([
+  'fa(?:nno)? discutere', "cresce l'attesa", "c'e grande attesa", 'una cosa e certa', 'non e tutto', "c'e di piu", 'resta da vedere', 'staremo a vedere', 'segna (?:un|una) (?:passo avanti|svolta)', '(?:nel panorama|nel mondo) (?:de|di)', 'secondo quanto (?:riportat|trapelat)\\p{L}*',
+  'stando a(?:l|i|lle)', 'si prepara a', 'sotto i riflettori', 'nel mirino', 'fan in delirio', 'il web (?:si|e) ', 'conquista (?:il pubblico|i fan|tutti)', 'un vero e proprio', 'una vera e propria', 'in un mondo in cui', 'non solo[^.;:]{2,60}ma anche', 'apre (?:nuovi scenari|nuovi orizzonti|un nuovo capitolo)', 'il futuro (?:e|di)',
+].join('|'));
+const SOCIAL = re([
+  '(?:salva|condividi) (?:il|questo|per|con)(?: \\p{L}+)?(?: post| carosello| dopo| amic\\p{L})', 'salvalo', '(?:tagga|swipe|seguici|seguimi)(?![\\p{L}])', 'commenta (?:qui|sotto|con)', 'scorri (?:per|il|la|l)(?![\\p{L}])', 'segui (?:la pagina|per|il profilo|itsblackden)', 'nei commenti', 'dimmi la tua', 'dicci la tua', '(?:cosa|che) ne pens', 'fammi sapere', 'fateci sapere', 'link in bio', 'grazie per', 'e tu\\?', 'e voi\\?',
+  "se ti e piaciut", 'non perdert', 'resta aggiornat', 'parte 2(?!\\d)', 'le prove(?=[.!]?$)',
+].join('|'));
+const NON_E = /(?<![\p{L}])non (?:e|sono|era) (?:solo |soltanto |semplicemente )?[^.,;:!?]{2,45}[,;:.—–] ?(?:e|sono|era) (?=\p{L})/gu;
+const cerca = (t, r) => [...new Set([...piatto(pulito(t)).replace(/\s+/g, ' ').matchAll(r)].map((m) => m[0].trim()))];
+/** Le frasi fatte di un testo: [{ tipo, frase }]. `social` si cerca ovunque: nessuna slide chiede like, salvataggi o commenti. */
+export const frasiFatte = (t) => [
+  ...cerca(t, BROCHURE).map((frase) => ({ tipo: 'da brochure', frase })), ...cerca(t, RASSEGNA).map((frase) => ({ tipo: 'da rassegna stampa', frase })),
+  ...cerca(t, SOCIAL).map((frase) => ({ tipo: 'da manuale social', frase })), ...cerca(t, NON_E).map((frase) => ({ tipo: 'a effetto («non è X, è Y»)', frase })),
+];
+
+/** Le tre regole di lingua su un campo → errori pronti per il modello. */
+export function erroriLingua(dove, testo, ammessi = '') {
+  return [
+    ...inglese(testo, ammessi).map((x) => `${dove}: inglese non tradotto («${x}»): dillo in italiano`),
+    ...tempiCheScadono(testo, ammessi).map((x) => `${dove}: «${x}» domani è già falso: scrivi la data («14 gennaio») o togli il riferimento`),
+    ...frasiFatte(testo).map(({ tipo, frase }) => `${dove}: frase ${tipo} («${frase}»): metti il fatto al suo posto`),
+  ];
+}
+
+// ───────────────────────── 4. ripetizioni ─────────────────────────
+const VUOTE = new Set(('sono hanno viene essere avere fare molto tutto tutti tutte prima dopo sempre anche ancora quando quanto quello quella questo questa delle degli della dello dalla nella sulla perche senza circa oltre invece altri altre').split(' '));
+/** Le parole piene di un testo ridotte alla radice (prime 5 lettere: «batteria/batterie», «carica/caricare») più i numeri. */
+export const radici = (t) => new Set((piatto(pulito(t)).match(/\d[\d.,]*|\p{L}{4,}/gu) || []).filter((p) => !VUOTE.has(p)).map((p) => (/^\d/.test(p) ? p.replace(/[.,]/g, '') : p.slice(0, 5))));
+/** Quanto il testo più corto è già dentro l'altro (0–1). Sotto `minimo` parole piene non si giudica. */
+export function sovrapposizione(a, b, minimo = 3) {
+  const x = radici(a), y = radici(b), corto = Math.min(x.size, y.size);
+  return corto < minimo ? 0 : [...x].filter((p) => y.has(p)).length / corto;
+}
+export const numeriDi = (t) => (pulito(t).match(/\d+(?:[.,]\d+)*/g) || []).map((x) => x.replace(/[.,]/g, ''));
+
+// ───────────────────────── 5. News: promessa, filo, ritmo, chiusura ─────────────────────────
+export const RITMO = { slide: 3, scarto: 8 }; // con almeno 3 testi, tra il più corto e il più lungo ci sono almeno 8 parole
+const testoDi = (s) => [s.titolo, s.testo, ...(s.elenco || [])].filter(Boolean).join('. ');
+
+/** Errori di scrittura di una scaletta News (vuoto = va bene). */
+export function erroriScrittura(s) {
+  const e = [], slide = s?.slide || [];
+  if (!slide.length) return e;
+  const tema = s.tema || '';
+  slide.forEach((x, i) => {
+    const k = `slide ${i + 1}`;
+    for (const c of ['kicker', 'titolo', 'testo', 'etichetta', 'domanda']) if (x[c]) e.push(...erroriLingua(`${k}, ${c}`, x[c], tema));
+    (x.elenco || []).forEach((v, n) => e.push(...erroriLingua(`${k}, voce ${n + 1}`, v, tema)));
+    if (x.testo && radici(x.titolo).size >= 3 && [...radici(x.titolo)].every((p) => radici(x.testo).has(p))) e.push(`${k}: il testo ripete il titolo: parti da ciò che il titolo non dice`);
+  });
+
+  // un solo filo: la promessa della copertina, un passo diverso per ogni slide, la chiusura che risponde
+  if ('promessa' in s) {
+    if (contaParole(s.promessa) < 5) e.push('manca "promessa": una frase che dice che cosa saprà il lettore alla fine');
+    const passi = slide.slice(1, -1).map((x, n) => ({ n: n + 2, passo: x.passo || '' }));
+    for (const { n, passo } of passi) if (contaParole(passo) < 2) e.push(`slide ${n}: manca "passo" (che cosa aggiunge alla promessa). Se non sai dirlo, la slide è fuori filo: toglila`);
+    passi.forEach((a, i) => passi.slice(i + 1).forEach((b) => { if (sovrapposizione(a.passo, b.passo, 2) >= 0.75) e.push(`slide ${a.n} e ${b.n}: stesso "passo": uniscile o cambia la seconda`); }));
+    const fine = slide.at(-1), inizio = `${tema} ${s.promessa} ${slide[0].titolo} ${slide[0].kicker || ''}`;
+    if (slide.length > 1 && ![...radici(testoDi(fine))].some((p) => radici(inizio).has(p))) e.push('la chiusura non risponde alla copertina: riprendi la promessa e dai la risposta');
+  }
+
+  // un numero in una sola slide: «dato» non anticipa e non ripete il testo di un'altra
+  slide.forEach((x, i) => {
+    if (x.layout !== 'dato' || !x.numero) return;
+    const n = numeriDi(x.numero).filter((v) => v.length >= 2);
+    slide.forEach((y, j) => { if (j !== i && j > 0 && j < slide.length - 1 && n.length && n.every((v) => numeriDi(`${y.numero || ''} ${testoDi(y)}`).includes(v))) e.push(`slide ${i + 1}: il numero ${x.numero} è già nella slide ${j + 1}: sta in una sola delle due`); });
+  });
+
+  // la chiusura conclude, non riassume
+  const fine = slide.at(-1);
+  if (fine?.layout === 'chiusura') {
+    slide.slice(1, -1).forEach((x, i) => { if (sovrapposizione(fine.testo, testoDi(x), 4) >= 0.7) e.push(`la chiusura ripete la slide ${i + 2}: di' che cosa se ne ricava`); });
+    if (fine.domanda) {
+      if (domandaChiusa(fine.domanda)) e.push('domanda «X o Y?» forzata: chiedi una cosa sola e vera, oppure togli "domanda"');
+      else if (contaParole(fine.domanda) < 5 || !/\?$/.test(fine.domanda.trim())) e.push('domanda troppo generica: una domanda precisa sul tema, oppure toglila');
+    }
+  }
+
+  // ritmo
+  const lunghe = slide.slice(1).filter((x) => x.testo).map((x) => contaParole(x.testo));
+  if (lunghe.length >= RITMO.slide && Math.max(...lunghe) - Math.min(...lunghe) < RITMO.scarto) e.push(`testi tutti lunghi uguali (${lunghe.join(', ')} parole): almeno uno breve e almeno uno disteso, con ${RITMO.scarto} parole di differenza`);
+
+  // didascalia: non è la fotocopia della copertina
+  if (s.tesi) {
+    e.push(...erroriLingua('tesi', s.tesi, tema));
+    if (/^\s*(?:ecco|scopri|sapevi|lo sapevi|in questo|parliamo|tutto quello)/iu.test(s.tesi)) e.push('tesi: attacco fatto: comincia dal fatto');
+    if (sovrapposizione(s.tesi, slide[0].titolo) >= 0.8) e.push('tesi: è il titolo della copertina: aggiungi un fatto che lì non c\'è');
+  }
+  if (s.numero_chiave) e.push(...erroriLingua('numero_chiave', s.numero_chiave, tema));
+  return e;
+}
+
+// ── il secondo lettore: quello che le regole non vedono (filo, promessa) ──
+export const PROMPT_REVISORE = (s) => `Sei il revisore di un carosello Instagram italiano. Non riscrivi: dici solo che cosa non regge. Sii severo sul filo, non sullo stile.
+TEMA: ${s.tema}
+PROMESSA: ${s.promessa || ''}
+SLIDE:
+${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}
+
+Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}]}
+- "promessa_mantenuta": chi legge solo la copertina e poi arriva in fondo ha avuto ciò che la copertina prometteva?
+- "fuori_filo": le slide che si possono togliere senza perdere niente della promessa, o che parlano di un'altra notizia sullo stesso marchio. Vuoto se non ce ne sono.
+- "non_italiano": frasi non italiane, tradotte male o senza senso. Nomi propri, titoli di opere e comandi vanno bene.`;
+
+/** Il parere del revisore → errori per il modello. null = risposta non leggibile (il chiamante lo scrive nel log e valgono le sole regole). */
+export function erroriRevisore(j, n) {
+  if (typeof j?.promessa_mantenuta !== 'boolean') return null;
+  const breve = (t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const voci = (l) => (Array.isArray(l) ? l : []).filter((x) => Number(x?.slide) >= 1 && Number(x.slide) <= n);
+  return [
+    ...(j.promessa_mantenuta ? [] : [`la promessa della copertina non è mantenuta: ${breve(j.perche)}`]),
+    ...voci(j.fuori_filo).map((x) => `slide ${x.slide}: fuori filo: ${breve(x.motivo)}`),
+    ...voci(j.non_italiano).map((x) => `slide ${x.slide}: italiano da rifare: «${breve(x.testo)}»`),
+  ];
+}
+
+// ───────────────────────── 6. Shop: niente brochure, niente giudizi inventati, niente ripetizioni ─────────────────────────
+const FOTO = /(?<![\p{L}])(?:(?:nella|nelle|dalla|dalle) (?:foto|immagin\p{L}+|schermat\p{L}+)(?! (?:notturn|scattat|macro|di notte))|nell'immagine|(?:foto|immagin\p{L}+|schermat\p{L}+) (?:mostra|mostrano|raffigura)|si ved(?:e|ono)|come mostrato)/gu;
+const PROVA = /(?<![\p{L}])(?:(?:l'ho|li ho|le ho|abbiamo|ho) (?:provat|testat|usat)[aeio]|provat[aeio] (?:da|per|in)|dopo (?:\d+|una|un|due|tre|qualche) (?:giorn|settiman|mes)\p{L}+ (?:di uso|d'uso|di prova|con)|mi (?:sono trovat|ha convint|e piaciut)|ci (?:ha convint|e piaciut)|nella mia esperienza|alla prova dei fatti|nell'uso (?:reale|quotidiano)|sul campo)/gu;
+const GIUDIZI = /(?<![\p{L}])(?:comod|silenzios|robust|resistent|morbid|buon|ottim|gustos|veloc|affidabil|solid|precis|pratic|maneggevol|facil|intuitiv|delicat|saporit|cremos|potent|elegant)[aeio]{1,2}(?![\p{L}])|(?<![\p{L}])legger[oai](?![\p{L}])/gu;
+export const HA_LIMITE = /(?<![\p{L}])(?:non|se|solo|evita\p{L}*|meglio|invece|no|manca|senza|purche)(?![\p{L}])/u;
+
+/** Errori di scrittura di una scheda Shop già normalizzata (vuoto = va bene). */
+export function erroriScritturaShop(s) {
+  const e = [], nome = `${s.prodotto} ${s.nomePulito}`;
+  const campi = [['gancio', s.gancio], ['descrizione', s.descrizione], ['per_chi', s.perChi], ['verdetto', s.verdetto], ['caption', String(s.caption || '').replace(/#\S+/g, '')],
+    ...s.pro.map((v, i) => [`pro ${i + 1}`, v]), ...s.contro.map((v, i) => [`contro ${i + 1}`, v]), ...s.dati.map((d) => [`dato «${d.etichetta}»`, `${d.etichetta}: ${d.valore}`]), ...Object.entries(s.titoli).map(([k, v]) => [`titoli.${k}`, v])];
+  for (const [k, t] of campi) {
+    if (!t) continue;
+    e.push(...erroriLingua(k, t, nome));
+    for (const x of cerca(t, FOTO)) e.push(`${k}: descrive la foto («${x}»): di' che cosa fa o che cosa manca al prodotto`);
+    if (!s.provaDenis) for (const x of cerca(t, PROVA)) e.push(`${k}: racconta una prova che non c'è («${x}»)`);
+  }
+  // un giudizio vuole chi l'ha dato: senza recensioni né nota restano i dati, con la cifra o il nome della cosa
+  const soloDati = s.fonteGiudizi.length && !s.fonteGiudizi.includes('recensioni') && !s.fonteGiudizi.includes('nota');
+  if (soloDati) for (const [k, l] of [['pro', s.pro], ['contro', s.contro]]) l.forEach((v, i) => { const g = cerca(v, GIUDIZI); if (g.length && !/\d/.test(v)) e.push(`${k} ${i + 1}: giudizio senza fonte («${g[0]}»): nessuno l'ha provato, scrivi il dato che lo dimostra o toglilo`); });
+  if (s.fonteGiudizi.includes('recensioni') && s.stelle === null && s.recensioni === null) e.push('fonte_giudizi dice "recensioni", ma nella scheda non si leggono voti né recensioni');
+
+  // la descrizione dice a che cosa serve; i numeri stanno nella scheda, una volta sola
+  const cifre = new Set(s.dati.flatMap((d) => numeriDi(d.valore)).filter((n) => n.length >= 2));
+  const doppie = numeriDi(s.descrizione).filter((n) => cifre.has(n));
+  if (doppie.length) e.push(`descrizione: ripete i numeri della scheda (${[...new Set(doppie)].join(', ')}): di' a che cosa serve, le cifre stanno in "dati"`);
+  const elenco = s.dati.map((d) => `${d.etichetta} ${d.valore}`).join('. ');
+  if (sovrapposizione(s.descrizione, elenco, 4) >= 0.6) e.push('descrizione: è l\'elenco dei dati scritto a parole: spiega l\'uso, non le caratteristiche');
+  for (const [k, l] of [['pro', s.pro], ['contro', s.contro]]) l.forEach((v, i) => { if (s.dati.some((d) => sovrapposizione(v, `${d.etichetta} ${d.valore}`, 2) >= 1 && radici(v).size <= radici(`${d.etichetta} ${d.valore}`).size)) e.push(`${k} ${i + 1}: è un dato ricopiato: scrivi che cosa cambia per chi compra`); });
+  const testi = [['descrizione', s.descrizione], ['per_chi', s.perChi], ['verdetto', s.verdetto], ['caption', String(s.caption || '').replace(/#\S+/g, '')]];
+  testi.forEach(([a, x], i) => testi.slice(i + 1).forEach(([b, y]) => { if (sovrapposizione(x, y, 4) >= 0.7) e.push(`${a} e ${b} dicono la stessa cosa: ognuno porta un'informazione sua`); }));
+
+  if (s.verdetto && !HA_LIMITE.test(piatto(s.verdetto))) e.push('verdetto: manca il limite: di\' anche a chi non conviene o quando non basta');
+  return e;
+}

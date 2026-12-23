@@ -2,9 +2,13 @@
 #   python editoriale/analizza-foto.py <foto1> [<foto2> …]             → JSON: una voce per foto (null = non si apre)
 #   python editoriale/analizza-foto.py --simili <foto1> <foto2> […]    → JSON: [[i, j, distanza hash, punti in comune, quota], …]
 # Volti: YuNet, lo stesso modello della pipeline video (pc/rotolo/modelli, solo letto). Tutte le misure sono frazioni della foto (0–1).
+# Uscite: 3 = OpenCV (o numpy) non installato, 4 = modello dei volti assente. immagini.mjs le trasforma in errori espliciti.
 import json, os, sys
-import cv2
-import numpy as np
+try:
+    import cv2
+    import numpy as np
+except ImportError:
+    sys.exit(3)
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 MODELLO = os.environ.get('VISO_MODELLO') or os.path.join(QUI, '..', 'pc', 'rotolo', 'modelli', 'face_detection_yunet_2023mar.onnx')
@@ -36,10 +40,10 @@ def righe_testo(grigio):
     grad = cv2.morphologyEx(grigio, cv2.MORPH_GRADIENT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
     _, bn = cv2.threshold(grad, 60, 255, cv2.THRESH_BINARY)
     unite = cv2.morphologyEx(bn, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (11, 1)))
-    contorni, _ = cv2.findContours(unite, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    # componenti, non contorni esterni: una cornice (etichetta, scatola, mappa bordata) nasconderebbe tutte le scritte che ha dentro
+    _, _, blocchi, _ = cv2.connectedComponentsWithStats(unite)
     righe = []
-    for c in contorni:
-        x, y, bw, bh = cv2.boundingRect(c)
+    for x, y, bw, bh, _ in blocchi[1:].tolist():
         if not (7 <= bh <= 60 and bw >= 1.8 * bh and bw >= 18):
             continue
         zona = bn[y:y + bh, x:x + bw] > 0
@@ -107,6 +111,7 @@ def analizza(f):
     g = cv2.cvtColor(p, cv2.COLOR_BGR2GRAY)
     righe = righe_testo(g)
     return {'w': w, 'h': h, 'volti': volti(p), 'fuoco': fuoco(g), 'hash': dhash(g), 'bordo': bordo(p), 'barraStato': barra_stato(g),
+            'righe': [[round(v, 4) for v in r] for r in righe[:200]],
             'testo': {'righe': len(righe), 'area': round(sum(r[2] * r[3] for r in righe), 4), 'piccole': sum(1 for r in righe if r[3] * g.shape[0] <= 22),
                       'bordi': sum(1 for r in righe if r[1] < .08 or r[1] + r[3] > .92)},
             'nitidezza': round(float(cv2.Laplacian(g, cv2.CV_64F).var()), 1), 'luce': round(float(g.mean()) / 255, 3)}
@@ -140,8 +145,16 @@ def simili(file):
     return fuori
 
 
+# una foto rotta non fa cadere le altre: vale null, come un file che non si apre
+def prova(f):
+    try:
+        return analizza(f)
+    except cv2.error:
+        return None
+
+
 if __name__ == '__main__':
     arg = sys.argv[1:]
     if not os.path.exists(MODELLO):
-        sys.exit('modello dei volti assente')
-    print(json.dumps(simili(arg[1:]) if arg[:1] == ['--simili'] else [analizza(f) for f in arg]))
+        sys.exit(4)
+    print(json.dumps(simili(arg[1:]) if arg[:1] == ['--simili'] else [prova(f) for f in arg]))

@@ -127,9 +127,9 @@ test('promessa: una «guida minima» senza elenco concreto è un errore; con 3�
 
 test('prompt: le regole nuove ci sono (layout liberi, doppioni, date, promessa)', () => {
   const p = PROMPT('tema', '', [], '', 6, { oggi: '2026-12-12' });
-  assert.match(p, /Nessun layout è obbligatorio/);
+  assert.match(p, /Nessuno è obbligatorio/);
   assert.match(p, /NIENTE DOPPIONI/);
-  assert.match(p, /DATE COERENTI/);
+  assert.match(p, /UNA data in tutto il carosello/);
   assert.match(p, /PROMESSA MANTENUTA/);
   assert.match(p, /"elenco"/);
   assert.ok(!/"numero" \(UN numero gigante: data, cifra o percentuale\)/.test(p), 'il numero in copertina non è più obbligatorio');
