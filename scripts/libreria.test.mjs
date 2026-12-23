@@ -18,7 +18,7 @@ test('loghi detti nel parlato', () => {
   assert.deepEqual(l.map((x) => x.nome), ['claude', 'chatgpt', 'final cut pro', 'sony']);
 });
 
-test('lo stesso logo in più file entra una volta sola (Aranzulla 23/12)', () => {
+test('lo stesso logo in più file entra una volta sola (23/12)', () => {
   const l = loghiDetti(['Social/youtube.svg', 'Aziende/youtube-logo-bianco.png', 'Tech/claude.svg', 'Aziende/youtube-logo.png'], 'lo cerco su YouTube, poi YouTube e Claude');
   assert.deepEqual(l.map((x) => x.file), ['Aziende/youtube-logo.png', 'Tech/claude.svg']);
 });
