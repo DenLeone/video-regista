@@ -158,3 +158,13 @@ test('prompt Shop: si adatta al prodotto e non finge una prova', () => {
   assert.doesNotMatch(conNota, /Nessuno l'ha provato/);
   assert.ok(sovrapposizione('batteria carica veloce', 'batterie da caricare velocemente') >= 0.9);
 });
+
+test('revisore: più largo della fonte, termini non spiegati, chiusura che ripete', () => {
+  const p = PROMPT_REVISORE({ tema: 'x', slide: [{ layout: 'copertina', titolo: 'a' }] }, 'fonte');
+  for (const k of ['piu_largo', 'termini', 'chiusura_ripete']) assert.match(p, new RegExp(`"${k}"`));
+  assert.doesNotMatch(PROMPT_REVISORE({ tema: 'x', slide: [] }), /piu_largo/, 'senza fonte non si confronta');
+  const e = erroriRevisore({ promessa_mantenuta: true, piu_largo: [{ slide: 1, testo: 'creare AI', motivo: 'solo il primo addestramento' }], termini: [{ slide: 2, testo: 'pretraining' }], chiusura_ripete: { slide: 2, motivo: 'stessa tesi' } }, 4);
+  assert.deepEqual(e.map(tipoRilievo), ['slide 1 più largo della fonte', 'slide 2 termine non spiegato', 'chiusura che ripete']);
+  assert.deepEqual(erroriRevisore({ promessa_mantenuta: true, chiusura_ripete: null }, 4), []);
+  assert.deepEqual(erroriRevisore({ promessa_mantenuta: true, chiusura_ripete: { slide: 1 } }, 4), [], 'rispondere alla copertina non è ripetere');
+});

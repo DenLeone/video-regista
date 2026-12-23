@@ -1,12 +1,13 @@
 // 📰 Editoriale, pagine in movimento: SOLO copertina e «dato» diventano un breve video (video/NN.mp4, 1080×1350, 6 s).
-// Copertina: la foto si avvicina piano e il testo sale. Dato: il numero conta, con la sua barra se è una percentuale spiegata.
+// Copertina con foto: la foto si avvicina piano e il testo sale. Senza foto: il titolo si accende riga per riga, per ultima la parola Tiffany.
+// Dato: il numero conta, con la sua barra se è una percentuale spiegata.
 // Il fotogramma 0 è già leggibile (miniatura del post). Se qualcosa va storto (browser, ffmpeg) quella pagina resta immagine.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
-import { ANIMATE, NEWS, layoutNews } from './design.ts';
+import { ANIMATE, COLORI, NEWS, layoutNews } from './design.ts';
 import { due } from './pagina.mjs';
 import { htmlSlide, apriBrowser, variantePieno, numeroDaContare } from './render.mjs';
 
@@ -29,11 +30,35 @@ const tutti = (q) => [...document.querySelectorAll(q)];
 const entrate = tutti('.contenuto .kicker, .contenuto .numero, .contenuto .titolo, .contenuto .testo, .contenuto .nota');
 // la foto parte un filo più grande, attorno al volto se c'è: nessun volto esce mai dal bordo
 const foto = tutti('.foto').map((f) => { const r = JSON.parse(f.dataset.riquadri || '[]')[0], b = f.getBoundingClientRect(); const o = r ? [(r.x + r.w / 2 - b.left), (r.y + r.h / 2 - b.top)] : [b.width / 2, b.height * 0.4]; return { img: f.querySelector('img'), o }; });
+// copertina senza foto: ogni parola del titolo in uno <span> in linea (non sposta niente), raggruppate per riga
+const soloTesto = !foto.length && !!document.querySelector('.s-copertina .titolo');
+const righe = [];
+let PASSO = 0.38, fineRighe = 0;
+const dividi = () => { // al primo fotogramma, coi testi già adattati: prima le righe sarebbero altre
+  const el = document.querySelector('.titolo'), nodi = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) nodi.push(n);
+  const parole = [];
+  for (const n of nodi) {
+    const f = document.createDocumentFragment();
+    for (const p of n.data.split(/(\s+)/)) { if (!p) continue; if (/^\s+$/.test(p)) { f.append(p); continue; } const s = document.createElement('span'); s.textContent = p; s.style.position = 'relative'; f.append(s); parole.push(s); }
+    n.replaceWith(f);
+  }
+  const alta = parseFloat(getComputedStyle(el).lineHeight), cima = el.getBoundingClientRect().top;
+  for (const s of parole) { const k = Math.round((s.getBoundingClientRect().top - cima) / alta); (righe[k] ||= []).push(s); }
+  fineRighe = 0.25 + PASSO * Math.max(0, righe.length - 1) + 0.6; // la prima riga è accesa da subito: la miniatura si legge
+};
+const oro = soloTesto ? document.querySelector('.titolo .oro') : null;
 const num = document.querySelector('.numero'), testoNum = num ? num.textContent : '';
 const fmt = (v) => S.numero.prima + v.toLocaleString('it-IT', { minimumFractionDigits: S.numero.decimali, maximumFractionDigits: S.numero.decimali, useGrouping: S.numero.punti }) + S.numero.dopo;
 const quota = tutti('.barra .riempi');
 window.__seek = (t) => {
-  entrate.forEach((el, k) => { const e = tratto(t, 0.12 + 0.14 * k, 0.7); el.style.transform = e >= 1 ? '' : 'translateY(' + (24 * (1 - e)).toFixed(2) + 'px)'; });
+  if (soloTesto) {
+    if (!righe.length) dividi();
+    righe.forEach((r, k) => { const e = k ? tratto(t, 0.25 + PASSO * (k - 1), 0.6) : 1; for (const s of r) { s.style.opacity = e >= 1 ? '' : (0.42 + 0.58 * e).toFixed(4); s.style.left = e >= 1 ? '0px' : (56 * (1 - e)).toFixed(2) + 'px'; } });
+    if (oro) { const c = tratto(t, fineRighe, 0.6); oro.style.color = c >= 1 ? '' : 'color-mix(in srgb, ' + S.accento + ' ' + (c * 100).toFixed(1) + '%, ' + S.testo + ')'; }
+    const z = (1 - Math.cos(Math.PI * lim(t / T))) / 2, box = document.querySelector('.contenuto'); // e tutto il blocco si avvicina piano, fino all'ultimo secondo
+    box.style.transformOrigin = '0 50%'; box.style.transform = z >= 1 ? '' : 'scale(' + (0.93 + 0.07 * z).toFixed(5) + ')';
+  } else entrate.forEach((el, k) => { const e = tratto(t, 0.12 + 0.14 * k, 0.7); el.style.transform = e >= 1 ? '' : 'translateY(' + (24 * (1 - e)).toFixed(2) + 'px)'; });
   const kb = (1 - Math.cos(Math.PI * lim(t / T))) / 2;
   for (const { img, o } of foto) {
     img.style.transformOrigin = (o[0] - img.offsetLeft) + 'px ' + (o[1] - img.offsetTop) + 'px';
@@ -48,7 +73,7 @@ window.__anima = true;
 
 // la pagina animata: quella ferma più il movimento, quindi ogni fotogramma è la pagina vera
 export function htmlAnimata(slide, i, n, variante = 0) {
-  const dati = { durata: DURATA, partenza: PARTENZA_CONTO, conto: CONTO, numero: layoutNews(slide) === 'dato' ? numeroDaContare(slide.numero) : null };
+  const dati = { durata: DURATA, partenza: PARTENZA_CONTO, conto: CONTO, accento: COLORI.accento, testo: COLORI.testo, numero: layoutNews(slide) === 'dato' ? numeroDaContare(slide.numero) : null };
   return htmlSlide(slide, i, n, variante)
     .replace(/<div class="slide ([^"]*)">/, '<div class="slide $1 anima">')
     .replace('</body>', () => `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message)});addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${JSON.stringify(dati).replace(/</g, '\\u003c')};</script><script>${ANIMA}</script></body>`);
@@ -125,15 +150,17 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
         const problemi = await p.evaluate(() => window.__problemi || []);
         if (problemi.length) throw new Error(`pagina da non esportare: ${[...new Set(problemi)].join('; ')}`);
         const enc = codifica(uscita, codec);
-        let ultimo;
+        let ultimo, primo;
         try {
           for (let f = 0; f < DURATA * FPS; f++) {
             await p.evaluate((t) => window.__seek(t), f / FPS);
             ultimo = await p.screenshot({ type: 'jpeg', quality: 92 });
+            if (f === 0) primo = ultimo;
             if (f === 0) await controllaPrimoFotogramma(p, ultimo); // la miniatura su Instagram: già leggibile e composta
             await enc.scrivi(ultimo);
           }
         } finally { await enc.chiudi(); }
+        if (primo.equals(ultimo)) throw new Error('non si muove niente');
         // a conto finito il testo è quello della slide, parola per parola (mai un valore arrotondato o formattato diverso)
         const fine = await p.evaluate(() => document.querySelector('.numero')?.textContent ?? null);
         if (layoutNews(s) === 'dato' && fine !== null && fine.trim() !== String(s.numero || '').trim()) throw new Error(`cifra finale «${fine}» diversa da «${s.numero}»`);

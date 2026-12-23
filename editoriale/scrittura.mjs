@@ -169,7 +169,7 @@ export function erroriScrittura(s) {
   if (fine?.layout === 'chiusura') {
     for (const frase of cerca(`${fine.titolo}. ${fine.testo || ''}`, COMUNICATO)) e.push(`chiusura: tono da comunicato («${frase}»): di' chi fa che cosa, con parole tue`);
     if (contaParole(fine.testo) > PAROLE_CHIUSURA) e.push(`chiusura: ${contaParole(fine.testo)} parole sono troppe: una frase sola, massimo 20`);
-    slide.slice(1, -1).forEach((x, i) => { if (sovrapposizione(fine.testo, testoDi(x), 4) >= 0.7) e.push(`la chiusura ripete la slide ${i + 2}: di' che cosa se ne ricava`); });
+    slide.slice(1, -1).forEach((x, i) => { if (sovrapposizione(fine.testo, testoDi(x), 4) >= 0.6) e.push(`la chiusura ripete la slide ${i + 2}: di' che cosa se ne ricava`); });
     if (fine.domanda) {
       if (domandaChiusa(fine.domanda)) e.push('domanda «X o Y?» forzata: chiedi una cosa sola e vera, oppure togli "domanda"');
       else if (contaParole(fine.domanda) < 5 || !/\?$/.test(fine.domanda.trim())) e.push('domanda troppo generica: una domanda precisa sul tema, oppure toglila');
@@ -193,11 +193,13 @@ PROMESSA: ${s.promessa || ''}
 SLIDE:
 ${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte ? `\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}
 
-Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}]${fonte ? ',"senza_fonte":[{"slide":n,"testo":"…"}]' : ''}}
+Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}],"termini":[{"slide":n,"testo":"il termine"}],"chiusura_ripete":{"slide":n,"motivo":"…"}|null${fonte ? ',"senza_fonte":[{"slide":n,"testo":"…"}],"piu_largo":[{"slide":n,"testo":"…","motivo":"che cosa dice davvero la fonte"}]' : ''}}
 - "promessa_mantenuta": chi legge solo la copertina e poi arriva in fondo ha avuto ciò che la copertina prometteva? Se promette un «perché», un «chi» o un «quanto», la risposta precisa (nome, causa, cifra) deve essere SCRITTA in una slide: se manca è false, e in "perche" di' che cosa manca.
 - "fuori_filo": le slide che si possono togliere senza perdere niente della promessa, o che parlano di un'altra notizia sullo stesso marchio. Vuoto se non ce ne sono.
 - "non_italiano": frasi non italiane, tradotte male o senza senso. Nomi propri, titoli di opere, comandi e nomi ufficiali di prodotti e modelli vanno bene.
-- "numeri_vaghi": numeri di cui non si capisce che cosa contano o di chi sono. I numeri di versione di un prodotto vanno bene.${fonte ? '\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Una spiegazione o una conseguenza ovvia non è un fatto nuovo.' : ''}`;
+- "numeri_vaghi": numeri di cui non si capisce che cosa contano o di chi sono. I numeri di versione di un prodotto vanno bene.
+- "termini": parole tecniche che un lettore curioso ma non del mestiere non capisce (es. pretraining, inferenza) e che né quella slide né una prima spiegano in poche parole. Nomi di prodotti e parole ormai comuni (AI, app, streaming, chatbot, open source) no.
+- "chiusura_ripete": la slide di mezzo di cui l'ultima ripete la tesi, anche con parole diverse, senza aggiungere una conseguenza nuova. null se l'ultima aggiunge qualcosa. Rispondere alla copertina non è ripetere.${fonte ? '\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Una spiegazione o una conseguenza ovvia non è un fatto nuovo.\n- "piu_largo": titoli che promettono o affermano più di ciò che la FONTE sostiene: un limite tolto (solo un modello, solo un tipo di richiesta, «può» diventato «fa»), una scelta dell\'azienda attribuita a una persona sola. Una semplificazione che resta vera va bene.' : ''}`;
 
 /** Il parere del revisore → errori per il modello. null = risposta non leggibile (il chiamante lo scrive nel log e valgono le sole regole). */
 export function erroriRevisore(j, n) {
@@ -210,11 +212,14 @@ export function erroriRevisore(j, n) {
     ...voci(j.non_italiano).map((x) => `slide ${x.slide}: italiano da rifare: «${breve(x.testo)}»`),
     ...voci(j.numeri_vaghi).map((x) => `slide ${x.slide}: numero senza soggetto chiaro: «${breve(x.testo)}»`),
     ...voci(j.senza_fonte).map((x) => `slide ${x.slide}: non è nella fonte: «${breve(x.testo)}»: toglilo o correggilo`),
+    ...voci(j.piu_largo).map((x) => `slide ${x.slide}: più largo della fonte: «${breve(x.testo)}»: ${breve(x.motivo)}`),
+    ...voci(j.termini).map((x) => `slide ${x.slide}: termine tecnico non spiegato: «${breve(x.testo)}»: spiegalo in poche parole o usa l'equivalente comune`),
+    ...voci([j.chiusura_ripete]).filter((x) => Number(x.slide) > 1 && Number(x.slide) < n).map((x) => `la chiusura ripete la slide ${x.slide}: ${breve(x.motivo)}: tira una conseguenza nuova`),
   ];
 }
 
 /** Il tipo di rilievo senza testi: è l'unica cosa che può andare nel log pubblico. */
-export const tipoRilievo = (e) => (/^la promessa/.test(e) ? 'promessa non mantenuta' : /fuori filo/.test(e) ? `${e.split(':')[0]} fuori filo` : /italiano da rifare/.test(e) ? `${e.split(':')[0]} italiano` : /numero senza soggetto|non è nella fonte/.test(e) ? `${e.split(':')[0]} ${/numero/.test(e) ? 'numero vago' : 'senza fonte'}` : 'altro');
+export const tipoRilievo = (e) => (/^la promessa/.test(e) ? 'promessa non mantenuta' : /fuori filo/.test(e) ? `${e.split(':')[0]} fuori filo` : /italiano da rifare/.test(e) ? `${e.split(':')[0]} italiano` : /numero senza soggetto|non è nella fonte/.test(e) ? `${e.split(':')[0]} ${/numero/.test(e) ? 'numero vago' : 'senza fonte'}` : /più largo/.test(e) ? `${e.split(':')[0]} più largo della fonte` : /termine tecnico/.test(e) ? `${e.split(':')[0]} termine non spiegato` : /la chiusura ripete/.test(e) ? 'chiusura che ripete' : 'altro');
 
 // ───────────────────────── 6. Shop: niente brochure, niente giudizi inventati, niente ripetizioni ─────────────────────────
 const FOTO = /(?<![\p{L}])(?:(?:nella|nelle|dalla|dalle) (?:foto|immagin\p{L}+|schermat\p{L}+)(?! (?:notturn|scattat|macro|di notte))|nell'immagine|(?:foto|immagin\p{L}+|schermat\p{L}+) (?:mostra|mostrano|raffigura)|si ved(?:e|ono)|come mostrato)/gu;

@@ -5,8 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { cssNews, htmlSlide, testoHtml, titoloHtml } from './render.mjs';
-import { numeroDaContare, èData, PARTENZA_CONTO, CONTO, controllaPrimoFotogramma } from './anima.mjs';
+import { apriBrowser, cssNews, htmlSlide, testoHtml, titoloHtml } from './render.mjs';
+import { distribuisciAccento, parolaChiave, titoloOro } from './design.ts';
+import { carica } from './pagina.mjs';
+import { creditoFoto, esitoControlloFoto } from './filtro-foto.mjs';
+import { htmlAnimata, numeroDaContare, èData, PARTENZA_CONTO, CONTO, controllaPrimoFotogramma } from './anima.mjs';
 import { decidiTrattamento, statistiche, GAIN_MAX, CONTRASTO_MAX } from './foto.mjs';
 
 const CSS = cssNews();
@@ -115,4 +118,46 @@ test('enfasi: al massimo un grassetto e una parola in oro, mai sfondi, punteggia
   assert.equal(testoHtml('In **UE** si può'), 'In UE si può', 'mai due lettere');
   assert.equal(titoloHtml('Dei «giochi» e lotte', ['«giochi»', 'lotte']), 'Dei «<span class="oro">giochi</span>» e lotte');
   assert.doesNotMatch(CSS, /(strong|\.oro)[^{]*\{[^}]*background/);
+});
+
+test('23/12 · Tiffany: in copertina sempre una parola, dentro al massimo due titoli', () => {
+  assert.equal(parolaChiave('Claude Opus 5.6 non aiuta chi addestra nuove AI'), 'Opus 5.6');
+  assert.equal(parolaChiave('Il Colosseo aprì con 100 giorni di giochi'), '100');
+  assert.equal(parolaChiave('Anthropic vieta a Claude di spiegare'), 'Claude');
+  assert.equal(parolaChiave("Perché l'addestramento resta chiuso"), 'addestramento');
+  assert.match(titoloOro("Perché l'addestramento resta chiuso", parolaChiave("Perché l'addestramento resta chiuso")), /<span class="oro">addestramento/);
+  const s = (layout, titolo, evidenzia) => ({ layout, titolo, ...(evidenzia ? { evidenzia: [evidenzia] } : {}) });
+  const senza = distribuisciAccento([s('copertina', 'Il blocco di Claude'), s('testo', 'Le richieste cambiano strada'), s('testo', 'Altro titolo'), s('chiusura', 'Fine del discorso')]);
+  assert.deepEqual(senza.map((x) => Boolean(x.evidenzia)), [true, true, false, false]);
+  const tante = distribuisciAccento([s('copertina', 'Il blocco di Claude', 'blocco'), s('testo', 'Uno strada', 'strada'), { ...s('dato', 'persone in fila', 'fila'), numero: '100' }, s('testo', 'Due strada', 'strada'), s('chiusura', 'Tre strada', 'strada')]);
+  assert.deepEqual(tante.map((x) => x.evidenzia?.[0]), ['blocco', 'strada', undefined, 'strada', undefined]);
+});
+
+test('23/12 · copertina senza foto: il video si muove davvero; nei titoli niente riga con una parola corta sola', { timeout: 100_000 }, async (t) => {
+  let browser;
+  try { browser = await apriBrowser(); } catch { t.skip('niente browser'); return; }
+  try {
+    const p = await browser.newPage({ viewport: { width: 1080, height: 1350 } });
+    await p.setContent(htmlAnimata({ layout: 'copertina', titolo: 'Claude Opus 5.6 non aiuta chi addestra nuove AI', evidenzia: ['Opus 5.6'] }, 0, 4));
+    await p.waitForFunction(() => window.__pronto && window.__anima);
+    const posto = () => p.evaluate(() => [...document.querySelectorAll('.titolo, .oro')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }).flat());
+    const ferma = await posto();
+    const stato = (s) => p.evaluate((x) => { window.__seek(x); const b = document.querySelector('.contenuto').getBoundingClientRect(); return { w: b.width, spente: [...document.querySelectorAll('.titolo span[style*=opacity]')].filter((e) => +(e.style.opacity || 1) < 0.99).length, colore: getComputedStyle(document.querySelector('.oro')).color }; }, s);
+    const a = await stato(0), b = await stato(0.7), c = await stato(4), d = await stato(6);
+    assert.ok(a.spente > b.spente && b.spente > c.spente && c.spente === 0, JSON.stringify([a, b, c]));
+    assert.ok(a.w < c.w && c.w < d.w, 'si avvicina fino alla fine');
+    assert.notEqual(a.colore, d.colore, 'la parola diventa Tiffany');
+    assert.ok((await posto()).every((v, i) => Math.abs(v - ferma[i]) < 1), 'alla fine il testo sta dove sta nella pagina ferma');
+    const { problemi } = await carica(p, htmlSlide({ layout: 'testo', titolo: "Sam McCandlish blocca le richieste sull'addestramento base", testo: 'Una frase di prova abbastanza lunga da stare su più righe, per avere una pagina normale e non breve.' }, 1, 4));
+    assert.deepEqual(problemi, []);
+    const righe = await p.evaluate(() => { const n = document.querySelector('.titolo').firstChild, m = new Map(); for (const w of n.data.matchAll(/\S+/g)) { const r = document.createRange(); r.setStart(n, w.index); r.setEnd(n, w.index + w[0].length); const y = Math.round(r.getBoundingClientRect().top); m.set(y, [...(m.get(y) || []), w[0]]); } return [...m.values()]; });
+    assert.ok(righe.every((r) => r.length > 1 || r[0].length > 6), JSON.stringify(righe));
+  } finally { await browser.close(); }
+});
+
+test('23/12 · crediti Wikimedia senza la provenienza; accanto alla persona citata nessuno sconosciuto', () => {
+  assert.equal(creditoFoto('Steve Jurvetson from Los Altos, USA', 'CC BY 2.0'), 'Steve Jurvetson · CC BY 2.0');
+  assert.equal(creditoFoto('Photo from NASA', ''), 'Photo from NASA');
+  assert.equal(creditoFoto('Mario Rossi', 'CC0'), 'Mario Rossi · CC0');
+  assert.match(esitoControlloFoto({ soggetto: true, contesto: true, sconosciuti: true, pertinenza: 9, riconoscibile: 9 }).motivo, /sconosciuto/);
 });

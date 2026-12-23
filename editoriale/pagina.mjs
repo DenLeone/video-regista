@@ -129,6 +129,23 @@ export const adattaJs = (G) => `<script>
     if (!el) break;
     el.style.fontSize = parseFloat(el.style.fontSize) - 4 + 'px';
   }
+  // 2 bis. nei titoli mai una riga con una sola parola corta («BASE»): si scende un po' di corpo finché risale, altrimenti resta com'era
+  const orfana = (el) => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), per = new Map();
+    const alta = parseFloat(getComputedStyle(el).lineHeight);
+    for (let nodo; (nodo = w.nextNode());) for (const m of nodo.data.matchAll(/\\S+/g)) {
+      const r = document.createRange(); r.setStart(nodo, m.index); r.setEnd(nodo, m.index + m[0].length);
+      const k = Math.round((r.getBoundingClientRect().top - el.getBoundingClientRect().top) / alta); per.set(k, [...(per.get(k) || []), m[0]]);
+    }
+    return per.size > 1 && [...per.values()].some((p) => p.length === 1 && p[0].replace(/[^\\p{L}\\p{N}]/gu, '').length <= 6);
+  };
+  for (const el of adattabili) {
+    if (!el.classList.contains('titolo') || !orfana(el)) continue;
+    const f0 = parseFloat(el.style.fontSize), minimo = Math.max(+el.dataset.min, f0 * 0.7);
+    let f = f0;
+    while (f > minimo && orfana(el)) { f -= 2; el.style.fontSize = f + 'px'; }
+    if (orfana(el)) el.style.fontSize = f0 + 'px';
+  }
   if (trabocca()) problemi.push('testo troppo lungo: ' + Math.round(alta() - limite) + ' px oltre lo spazio');
   // 3. la sfumatura arriva piena dove comincia il testo
   const testi = tutti('.contenuto .titolo, .contenuto .numero, .contenuto .kicker, .contenuto .testo, .contenuto .voce, .contenuto .riga-dato > *, .contenuto .nome, .contenuto .pill, .contenuto .nota, .crediti').filter((el) => el.textContent.trim());

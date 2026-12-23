@@ -2,7 +2,7 @@
 // Una pagina esiste solo se ha dati veri da mostrare; una foto compare una volta sola; i titoli parlano del prodotto.
 import fs from 'node:fs';
 import path from 'node:path';
-import { COLORI, DATI_SCHEDA_MIN, PILL_NON_PROVATO, RIGA_CARRELLO, SHOP, SLIDE_SHOP, enfasiHtml, titoloOro } from './design.ts';
+import { COLORI, DATI_SCHEDA_MIN, PILL_NON_PROVATO, RIGA_CARRELLO, SHOP, SLIDE_SHOP, conAccento, enfasiHtml, titoloOro } from './design.ts';
 import { adatta, carica, cssBase, documento, esc, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
 import { preparaImmagini } from './foto.mjs';
 import { apriBrowser } from './render.mjs';
@@ -70,8 +70,10 @@ export function assegnaFoto(foto, diario = []) {
     if (posti.copertina) break;
   }
   if (!posti.copertina) throw new Error(foto.length ? `${MANCA_FOTO}: ${girato.length ? `nessuno dei ${girato.length} fotogrammi puliti regge la copertina` : 'nessun fotogramma pulito dai video per la copertina'}` : MANCA_FOTO);
+  // dentro il carosello prima le foto senza volto: sono quelle fatte per mostrare il prodotto
+  const dentro = [...foto.filter((f) => !f.analisi?.volti.length), ...foto.filter((f) => f.analisi?.volti.length)];
   for (const tipo of ['prodotto', 'perChi']) {
-    for (const f of foto) {
+    for (const f of dentro) {
       if (usate.includes(f)) continue;
       if (!libera(f)) { if (tipo === 'prodotto') scrivi(f, 'quasi uguale a una foto già usata'); continue; }
       const p = !f.prodotto && f.analisi?.volti.length ? null : postoFoto(f, tipo); // dentro il carosello serve il prodotto, non un altro volto
@@ -136,7 +138,7 @@ export function cssShop() {
 
 function corpoShop(slide, s) {
   const T = SHOP.titolo, t = s.titoli || {};
-  const titolo = (testo, max = T.interno, righe = T.righe) => `<h1 class="titolo" ${adatta(max, T.min, righe)}>${titoloOro(pulito(testo || s.nomePulito), s.evidenzia)}</h1>`;
+  const titolo = (testo, max = T.interno, righe = T.righe) => `<h1 class="titolo" ${adatta(max, T.min, righe)}>${titoloOro(pulito(testo || s.nomePulito), slide.tipo === 'copertina' ? conAccento(pulito(testo || s.nomePulito), s.evidenzia) : s.evidenzia)}</h1>`;
   const par = (x, tit = '') => (x ? `<p class="testo">${enfasiHtml(pulito(x), tit)}</p>` : '');
   const riga = (e, v) => `<div class="riga-dato"><span>${esc(pulito(e))}</span><b>${esc(pulito(v))}</b></div>`;
   const pill = s.provaDenis ? '' : `<div class="pill">${PILL_NON_PROVATO}</div>`;

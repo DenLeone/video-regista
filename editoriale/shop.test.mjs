@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { idCartella, videoDaScaricare, leggiMetadati, tieniFrame, valutaFrame, scegliFrame, sceltaValida, sparsi, frameShop, SOGLIE,
+import { idCartella, videoDaScaricare, leggiMetadati, tieniFrame, valutaFrame, scegliFrame, sceltaValida, sparsi, sparsiPerClip, frameShop, SOGLIE,
   tipoClip, quotaVoce, varianzaLaplaciano, nitidezzeGrezze, PROMPT_FRAME, LATO_GRIGIO } from './estrai-frame-shop.mjs';
 import { SHOP } from './design.ts';
 import { MANCA_FOTO, assegnaFoto, renderizzaShop, ZONA_SHOP, dentroShop, marchio, senzaMarcatori, normalizzaScheda, validaScheda, leggiSchermate, pulisciNome, metrico, cssShop, mimeDi, filtroRitaglio,
@@ -27,12 +27,27 @@ test('idCartella: link di Drive, ?id= e ID nudo; il resto è vuoto', () => {
   assert.equal(idCartella(''), '');
 });
 
-test('videoDaScaricare: solo video; il più pesante fuori da B-roll/ (il parlato) prima, poi i più leggeri, entro numero e peso', () => {
+test('videoDaScaricare: tutto il B-roll entro il peso, poi il parlato (il più pesante), poi gli altri; mai i montaggi FINALE', () => {
   const voci = [{ Name: 'a.mp4', Size: 5 }, { Name: 'b.MOV', Size: 1 }, { Name: 'c.jpg', Size: 1 }, { Name: 'd', IsDir: true, Size: 0 }, { Name: 'e.mp4', Size: 9 }, { Name: 'f.mp4', Size: 0 },
     { Name: 'g.mp4', Path: 'B-roll/g.mp4', Size: 50 }];
-  assert.deepEqual(videoDaScaricare(voci, { quanti: 2, byte: 100 }).map((v) => v.Name), ['e.mp4', 'b.MOV']);
-  assert.deepEqual(videoDaScaricare(voci, { quanti: 9, byte: 7 }).map((v) => v.Name), ['a.mp4', 'b.MOV']);
-  assert.deepEqual(videoDaScaricare(voci, { quanti: 9, byte: 1000 }).map((v) => v.Name), ['e.mp4', 'b.MOV', 'a.mp4', 'g.mp4']);
+  voci.push({ Name: 'h.mp4', Path: 'Broll/h.mp4', Size: 20 }, { Name: 'Prova - FINALE v2.mp4', Size: 2 }, { Name: 'finale.mp4', Path: 'B-roll/finale.mp4', Size: 2 }, { Name: 'finalmente.mp4', Size: 8 });
+  const nomi = (r) => r.scelti.map((v) => v.Name);
+  const tutto = videoDaScaricare(voci, { clip: 60, broll: 100, byte: 1000, altri: 2 });
+  assert.deepEqual(nomi(tutto), ['h.mp4', 'g.mp4', 'e.mp4', 'b.MOV', 'a.mp4']);
+  assert.equal(tutto.finali, 2);
+  assert.deepEqual(tutto.saltati, []);
+  assert.deepEqual(nomi(videoDaScaricare(voci, { clip: 60, broll: 100, byte: 78, altri: 2 })), ['h.mp4', 'g.mp4', 'finalmente.mp4'], 'il parlato è il più pesante che ci sta');
+  const pesante = videoDaScaricare(voci, { clip: 40, broll: 100, byte: 1000, altri: 0 });
+  assert.deepEqual(nomi(pesante), ['h.mp4', 'e.mp4']);
+  assert.deepEqual(pesante.saltati.map((v) => v.Size), [50]);
+  assert.deepEqual(videoDaScaricare(voci, { clip: 60, broll: 60, byte: 1000, altri: 0 }).saltati.map((v) => v.Size), [50]);
+});
+
+test('sparsiPerClip: una ripresa breve non sparisce dietro una lunga', () => {
+  const l = [...Array.from({ length: 60 }, (_, i) => ({ clip: 0, i })), { clip: 1, i: 0 }, { clip: 1, i: 1 }, { clip: 2, i: 0 }];
+  const r = sparsiPerClip(l, 10);
+  assert.equal(r.length, 10);
+  assert.deepEqual([0, 1, 2].map((c) => r.filter((f) => f.clip === c).length), [7, 2, 1]);
 });
 
 test('tipoClip: B-roll se in B-roll/, senza audio o corto; parlato se lungo e con voce', () => {
@@ -120,7 +135,8 @@ test('sceltaValida: mai un fotogramma con sottotitoli o scritte; fino a 8 candid
   const p = PROMPT_FRAME(tipi);
   assert.match(p, /sottotitoli/);
   assert.match(p, /parlato[^\n]*0, 1, 2/);
-  assert.match(p, /60%/);
+  assert.match(p, /6 foto del prodotto dal B-roll/);
+  assert.match(p, /fra y 300 e y 1000/);
   assert.match(p, /da 6 a 8 fotogrammi/);
   assert.match(p, /fra y 340 e y 920/);
 });

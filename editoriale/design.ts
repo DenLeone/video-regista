@@ -99,6 +99,35 @@ export function enfasiHtml(testo: unknown, titolo = ''): string {
   }).join('');
 }
 
+const COMUNI = new Set('anche ancora perché perche quando quanto quello quella questo questa come cosa dove dopo prima sempre senza sono viene vieta fanno fare della delle degli dello dalla dalle nella nelle sulla sulle contro verso tutto tutti tutte molto meno solo oltre circa hanno essere stato stata'.split(' '));
+/** La parola da mettere in accento quando chi scrive non l'ha scelta: un nome con la sua versione («Opus 5.6», mai spezzato a capo), una cifra, poi un nome proprio che non apre il titolo, poi la parola piena più lunga. */
+export function parolaChiave(titolo: unknown): string {
+  const p = String(titolo ?? '').replace(/\*+/g, '').split(/\s+/).map((x) => x.replace(PUNTI, '').replace(/^\p{L}{1,6}['’](?=\p{L}{3})/u, '')).filter((x) => x.length >= 3 && x.length <= NOWRAP_MAX);
+  const versione = /(?<!\p{L})\p{Lu}[\p{L}-]{2,} \d+(?:\.\d+)+(?![\p{L}\d])/u.exec(String(titolo ?? '').replace(/\*+/g, ''))?.[0];
+  if (versione && versione.length <= NOWRAP_MAX) return versione;
+  const urlato = p.length > 0 && p.every((x) => x === x.toUpperCase());
+  return p.find((x) => /\d/.test(x)) || (urlato ? '' : p.slice(1).find((x) => /^\p{Lu}/u.test(x) && !COMUNI.has(x.toLowerCase()))) || p.filter((x) => !COMUNI.has(x.toLowerCase())).sort((a, b) => b.length - a.length)[0] || '';
+}
+/** L'evidenziata scelta da chi scrive se nel titolo c'è davvero, altrimenti la parola chiave: la copertina ha sempre il suo accento. */
+export const conAccento = (titolo: unknown, evidenzia: unknown = []): string[] => {
+  const scelte = ([] as unknown[]).concat(evidenzia ?? []).map(String);
+  return titoloOro(titolo, scelte).includes('class="oro"') ? scelte : [parolaChiave(titolo)].filter(Boolean);
+};
+
+export const TITOLI_ACCENTO = 2; // titoli interni con la parola in accento, al massimo: gli altri restano chiari
+/**
+ * L'accento sui titoli News (modifica le slide): copertina sempre; dentro al massimo 2, prima quelli scelti da chi scrive. Se nessuno è scelto
+ * e nessuna pagina ha già una cifra gigante, lo prende la prima pagina interna. Le pagine «dato» hanno già il numero: il titolo resta chiaro.
+ */
+export function distribuisciAccento(slides: SlideNews[]): SlideNews[] {
+  const dentro = slides.slice(1).filter((s) => { if (layoutNews(s) !== 'dato') return true; delete s.evidenzia; return false; });
+  const scelte = dentro.filter((s) => titoloOro(s.titolo, s.evidenzia).includes('class="oro"'));
+  for (const s of dentro) if (!scelte.slice(0, TITOLI_ACCENTO).includes(s)) delete s.evidenzia;
+  if (slides[0]) slides[0].evidenzia = conAccento(slides[0].titolo, slides[0].evidenzia);
+  if (!scelte.length && dentro.length === slides.length - 1 && dentro[0]) dentro[0].evidenzia = conAccento(dentro[0].titolo);
+  return slides;
+}
+
 // Al massimo UNA parola del titolo in accento, classe «oro» (la prima valida: almeno 3 caratteri, presente come parola intera)
 export function titoloOro(titolo: unknown, evidenzia: unknown = []): string {
   const t = String(titolo ?? '').replace(/\*+/g, '');

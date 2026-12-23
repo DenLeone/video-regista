@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { COLORI, LAYOUT_NEWS, NEWS, enfasiHtml, layoutNews, titoloOro } from './design.ts';
+import { COLORI, LAYOUT_NEWS, NEWS, distribuisciAccento, enfasiHtml, layoutNews, titoloOro } from './design.ts';
 import { GRANA, adatta, carica, comeDataUri, cssBase, documento, due, esc, fontFace, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
 import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
 import { preparaFoto } from './foto.mjs';
@@ -248,6 +248,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
   const qa = nuovoQa('news', dir), tema = scaletta.tema || '';
   qa.blocca(slides.flatMap((s, i) => qaTesti(campiNews(s, i), tema)));
   if (n && scaletta.fonte && layoutNews(slides[n - 1]) === 'chiusura') slides[n - 1].fonte ||= scaletta.fonte;
+  distribuisciAccento(slides);
   await verificaFoto(slides, { ...(analizza ? { analizza } : {}), ...(simili ? { simili } : {}), scarti });
   for (const s of scarti) log?.(`foto pagina ${s.pagina} tolta: ${s.motivo}`);
   const browser = dato || await apriBrowser(); // il PC di Denis passa il suo Chrome con la scheda video

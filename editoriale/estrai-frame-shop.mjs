@@ -1,6 +1,6 @@
 // 🛍 Editoriale Shop (8/12): i fotogrammi del girato di Denis per le slide.
-// 1. elenca i .mp4/.mov della cartella Drive (link di Denis, anche B-roll/) e ne scarica pochi (limiti di numero e di
-//    peso: il runner ha ~14 GB); un posto è sempre per il parlato (il video più pesante fuori da B-roll/)
+// 1. elenca i .mp4/.mov della cartella Drive (link di Denis, anche B-roll/) e scarica tutto il B-roll (entro un limite
+//    di peso), poi il parlato (il video più pesante fuori da B-roll/); mai i montaggi «FINALE»
 // 2. ogni clip è parlato o B-roll (tipoClip: cartella, durata, quanta voce c'è)
 // 3. ffmpeg: un fotogramma al secondo, HDR → SDR come il Regista (mai altre correzioni di colore)
 // 4. scarta neri, transizioni e mossi/sfocati (varianza del Laplaciano, prima di Gemini: tieniFrame è una regola pura)
@@ -16,7 +16,9 @@ import { perFiltro } from '../scripts/colore.mjs';
 
 export const PASSO_S = 1;
 export const CANDIDATI_COPERTINA = 8;
-export const LIMITI_VIDEO = { quanti: 4, byte: 6e9, frameVideo: 90, candidati: 36 };
+export const DETTAGLI = 6;
+// in byte: una clip di B-roll, tutto il B-roll, tutto il giro (un video alla volta sul disco: il limite è il tempo, 30 minuti). altri = video oltre a B-roll e parlato
+export const LIMITI_VIDEO = { clip: 3e9, broll: 8e9, byte: 12e9, altri: 2, frameVideo: 90, candidati: 48 };
 // nitidezza: varianza del Laplaciano su grigio 320×320 (prova 8/12 su testsrc2 1080p: nitido 329, boxblur=2 173,
 // boxblur=4 72, boxblur=6 31). Minimo assoluto basso; conta soprattutto il confronto con la mediana dello stesso video
 export const SOGLIE = { nero: 22, nitidezza: 20, relativa: 0.45, scena: 0.45 };
@@ -37,18 +39,26 @@ export function idCartella(link) {
 
 const inBroll = (v) => /(^|\/)b-?roll\//i.test(v.Path || v.Name);
 
-// quali video scaricare: prima il più pesante fuori da B-roll/ che ci sta (di solito il parlato: serve alla copertina),
-// poi i più leggeri; al massimo `quanti` e `byte` in tutto
+// un montaggio già finito ha scritte, tagli e musica: mai una fonte di foto («… - FINALE.mp4», «finale-v2.mp4»)
+const FINALE = /(^|[^\p{L}])finale(?![\p{L}])/iu;
+const GB = (n) => `${(n / 1e9).toFixed(1).replace('.', ',')} GB`;
+
+// quali video scaricare: prima TUTTO il B-roll (dal più leggero, entro il peso per clip e in totale), poi il parlato più pesante che ci sta
+// (serve alla copertina), poi gli altri dal più leggero. `saltati` = B-roll lasciato fuori per peso; `finali` = montaggi esclusi
 export function videoDaScaricare(voci, lim = LIMITI_VIDEO) {
-  const ok = voci.filter((v) => !v.IsDir && VIDEO.test(v.Name) && v.Size > 0).sort((a, b) => a.Size - b.Size);
-  const parlato = ok.filter((v) => !inBroll(v) && v.Size <= lim.byte).pop();
-  const out = parlato && lim.quanti > 0 ? [parlato] : [];
-  let tot = parlato ? parlato.Size : 0;
-  for (const v of ok.filter((x) => x !== parlato)) {
-    if (out.length >= lim.quanti || tot + v.Size > lim.byte) break;
-    out.push(v); tot += v.Size;
+  const video = voci.filter((v) => !v.IsDir && VIDEO.test(v.Name) && v.Size > 0).sort((a, b) => a.Size - b.Size);
+  const ok = video.filter((v) => !FINALE.test(v.Path || v.Name));
+  const scelti = [], saltati = [];
+  let tot = 0;
+  const prendi = (v) => { scelti.push(v); tot += v.Size; };
+  for (const v of ok.filter(inBroll)) {
+    if (v.Size > lim.clip || tot + v.Size > lim.broll) saltati.push(v); else prendi(v);
   }
-  return out;
+  const altri = ok.filter((v) => !inBroll(v));
+  const parlato = altri.filter((v) => tot + v.Size <= lim.byte).pop();
+  if (parlato) prendi(parlato);
+  for (const v of altri.filter((x) => x !== parlato).slice(0, lim.altri)) if (tot + v.Size <= lim.byte) prendi(v);
+  return { scelti, saltati, finali: video.length - ok.length };
 }
 
 // l'uscita di `metadata=print` di ffmpeg → [{ n, valori: { chiave: numero } }] in ordine di fotogramma
@@ -123,6 +133,14 @@ export function sparsi(lista, max) {
   return Array.from({ length: max }, (_, k) => lista[Math.floor((k * lista.length) / max)]);
 }
 
+// come `sparsi`, ma ogni clip ha la sua parte: una ripresa di 3 secondi non sparisce dietro una di un minuto
+export function sparsiPerClip(lista, max) {
+  const clip = [...Map.groupBy(lista, (f) => f.clip).values()].sort((a, b) => a.length - b.length);
+  const out = [];
+  clip.forEach((c, k) => out.push(...sparsi(c, Math.floor((max - out.length) / (clip.length - k)))));
+  return lista.filter((f) => out.includes(f));
+}
+
 // il piccolo (512 px) accanto al grande: quello che va a Gemini
 export const piccolo = (f) => f.replace(/\.jpg$/, '_p.jpg');
 
@@ -165,13 +183,16 @@ Scegli:
   In un fotogramma VERTICALE (1080×1920) quella fascia è larga quanto il fotogramma e alta solo il 30% della sua altezza: volto e prodotto vicini, piccoli, e almeno il 18% di spazio sopra la fronte. In uno ORIZZONTALE (1920×1080) la fascia è larga il 66% e va dal 37% dell'altezza fino al fondo: la fronte sotto quella linea.
   Mai primi piani stretti, mai la testa in cima al fotogramma, mai un prodotto più grande della fascia.
   ORDINE DI PREFERENZA: 1) volto e prodotto insieme, interi, il prodotto non copre il volto, bocca chiusa o quasi; 2) prodotto in mano o in uso SENZA volto; 3) solo volto intero. Includi se puoi almeno due candidati del tipo 2.
-- "frame_dettaglio": 1 o 2 close up puliti, prima dal B-roll: il prodotto intero o almeno il 60% del suo corpo principale riconoscibile, a fuoco, senza riflessi che lo coprono, senza mani che lo nascondono. Se nessuno va bene: [].
+- "frame_dettaglio": ${DETTAGLI} foto del prodotto dal B-roll, dalla migliore, di momenti e inquadrature diverse (mai due quasi uguali tra loro né a un candidato da copertina). Meno di ${DETTAGLI} solo se gli altri non rispettano le regole; [] se nessuna va bene.
+  IL TAGLIO DI PAGINA 2: una finestra larga 1080 e alta 1000 pixel, con l'intestazione fino a y 300. Il prodotto deve stare INTERO fra y 300 e y 1000, cioè in una fascia di 1080×700.
+  In un fotogramma VERTICALE quella fascia è alta il 36% della sua altezza: il prodotto occupa al massimo un terzo dell'altezza, con aria attorno. In uno ORIZZONTALE occupa al massimo il 65% dell'altezza e metà della larghezza.
+  Preferisci le riprese larghe (prodotto sul tavolo, in mano, in uso) ai primi piani stretti: un prodotto che riempie il fotogramma verrebbe tagliato. A fuoco, senza riflessi che lo coprono, senza mani che lo nascondono, senza volti.
 Mai fotogrammi mossi, sfocati, bui o a metà di una transizione.
 Rispondi solo JSON: {"con_testo": [<numeri>], "frame_copertina": [<numeri, dal migliore>], "frame_dettaglio": [<numeri>], "motivo": "<breve>"}`;
 };
 
 // la risposta di Gemini → indici validi (pura): mai un fotogramma con testo; copertina = fino a 8 candidati in ordine, dal parlato o dal B-roll,
-// dettagli dal B-roll (dal parlato solo se di B-roll non ce n'è), al massimo 2, mai un candidato da copertina
+// dettagli dal B-roll (dal parlato solo se di B-roll non ce n'è), al massimo 6, mai un candidato da copertina
 export function sceltaValida(r, tipi) {
   const ok = (n) => Number.isInteger(n) && n >= 0 && n < tipi.length;
   const testo = new Set((Array.isArray(r?.con_testo) ? r.con_testo : []).filter(ok));
@@ -179,7 +200,7 @@ export function sceltaValida(r, tipi) {
   const copertine = [...new Set([r?.frame_copertina].flat().filter(pulito))].slice(0, CANDIDATI_COPERTINA);
   const fonte = tipi.includes('broll') ? 'broll' : 'parlato';
   const dettagli = [...new Set((Array.isArray(r?.frame_dettaglio) ? r.frame_dettaglio : [])
-    .filter((n) => pulito(n) && !copertine.includes(n) && tipi[n] === fonte))].slice(0, 2);
+    .filter((n) => pulito(n) && !copertine.includes(n) && tipi[n] === fonte))].slice(0, DETTAGLI);
   return { copertine, dettagli, conTesto: testo.size };
 }
 
@@ -216,8 +237,10 @@ export async function frameShop({ cartella, tmp, rclone, exec = run, gemini, fil
   if (!id) { log('cartella: nessuna, uso le schermate'); return null; }
   let voci = [];
   try { voci = JSON.parse(rclone('lsjson', `${REMOTE()}:`, '--drive-root-folder-id', id, '--files-only', '-R', '--max-depth', '2')); } catch { log('cartella: non leggibile, uso le schermate'); return null; }
-  const scelti = videoDaScaricare(voci);
-  log(`video nella cartella: ${voci.filter((v) => VIDEO.test(v.Name)).length}, scaricati: ${scelti.length}`);
+  const { scelti, saltati, finali } = videoDaScaricare(voci);
+  const nBroll = scelti.filter(inBroll).length;
+  log(`video nella cartella: ${voci.filter((v) => VIDEO.test(v.Name)).length}; da leggere: ${nBroll} B-roll e ${scelti.length - nBroll} altri (${GB(scelti.reduce((n, v) => n + v.Size, 0))}); montaggi FINALE esclusi: ${finali}`);
+  log(`B-roll saltato per peso: ${saltati.length ? `${saltati.length} clip (${saltati.map((v) => GB(v.Size)).join(', ')}; limite ${GB(LIMITI_VIDEO.clip)} a clip, ${GB(LIMITI_VIDEO.broll)} in tutto)` : 'nessuno'}`);
   if (!scelti.length) return null;
   const dirV = path.join(tmp, 'video'), dirF = path.join(tmp, 'frame');
   fs.mkdirSync(dirV, { recursive: true });
@@ -230,14 +253,14 @@ export async function frameShop({ cartella, tmp, rclone, exec = run, gemini, fil
       rclone('copyto', `${REMOTE()}:${v.Path || v.Name}`, locale, '--drive-root-folder-id', id);
       const tipo = tipoClip({ percorso: v.Path || v.Name, ...misuraClip(locale, dirF, `v${k}`, { exec }) });
       const e = estraiFrame(locale, dirF, `v${k}`, { exec, filtroColore });
-      per[tipo].push(...e.tenuti.map((file) => ({ file, tipo }))); for (const [m, n] of Object.entries(e.motivi)) scartati[m] = (scartati[m] || 0) + n;
+      per[tipo].push(...e.tenuti.map((file) => ({ file, tipo, clip: k }))); for (const [m, n] of Object.entries(e.motivi)) scartati[m] = (scartati[m] || 0) + n;
     } catch { log(`video ${k + 1}: fotogrammi non estratti`); }
     fs.rmSync(locale, { force: true }); // via subito: il disco del runner è poco
   }
   log(`fotogrammi buoni: parlato ${per.parlato.length}, B-roll ${per.broll.length}; scartati: ${Object.entries(scartati).map(([m, n]) => `${n} ${m}`).join(', ') || 'nessuno'}`);
   // metà dei posti a ciascun tipo (quelli che avanzano all'altro), distribuiti su tutto il video
   const metaP = Math.min(per.parlato.length, Math.max(LIMITI_VIDEO.candidati / 2, LIMITI_VIDEO.candidati - per.broll.length));
-  const candidati = [...sparsi(per.parlato, metaP), ...sparsi(per.broll, LIMITI_VIDEO.candidati - metaP)];
+  const candidati = [...sparsi(per.parlato, metaP), ...sparsiPerClip(per.broll, LIMITI_VIDEO.candidati - metaP)];
   if (!candidati.length) return null;
   const r = await scegliFrame(candidati, { gemini });
   log(`fotogrammi visti da Gemini: ${candidati.length}, con scritte o sottotitoli: ${r.conTesto}`);
