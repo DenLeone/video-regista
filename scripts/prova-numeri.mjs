@@ -117,6 +117,8 @@ export function cosaSiVede({ sequenza, piano }, frasi) {
 
 /** { "regia": { "quanti": 8 } }: descrive la libreria (se manca) e rifà la SOLA regia sugli ultimi discorsi; niente montaggi, niente scritture nelle cartelle dei video */
 export async function provaRegia({ quanti = 8, stile = 'blackden-v1' } = {}, { OUT }) {
+  const radice = new URL('..', import.meta.url).pathname; // stili e moduli del motore unico vogliono zod
+  if (!fs.existsSync(path.join(radice, 'node_modules', 'zod'))) await new Promise((ok, no) => execFile('npm', ['ci', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: radice, maxBuffer: 1 << 26 }, (e) => (e ? no(e) : ok())));
   const { aggiornaCatalogoBroll, chiediVeloce } = await import('./catalogo-broll.mjs');
   const { catalogo } = await aggiornaCatalogoBroll({ chiedi: chiediVeloce, log: (m) => num(m) });
   const voti = Object.values(catalogo).map((x) => x.voto); num(`voto delle clip nel verticale: mediana ${med(voti)}, sotto 5: ${voti.filter((v) => v < 5).length}, con scritte ${Object.values(catalogo).filter((x) => x.scritte).length}`);
