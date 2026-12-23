@@ -23,8 +23,10 @@ export default async function provaPrimaDopo({ da, video = 3, perVideo = 5 }, { 
   const { adattaRegiaAParametricReel, caricaStileProduzione } = await import('./stili/adatta-regia.mjs'), { renderStillsInsieme } = await import('./stili/qa-visivo.mjs');
   await es('rclone', ['copy', `${REMOTE}:${da}`, tmp, '--include', '*.json']);
   const catalogo = await es('rclone', ['cat', `${REMOTE}:${CATALOGO_BROLL}`]).then(JSON.parse).catch(() => ({}));
+  // prima i girati verticali: un 16:9 nel verticale esce tra due fasce sfocate, e i video veri così sono 2 su 60
+  const verticale = (m) => m.sorgenti.find((s) => s.principale && s.tipo === 'video')?.orient === 'v';
   const casi = fs.readdirSync(tmp).filter((f) => /^regia-\d+\.json$/.test(f)).map((f) => { const i = f.match(/\d+/)[0], r = JSON.parse(fs.readFileSync(path.join(tmp, f), 'utf8')), mat = JSON.parse(fs.readFileSync(path.join(tmp, `mat-${i}.json`), 'utf8')); return { i, r, mat, v: cosaSiVede(r, mat.frasi) }; })
-    .sort((a, b) => new Set(b.v.tratti.map((x) => x.tipo)).size - new Set(a.v.tratti.map((x) => x.tipo)).size || b.v.tratti.length - a.v.tratti.length).slice(0, video);
+    .sort((a, b) => Number(verticale(b.mat)) - Number(verticale(a.mat)) || new Set(b.v.tratti.map((x) => x.tipo)).size - new Set(a.v.tratti.map((x) => x.tipo)).size || b.v.tratti.length - a.v.tratti.length).slice(0, video);
   const { style } = caricaStileProduzione('blackden-v1');
   const serve = path.join(tmp, 'bundle'); const coppie = [];
   for (const { i, r, mat, v } of casi) { try {

@@ -159,7 +159,7 @@ test('le scelte entrano nella regia coi campi che il montaggio già conosce, e a
   // l'AI non risponde o risponde male: la stessa regia di prima
   for (const t of ['', 'non so', '{"a":1}']) assert.equal(await immaginiDelDiscorso({ regia, pezzi: PEZZI, chiedi: async () => t }), regia);
   let visto = ''; const lib = '9-16/stacco_mare.mp4';
-  const nuova = await immaginiDelDiscorso({ regia, pezzi: PEZZI, percorsi: [lib], catalogo: { [lib]: { mostra: 'onde sulla spiaggia', durata: 6, voto: 9 } }, chiedi: async ([{ text }]) => { visto = text; return '```json\n[{"frase":"F001","mostra":null},{"frase":"F002","cosa":"mare","mostra":{"tipo":"clip","nome":"stacco_mare","si_vede":"mare","voto":10}}]\n```'; } });
+  const nuova = await immaginiDelDiscorso({ regia, pezzi: PEZZI, percorsi: [lib], catalogo: { [lib]: { mostra: 'onde sulla spiaggia', durata: 6, voto: 9 } }, chiedi: async ([{ text }]) => { visto ||= text; return '```json\n[{"frase":"F001","mostra":null},{"frase":"F002","cosa":"mare","mostra":{"tipo":"clip","nome":"stacco_mare","si_vede":"mare","voto":10}}]\n```'; } });
   assert.equal(nuova.sequenza[1].stock, undefined, 'il secondo giudice non ha detto «giusta»: resta il viso');
   const conGiudice = await immaginiDelDiscorso({ regia, pezzi: PEZZI, percorsi: [lib], catalogo: { [lib]: { mostra: 'onde sulla spiaggia', durata: 6, voto: 9 } }, chiedi: async ([{ text }]) => (/montatore severo/.test(text) ? (assert.match(text, /mare.*onde sulla spiaggia/), '["giusta"]') : '[{"frase":"F002","cosa":"mare","mostra":{"tipo":"clip","nome":"stacco_mare","si_vede":"mare","voto":10}}]') });
   assert.equal(conGiudice.sequenza[1].stock, 'stacco_mare'); assert.match(visto, /`stacco_mare`: onde sulla spiaggia/);
