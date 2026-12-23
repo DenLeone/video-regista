@@ -75,6 +75,10 @@ jobs:
       - name: Playwright
         run: npm i --no-save --no-audit --no-fund playwright-core
 
+      # misure delle foto (editoriale/analizza-foto.py): volti, scritte, doppioni. Senza, nessuna foto va in pagina
+      - name: OpenCV
+        run: python3 -m pip install --quiet --break-system-packages numpy opencv-python-headless
+
       - name: Genera
         env:
           PROVA: ${{ inputs.prova }}

@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import { scalettaMCUCorretta, scalettaMCUGrezza } from './caso-mcu.fixture.mjs';
 import { dateDellaSlide, dateIncoerenti, entitaTesto, erroriElenco, fattiRipetuti, numeroCopertinaCoerente, promettiElenco, togliNumeroOrfano } from './qualita.mjs';
 import { SOGLIE_FOTO, creditoFoto, esitoControlloFoto, motivoScarto, promptControlloFoto, PROPORZIONE_MAX } from './filtro-foto.mjs';
-import { PROMPT, aggiungiImmagini, controllaFoto, fotoLibere, normalizzaScaletta, validaScaletta } from './genera.mjs';
-import { CHIUSURA, elencoHtml, htmlSlide } from './render.mjs';
+import { PROMPT, controllaFoto, fotoLibere, normalizzaScaletta, validaScaletta } from './genera.mjs';
+import { elencoHtml, htmlSlide } from './render.mjs';
+import { aggiungiImmagini } from './finte.fixture.mjs';
 import { LIMITI } from './tema.ts';
 
 // ───────── 1. numero orfano in copertina ─────────
@@ -16,12 +17,10 @@ test('copertina: il «7» orfano (dal «7 anni» della slide 2) non c\'è; resta
   assert.equal(togliNumeroOrfano(s), '7');
   assert.ok(!('numero' in s.slide[0]) && !('etichetta' in s.slide[0]));
   assert.equal(s.slide[0].kicker, 'Prima del debutto');
-  // la normalizzazione lo toglie da sola (e lo dice)
+  // il layout nuovo in copertina non ha proprio la cifra gigante
   const n = normalizzaScaletta(scalettaMCUGrezza(), 'Guida minima per Avengers: Doomsday');
   assert.ok(!('numero' in n.slide[0]));
-  assert.equal(n.numeroTolto, true);
-  // la copertina HTML non ha il numero gigante
-  assert.ok(!/class="numero"/.test(htmlSlide(n.slide[0], 0, 6)));
+  assert.ok(!/class="numero/.test(htmlSlide(n.slide[0], 0, 6)));
 });
 
 test('copertina: il numero resta solo se è un elenco numerato coerente o ha un\'etichetta legata al titolo', () => {
@@ -33,11 +32,6 @@ test('copertina: il numero resta solo se è un elenco numerato coerente o ha un\
   assert.equal(numeroCopertinaCoerente(cop({ numero: '7' })).ok, false, 'né nel titolo né etichetta');
   assert.equal(numeroCopertinaCoerente(cop({})).ok, true, 'senza numero va bene');
   assert.equal(numeroCopertinaCoerente(cop({ numero: '40 mln', kicker: 'In 2 secondi' })).ok, false);
-  // il numero giusto sopravvive alla normalizzazione, con la sua etichetta
-  const s = normalizzaScaletta({ slide: [cop({ titolo: '7 titoli da recuperare', numero: '7', etichetta: 'titoli' })] }, 't');
-  assert.equal(s.slide[0].numero, '7');
-  assert.ok(!s.numeroTolto);
-  assert.match(htmlSlide(s.slide[0], 0, 6), /class="numero">7<\/div><div class="numero-et">titoli</);
 });
 
 test('validazione: la copertina non vuole più per forza il numero', () => {
@@ -97,7 +91,7 @@ test('date: «novembre 2026» sulla 2 e «dicembre 2026» sulla 5 per lo stesso 
 });
 
 // ───────── 4. promessa del titolo ─────────
-test('promessa: una «guida minima» senza elenco concreto è un errore; con 3–4 voci secche va bene', () => {
+test('promessa: una «guida minima» senza elenco concreto è un errore; con 3–5 voci secche va bene', () => {
   const g = scalettaMCUGrezza();
   assert.equal(promettiElenco(g), true);
   assert.ok(erroriElenco(g).some((x) => /promette una guida o una selezione/.test(x)));
@@ -116,24 +110,24 @@ test('promessa: una «guida minima» senza elenco concreto è un errore; con 3�
   for (const t of ['7 TITOLI DA RECUPERARE', 'COSA VEDERE PRIMA DI DOOMSDAY', 'LA SELEZIONE MINIMA', 'GUIDA RAPIDA', 'CINQUE FILM DA GUARDARE']) {
     assert.equal(promettiElenco({ slide: [{ titolo: t }], tesi: '' }), true, t);
   }
-  // forma dell'elenco: 3–4 voci, una riga, niente asterischi, solo dato/ritaglio
+  // forma dell'elenco: 3–5 voci, una riga, niente asterischi, solo «elenco»
   const b = scalettaMCUCorretta();
   b.slide[2].elenco = ['uno', 'due'];
-  assert.ok(erroriElenco(b).some((x) => /da 3 a 4 voci/.test(x)));
-  b.slide[2].elenco = ['uno', 'due', 'tre', 'quattro', 'cinque'];
-  assert.ok(erroriElenco(b).some((x) => /da 3 a 4 voci/.test(x)));
+  assert.ok(erroriElenco(b).some((x) => /da 3 a 5 voci/.test(x)));
+  b.slide[2].elenco = ['uno', 'due', 'tre', 'quattro', 'cinque', 'sei'];
+  assert.ok(erroriElenco(b).some((x) => /da 3 a 5 voci/.test(x)));
   b.slide[2].elenco = ['**uno**', 'due', 'tre'];
   assert.ok(erroriElenco(b).some((x) => /UNA riga secca/.test(x)));
   b.slide[2].elenco = ['x'.repeat(LIMITI.caratteriVoceElenco + 1), 'due', 'tre'];
   assert.ok(erroriElenco(b).some((x) => /UNA riga secca/.test(x)));
   const v = scalettaMCUCorretta();
   v.slide[5].elenco = ['a', 'b', 'c'];
-  assert.ok(erroriElenco(v).some((x) => /solo in "dato" o "ritaglio"/.test(x)));
+  assert.ok(erroriElenco(v).some((x) => /solo in una slide "elenco"/.test(x)));
 });
 
-test('prompt: le regole nuove ci sono (numero in copertina, doppioni, date, promessa)', () => {
+test('prompt: le regole nuove ci sono (layout liberi, doppioni, date, promessa)', () => {
   const p = PROMPT('tema', '', [], '', 6, { oggi: '2026-12-12' });
-  assert.match(p, /NUMERO IN COPERTINA: lascialo FUORI/);
+  assert.match(p, /Nessun layout è obbligatorio/);
   assert.match(p, /NIENTE DOPPIONI/);
   assert.match(p, /DATE COERENTI/);
   assert.match(p, /PROMESSA MANTENUTA/);
@@ -143,12 +137,12 @@ test('prompt: le regole nuove ci sono (numero in copertina, doppioni, date, prom
 
 test('elenco: render a una riga per voce, numerato, «Titolo · nota» con il titolo in evidenza', () => {
   const h = elencoHtml(['Endgame · il punto di partenza', 'Solo titolo', '**Con asterischi** · nota']);
-  assert.match(h, /<ul class="elenco">/);
-  assert.match(h, /<li><b>Endgame<\/b><span>il punto di partenza<\/span><\/li>/);
-  assert.match(h, /<li><b>Solo titolo<\/b><\/li>/);
+  assert.match(h, /<ul class="lista">/);
+  assert.match(h, /<li class="voce"><b>Endgame<\/b><span>il punto di partenza<\/span><\/li>/);
+  assert.match(h, /<li class="voce"><b>Solo titolo<\/b><\/li>/);
   assert.ok(!/\*/.test(h));
   const pagina = htmlSlide(scalettaMCUCorretta().slide[2], 2, 6);
-  assert.match(pagina, /class="elenco"/);
+  assert.match(pagina, /class="lista"/);
   assert.ok(!/class="testo"/.test(pagina), 'l\'elenco prende il posto del testo');
   assert.equal(elencoHtml([]), '');
 });
@@ -194,7 +188,7 @@ test('crediti: il materiale di uno studio non è «Public domain»; la fonte rea
 
 const FOTO = (n) => `data:image/jpeg;base64,${Buffer.from(`foto${n}`).toString('base64')}`;
 test('selezione: i candidati logo/banner non arrivano al modello e un\'immagine scartata dal controllo visivo lascia la grafica', async () => {
-  const sc = { slide: [{ layout: 'copertina', titolo: 'T', cerca: 'avengers doomsday' }, { layout: 'ritaglio', titolo: 'U', cerca: 'robert downey' }] };
+  const sc = { slide: [{ layout: 'copertina', titolo: 'T', cerca: 'avengers doomsday' }, { layout: 'scena', titolo: 'U', cerca: 'robert downey' }] };
   const candidati = [
     { url: 'https://x/logo.png', titolo: 'Avengers logo.png', descrizione: '', credito: 'Marvel Studios', fonte: 'Commons' },
     { url: 'https://x/banner.jpg', titolo: 'Banner', descrizione: '', w: 3000, h: 600, credito: 'X', fonte: 'Commons' },
@@ -215,7 +209,7 @@ test('selezione: i candidati logo/banner non arrivano al modello e un\'immagine 
   assert.equal(sc.slide[0].credito, 'Mario · CC BY');
   assert.ok(log.some((m) => /2 scartate \(logo\/banner\)/.test(m)));
   // controllo visivo: il wordmark tagliato che i metadati non dicevano → niente foto, resta la grafica
-  const sc2 = { slide: [{ layout: 'copertina', titolo: 'T', cerca: 'a b' }, { layout: 'verdetto', titolo: 'V' }] };
+  const sc2 = { slide: [{ layout: 'copertina', titolo: 'T', cerca: 'a b' }, { layout: 'chiusura', titolo: 'V' }] };
   const rapporto2 = [];
   const n2 = await aggiungiImmagini(sc2, {
     cerca: async () => [{ url: 'https://x/ok.jpg', titolo: 'Foto qualunque', descrizione: 'una foto', credito: 'A', fonte: 'Commons' }],
@@ -238,49 +232,4 @@ test('controllo visivo: esito dalle risposte del modello; risposta illeggibile n
   // senza chiavi Gemini (qui nessuna) o senza data URI valido: passa, i metadati hanno già filtrato
   assert.equal((await controllaFoto('non-un-data-uri', { env: {} })).ok, true);
   assert.equal((await controllaFoto(FOTO(1), { env: {} })).ok, true);
-});
-
-// ───────── 6. ultima slide: linea / titolo ─────────
-test('ultima slide: la banda foto e il contenuto non si sovrappongono (CSS), la chiusura sta sotto il contenuto', async () => {
-  const fs = await import('node:fs');
-  const css = fs.readFileSync(new URL('./stile.css', import.meta.url), 'utf8');
-  const banda = /\.banda \{[^}]*top: (\d+)px;[^}]*height: (\d+)px;[^}]*border-bottom: (\d+)px/.exec(css);
-  const fineBanda = Number(banda[1]) + Number(banda[2]) + Number(banda[3]);
-  const top = Number(/\.verdetto\.con-foto \.contenuto \{ top: (\d+)px; bottom: (\d+)px/.exec(css)[1]);
-  const bottom = Number(/\.verdetto\.con-foto \.contenuto \{ top: (\d+)px; bottom: (\d+)px/.exec(css)[2]);
-  assert.ok(top >= fineBanda + 40, `contenuto a ${top}, la banda finisce a ${fineBanda}: serve un margine rigido ≥ 40 px`);
-  assert.ok(bottom >= 250, 'lo slot di chiusura ha il suo spazio sotto il contenuto');
-  assert.match(htmlSlide({ layout: 'verdetto', titolo: 'T', domanda: 'A o B?' }, 5, 6), /class="chiusura"/);
-  assert.match(htmlSlide({ layout: 'verdetto', titolo: 'T', domanda: 'A o B?' }, 5, 6), new RegExp(CHIUSURA.destra));
-  assert.ok(!/class="chiusura"/.test(htmlSlide({ layout: 'dato', numero: '3', titolo: 'T' }, 1, 6)), 'solo l\'ultima pagina');
-});
-
-test('ultima slide (browser): con 1–6 righe di titolo la linea gialla non taglia mai le lettere e la chiusura non tocca il testo', async (t) => {
-  const { apriBrowser } = await import('./render.mjs');
-  let browser;
-  try { browser = await apriBrowser(); } catch { t.skip('niente browser qui'); return; }
-  try {
-    const pagina = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 1 });
-    const foto = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#445"/></svg>').toString('base64')}`;
-    const titoli = ['L\'MCU richiede', 'L\'MCU richiede una scelta', 'L\'MCU richiede una scelta, non una maratona completa', 'L\'MCU richiede una scelta precisa e non una maratona completa di tutti i film', 'L\'MCU richiede una scelta precisa e consapevole e non una maratona completa di tutti i film usciti dal 2008 a oggi', 'L\'MCU richiede una scelta precisa e consapevole e non una maratona completa di tutti i film e di tutte le serie usciti dal 2008 a oggi in ordine'];
-    for (const [k, titolo] of titoli.entries()) {
-      for (const immagine of [foto, '']) {
-        await pagina.setContent(htmlSlide({ layout: 'verdetto', titolo, evidenzia: ['scelta'], testo: 'Pochi titoli, scelti bene, prima del debutto.', domanda: 'Maratona completa o guida minima?', immagine }, 5, 6), { waitUntil: 'load' });
-        await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
-        const m = await pagina.evaluate(() => {
-          const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; };
-          const banda = document.querySelector('.banda');
-          const rr = document.createRange();
-          const t = document.querySelector('.contenuto .titolo'); rr.selectNodeContents(t);
-          const tb = rr.getBoundingClientRect();
-          return { banda: banda ? r(banda) : null, titolo: { top: tb.top, bottom: tb.bottom }, contenuto: r(document.querySelector('.contenuto')), chiusura: r(document.querySelector('.chiusura')), problemi: window.__problemi };
-        });
-        const cosa = `titolo di ${k + 1}° tipo, ${immagine ? 'con' : 'senza'} foto`;
-        assert.deepEqual(m.problemi, [], `${cosa}: ${m.problemi}`);
-        if (m.banda) assert.ok(m.titolo.top >= m.banda.bottom + 40, `${cosa}: il titolo (${m.titolo.top}) tocca la banda (${m.banda.bottom})`);
-        assert.ok(m.titolo.bottom <= m.contenuto.bottom + 1, `${cosa}: titolo fuori dal contenuto`);
-        assert.ok(m.contenuto.bottom <= m.chiusura.top - 16, `${cosa}: la chiusura (${m.chiusura.top}) tocca il contenuto (${m.contenuto.bottom})`);
-      }
-    }
-  } finally { await browser.close(); }
 });

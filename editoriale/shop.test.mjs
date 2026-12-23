@@ -6,13 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { idCartella, videoDaScaricare, leggiMetadati, tieniFrame, valutaFrame, scegliFrame, sceltaValida, sparsi, frameShop, SOGLIE,
   tipoClip, quotaVoce, varianzaLaplaciano, nitidezzeGrezze, PROMPT_FRAME, LATO_GRIGIO } from './estrai-frame-shop.mjs';
-import { ZONA_SHOP, dentroShop, marchio, mdHtml, senzaMarcatori, normalizzaScheda, validaScheda, leggiSchermate, pulisciNome, metrico, badgeChiave, cssShop, mimeDi, filtroRitaglio,
-  slideShop, htmlShop, captionShop, nomeLibero, prefissoShop, inviaShop, OCCHIELLO, W, H } from './shop.mjs';
+import { SHOP } from './design.ts';
+import { MANCA_FOTO, assegnaFoto, renderizzaShop, ZONA_SHOP, dentroShop, marchio, senzaMarcatori, normalizzaScheda, validaScheda, leggiSchermate, pulisciNome, metrico, cssShop, mimeDi, filtroRitaglio,
+  slideShop, htmlShop, captionShop, nomeLibero, prefissoShop, inviaShop, provaVera, W, H } from './shop.mjs';
 
 const SCHEDA = {
-  prodotto: 'Microfono Prova X1', nome_pulito: 'Microfono Prova X1 USB-C', dati_chiave: ['USB-C', '48 kHz', '24 bit'], categoria: 'Microfono USB', prezzo: '59,99 €', prezzo_barrato: '79,99 €', sconto: '-25%', stelle: '4,6', recensioni: 12873,
-  gancio: 'Il microfono che *suona* da studio', come_funziona: 'Si collega in **USB-C** al computer.', specifiche: ['Cardioide', 'USB-C e XLR', 'Uscita cuffie'],
-  pro: ['Voce calda'], contro: ['Braccio non incluso'], contesto: 'Per chi parte da zero.', verdetto: 'Vale la pena se parti da zero.', caption: 'Prova onesta. #microfono',
+  prodotto: 'Microfono Prova X1', nome_pulito: 'Microfono Prova X1 USB-C', categoria: 'Microfono USB', prezzo: '59,99 €', prezzo_barrato: '79,99 €', sconto: '-25%', stelle: '4,6', recensioni: 12873,
+  gancio: 'Il microfono che non copre la tastiera', descrizione: 'Si collega in **USB-C** al computer.', dati: [{ etichetta: 'Collegamento', valore: 'USB-C e XLR' }, { etichetta: 'Campionamento', valore: '48 kHz' }, { etichetta: 'Uscita', valore: 'Cuffie' }],
+  pro: ['Voce calda'], contro: ['Braccio non incluso'], fonte_giudizi: ['recensioni'], per_chi: 'Per chi parte da zero.', prova_denis: '', verdetto: 'Conviene se parti da zero.', caption: 'Che cosa dice la scheda. #microfono',
+  titoli: { prodotto: 'Un cavo solo e parla', scheda: 'I numeri del microfono', prezzo: 'Quanto costa la voce', pro_contro: 'Chi lo usa dice', per_chi: 'Se registri in camera', chiusura: 'Buono per iniziare' },
   foto_prodotto: { schermata: 0, box_2d: [100, 200, 600, 800] },
 };
 
@@ -159,12 +161,7 @@ test('marchio: solo itsblackden', () => {
   assert.equal(marchio('@itsblackden resta'), '@itsblackden resta');
 });
 
-test('mdHtml: *x* → em, **x** → strong, niente asterischi a vista, niente emoji, HTML scappato', () => {
-  assert.equal(mdHtml('**forte** e *bello*'), '<strong>forte</strong> e <em>bello</em>');
-  assert.equal(mdHtml('a * b ** c'), 'a b c');
-  assert.equal(mdHtml('ok 🔥 ★ 4,6'), 'ok ★ 4,6');
-  assert.equal(mdHtml('<b>x</b>'), '&lt;b&gt;x&lt;/b&gt;');
-  assert.ok(!mdHtml('*a* **b** *c').includes('*'));
+test('senzaMarcatori: niente asterischi, marchio giusto', () => {
   assert.equal(senzaMarcatori('**Forte** *bello* .blackden'), 'Forte bello itsblackden');
 });
 
@@ -178,14 +175,15 @@ test('normalizzaScheda: numeri, liste e box validati', () => {
   assert.equal(normalizzaScheda({ ...SCHEDA, foto_prodotto: { schermata: 5, box_2d: [0, 0, 10, 10] } }, 2).fotoProdotto, null, 'schermata che non c\'è');
   assert.equal(normalizzaScheda({ ...SCHEDA, foto_prodotto: { schermata: 0, box_2d: [500, 0, 100, 10] } }, 2).fotoProdotto, null, 'box rovesciato');
   assert.equal(s.nomePulito, 'Microfono Prova X1 USB-C');
-  assert.deepEqual(s.datiChiave, ['USB-C', '48 kHz', '24 bit']);
-  const imp = normalizzaScheda({ ...SCHEDA, specifiche: ['Cavo 6 ft', 'Peso 12 oz', '3 in 1'], come_funziona: 'Largo 4 in, pesa 2 lbs.' }, 1);
-  assert.deepEqual(imp.specifiche, ['Cavo 1,83 m', 'Peso 340 g', '3 in 1']);
-  assert.equal(imp.comeFunziona, 'Largo 10 cm, pesa 907 g.');
-  const v = normalizzaScheda({ stelle: 9, recensioni: null, specifiche: 'no' }, 1);
+  assert.equal(s.dati.length, 3);
+  assert.deepEqual(s.fonteGiudizi, ['recensioni']);
+  const imp = normalizzaScheda({ ...SCHEDA, dati: [{ etichetta: 'Cavo', valore: '6 ft' }, { etichetta: 'Peso', valore: '12 oz' }, { etichetta: 'Uso', valore: '3 in 1' }], descrizione: 'Largo 4 in, pesa 2 lbs.' }, 1);
+  assert.deepEqual(imp.dati.map((d) => d.valore), ['1,83 m', '340 g', '3 in 1']);
+  assert.equal(imp.descrizione, 'Largo 10 cm, pesa 907 g.');
+  const v = normalizzaScheda({ stelle: 9, recensioni: null, dati: 'no' }, 1);
   assert.equal(v.stelle, null);
   assert.equal(v.recensioni, null);
-  assert.deepEqual(v.specifiche, []);
+  assert.deepEqual(v.dati, []);
   assert.equal(normalizzaScheda({ stelle: '' }).stelle, null);
 });
 
@@ -217,18 +215,14 @@ test('metrico: ft, in, oz, fl oz, lbs → cm, m, g, ml, kg all\'italiana; "3 in 
   assert.equal(metrico('pesa 320 g'), 'pesa 320 g');
 });
 
-test('badgeChiave: 3 dati con cifre (brevi) + le stelle', () => {
-  const s = normalizzaScheda({ ...SCHEDA, dati_chiave: ['165W', '25.000 mAh', 'ricarica velocissima', '140W', 'questo è troppo lungo 1'] }, 1);
-  assert.deepEqual(badgeChiave(s), [{ testo: '165W', stella: false }, { testo: '25.000 mAh', stella: false }, { testo: '4,6', stella: true }]);
-  assert.deepEqual(badgeChiave({ ...s, stelle: null }).map((b) => b.testo), ['165W', '25.000 mAh', '140W']);
-  assert.deepEqual(badgeChiave({ ...s, datiChiave: [], stelle: null }), []);
-});
-
-test('validaScheda: almeno un contro, un pro, due specifiche; prezzi solo se letti', () => {
+test('validaScheda: titoli del prodotto, giudizi solo con una fonte, prezzi solo se letti', () => {
   assert.deepEqual(validaScheda(normalizzaScheda(SCHEDA, 1)), []);
-  const e = validaScheda(normalizzaScheda({ ...SCHEDA, contro: [], specifiche: ['una'], prezzo: 'non visibile' }, 1));
-  assert.ok(e.some((x) => /contro/.test(x)));
-  assert.ok(e.some((x) => /specifiche/.test(x)));
+  const e = validaScheda(normalizzaScheda({ ...SCHEDA, fonte_giudizi: [], titoli: { ...SCHEDA.titoli, prodotto: 'Come funziona', prezzo: 'Prezzo e voti' }, prezzo: 'non visibile' }, 1));
+  assert.ok(e.some((x) => /senza fonte_giudizi/.test(x)));
+  assert.ok(e.some((x) => /titoli\.prodotto: manca o è generico/.test(x)));
+  assert.ok(e.some((x) => /titoli\.prezzo: manca o è generico/.test(x)));
+  // pro, contro e dati non sono obbligatori: senza, la pagina non c'è
+  assert.deepEqual(validaScheda(normalizzaScheda({ ...SCHEDA, pro: [], contro: [], fonte_giudizi: [], dati: [] }, 1)), []);
   assert.ok(e.some((x) => /prezzo senza cifre/.test(x)));
   assert.ok(validaScheda(normalizzaScheda({ ...SCHEDA, prezzo: '' }, 1)).some((x) => /barrato senza prezzo/.test(x)));
   assert.ok(validaScheda(normalizzaScheda({ ...SCHEDA, prodotto: '', verdetto: '' }, 1)).length >= 2);
@@ -239,12 +233,12 @@ test('validaScheda: almeno un contro, un pro, due specifiche; prezzi solo se let
 test('leggiSchermate: manda le immagini, rimanda gli errori a Gemini, al terzo errore lancia', async () => {
   const prompt = [];
   let n = 0;
-  const gemini = async (p, { immagini }) => { prompt.push(p); assert.equal(immagini.length, 2); return ++n === 1 ? { ...SCHEDA, contro: [] } : SCHEDA; };
+  const gemini = async (p, { immagini }) => { prompt.push(p); assert.equal(immagini.length, 2); return ++n === 1 ? { ...SCHEDA, fonte_giudizi: [] } : SCHEDA; };
   const s = await leggiSchermate([Buffer.from([0x89, 0x50, 1]), Buffer.from([0xff, 0xd8])], 'nota di Denis', { gemini });
   assert.equal(s.prodotto, 'Microfono Prova X1');
   assert.equal(prompt.length, 2);
   assert.match(prompt[0], /nota di Denis/);
-  assert.match(prompt[1], /contro/);
+  assert.match(prompt[1], /ERRORI|fonte_giudizi: toglili/);
   await assert.rejects(leggiSchermate([Buffer.from('x')], '', { gemini: async () => ({ prodotto: 'x' }) }), /non valida/);
 });
 
@@ -271,66 +265,59 @@ test('ZONA_SHOP: le zone del verticale strette con quelle di TikTok (mai più la
   assert.ok(!dentroShop({ x: 100, y: 200, w: 100, h: 40 }), 'sopra');
 });
 
-test('slideShop: 4 pagine senza contesto, 5 con; copertina prima, verdetto ultimo', () => {
-  const s = normalizzaScheda(SCHEDA, 1);
-  assert.deepEqual(slideShop(s, {}).map((x) => x.tipo), ['copertina', 'come', 'prezzo', 'contesto', 'verdetto']);
-  assert.deepEqual(slideShop({ ...s, contesto: '' }, {}).map((x) => x.tipo), ['copertina', 'come', 'prezzo', 'verdetto']);
-  assert.equal(slideShop(s, { copertina: 'c.jpg', dettagli: ['d.jpg'] })[1].immagine, 'd.jpg');
-  const f = slideShop(s, { copertina: 'c.jpg', dettagli: ['d.jpg', 'foto.jpg'], foto: 'foto.jpg' });
-  assert.deepEqual(f.map((x) => !!x.foto), [false, false, false, true, false], 'la foto dello shop si mostra intera');
+const NATURALE = { w: 2000, h: 2600, volti: [], fuoco: [0.5, 0.5], bordo: { colore: [0, 0, 0], uniforme: 0 }, luce: 100 };
+const foto = (nome) => ({ immagine: nome, analisi: NATURALE, prodotto: [0.35, 0.35, 0.3, 0.3] });
+const tipi = (s, n) => slideShop(s, assegnaFoto(Array.from({ length: n }, (_, i) => foto(`f${i}`)))).map((x) => x.tipo);
+
+test('foto → pagine: 0 = errore, 1 = solo copertina, ogni foto una volta sola', () => {
+  assert.throws(() => assegnaFoto([]), new RegExp(`^Error: ${MANCA_FOTO}$`));
+  assert.throws(() => slideShop(normalizzaScheda(SCHEDA, 1), {}), new RegExp(MANCA_FOTO));
+  assert.deepEqual(Object.keys(assegnaFoto([foto('a')])), ['copertina']);
+  assert.deepEqual(Object.values(assegnaFoto([foto('a'), foto('b'), foto('c')])).map((p) => p.immagine), ['a', 'b', 'c']);
+  assert.throws(() => assegnaFoto([{ immagine: 'x', analisi: NATURALE }]), /nessuna delle 1 foto/, 'non si sa dov\'è il prodotto: non si rischia il taglio');
 });
 
-test('cornici di Come funziona e Per chi è: verticali 4:5, cover al centro (mai un taglio orizzontale)', () => {
-  const css = cssShop();
-  const cornice = /\.cornice\{([^}]*)\}/.exec(css)[1];
-  assert.match(cornice, /aspect-ratio:4\/5/);
-  assert.match(cornice, /width:auto/);
-  assert.match(/\.cornice img\{([^}]*)\}/.exec(css)[1], /object-fit:cover;object-position:center/);
-  assert.match(css, /\.sfuma\{[^}]*linear-gradient\(180deg,rgba\(20,20,22,0\.85\) 0%,rgba\(20,20,22,0\.45\) 28%,rgba\(20,20,22,0\.86\) 56%,rgba\(20,20,22,0\.96\) 100%\)/);
-  assert.match(css, /\.copertina \.occhiello,[^{]*\.copertina \.gancio[^{]*\{text-shadow:0 2px 8px/);
+test('slideShop: ogni pagina solo con i suoi dati', () => {
   const s = normalizzaScheda(SCHEDA, 1);
-  for (const sl of slideShop(s, { dettagli: ['a.jpg', 'b.jpg'] }).filter((x) => x.tipo === 'come' || x.tipo === 'contesto')) {
-    assert.match(htmlShop(sl, s, 1, 5), /<div class="cornice z">/);
-  }
+  assert.deepEqual(tipi(s, 1), ['copertina', 'scheda', 'prezzo', 'proContro', 'inBreve']);
+  assert.deepEqual(tipi(s, 2), ['copertina', 'prodotto', 'scheda', 'prezzo', 'proContro', 'inBreve']);
+  assert.ok(tipi({ ...s, pro: [] }, 3).includes('perChi'), 'perChi da sola solo con una foto sua');
+  // prezzo senza sconto né voti: riga della scheda, o in testa ai pro e contro
+  const nudo = { ...s, sconto: '', prezzoBarrato: '', stelle: null, recensioni: null };
+  const p = slideShop(nudo, assegnaFoto([foto('a')]));
+  assert.ok(!p.some((x) => x.tipo === 'prezzo'));
+  assert.equal(p.find((x) => x.tipo === 'scheda').dati.at(-1).etichetta, 'Prezzo');
+  assert.equal(slideShop({ ...nudo, dati: [] }, assegnaFoto([foto('a')])).find((x) => x.tipo === 'proContro').prezzo, '59,99 €');
+  // giudizi senza fonte: niente pagina
+  assert.ok(!tipi({ ...s, fonteGiudizi: [] }, 2).includes('proContro'));
+  assert.throws(() => tipi({ ...nudo, dati: [], prezzo: '', pro: [] }, 1), /dati insufficienti/);
 });
 
-test('htmlShop: copertina con la foto del negozio in cornice, non a tutto schermo', () => {
-  const s = normalizzaScheda(SCHEDA, 1);
-  const [cop] = slideShop(s, { copertina: 'data:image/jpeg;base64,AA', foto: 'data:image/jpeg;base64,AA' });
-  const h = htmlShop(cop, s, 0, 5);
-  assert.match(h, /class="cornice z foto"/);
-  assert.doesNotMatch(h, /class="pieno|class="sfuma"/);
-  const [vid] = slideShop(s, { copertina: 'data:image/jpeg;base64,BB', foto: 'data:image/jpeg;base64,AA' });
-  assert.match(htmlShop(vid, s, 0, 5), /class="pieno"[\s\S]*class="sfuma"/);
+test('verdetto solo con una prova vera nelle note di Denis; sennò «inBreve» e la pill', () => {
+  const nota = 'Usato due settimane: la voce resta pulita, il cavo è corto.';
+  assert.equal(provaVera('la voce resta pulita', nota), 'la voce resta pulita');
+  assert.equal(provaVera('l\'ho provato e va benissimo', nota), '', 'frase che nelle note non c\'è');
+  assert.equal(provaVera('la voce resta pulita', ''), '');
+  const s = normalizzaScheda({ ...SCHEDA, prova_denis: 'la voce resta pulita' }, 1, nota);
+  assert.equal(tipi(s, 1).at(-1), 'verdetto');
+  const no = normalizzaScheda({ ...SCHEDA, prova_denis: 'la voce resta pulita' }, 1);
+  const sl = slideShop(no, assegnaFoto([foto('a')]));
+  assert.equal(sl.at(-1).tipo, 'inBreve');
+  assert.match(htmlShop(sl[0], no, 0, 5), /class="pill">Scheda tecnica, non ancora provato</);
+  assert.doesNotMatch(htmlShop({ ...sl[0] }, s, 0, 5), /class="pill"/);
 });
 
-test('htmlShop: occhiello, 1080×1920, nessun asterisco o emoji, CTA solo sul verdetto', () => {
+test('htmlShop: niente asterischi, emoji o titoli fissi; carrello solo in fondo; header uguale ovunque', () => {
   const s = normalizzaScheda({ ...SCHEDA, gancio: 'Il *vero* test 🔥', verdetto: '**Sì** per chi parte .blackden' }, 1);
-  const sl = slideShop(s, {});
-  const html = sl.map((x, i) => htmlShop(x, s, i, sl.length));
-  for (const h of html) {
-    assert.ok(h.includes(OCCHIELLO));
-    assert.match(h, /width:1080px;height:1920px/);
-    const testo = h.replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>/g, '');
-    assert.ok(!testo.includes('*'), 'asterischi a vista');
-    assert.ok(!/\p{Extended_Pictographic}/u.test(testo.replace(/<svg[\s\S]*?<\/svg>/g, '')), 'emoji');
-    assert.ok(!/[^t]\.blackden|>blackden/.test(testo));
-  }
-  assert.ok(html.at(-1).includes('TikTok Shop'));
-  assert.match(html[0], /class="nome z">Microfono Prova X1 USB-C</);
-  // verdetto: i badge sopra l'occhiello, dentro l'area (le zone li misurano)
-  const v = html.at(-1);
-  assert.ok(v.indexOf('class="area verdetto"><div class="badge z">') > 0);
-  assert.ok(v.indexOf('class="badge') < v.indexOf(OCCHIELLO));
-  assert.match(v, /48 kHz<\/span>/);
-  assert.ok(!html[0].includes('TikTok Shop'));
-  assert.match(html[2], /59,99 €/);
-  assert.match(html[2], /12\.873 recensioni/);
-  // senza prezzo letto: niente prezzo inventato
-  const s2 = { ...s, prezzo: '', prezzoBarrato: '', sconto: '', stelle: null, recensioni: null };
-  const h2 = htmlShop({ tipo: 'prezzo' }, s2, 2, 5);
-  assert.ok(!h2.includes('class="prezzi'));
-  assert.ok(!h2.includes('class="stelle'));
+  const sl = slideShop(s, assegnaFoto([foto('a'), foto('b')]));
+  const html = sl.map((x, i) => htmlShop(x, s, i, sl.length).replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>/g, ''));
+  html.forEach((h, i) => {
+    assert.ok(!h.includes('*') && !/\p{Extended_Pictographic}/u.test(h));
+    assert.ok(!/Come funziona|Prezzo e voti|Il verdetto|Provato da me/i.test(h));
+    assert.equal(h.includes('TikTok Shop'), i === html.length - 1);
+    assert.match(h, /class="contatore"/);
+  });
+  assert.match(html[3], /59,99 €[\s\S]*12\.873/);
 });
 
 test('captionShop: testo semplice, marchio giusto, riga TikTok Shop, max 2200', () => {
@@ -371,50 +358,31 @@ test('inviaShop: PNG in ordine e caption alla Squadra, col tesserino', async () 
 });
 
 // ── render vero (solo se c'è un browser) ──
-test('render: PNG 1080×1920, tutto dentro le zone', async (t) => {
+test('render: PNG 1080×1920 con testi al massimo, tutto dentro le zone', { timeout: 120_000 }, async (t) => {
   const { apriBrowser } = await import('./render.mjs');
   try { const b = await apriBrowser(); await b.close(); } catch { t.skip('niente browser qui'); return; }
-  const { renderizzaShop } = await import('./shop.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-render-'));
-  const s = normalizzaScheda({ ...SCHEDA, come_funziona: 'parola '.repeat(40), pro: ['uno lungo '.repeat(4), 'due', 'tre'], contro: ['a '.repeat(20), 'b', 'c'],
-    nome_pulito: 'Anker Laptop Power Bank 25.000 mAh · 165W', dati_chiave: ['165W', '25.000 mAh'], stelle: 4.8 }, 1);
-  // un fotogramma verticale vero (9:16) e una "foto dello shop" orizzontale
-  const vert = path.join(dir, 'vert.jpg'), foto = path.join(dir, 'foto.jpg');
   const { execFileSync } = await import('node:child_process');
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1080x1920', '-frames:v', '1', vert]);
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=800x500', '-frames:v', '1', foto]);
-  const sl = slideShop(s, { copertina: vert, dettagli: [vert, foto], foto });
+  const uri = ['testsrc2=s=1000x1300', 'smptebars=s=1000x1300'].map((f, i) => {
+    const file = path.join(dir, `${i}.jpg`);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', f, '-frames:v', '1', file]);
+    return `data:image/jpeg;base64,${fs.readFileSync(file).toString('base64')}`;
+  });
+  const s = normalizzaScheda({ ...SCHEDA, descrizione: 'parola '.repeat(40), pro: ['uno lungo '.repeat(4), 'due', 'tre'], contro: ['a '.repeat(20), 'b', 'c'], stelle: 4.8 }, 1);
+  const sl = slideShop(s, assegnaFoto(uri.map((u) => ({ ...foto(u), analisi: { ...NATURALE, w: 1000, h: 1300 } }))));
   const pagine = await renderizzaShop(sl, s, dir); // lancia se qualcosa esce dalle zone
-  assert.deepEqual(pagine, ['01.png', '02.png', '03.png', '04.png', '05.png']);
+  assert.equal(pagine.length, 6);
   for (const p of pagine) {
     const b = fs.readFileSync(path.join(dir, p));
-    assert.equal(b.readUInt32BE(16), 1080);
-    assert.equal(b.readUInt32BE(20), 1920);
+    assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], [1080, 1920]);
   }
-  // le cornici misurate nel browser: verticali 4:5
-  const browser = await apriBrowser();
-  try {
-    const pg = await browser.newPage({ viewport: { width: W, height: H } });
-    for (const i of [1, 3]) {
-      await pg.setContent(htmlShop(sl[i], s, i, sl.length), { waitUntil: 'load' });
-      await pg.waitForFunction(() => window.__pronto === true);
-      const r = await pg.evaluate(() => { const b = document.querySelector('.cornice').getBoundingClientRect(); return { w: b.width, h: b.height }; });
-      assert.ok(Math.abs(r.w / r.h - 0.8) < 0.01, `pagina ${i + 1}: ${r.w}×${r.h}`);
-      assert.ok(r.h > r.w);
-    }
-    await pg.setContent(htmlShop(sl.at(-1), s, 4, sl.length), { waitUntil: 'load' });
-    await pg.waitForFunction(() => window.__pronto === true);
-    assert.equal(await pg.evaluate(() => document.querySelectorAll('.badge .dato').length), 3);
-  } finally { await browser.close(); }
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('blackden-v1 nello Shop: token, Markdown pulito, parole vietate', async () => {
-  const { mdHtml, validaScheda, normalizzaScheda, cssShop, ZONA_SHOP, W, H } = await import('./shop.mjs');
-  assert.equal(mdHtml('Un **gran** *test*'), 'Un <strong>gran</strong> <em>test</em>');
-  assert.ok(!mdHtml('*solo* ** asterischi').includes('*'));
-  const css = cssShop();
-  for (const c of ['#141416', '#F4F1EA', '#F5B041', '#7FA6C9']) assert.ok(css.toUpperCase().includes(c), c);
-  assert.ok(ZONA_SHOP.y0 >= 180 && ZONA_SHOP.y1 <= H - 450 && ZONA_SHOP.x1 <= W - 120);
-  const s = normalizzaScheda({ prodotto: 'X', nome_pulito: 'X', gancio: 'Un prodotto incredibile', verdetto: 'Vale', pro: ['a'], contro: ['b'], specifiche: ['1', '2'] });
-  assert.ok(validaScheda(s).some((e) => e.includes('incredibile')));
+test('Shop: colori del design, parole vietate', () => {
+  const css = cssShop().toUpperCase();
+  for (const c of ['#141416', '#1E1E21', '#DBD7CE', '#F4F1EA', '#F5B041']) assert.ok(css.includes(c), c);
+  assert.doesNotMatch(css, /PLAYFAIR|JETBRAINS|#7FA6C9/);
+  assert.ok(SHOP.y0 >= ZONA_SHOP.y0 && SHOP.y1 <= ZONA_SHOP.y1 && SHOP.x1 <= ZONA_SHOP.x1 && SHOP.testa >= ZONA_SHOP.y0, 'la griglia sta nelle zone di TikTok');
+  assert.ok(validaScheda(normalizzaScheda({ ...SCHEDA, gancio: 'Un prodotto incredibile' }, 1)).some((e) => e.includes('incredibile')));
 });

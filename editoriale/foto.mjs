@@ -4,7 +4,7 @@
 //   · foto scure (scena notturna impastata): recupero leggero e a tetto di esposizione e contrasto.
 // Le foto sono pixel veri (non CSS) perché le pagine animate le disegnano in WebGL: il filtro CSS non le raggiungerebbe.
 // Le decisioni sono funzioni pure (testate); solo analizza/applica girano nel browser.
-import { comeDataUri } from './render.mjs';
+import { comeDataUri } from './pagina.mjs';
 
 export const LUM_MIN = 0.3; // sotto questa luminanza media (0–1) la foto è «impastata»: si recupera fino a qui
 export const GAIN_MAX = 1.6; // tetto dell'esposizione (mai bruciare)

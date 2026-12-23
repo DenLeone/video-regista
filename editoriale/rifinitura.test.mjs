@@ -5,13 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { markdownHtml, AREA_SICURA } from './tema.ts';
-import { contestoDeck, htmlSlide, titoloHtml } from './render.mjs';
+import { cssNews, htmlSlide, testoHtml, titoloHtml } from './render.mjs';
 import { numeroDaContare, èData, PARTENZA_CONTO, CONTO, controllaPrimoFotogramma } from './anima.mjs';
 import { decidiTrattamento, statistiche, GAIN_MAX, CONTRASTO_MAX } from './foto.mjs';
 
-const QUI = path.dirname(new URL(import.meta.url).pathname);
-const CSS = fs.readFileSync(path.join(QUI, 'stile.css'), 'utf8');
+const CSS = cssNews();
 const pix = (n, [r, g, b]) => Uint8ClampedArray.from({ length: n * 4 }, (_, k) => [r, g, b, 255][k % 4]);
 
 async function conBrowser(t) {
@@ -21,14 +19,14 @@ async function conBrowser(t) {
 
 test('1 · titoli: mai parole spezzate nel CSS, il fit è a passi sulla parola più larga', () => {
   assert.doesNotMatch(CSS, /word-break:\s*break-word|overflow-wrap:\s*(anywhere|break-word)/, 'niente rotture di parola');
-  assert.match(CSS, /\.titolo \{[^}]*overflow-wrap: normal; word-break: keep-all; hyphens: none/);
+  assert.match(CSS, /overflow-wrap:\s*normal/);
 });
 
 test('1 · render: «L\'INTRATTENIMENTO» entra intero su una riga (rimpicciolito, non spezzato)', { timeout: 120_000 }, async (t) => {
   const b = await conBrowser(t); if (!b) return;
   try {
     const p = await b.newPage({ viewport: { width: 1080, height: 1350 } });
-    // più larga della colonna al corpo pieno (158px): va ridotta, non spezzata
+    // più larga della colonna al corpo pieno (200px): va ridotta, non spezzata
     const s = { layout: 'copertina', kicker: 'Il Colosseo', titolo: "L'INTRATTENIMENTOOO", evidenzia: ['INTRATTENIMENTOOO'], numero: '80 d.C.' };
     await p.setContent(htmlSlide(s, 0, 6), { waitUntil: 'load' });
     await p.waitForFunction(() => window.__pronto === true);
@@ -36,7 +34,7 @@ test('1 · render: «L\'INTRATTENIMENTO» entra intero su una riga (rimpicciolit
     const righe = await p.evaluate(() => { const el = document.querySelector('.titolo'); const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; });
     assert.equal(righe, 1);
     const fs = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.titolo')).fontSize));
-    assert.ok(fs < 158, `corpo ridotto (${fs}px)`);
+    assert.ok(fs < 200, `corpo ridotto (${fs}px)`);
   } finally { await b.close(); }
 });
 
@@ -45,14 +43,10 @@ test('6 · guardrail: una parola che non entra nemmeno al corpo minimo ferma l\'
   const b = await conBrowser(t); if (!b) return; await b.close();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-g-'));
   try {
-    const sc = { slide: [{ layout: 'verdetto', titolo: 'W'.repeat(60) }, { layout: 'verdetto', titolo: 'ok' }] };
-    await assert.rejects(renderizza(sc, dir), /pagina 01 da non esportare: .*(overflow|fuori area)/);
+    const sc = { slide: [{ layout: 'chiusura', titolo: 'W'.repeat(60) }, { layout: 'chiusura', titolo: 'ok' }] };
+    await assert.rejects(renderizza(sc, dir), /pagina 01 da non esportare: .*(largo|fuori|spezzat|righe)/);
     assert.equal(fs.existsSync(path.join(dir, '01.png')), false, 'niente PNG di una pagina rotta');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('6 · guardrail: la pagina normale non ha problemi; l\'area sicura è dentro la pagina', () => {
-  assert.ok(AREA_SICURA.x0 >= 60 && AREA_SICURA.x1 <= 1020 && AREA_SICURA.y0 >= 100 && AREA_SICURA.y1 <= 1350);
 });
 
 test('2 · conto: le date non contano mai, le metriche vere sì', () => {
@@ -94,26 +88,8 @@ test('2 · anima: video vero, frame 0 leggibile e cifra finale uguale alla slide
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('3 · timeline solo con ≥2 date vere; mai un pallino isolato; il kicker non fa più da data', () => {
-  const dato = { layout: 'dato', data: '16 dicembre', numero: '196', titolo: 'concorrenti' };
-  assert.equal(contestoDeck([dato, { layout: 'dato', titolo: 'x' }]).date, 1);
-  assert.equal(contestoDeck([dato, { ...dato, data: '1998' }]).date, 2);
-  assert.doesNotMatch(htmlSlide(dato, 1, 6, 0, { date: 1 }), /class="barra"/);
-  assert.match(htmlSlide(dato, 1, 6, 0, { date: 2 }), /class="barra"/);
-  const pieno = { layout: 'ritaglio', kicker: 'Anfiteatro Flavio', titolo: 'Cento giorni', testo: 'Una frase. Un\'altra frase.' };
-  assert.doesNotMatch(htmlSlide(pieno, 2, 6, 0, { date: 5 }), /class="barra"/, 'una pagina senza data non ha barra, nemmeno con il kicker');
-  assert.match(htmlSlide(pieno, 2, 6, 0, { date: 5 }), /class="kicker">Anfiteatro Flavio/);
-});
-
-test('3 · indicatore di scorrimento: su tutte le slide tranne l\'ultima, mai su una sola', () => {
-  const layout = ['copertina', 'dato', 'ritaglio', 'ritaglio', 'dato', 'verdetto'];
-  const con = layout.map((l, i) => /class="rimando"/.test(htmlSlide({ layout: l, titolo: 'x', testo: 'a. b.' }, i, 6)));
-  assert.deepEqual(con, [true, true, true, true, true, false]);
-});
-
 test('3 · palette: niente azzurro acciaio nel foglio di stile (numeri, barra, bordi, sfondi)', () => {
   assert.doesNotMatch(CSS, /127,\s*166,\s*201|var\(--ardesia\)/);
-  assert.match(CSS, /\.numero \{[^}]*color: var\(--testo\)/);
 });
 
 test('3 · foto: deck misto colore + seppia/grigio → tutte in bianco e nero; deck omogeneo resta com\'è', () => {
@@ -133,21 +109,10 @@ test('5 · foto scure: recupero leggero con tetto; foto normali intatte', () => 
   assert.equal(nera.gain, GAIN_MAX, 'mai oltre il tetto');
 });
 
-test('5 · scrim della copertina: gradiente scuro forte dietro il testo e ombra sul testo', () => {
-  const m = CSS.match(/\.copertina \.sfumatura \{[^}]*background: linear-gradient\(([^;]*)\); \}/);
-  assert.ok(m, 'gradiente della copertina');
-  const alfa = [...m[1].matchAll(/rgba\(20,20,22,(\.\d+)\)/g)].map((x) => Number(x[1]));
-  assert.ok(Math.max(...alfa) >= 0.9, 'dietro il titolo la copertura supera il 90%');
-  assert.match(CSS, /\.copertina \.titolo[^{]*\{ text-shadow/);
-});
-
-test('4 · oro pulito: la punteggiatura finale resta fuori dall\'evidenziazione', () => {
-  assert.equal(markdownHtml('Il **Colosseo.** Poi'), 'Il <strong class="pt">Colosseo</strong>. Poi');
-  assert.equal(markdownHtml('**«9.000 animali»;** e'), '«<strong class="pt">9.000 animali</strong>»; e');
-  assert.equal(markdownHtml('**ciao!?** sì'), '<strong class="pt">ciao</strong>!? sì');
-  assert.equal(markdownHtml('**"ok"**'), '&quot;<strong class="pt">ok</strong>&quot;');
-  assert.equal(markdownHtml('**R&D**'), '<strong>R&amp;D</strong>');
-  assert.equal(markdownHtml('**9.000**'), '<strong>9.000</strong>');
-  assert.equal(titoloHtml('Era davvero intrattenimento?', ['intrattenimento?']), 'Era davvero <span class="oro pt">intrattenimento</span>?');
-  assert.equal(titoloHtml('Dei «giochi».', ['«giochi».']), 'Dei «<span class="oro pt">giochi</span>».');
+test('enfasi: al massimo un grassetto e una parola in oro, mai sfondi, punteggiatura fuori', () => {
+  assert.equal(testoHtml('Il **Colosseo.** Poi **altro**'), 'Il <strong>Colosseo</strong>. Poi altro');
+  assert.equal(testoHtml('Il **Colosseo** resta', 'Il Colosseo'), 'Il Colosseo resta', 'già nel titolo');
+  assert.equal(testoHtml('In **UE** si può'), 'In UE si può', 'mai due lettere');
+  assert.equal(titoloHtml('Dei «giochi» e lotte', ['«giochi»', 'lotte']), 'Dei «<span class="oro">giochi</span>» e lotte');
+  assert.doesNotMatch(CSS, /(strong|\.oro)[^{]*\{[^}]*background/);
 });

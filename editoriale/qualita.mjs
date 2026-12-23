@@ -5,6 +5,7 @@
 //   3. date che si contraddicono fra slide
 //   4. promessa del titolo non mantenuta («guida minima» senza l'elenco)
 //   5. (14/12, dall'«AI slop» dei caroselli su Drive) titoli astratti o troppo lunghi, dati pratici della fonte persi, date riempitive, foto ripetute
+import { VOCI_ELENCO } from './design.ts';
 import { LIMITI } from './tema.ts';
 
 const senzaAccenti = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -104,14 +105,14 @@ const paroleTema = (scaletta) => new Set(parole(senzaAccenti(`${scaletta?.tema |
 
 // ───────────────────────── 2. fatti ripetuti ─────────────────────────
 /**
- * Due slide di mezzo (dato/ritaglio) non possono portare gli stessi fatti: stesse entità chiave (≥ 2) o testo quasi uguale. Restituisce gli errori
+ * Due slide di mezzo non possono portare gli stessi fatti: stesse entità chiave (≥ 2) o testo quasi uguale. Restituisce gli errori
  * (vuoto = va bene), nel formato che torna al prompt.
  */
 export function fattiRipetuti(scaletta) {
   const slide = scaletta?.slide || [];
   const errori = [];
   const escludi = paroleTema(scaletta);
-  const mezzo = slide.map((s, i) => ({ s, i })).filter(({ s, i }) => i > 0 && i < slide.length - 1 && ['dato', 'ritaglio'].includes(s.layout));
+  const mezzo = slide.map((s, i) => ({ s, i })).filter(({ s, i }) => i > 0 && i < slide.length - 1 && !['copertina', 'chiusura'].includes(s.layout));
   const ent = mezzo.map(({ s }) => new Set(entitaTesto([s.testo, ...(s.elenco || [])].filter(Boolean).join('. '), escludi)));
   const piene = mezzo.map(({ s }) => parolePiene([s.testo, ...(s.elenco || [])].filter(Boolean).join(' ')));
   for (let a = 0; a < mezzo.length; a++) {
@@ -184,13 +185,13 @@ export function erroriElenco(scaletta) {
   const errori = [];
   slide.forEach((s, i) => {
     if (!s.elenco) return;
-    if (!['dato', 'ritaglio'].includes(s.layout)) errori.push(`slide ${i + 1}: l'"elenco" va solo in "dato" o "ritaglio"`);
-    if (!Array.isArray(s.elenco) || s.elenco.length < LIMITI.vociElencoMin || s.elenco.length > LIMITI.vociElencoMax) errori.push(`slide ${i + 1}: l'"elenco" vuole da ${LIMITI.vociElencoMin} a ${LIMITI.vociElencoMax} voci, sono ${s.elenco?.length ?? 0}`);
+    if (s.layout !== 'elenco') errori.push(`slide ${i + 1}: le voci vanno solo in una slide "elenco"`);
+    if (!Array.isArray(s.elenco) || s.elenco.length < VOCI_ELENCO.min || s.elenco.length > VOCI_ELENCO.max) errori.push(`slide ${i + 1}: l'"elenco" vuole da ${VOCI_ELENCO.min} a ${VOCI_ELENCO.max} voci, sono ${s.elenco?.length ?? 0}`);
     else if (!s.elenco.every(voceElencoOk)) errori.push(`slide ${i + 1}: ogni voce dell'"elenco" è UNA riga secca (massimo ${LIMITI.caratteriVoceElenco} caratteri, niente asterischi)`);
   });
   if (promettiElenco(scaletta)) {
-    const concreto = slide.slice(1, -1).some((s) => Array.isArray(s.elenco) && s.elenco.length >= LIMITI.vociElencoMin && s.elenco.length <= LIMITI.vociElencoMax && s.elenco.every(voceElencoOk));
-    if (!concreto) errori.push(`la copertina promette una guida o una selezione: una slide di mezzo deve avere l'"elenco" concreto di ${LIMITI.vociElencoMin}–${LIMITI.vociElencoMax} voci (titoli o punti, una riga ciascuna), non solo il commento che la lista esiste`);
+    const concreto = slide.slice(1, -1).some((s) => Array.isArray(s.elenco) && s.elenco.length >= VOCI_ELENCO.min && s.elenco.length <= VOCI_ELENCO.max && s.elenco.every(voceElencoOk));
+    if (!concreto) errori.push(`la copertina promette una guida o una selezione: una slide di mezzo deve avere l'"elenco" concreto di ${VOCI_ELENCO.min}–${VOCI_ELENCO.max} voci (titoli o punti, una riga ciascuna), non solo il commento che la lista esiste`);
   }
   return errori;
 }

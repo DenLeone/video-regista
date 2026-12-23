@@ -1,14 +1,11 @@
 // 🔎 Ricerca immagini mirata per slide (12/12, dal giro reale MCU: 4 slide su 5 nere perché le foto dell'articolo erano tutte scartate): quando le foto
 // disponibili non bastano si cerca per la singola slide, con query corte e visive ricavate dal suo soggetto. Moduli puri: li usa aggiungiImmagini.
-import { entitaTesto, senzaFotoUtile } from './qualita.mjs';
+import { entitaTesto } from './qualita.mjs';
 
-export const PAGINE_FOTO = ['copertina', 'ritaglio', 'dato', 'verdetto'];
-/** Quante pagine interne (non copertina, non «elenco») devono avere una foto vera quando esistono candidati validi. */
-export const QUOTA_INTERNE = 3;
-// Gemini Vision: UNA richiesta valuta fino a 6 immagini di una slide (batch). Budget di richieste SEPARATO per fase, così la quota minima non resta mai a secco
-// (nel giro reale MCU i 30 controlli erano finiti tutti nella prima fase).
+export const PAGINE_FOTO = ['copertina', 'scena', 'dato', 'chiusura'];
+// Gemini Vision: UNA richiesta valuta fino a 6 immagini di una slide (batch). Budget di richieste SEPARATO per fase, così la ricerca mirata non resta mai a secco.
 export const MAX_CHIAMATE_VOCE = 2; // richieste al massimo per slide e per fase (fino a 12 immagini)
-export const BUDGET_CHIAMATE = { candidati: 12, mirata: 12, quota: 8 };
+export const BUDGET_CHIAMATE = { candidati: 12, mirata: 12 };
 
 const SERVIZIO = new Set(('il lo la i gli le un uno una di a da in con su per tra fra e ed o ma se che chi cui non piu poi del dello della dei degli delle al allo alla ai agli alle dal dalla nel nella sul sulla '
   + 'come quando dove perche cosa tutto tutti ogni solo the of to in on at for from by with and or but that this it is are was be film essenziali prima dopo guida minima').split(' '));
@@ -36,13 +33,6 @@ export function queryMirate(slide, tema, { copertina = false } = {}) {
   const viste = new Set();
   return ordine.map((q) => corta(q)).filter((q) => q && !viste.has(senzaAccenti(q)) && viste.add(senzaAccenti(q))).slice(0, 3);
 }
-
-/** Le pagine interne a cui serve una foto per la quota: dalla seconda in poi, con un layout da foto, senza «elenco» e non marcate senza foto (`haFoto: false`, repo e comandi). */
-export const pagineInterne = (scaletta) => (scaletta?.slide || []).map((s, i) => ({ s, i })).filter(({ s, i }) => i > 0 && PAGINE_FOTO.includes(s.layout) && !(s.elenco?.length) && !senzaFotoUtile(s));
-
-/** Quante pagine interne devono avere la foto: la quota, ma mai più di quelle che possono averla. */
-export const quotaNecessaria = (scaletta) => Math.min(QUOTA_INTERNE, pagineInterne(scaletta).length);
-export const interneConFoto = (scaletta) => pagineInterne(scaletta).filter(({ s }) => s.immagine).length;
 
 /** Gli indici dei candidati in ordine di prova: prima le scelte del modello (la prima, poi le alternative), poi tutti gli altri in ordine di priorità. */
 export function ordineDiProva(n, scelte = []) {
@@ -81,9 +71,9 @@ export function queryOpere(slide, tema, { copertina = false } = {}) {
 }
 
 // ───── bande fotografiche panoramiche (12/12) ─────
-// `dato` e `verdetto` hanno una banda stretta (1080×470, circa 2,3:1): un ritratto verticale o un primo piano stretto verrebbe tagliato a metà faccia,
-// una statua alta perde la testa. Lì servono foto ORIZZONTALI (backdrop TMDB 16:9 prima di tutto).
-export const LAYOUT_PANORAMICI = ['dato', 'verdetto'];
+// `scena` mostra la foto in una fascia orizzontale (1080×610, circa 16:9): un ritratto verticale perderebbe la testa. Lì servono foto ORIZZONTALI.
+// Le altre pagine con foto (copertina, dato, chiusura) sono a tutta pagina 4:5. Il taglio vero lo decide immagini.mjs, sui volti.
+export const LAYOUT_PANORAMICI = ['scena'];
 export const eBandaPanoramica = (slide) => LAYOUT_PANORAMICI.includes(slide?.layout);
 /** Candidato verticale (larghezza < altezza, quando le misure si conoscono): non va in una banda panoramica. */
 export const eVerticale = (c) => Boolean(c?.w && c?.h && c.w < c.h);

@@ -1,112 +1,57 @@
-// 📰 Editoriale, pagine in movimento (anti-slop: niente WebGL/three.js o poliedri finti).
-// Copertina, «dato» e pagine scelte diventano brevi video (video/NN.mp4, 1080×1350, 6 s): Ken Burns sulla foto,
-// testo che entra in sequenza, numero che sale con la sua grafica (quota/confronto/linea del tempo), evidenziatore
-// d'oro sulle parole chiave. Il titolo della copertina è già visibile al fotogramma 0 (miniatura del post).
-// Se qualcosa va storto (browser, ffmpeg) quella pagina resta solo immagine: il carosello del giorno non salta mai.
+// 📰 Editoriale, pagine in movimento: SOLO copertina e «dato» diventano un breve video (video/NN.mp4, 1080×1350, 6 s).
+// Copertina: la foto si avvicina piano e il testo sale. Dato: il numero conta, con la sua barra se è una percentuale spiegata.
+// Il fotogramma 0 è già leggibile (miniatura del post). Se qualcosa va storto (browser, ffmpeg) quella pagina resta immagine.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
-import { TEMA } from './tema.ts';
-import { htmlSlide, apriBrowser, comeDataUri, variantePieno, numeroDaContare, contestoDeck } from './render.mjs';
+import { ANIMATE, NEWS, layoutNews } from './design.ts';
+import { due } from './pagina.mjs';
+import { htmlSlide, apriBrowser, variantePieno, numeroDaContare } from './render.mjs';
 
-const due = (n) => String(n).padStart(2, '0');
 export const DURATA = 6; // secondi
 export const FPS = 30;
 export const CONTO = { inizio: 0.15, durata: 0.45 }; // il conto finisce a 0,6 s: il numero intermedio non resta fermo
-export const PARTENZA_CONTO = 0.75; // conto e barre partono dal 75%, mai da 0: il fotogramma 0.0s è già leggibile e composto
-// copertina (Ken Burns e titolo che entra) e dato (il numero che sale con la sua grafica) si animano sempre
-export const animabile = (s) => s.layout === 'copertina' || s.layout === 'dato';
-// Denis 7/12: «il 70% delle slide deve avere tassativamente o un'immagine o una grafica animata». Oltre a copertina e dato,
-// si animano le pagine senza foto (prima il verdetto, poi le pagine di solo testo dall'ultima) finché non si arriva al 70%
-export const QUOTA_VISIVA = 0.7;
-export const QUOTA_MOTION = 0.3;
-export const conFoto = (s) => Boolean(comeDataUri(s.immagine));
-// una slide = una pagina 1080×1350 (blackden-v1)
-export function daAnimare(slide) {
-  const scelte = new Set(slide.map((s, i) => (animabile(s) ? i : -1)).filter((i) => i >= 0));
-  const serve = Math.ceil(QUOTA_VISIVA * slide.length - 1e-9);
-  const visive = () => slide.reduce((t, s, i) => t + (scelte.has(i) || conFoto(s) ? 1 : 0), 0);
-  const altre = slide.map((s, i) => i).filter((i) => !scelte.has(i) && !conFoto(slide[i]))
-    .sort((a, b) => (slide[b].layout === 'verdetto') - (slide[a].layout === 'verdetto') || b - a);
-  for (const i of altre) { if (visive() >= serve) break; scelte.add(i); }
-  // Denis 7/12: «un 30% minimo di slide con motion graphics». Si animano anche le pagine con foto:
-  // prima dato e verdetto (fascia in bicromia), poi i ritagli (foto che si avvicina, etichetta che si disegna)
-  const minimo = Math.ceil(QUOTA_MOTION * slide.length - 1e-9);
-  const ordine = ['dato', 'verdetto', 'ritaglio'];
-  const conFotoDaAnimare = slide.map((s, i) => i).filter((i) => !scelte.has(i) && conFoto(slide[i]) && ordine.includes(slide[i].layout))
-    .sort((a, b) => ordine.indexOf(slide[a].layout) - ordine.indexOf(slide[b].layout) || a - b);
-  for (const i of conFotoDaAnimare) { if (scelte.size >= minimo) break; scelte.add(i); }
-  return [...scelte].sort((a, b) => a - b);
-}
+export const PARTENZA_CONTO = 0.75; // conto e barra partono dal 75%, mai da 0: il fotogramma 0.0s è già leggibile e composto
+export const animabile = (s) => ANIMATE.includes(layoutNews(s));
+export const daAnimare = (slide) => slide.map((s, i) => (animabile(s) ? i : -1)).filter((i) => i >= 0);
 
 export { numeroDaContare, èData } from './render.mjs';
 
 // il movimento: legge window.SCENA ed espone window.__seek(t); tutto dipende solo da t (fotogrammi ripetibili) e a
-// t = DURATA la pagina è identica a quella ferma. Prima di __seek non tocca niente (render.mjs misura il testo così com'è).
+// t = DURATA la pagina è identica a quella ferma. Prima di __seek non tocca niente (la pagina misura il testo così com'è).
 const ANIMA = String.raw`(() => {
 const S = window.SCENA, T = S.durata;
 const lim = (v) => Math.min(1, Math.max(0, v));
-const esce = (k) => 1 - Math.pow(1 - lim(k), 3); // parte svelta, arriva morbido
-const tratto = (t, da, per) => esce((t - da) / per);
+const tratto = (t, da, per) => 1 - Math.pow(1 - lim((t - da) / per), 3); // parte svelta, arriva morbido
 const tutti = (q) => [...document.querySelectorAll(q)];
-const LINEE = ['filetto', 'riga', 'filo'];
-// 1. il testo entra a scalare, un elemento dopo l'altro; filetti e righe si disegnano da sinistra
-const entrate = tutti('.contenuto > *').filter((el) => !el.classList.contains('carta')).map((el, k) => ({ el, k, linea: LINEE.some((c) => el.classList.contains(c)) }));
-// 2. Ken Burns: la foto si avvicina piano per tutti i 6 secondi e si ferma esattamente com'è nella pagina ferma
-const foto = tutti('.slide > .foto, .banda .foto, .carta img');
-// 3. il numero che sale, con la sua barra (quota su 100) o le barre del confronto in sequenza
+const entrate = tutti('.contenuto .kicker, .contenuto .numero, .contenuto .titolo, .contenuto .testo, .contenuto .nota');
+// la foto parte un filo più grande, attorno al volto se c'è: nessun volto esce mai dal bordo
+const foto = tutti('.foto').map((f) => { const r = JSON.parse(f.dataset.riquadri || '[]')[0], b = f.getBoundingClientRect(); const o = r ? [(r.x + r.w / 2 - b.left), (r.y + r.h / 2 - b.top)] : [b.width / 2, b.height * 0.4]; return { img: f.querySelector('img'), o }; });
 const num = document.querySelector('.numero'), testoNum = num ? num.textContent : '';
 const fmt = (v) => S.numero.prima + v.toLocaleString('it-IT', { minimumFractionDigits: S.numero.decimali, maximumFractionDigits: S.numero.decimali, useGrouping: S.numero.punti }) + S.numero.dopo;
-const quota = tutti('.viz.percento .riempi'), confronti = tutti('.viz.confronto .riempi');
-// 4. la linea del tempo che si disegna e il punto che avanza dalla pagina prima
-const barra = document.querySelector('.barra'), linea = document.querySelector('.barra .linea');
-// 5. l'evidenziatore d'oro che si stende sulle parole chiave, una dopo l'altra
-const evidenzia = tutti('.verdetto .titolo .oro, .testo strong, .testo b');
-const fili = tutti('.etichetta .filo');
+const quota = tutti('.barra .riempi');
 window.__seek = (t) => {
-  for (const { el, k, linea: l } of entrate) {
-    const e = tratto(t, 0.12 + 0.16 * k, 0.7);
-    // il fotogramma 0.0s è già leggibile e composto (è la miniatura del post): niente dissolvenza da 0, il testo sale soltanto
-    // e le righe si allungano da un terzo
-    el.style.opacity = '';
-    el.style.transform = e >= 1 ? '' : l ? 'scaleX(' + (0.35 + 0.65 * e) + ')' : 'translateY(' + (28 * (1 - e)).toFixed(2) + 'px)';
-    if (l) el.style.transformOrigin = 'left center';
-  }
+  entrate.forEach((el, k) => { const e = tratto(t, 0.12 + 0.14 * k, 0.7); el.style.transform = e >= 1 ? '' : 'translateY(' + (24 * (1 - e)).toFixed(2) + 'px)'; });
   const kb = (1 - Math.cos(Math.PI * lim(t / T))) / 2;
-  for (const f of foto) {
-    f.style.transformOrigin = '50% 30%';
-    f.style.transform = kb >= 1 ? '' : 'scale(' + (1 + 0.08 * (1 - kb)).toFixed(5) + ') translateX(' + (1.6 * (1 - kb)).toFixed(4) + '%)';
+  for (const { img, o } of foto) {
+    img.style.transformOrigin = (o[0] - img.offsetLeft) + 'px ' + (o[1] - img.offsetTop) + 'px';
+    img.style.transform = kb >= 1 ? '' : 'scale(' + (1 + 0.05 * (1 - kb)).toFixed(5) + ')';
   }
-  // il conto parte dal 75% del valore e arriva alla cifra della slide (parola per parola) entro 0,6 s; mai da 0
   const c = tratto(t, S.conto.inizio, S.conto.durata), q = S.partenza + (1 - S.partenza) * c;
   if (num && S.numero) { const v = S.numero.valore * q; num.textContent = c >= 1 ? testoNum : fmt(S.numero.decimali ? v : Math.round(v)); }
-  for (const r of quota) r.style.transform = 'scaleX(' + (Number(r.dataset.p) * q).toFixed(5) + ')';
-  confronti.forEach((r, k) => { r.style.transform = 'scaleX(' + (Number(r.dataset.p) * (S.partenza + (1 - S.partenza) * tratto(t, 0.4 + 0.2 * k, 0.5))).toFixed(5) + ')'; });
-  if (linea) { const e = tratto(t, 0.2, 1); linea.style.transform = 'scaleX(' + (0.35 + 0.65 * e) + ')'; linea.style.transformOrigin = 'left center'; }
-  if (barra && S.xPrima != null) barra.style.setProperty('--x', (S.xPrima + (S.x - S.xPrima) * tratto(t, 0.5, 1.4)).toFixed(3) + '%');
-  // il testo passa da chiaro a scuro insieme all'oro: mai scuro sul fondo scuro mentre l'evidenziatore arriva
-  evidenzia.forEach((b, k) => {
-    const e = tratto(t, 1.2 + 0.35 * k, 0.55);
-    b.style.backgroundSize = (100 * e).toFixed(2) + '% 100%';
-    b.style.color = e >= 1 ? '' : 'rgb(' + [244, 241, 234].map((v, j) => Math.round(v + ([20, 20, 22][j] - v) * e)).join(',') + ')';
-  });
-  for (const f of fili) f.style.transform = 'scaleX(' + (0.35 + 0.65 * tratto(t, 0.5, 0.6)) + ')';
+  for (const r of quota) r.style.transform = c >= 1 ? '' : 'scaleX(' + q.toFixed(5) + ')';
 };
 window.__anima = true;
 })();`;
 
-// la pagina animata: quella ferma più il movimento (niente WebGL: solo la pagina, quindi ogni fotogramma è la pagina vera)
-export function htmlAnimata(slide, i, n, variante = 0, deck = undefined) {
-  const ferma = htmlSlide(slide, i, n, variante, deck);
-  const x = n > 1 ? 14 + (72 * i) / (n - 1) : 50;
-  const xPrima = n > 1 && i > 0 ? 14 + (72 * (i - 1)) / (n - 1) : null;
-  const dati = { tipo: slide.layout, durata: DURATA, partenza: PARTENZA_CONTO, conto: CONTO, x, xPrima: slide.layout === 'dato' && slide.data ? xPrima : null,
-    numero: slide.layout === 'dato' ? numeroDaContare(slide.numero) : null };
-  return ferma
+// la pagina animata: quella ferma più il movimento, quindi ogni fotogramma è la pagina vera
+export function htmlAnimata(slide, i, n, variante = 0) {
+  const dati = { durata: DURATA, partenza: PARTENZA_CONTO, conto: CONTO, numero: layoutNews(slide) === 'dato' ? numeroDaContare(slide.numero) : null };
+  return htmlSlide(slide, i, n, variante)
     .replace(/<div class="slide ([^"]*)">/, '<div class="slide $1 anima">')
-    .replace('</body>', `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message)});addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${JSON.stringify(dati).replace(/</g, '\\u003c')};</script><script>${ANIMA}</script></body>`);
+    .replace('</body>', () => `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message)});addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${JSON.stringify(dati).replace(/</g, '\\u003c')};</script><script>${ANIMA}</script></body>`);
 }
 
 // server locale per le pagine
@@ -159,8 +104,7 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
   if (!quali.length) return [];
   if (spawnSync('ffmpeg', ['-version']).status !== 0) { log('animazioni saltate: ffmpeg non c\'è'); return []; }
   fs.mkdirSync(path.join(dir, 'video'), { recursive: true });
-  const deck = contestoDeck(scaletta.slide);
-  const pagine = new Map(quali.map(({ s, i, pagina }) => [`/${due(pagina + 1)}.html`, htmlAnimata(s, pagina, n, variantePieno(scaletta.slide, i), deck)]));
+  const pagine = new Map(quali.map(({ s, i, pagina }) => [`/${due(pagina + 1)}.html`, htmlAnimata(s, pagina, n, variantePieno(scaletta.slide, i))]));
   const srv = await server(pagine);
   const browser = dato || await apriBrowser();
   const fatti = [];
@@ -168,7 +112,7 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
     for (const { s, pagina } of quali) {
       const nome = due(pagina + 1);
       const uscita = path.join(dir, 'video', `${nome}.mp4`);
-      const p = await browser.newPage({ viewport: { width: TEMA.larghezza, height: TEMA.altezza }, deviceScaleFactor: 1 });
+      const p = await browser.newPage({ viewport: { width: NEWS.w, height: NEWS.h }, deviceScaleFactor: 1 });
       try {
         const errori = [];
         p.on('pageerror', (e) => errori.push(e.message));
@@ -191,7 +135,7 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
         } finally { await enc.chiudi(); }
         // a conto finito il testo è quello della slide, parola per parola (mai un valore arrotondato o formattato diverso)
         const fine = await p.evaluate(() => document.querySelector('.numero')?.textContent ?? null);
-        if (s.layout === 'dato' && fine !== null && fine.trim() !== String(s.numero || '').trim()) throw new Error(`cifra finale «${fine}» diversa da «${s.numero}»`);
+        if (layoutNews(s) === 'dato' && fine !== null && fine.trim() !== String(s.numero || '').trim()) throw new Error(`cifra finale «${fine}» diversa da «${s.numero}»`);
         fs.writeFileSync(path.join(dir, 'jpg', `${nome}.jpg`), ultimo);
         await p.screenshot({ path: path.join(dir, `${nome}.png`), type: 'png' });
         fatti.push(`${nome}.mp4`);

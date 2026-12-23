@@ -6,26 +6,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { cssShop, htmlShop, normalizzaScheda, renderizzaShop, slideShop } from './shop.mjs';
+import { assegnaFoto, cssShop, htmlShop, normalizzaScheda, renderizzaShop, slideShop } from './shop.mjs';
 import { decidiTrattamento, statistiche, SD_MIN } from './foto.mjs';
 
-const SCHEDA = { nome_pulito: 'Microfono Prova X1', gancio: 'Un gancio onesto', verdetto: 'Va bene così', come_funziona: 'Funziona così, senza giri.', specifiche: ['48 kHz', 'USB-C'],
-  pro: ['Suono pulito'], contro: ['Cavo corto'], stelle: 4.5, recensioni: 120, prezzo: '59,99 €' };
+const SCHEDA = { nome_pulito: 'Microfono Prova X1', gancio: 'Un gancio onesto', verdetto: 'Va bene così', descrizione: 'Funziona così, senza giri.', dati: [{ etichetta: 'Audio', valore: '48 kHz' }, { etichetta: 'Presa', valore: 'USB-C' }, { etichetta: 'Peso', valore: '300 g' }],
+  pro: ['Suono pulito'], contro: ['Cavo corto'], fonte_giudizi: ['recensioni'], stelle: 4.5, recensioni: 120, prezzo: '59,99 €' };
+const PUNTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const posti = (immagine = PUNTO) => assegnaFoto([{ immagine, analisi: { w: 1080, h: 1920, volti: [], fuoco: [0.5, 0.5], bordo: { colore: [0, 0, 0], uniforme: 0 }, luce: 60 }, prodotto: [0.4, 0.4, 0.2, 0.2] }]);
 const pix = (n, [r, g, b]) => Uint8ClampedArray.from({ length: n * 4 }, (_, k) => [r, g, b, 255][k % 4]);
 async function browser(t) {
   const { apriBrowser } = await import('./render.mjs');
   try { return await apriBrowser(); } catch { t.skip('niente browser qui'); return null; }
 }
 
-test('Shop: CSS con parole intere e scrim forte; indicatore di pagina uguale su tutte le slide', () => {
+test('Shop: CSS con parole intere; indicatore di pagina uguale su tutte le slide', () => {
   const css = cssShop();
-  assert.match(css, /\.gancio,\.titolo,[^{]*\{overflow-wrap:normal;word-break:keep-all;hyphens:none\}/);
+  assert.match(css, /overflow-wrap:\s*normal/);
   assert.doesNotMatch(css, /word-break:break-word|overflow-wrap:(anywhere|break-word)/);
-  const alfa = [...css.match(/\.sfuma\{[^}]*\}/)[0].matchAll(/rgba\(20,20,22,(0\.\d+)\)/g)].map((m) => Number(m[1]));
-  assert.ok(alfa.at(-1) >= 0.95 && alfa.some((a) => a >= 0.85), 'scrim fino al 96% sotto il testo');
   const s = normalizzaScheda(SCHEDA, 1);
-  const sl = slideShop(s, {});
-  const con = sl.map((x, i) => /class="contatore">\d\d \/ \d\d</.test(htmlShop(x, s, i, sl.length)));
+  const sl = slideShop(s, posti());
+  const con = sl.map((x, i) => /class="contatore">\d\d\/\d\d</.test(htmlShop(x, s, i, sl.length)));
   assert.ok(con.every(Boolean), 'il contatore «NN / NN» c\'è su tutte le slide');
   assert.ok(!sl.some((x, i) => /class="rimando"/.test(htmlShop(x, s, i, sl.length))), 'nessun indicatore di scorrimento su alcune sole slide');
   assert.doesNotMatch(css, /201,162,39/, 'niente oro fuori palette');
@@ -36,12 +36,12 @@ test('Shop: titolo con parola lunghissima rimpicciolito, mai spezzato; testo fuo
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-r-'));
   try {
     const lungo = normalizzaScheda({ ...SCHEDA, gancio: "L'INTRATTENIMENTOOOOO totale" }, 1);
-    const pagine = await renderizzaShop(slideShop(lungo, {}), lungo, dir);
-    assert.equal(pagine.length, 4);
+    const pagine = await renderizzaShop(slideShop(lungo, posti()), lungo, dir);
+    assert.equal(pagine.length, 5);
     // una parola che non entra nemmeno a metà corpo → pagina bloccata, motivo chiaro e nessun testo del prodotto
     const rotto = normalizzaScheda({ ...SCHEDA, gancio: 'W'.repeat(60) }, 1);
-    await assert.rejects(renderizzaShop(slideShop(rotto, {}), rotto, dir), (e) => {
-      assert.match(e.message, /^pagina 1 da non esportare: .*(parole spezzate|più largo|fuori dalle zone)/);
+    await assert.rejects(renderizzaShop(slideShop(rotto, posti()), rotto, dir), (e) => {
+      assert.match(e.message, /^pagina 1 da non esportare: .*(spezzat|più largo|fuori|righe)/);
       assert.ok(!e.message.includes('WWW') && !e.message.includes('Microfono'), 'nessun testo nel messaggio');
       return true;
     });
@@ -70,9 +70,9 @@ test('Shop: render vero con foto prodotto scura e a colori; i colori restano col
     const scura = path.join(dir, 'scura.jpg');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x3a1010:s=1080x1920', '-frames:v', '1', scura]); // rosso molto scuro
     const s = normalizzaScheda(SCHEDA, 1);
-    const pagine = await renderizzaShop(slideShop(s, { copertina: scura, dettagli: [scura] }), s, dir);
-    assert.equal(pagine.length, 4);
-    const sharpOut = execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(dir, '01.png'), '-vf', 'crop=200:200:100:900,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' });
+    const pagine = await renderizzaShop(slideShop(s, posti(`data:image/jpeg;base64,${fs.readFileSync(scura).toString('base64')}`)), s, dir);
+    assert.equal(pagine.length, 5);
+    const sharpOut = execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(dir, '01.png'), '-vf', 'crop=200:200:100:600,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' });
     const [r, g, bl] = sharpOut;
     assert.ok(r > g + 8 && r > bl + 8, `resta rossastra (${r},${g},${bl}), non grigia`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
