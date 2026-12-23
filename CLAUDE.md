@@ -103,7 +103,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   schermo su fondo scuro (`postoSchermo`, `LARGA_MIN` in src/prove.ts). Max 4,5 s, dopo il gancio, mai nell'ultimo secondo; card e moduli cedono alla prova, i loghi cedono a tutti.
 - **Clip nei discorsi** (`scripts/immagini-ai.mjs`, dopo la regia, al massimo 60 s): il codice cerca le frasi che nominano una cosa che una clip fa vedere (`temi` del catalogo), l'AI dice
   solo «giusta» o «no», coppia per coppia; senza risposta resta il viso. Mai sul gancio, sull'ultima frase o vicino a una scheda; 3 s tra due clip. «Solo faccia» o «senza B-roll» nel brief la spengono.
-  Misurato su 8 discorsi veri (stesso metro): dentro la regia o con un'AI che rilegge tutto 2 clip giuste, così 6 (3% del tempo). **Il resto non dipende dalla libreria**: con 15 clip in più scelte
+  Misurato su 8 discorsi veri (stesso metro): dentro la regia o con un'AI che rilegge tutto 1–2 clip giuste, così 3–6 e nessun riempitivo (fino al 3% del tempo). **Il resto non dipende dalla libreria**: con 15 clip in più scelte
   sui suoi argomenti il numero non cambia, perché nei discorsi Denis esprime opinioni e nomina poche cose. Lì l'interesse visivo lo fanno schede e loghi (18% del tempo).
 - Kal Orizzontale è sempre 16:9 per la libreria, anche senza «Formato:» nel brief (`formatoGiro`). Un continente non è una mappa (`place_rank` < 4).
 - **Libreria descritta**: `scripts/catalogo-broll.mjs` (workflow `catalogo-broll.yml`, ogni giorno, solo i file nuovi) scrive cosa si VEDE in `00 · Preparazione/_broll-catalogo.json`.

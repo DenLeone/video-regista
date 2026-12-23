@@ -1,6 +1,6 @@
 // 🖼️ B-roll della libreria nei discorsi (23/12): il codice CERCA le frasi che nominano una cosa che una clip fa vedere (i `temi` del catalogo),
-// l'AI GIUDICA soltanto, coppia per coppia. Misurato su 8 discorsi veri: chiesto dentro la regia o a un'AI che rilegge tutto escono 2 clip giuste
-// (e dei riempitivi), così 6 e nessun riempitivo. Senza risposta non entra niente: resta il viso (regola d'oro di Denis).
+// l'AI GIUDICA soltanto, coppia per coppia. Misurato su 8 discorsi veri: chiesto dentro la regia o a un'AI che rilegge tutto escono 1–2 clip giuste
+// (e dei riempitivi), così 3–6 e nessun riempitivo. Senza risposta non entra niente: resta il viso (regola d'oro di Denis).
 import { brollPertinente, normFrase } from './regia.mjs';
 
 export const REGOLE = { gancio: 2.5, pausa: 3, scheda: 2.4, voto: 5, perPezzo: 4 };
