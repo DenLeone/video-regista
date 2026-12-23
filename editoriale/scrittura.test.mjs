@@ -166,6 +166,9 @@ test('revisore: più largo della fonte, termini non spiegati, chiusura che ripet
   assert.doesNotMatch(PROMPT_REVISORE({ tema: 'x', slide: [] }), /piu_largo/, 'senza fonte non si confronta');
   const e = erroriRevisore({ promessa_mantenuta: true, piu_largo: [{ slide: 1, testo: 'creare AI', motivo: 'solo il primo addestramento' }], termini: [{ slide: 2, testo: 'pretraining' }], chiusura_ripete: { slide: 2, motivo: 'stessa tesi' } }, 4);
   assert.deepEqual(e.map(tipoRilievo), ['slide 1 più largo della fonte', 'slide 2 termine non spiegato', 'chiusura che ripete']);
+  const termini = erroriRevisore({ promessa_mantenuta: true, termini: [{ slide: 1, testo: 'pretraining' }, { slide: 2, testo: 'pretraining' }] }, 4);
+  assert.match(termini[0], /SENZA questa parola/, 'in copertina si toglie');
+  assert.match(termini[1], /spiegalo in poche parole nel testo/);
   assert.deepEqual(erroriRevisore({ promessa_mantenuta: true, chiusura_ripete: null }, 4), []);
   assert.deepEqual(erroriRevisore({ promessa_mantenuta: true, chiusura_ripete: { slide: 1 } }, 4), [], 'rispondere alla copertina non è ripetere');
 });

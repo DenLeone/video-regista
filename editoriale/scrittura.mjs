@@ -213,7 +213,7 @@ export function erroriRevisore(j, n) {
     ...voci(j.numeri_vaghi).map((x) => `slide ${x.slide}: numero senza soggetto chiaro: «${breve(x.testo)}»`),
     ...voci(j.senza_fonte).map((x) => `slide ${x.slide}: non è nella fonte: «${breve(x.testo)}»: toglilo o correggilo`),
     ...voci(j.piu_largo).map((x) => `slide ${x.slide}: più largo della fonte: «${breve(x.testo)}»: ${breve(x.motivo)}`),
-    ...voci(j.termini).map((x) => `slide ${x.slide}: termine tecnico non spiegato: «${breve(x.testo)}»: spiegalo in poche parole o usa l'equivalente comune`),
+    ...voci(j.termini).map((x) => `slide ${x.slide}: termine tecnico non spiegato: «${breve(x.testo)}»: ${Number(x.slide) === 1 ? 'in copertina non c\'è posto per spiegarlo: riscrivi il titolo SENZA questa parola, con parole comuni' : 'spiegalo in poche parole nel testo e toglilo dal titolo, o usa l\'equivalente comune'}`),
     ...voci([j.chiusura_ripete]).filter((x) => Number(x.slide) > 1 && Number(x.slide) < n).map((x) => `la chiusura ripete la slide ${x.slide}: ${breve(x.motivo)}: tira una conseguenza nuova`),
   ];
 }
