@@ -40,7 +40,10 @@ export function loghiDetti(files, testo, max = 8) {
       if (pos >= 0) { trovati.push({ file: f, nome, pos }); break; }
     }
   }
-  return trovati.sort((a, b) => a.pos - b.pos).slice(0, max);
+  // lo stesso logo in più file (youtube.svg, youtube-logo.png, youtube-logo-bianco.png) entra una volta sola: uscivano due loghi sovrapposti (23/12).
+  // Prima il PNG a colori; la versione bianca per ultima, sull'alone bianco non si vede
+  const peso = (l) => 2 * Number(/bianc|white/i.test(l.file)) + Number(/\.svg$/i.test(l.file)), visti = new Set();
+  return trovati.sort((a, b) => a.pos - b.pos || peso(a) - peso(b)).filter((l) => !visti.has(l.nome) && visti.add(l.nome)).slice(0, max);
 }
 
 const PESO_PAROLE = { 100: ['thin', 'hairline'], 200: ['extralight', 'ultralight'], 300: ['light'], 400: ['regular', 'normal', 'roman', 'book', ''],
