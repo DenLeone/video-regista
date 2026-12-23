@@ -1,0 +1,77 @@
+// Cosa distingue i video che tengono da quelli che no (23/12): numeri di Instagram e YouTube già salvati dall'Analista + piano e
+// revisione di ogni video in 02 · Fatti. Dal laboratorio: { "numeri": {} }. Repo PUBBLICO: nel log solo conteggi e correlazioni.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const REMOTE = process.env.REGISTA_REMOTE || 'gdrive', FATTI = '02 · Fatti';
+const num = (...a) => console.log('[prova] fatto', ...a); // SOLO numeri
+const rclone = (...a) => new Promise((ok, no) => execFile('rclone', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 5 * 60 * 1000 }, (e, o) => (e ? no(e) : ok(o))));
+const med = (v) => { const a = v.filter((x) => Number.isFinite(x)).sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : NaN; };
+const norm = (s) => String(s || '').toLowerCase().replace(/#\S+/g, '').replace(/[^a-z0-9àèéìòù]+/g, ' ').trim().slice(0, 60);
+
+/** correlazione di Spearman (ranghi medi sui pari) */
+export function spearman(x, y) {
+  const c = x.map((a, i) => [a, y[i]]).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b)), n = c.length;
+  if (n < 5) return { r: NaN, n };
+  const ranghi = (v) => { const o = v.map((a, i) => [a, i]).sort((p, q) => p[0] - q[0]), r = []; for (let i = 0; i < n;) { let j = i; while (j + 1 < n && o[j + 1][0] === o[i][0]) j++; for (let k = i; k <= j; k++) r[o[k][1]] = (i + j) / 2; i = j + 1; } return r; };
+  const a = ranghi(c.map((p) => p[0])), b = ranghi(c.map((p) => p[1])), m = (n - 1) / 2;
+  let s = 0, sa = 0, sb = 0; for (let i = 0; i < n; i++) { s += (a[i] - m) * (b[i] - m); sa += (a[i] - m) ** 2; sb += (b[i] - m) ** 2; }
+  return { r: sa && sb ? s / Math.sqrt(sa * sb) : NaN, n };
+}
+
+/** cosa c'è nel montaggio, in numeri */
+export function misureDelPiano(P) {
+  const clips = P?.clips || []; if (!clips.length) return null;
+  let t = 0, broll = 0, ins = 0, cambi3 = 0, piuLunga = 0, primaBroll = NaN;
+  for (const c of clips) {
+    const d = Math.max(0, c.end - c.start); if (t > 0 && t < 3) cambi3++;
+    if (c.inserto) { ins += d; if (t < 3) cambi3++; } if (c.broll) broll += d;
+    if ((c.broll || c.inserto) && Number.isNaN(primaBroll)) primaBroll = t;
+    if (!c.broll && !c.inserto) piuLunga = Math.max(piuLunga, d); t += d;
+  }
+  const kw = P.keywords || [], sch = P.schermate || [], parole = P.parole || [];
+  for (const k of [...kw, ...sch]) if (k.at > 0.2 && k.at < 3) cambi3++;
+  return { durata: t, clipAlMinuto: 60 * clips.length / t, broll: broll / t, inserti: ins / t, copertura: (broll + ins) / t, cambi3, piuLunga, primaImmagine: Number.isNaN(primaBroll) ? t : primaBroll,
+    titoloA0: kw.some((k) => k.at < 0.3) ? 1 : 0, scritteAlMinuto: 60 * (kw.length + sch.length) / t, paroleAlSecondo: parole.length / t, parole3: parole.filter((p) => p.at < 3).length, primaParola: parole[0]?.at ?? NaN };
+}
+
+const TEMI = { 'scritta sopra viso o prodotto': /(sopra|copr\w+|davanti)[^.]{0,40}(vis|facci|volt|prodott|testa|mani)/i, 'sottotitolo sbagliato': /(sottotitol|trascri|scritt[oa] )[^.]{0,60}(sbagli|error|invece|dice|manca)|errore di battitura/i,
+  'parola o frase tagliata': /tronc|tagliat[ao] |mozz|interrott|si interrompe/i, 'pausa o vuoto': /pausa|silenzi|vuot|mort[oa]/i, 'ripetizione': /ripet|due volte|ridett|balbett/i, 'immagine non pertinente': /non c.entra|pertinent|non si vede|non mostr|generic/i,
+  'musica o volume': /music|volume|audio|rumor/i, 'sfocato o buio': /sfoc|bui[oa]|mosso|fuori fuoco/i, 'testo troppo veloce o tagliato': /veloc|legger|fuori dallo schermo|tagliato ai bordi/i, 'finale': /final|chiud|bruscam/i, 'fotogramma fermo o nero': /bloccat|nero|ferm[oa]|freez/i };
+
+export default async function provaNumeri(_, { OUT }) {
+  const leggi = (p) => rclone('cat', `${REMOTE}:${p}`).then(JSON.parse).catch(() => null);
+  const st = await leggi('00 · Preparazione/_analista/statistiche.json');
+  const el = (await rclone('lsf', `${REMOTE}:${FATTI}`, '-R', '--max-depth', '3', '--files-only', '--include', '*/_regista/piano.json')).split('\n').filter(Boolean).map((p) => p.split('/')[0]);
+  const video = []; let k = 0;
+  await Promise.all(Array.from({ length: 12 }, async () => { while (k < el.length) { const c = el[k++], d = `${FATTI}/${c}`;
+    const [piano, rev, pub, testi] = await Promise.all(['_regista/piano.json', '_squadra/revisione.json', '_squadra/pubblicato.json', '_squadra/testi.json'].map((f) => leggi(`${d}/${f}`)));
+    if (piano) video.push({ piano, rev, pub, testi, m: misureDelPiano(piano) }); } }));
+  num(`cartelle con piano ${video.length}, con revisione ${video.filter((v) => v.rev).length}; post nei numeri: ig ${st?.video?.filter((v) => v.p === 'ig').length ?? 0}, tt ${st?.video?.filter((v) => v.p === 'tt').length ?? 0}, yt ${st?.video?.filter((v) => v.p === 'yt').length ?? 0}`);
+  // 1. cosa trova il Revisore
+  const rev = video.filter((v) => v.rev), pr = rev.flatMap((v) => v.rev.problemi || []), per = {};
+  for (const p of pr) { const q = per[p.tipo] ||= { alta: 0, media: 0, bassa: 0 }; q[p.gravita]++; }
+  num(`revisioni ${rev.length}, voto mediano ${med(rev.map((v) => v.rev.voto))}, non pronti ${rev.filter((v) => !v.rev.pronto).length}, problemi ${pr.length}`);
+  for (const t of ['testo', 'taglio', 'audio', 'immagine', 'ritmo']) if (per[t]) num(`  tipo ${t}: alta ${per[t].alta}, media ${per[t].media}, bassa ${per[t].bassa}`);
+  for (const [t, re] of Object.entries(TEMI)) { const x = rev.filter((v) => (v.rev.problemi || []).some((p) => re.test(p.cosa))); num(`  tema ${t}: ${x.length} video su ${rev.length}, gravi ${pr.filter((p) => p.gravita === 'alta' && re.test(p.cosa)).length}`); }
+  // 2. Instagram e YouTube: numeri contro montaggio
+  const trova = (v) => video.find((x) => v.link && x.pub?.instagram?.link?.split('?')[0] === v.link.split('?')[0]) || video.find((x) => { const a = norm(v.p === 'yt' ? x.testi?.youtube?.titolo : v.p === 'ig' ? x.testi?.instagram?.testo : x.testi?.tiktok?.testo), t = norm(v.titolo); return a && t && (a.startsWith(t.slice(0, 30)) || t.startsWith(a.slice(0, 30))); });
+  const post = (st?.video || []).map((v) => ({ ...v, nostro: trova(v) }));
+  const ig = post.filter((v) => v.p === 'ig'), igs = ig.filter((v) => v.salto != null);
+  const q = (v, p) => { const a = [...v].filter(Number.isFinite).sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) * p)] : NaN; };
+  num(`ig: salto nei primi 3 s su ${igs.length} post: quartili ${[0.1, 0.25, 0.5, 0.75, 0.9].map((p) => q(igs.map((v) => v.salto), p)).join(' / ')}%, visione media mediana ${med(ig.map((v) => v.visioneMedia))} s, abbinati ${ig.filter((v) => v.nostro).length}`);
+  const c1 = (nome, x, y) => { const { r, n } = spearman(x, y); num(`  ${nome}: ${Number.isFinite(r) ? r.toFixed(2) : '—'} (n ${n})`); };
+  c1('views con salto', igs.map((v) => v.views), igs.map((v) => v.salto)); c1('views con visione media', ig.map((v) => v.views), ig.map((v) => v.visioneMedia)); c1('views con condivisioni per view', ig.map((v) => v.views), ig.map((v) => v.condivisioni / Math.max(1, v.views)));
+  const ab = ig.filter((v) => v.nostro?.m);
+  num(`montaggio contro numeri (${ab.length} reel abbinati): correlazione col salto · con la visione media · con le views`);
+  if (ab.length) for (const c of Object.keys(ab[0].nostro.m)) { const x = ab.map((v) => v.nostro.m[c]); const f = (y) => { const { r } = spearman(x, y); return Number.isFinite(r) ? r.toFixed(2) : '—'; };
+    num(`  ${c} (mediana ${med(x).toFixed(2)}): ${f(ab.map((v) => v.salto ?? NaN))} · ${f(ab.map((v) => v.visioneMedia ?? NaN))} · ${f(ab.map((v) => v.views))}`); }
+  // 3. la curva di YouTube: quanti restano, e dove se ne vanno
+  const cu = post.filter((v) => v.p === 'yt' && Array.isArray(v.curva) && v.curva.length > 5);
+  if (cu.length) { const a = (v, x) => { const i = v.curva.findIndex((p) => p[0] >= x); return v.curva[i < 0 ? v.curva.length - 1 : i][1] / (v.curva[0][1] || 1); };
+    num(`yt: curve ${cu.length}, restano (mediana) ${[0.05, 0.1, 0.25, 0.5, 0.75, 0.95].map((x) => `${Math.round(100 * x)}%→${Math.round(100 * med(cu.map((v) => a(v, x))))}`).join(', ')}`); }
+  // 4. gli ultimi 12 montaggi: come sono fatti
+  for (const c of ['durata', 'clipAlMinuto', 'copertura', 'cambi3', 'piuLunga', 'primaImmagine', 'scritteAlMinuto', 'paroleAlSecondo', 'primaParola']) num(`tutti i montaggi, ${c}: ${[0.1, 0.5, 0.9].map((p) => q(video.map((v) => v.m?.[c] ?? NaN), p).toFixed(2)).join(' / ')}`);
+  fs.writeFileSync(path.join(OUT, 'numeri.json'), JSON.stringify({ rev: rev.map((v) => v.rev), post: post.map(({ nostro, ...v }) => ({ ...v, m: nostro?.m })) }));
+}

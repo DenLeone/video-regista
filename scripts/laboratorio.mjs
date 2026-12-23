@@ -628,6 +628,7 @@ async function main() {
   if (ric.taglio) await (await import('./prova-inizi.mjs')).provaTaglio(ric.taglio, { OUT, SCARICO });
   if (ric.nascoste) await (await import('./prova-inizi.mjs')).provaNascoste(ric.nascoste, { OUT, SCARICO });
   if (ric.qualita) await (await import('./prova-qualita.mjs')).default(ric.qualita, { OUT, SCARICO });
+  if (ric.numeri) await (await import('./prova-numeri.mjs')).default(ric.numeri, { OUT });
   if (ric.sfx) trovaSfx(ric);
   if (ric.estraiSfx) estraiSfx(ric);
   if (ric.ritmo) ritmo(ric);
