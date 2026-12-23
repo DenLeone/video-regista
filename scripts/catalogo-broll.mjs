@@ -58,8 +58,11 @@ const ff = (c, a) => new Promise((ok, no) => execFile(c, a, { encoding: 'utf8', 
 export async function foglioClip(video, out) {
   const d = Number((await ff('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', video])).trim()) || 0;
   const foto = !d || /\.(jpe?g|png|webp)$/i.test(video);
-  await ff('ffmpeg', ['-y', '-v', 'error', '-i', video, '-vf',
-    `${foto ? '' : `fps=${(4 / d).toFixed(5)},`}crop='min(iw,ih*9/16)':ih,scale=300:534:force_original_aspect_ratio=increase,crop=300:534${foto ? '' : ',tile=4x1:padding=4'}`,
+  // si salta ai 4 punti invece di decodificare tutta la clip: coi 4K lunghi 16 file su 83 finivano il tempo (23/12)
+  const punti = foto ? [null] : [0.12, 0.37, 0.62, 0.87].map((q) => (d * q).toFixed(2));
+  const taglio = "crop='min(iw,ih*9/16)':ih,scale=300:534:force_original_aspect_ratio=increase,crop=300:534,setsar=1";
+  await ff('ffmpeg', ['-y', '-v', 'error', ...punti.flatMap((t) => [...(t == null ? [] : ['-ss', t]), '-i', video]), '-filter_complex',
+    foto ? `[0:v]${taglio}` : `${punti.map((_, k) => `[${k}:v]trim=end_frame=1,${taglio}[f${k}]`).join(';')};${punti.map((_, k) => `[f${k}]`).join('')}hstack=inputs=4`,
     '-frames:v', '1', '-pix_fmt', 'yuvj420p', '-q:v', '4', out]);
   return { file: out, durata: foto ? 0 : +d.toFixed(1) };
 }
@@ -70,12 +73,12 @@ export async function aggiornaCatalogoBroll({ log = console.log, massimo = 200, 
   const catalogo = await rclone(['cat', `${REMOTE}:${CATALOGO_BROLL}`]).then(JSON.parse).catch(() => ({}));
   const { tenuti, nuovi } = daDescrivere(elenco, catalogo);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'broll-'));
-  const fogli = []; const coda = nuovi.slice(0, massimo).map((f, i) => ({ f, i })); let rotti = 0;
+  const fogli = []; const coda = nuovi.slice(0, massimo).map((f, i) => ({ f, i })); let rotti = 0, lenti = 0;
   await Promise.all(Array.from({ length: 6 }, async () => {
     while (coda.length) {
       const { f, i } = coda.shift();
       const v = path.join(dir, `${i}${path.extname(f.Path).toLowerCase()}`);
-      try { await rclone(['copyto', `${REMOTE}:${LIBRERIA}/${f.Path}`, v]); fogli.push({ f, ...(await foglioClip(v, path.join(dir, `${i}.jpg`))) }); } catch { rotti++; }
+      try { await rclone(['copyto', `${REMOTE}:${LIBRERIA}/${f.Path}`, v]); fogli.push({ f, ...(await foglioClip(v, path.join(dir, `${i}.jpg`))) }); } catch (e) { rotti++; if (e.killed) lenti++; }
       fs.rmSync(v, { force: true });
     }
   }));
@@ -94,7 +97,7 @@ export async function aggiornaCatalogoBroll({ log = console.log, massimo = 200, 
     await rclone(['copyto', f, `${REMOTE}:${CATALOGO_BROLL}`]);
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  log(`catalogo B-roll: ${elenco.length} file, ${nuovi.length} da descrivere, ${descritti} descritti ora, ${rotti} non leggibili`);
+  log(`catalogo B-roll: ${elenco.length} file, ${nuovi.length} da descrivere, ${descritti} descritti ora, ${rotti} non leggibili (${lenti} per tempo)`);
   return { catalogo: tenuti, nuovi: nuovi.length, descritti };
 }
 
