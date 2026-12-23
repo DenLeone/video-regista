@@ -76,6 +76,7 @@ import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalis
 import { chiaveProfilo, parlatoMancante, profiloTaglio, timelineSenzaParlato } from './taglio.mjs';
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
 import { allineaParole } from './allinea.mjs';
+import { secondoOrecchio } from './orecchio.mjs';
 import { cronometro, notaScarico } from './tempi-prepara.mjs';
 import { heroFrame } from './hero-frame.mjs';
 import { chiedeVoceBroadcast, pulisciVoceAsync, vocePulitaAttiva, volumeFinale } from './voce-pulita.mjs';
@@ -1630,6 +1631,18 @@ async function ritagliPersona(piano, solo = null) {
 }
 
 // con tanti video in parallelo Groq può andare al limite orario: si passa al modello turbo (quota separata).
+// 👂 le parole di Whisper ricontrollate da Scribe e da un giudice che ascolta (scripts/orecchio.mjs). Nel log solo quante (repo pubblico)
+async function ascoltaDiNuovo(p, parole) {
+  if (!process.env.ELEVENLABS_API_KEY || !(process.env.GEMINI_API_KEY_GRATIS || process.env.GEMINI_API_KEY)) return parole;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orecchio-')), voce = path.join(MEDIA, p.voce), mp3 = path.join(dir, 'voce.mp3');
+  try {
+    run('ffmpeg', ['-y', '-v', 'error', '-i', voce, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '64k', mp3]);
+    const { chiediVeloce } = await import('./catalogo-broll.mjs');
+    const r = await secondoOrecchio({ parole, voce, mp3, dir, chiedi: chiediVeloce, log });
+    log(`${p.id}: secondo orecchio, ${r.sospetti.length} parole sospette, ${r.corrette.length} corrette`);
+    return r.parole;
+  } catch (e) { log(`${p.id}: secondo orecchio saltato (${e.code || e.name})`); return parole; } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
 // lingua null: la riconosce Whisper (video di esempio, spesso in inglese)
 // nomi: marchi e prodotti del brief ("Prodotto: Ajazz AK980"), suggeriti a Whisper per scriverli giusti
 async function trascrivi(file, lingua = 'it', nomi = []) {
@@ -3586,6 +3599,8 @@ export async function analizza(nome, brief, cache) {
     if (!parole && process.env.GROQ_API_KEY) {
       parole = await SOTTO.misura('trascrizione', () => trascrivi(path.join(MEDIA, p.voce), 'it', nomiPerTrascrizione(brief, nome)));
       consumi.groqSec += p.durata;
+      // 👂 secondo orecchio (23/12, scripts/orecchio.mjs): corregge le parole capite male, prima della regia e dell'allineamento; poi restano in cache
+      if (parole?.length && process.env.REGISTA_ORECCHIO !== '0') parole = await SOTTO.misura('secondo orecchio', () => ascoltaDiNuovo(p, parole));
     }
     // 🎯 allineamento forzato (4/12, scripts/allinea.mjs): una volta per clip, poi nella cache per clip; se non va, tempi di Groq
     if (parole?.length && !allineate) {

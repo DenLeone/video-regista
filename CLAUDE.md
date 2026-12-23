@@ -95,6 +95,19 @@ Il gancio a 0 s c'era nella regia e un filtro dopo (`piano-elaborato.mjs`, «nie
 filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una regia vera (in den: agente `guarda`, poi
 `risolviRegia` + `completaPianoElaborato` in locale), non solo con dati inventati.
 
+## Immagini nei discorsi e prove nel motore unico (23/12)
+- **Il problema misurato**: 21 discorsi su 37 video quasi senza immagini; la libreria (103 B-roll) usata 4 volte; loghi, documenti, mappe e grafici
+  scritti dalla regia ma mai disegnati da `ParametricReel` (e la scheda sotto la prova veniva pure tolta).
+- **Motore unico**: `proveDelPiano`/`conProve` in `adatta-regia.mjs` → `ProveVisive` + `Icone`. Solo 9:16 e non con gerarchia-3 o tahrima: lì non si
+  chiedono (`proveNelloStile` in regista.mjs, stessa regola, un test le confronta) e l'immagine resta un inserto. Accanto al viso solo se larghe almeno 700 px, se no a tutto
+  schermo su fondo scuro (`postoSchermo`, `LARGA_MIN` in src/prove.ts). Max 4,5 s, dopo il gancio, mai nell'ultimo secondo; card e moduli cedono alla prova, i loghi cedono a tutti.
+- **Discorsi**: `immaginiNelDiscorso` dice all'AI quando mettere grafico, mappa, documento, modulo o B-roll. «Solo faccia» o «senza B-roll» nel brief = come prima.
+- **Libreria descritta**: `scripts/catalogo-broll.mjs` (workflow `catalogo-broll.yml`, ogni giorno, solo i file nuovi) scrive cosa si VEDE in `00 · Preparazione/_broll-catalogo.json`.
+  La clip entra solo se `stock_perche` è nella frase, sulla parola che la nomina, per 2–4 s (`finestraStock`), poi si torna al viso.
+- **Secondo orecchio** (`scripts/orecchio.mjs`): subito dopo Whisper la voce la trascrive anche Scribe v2; dove non coincidono Gemini ascolta il pezzetto alla cieca due volte
+  (ordine scambiato) e si corregge solo con due voti uguali. Prima della regia e dell'allineamento, poi in cache. La spegne la variabile di repo `REGISTA_ORECCHIO=0`.
+- Prove: laboratorio `lab/regia-immagini.json` (sola regia sui discorsi veri, niente montaggi) e `lab/orecchio.json`. Test: `immagini-discorso.test.mjs`, `orecchio.test.mjs`.
+
 ## Inserti e sottotitoli (Denis 7/12, dopo il primo render vero su Gita)
 - **Inserti a tutto schermo in 3D** (`scripts/inserto-3d.mjs`, test `inserto-3d.test.mjs`): ogni foto o screenshot che va a tutto schermo
   diventa una scena three.js di BDM prima del render (`inserti3D`, file `media/ins3d_*.mp4`, campo `inserto.scena3d`): fondo = la stessa

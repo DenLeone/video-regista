@@ -57,11 +57,13 @@ const PROMPT = `Sei un trascrittore italiano. Ogni clip audio ha due versioni, A
 
 /** Gemini ascolta ogni sospetto due volte (A e B scambiate): d.voti = ['scribe'|'whisper'|'pari'|'nessuna', …]. `chiedi(parts)` → testo della risposta */
 export async function giudica(voce, lista, { dir, chiedi, gruppo = 12 }) {
-  const clip = await Promise.all(lista.map(async (d, k) => {
+  const clip = []; let prossimo = 0;
+  const ritaglia = async (d, k) => {
     const f = path.join(dir, `orecchio-${k}.mp3`), da = Math.max(0, d.da - 1.5);
     await ff(['-ss', String(da), '-i', voce, '-t', String(Math.min(8, d.a + 1.2 - da)), '-ac', '1', '-ar', '16000', '-b:a', '48k', f]);
-    const b = fs.readFileSync(f).toString('base64'); fs.rmSync(f, { force: true }); return b;
-  }));
+    const b = fs.readFileSync(f).toString('base64'); fs.rmSync(f, { force: true }); clip[k] = b;
+  };
+  await Promise.all([0, 1, 2, 3].map(async () => { while (prossimo < lista.length) { const k = prossimo++; await ritaglia(lista[k], k); } }));
   const giri = [];
   for (let i = 0; i < lista.length; i += gruppo) for (const scambia of [false, true]) giri.push({ i, scambia });
   await Promise.all(giri.map(async ({ i, scambia }) => {
