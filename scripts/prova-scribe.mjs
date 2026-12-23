@@ -11,6 +11,9 @@ import { ripetizioniDelParlato } from './regia.mjs';
 import { trascriviElevenLabs } from './sfx-cloud.mjs';
 import { VIDEO_EXT } from './sorgenti.mjs';
 import { profiloTaglio } from './taglio.mjs';
+import { differenze, norm, riempitivo } from './orecchio.mjs';
+
+export { differenze, norm, riempitivo };
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
 const URL_GROQ = process.env.GROQ_URL || 'https://api.groq.com/openai/v1/audio/transcriptions';
@@ -19,9 +22,6 @@ const num = (...a) => console.log('[prova] fatto', ...a); // passa dal filtro di
 const rclone = (...a) => execFileSync('rclone', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 20 * 60 * 1000, stdio: ['ignore', 'pipe', 'pipe'] });
 const ffmpeg = (...a) => execFileSync('ffmpeg', ['-y', '-v', 'error', ...a], { timeout: 10 * 60 * 1000, stdio: ['ignore', 'pipe', 'pipe'] });
 
-export const norm = (w) => String(w).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
-const RIEMPITIVI = /^(e+h+m*|e*h+m+|u+h*m+|m{2,}|m+h+|a+h+|e{2,})$/;
-export const riempitivo = (w) => RIEMPITIVI.test(norm(w));
 
 /** Parole o coppie dette due volte di fila («il il», «ho fatto ho fatto»): false partenze che il taglio può togliere */
 export function balbettii(parole) {
@@ -63,26 +63,6 @@ export function nelTaglio(tenute, tutte, { ehm, sicure }) {
   const dentro = (p) => { const m = (p.s + p.e) / 2; return tenute.some((f) => m >= f.inizio && m <= f.fine); };
   const inFrase = (p) => { const m = (p.s + p.e) / 2; return tutte.some((f) => m >= f.inizio && m <= f.fine); }; // una ripetizione tolta apposta non è una parola persa
   return { ehmRimasti: ehm.filter(dentro).length, parolePerse: sicure.filter((p) => !inFrase(p)) };
-}
-
-/** Dove le due trascrizioni non coincidono: [{ da, a, w: [parole Whisper], s: [parole Scribe] }] */
-export function differenze(W, S) {
-  const a = W.filter((p) => norm(p.w)), b = S.filter((p) => norm(p.w));
-  const x = a.map((p) => norm(p.w)), y = b.map((p) => norm(p.w)), L = y.length + 1;
-  const t = new Uint16Array((x.length + 1) * L);
-  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) t[i * L + j] = x[i] === y[j] ? t[(i + 1) * L + j + 1] + 1 : Math.max(t[(i + 1) * L + j], t[i * L + j + 1]);
-  const out = [];
-  let i = 0, j = 0, cur = null;
-  while (i < x.length || j < y.length) {
-    if (i < x.length && j < y.length && x[i] === y[j]) { cur = null; i++; j++; continue; }
-    if (!cur) out.push(cur = { w: [], s: [], i, j });
-    if (j >= y.length || (i < x.length && t[(i + 1) * L + j] >= t[i * L + j + 1])) cur.w.push(a[i++]); else cur.s.push(b[j++]);
-  }
-  return out.filter((d) => d.w.map((p) => norm(p.w)).join('') !== d.s.map((p) => norm(p.w)).join('')).map((d) => {
-    const tutte = [...d.w, ...d.s];
-    return { da: Math.min(...tutte.map((p) => p.s)), a: Math.max(...tutte.map((p) => p.e)), w: d.w.map((p) => p.w), s: d.s.map((p) => p.w), sOggetti: d.s, wOggetti: d.w,
-      prima: a.slice(Math.max(0, d.i - 3), d.i).map((p) => p.w).join(' '), dopo: b.slice(d.j + d.s.length, d.j + d.s.length + 3).map((p) => p.w).join(' ') };
-  });
 }
 
 async function whisper(mp3, nomi) {
