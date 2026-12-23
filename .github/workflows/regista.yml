@@ -112,6 +112,9 @@ env:
   # Advisor (19/11, Denis: «CR7 contro il Barça, non contro la Cremonese»): Claude lavora con Sonnet e chiama Opus
   # solo nei momenti difficili (.claude/settings.json). '1' lo spegne.
   CLAUDE_CODE_DISABLE_ADVISOR_TOOL: '0'
+  # 🎯 allineamento forzato delle parole (scripts/allinea.mjs): vedi il passo «Cache modello allineamento»
+  ALLINEA_MODELLO_URL: ${{ vars.ALLINEA_MODELLO_URL || 'https://github.com/DenLeone/video-regista/releases/download/allineatore-it-v1/allineatore-it-int8.onnx' }}
+  ALLINEA_DIZIONARIO_URL: ${{ vars.ALLINEA_DIZIONARIO_URL || (vars.ALLINEA_MODELLO_URL == '' && 'https://github.com/DenLeone/video-regista/releases/download/allineatore-it-v1/allineatore-it-dizionario.json') || '' }}
   DIR_EDITARE: '01 · Da editare'
   DIR_FATTI: '02 · Fatti'
   DIR_PUBBLICARE: '03 · Da pubblicare'
@@ -468,13 +471,14 @@ jobs:
           key: pacchetto-v2-${{ hashFiles('src/**', 'package-lock.json', 'tsconfig.json') }}
 
       # 🎯 modello dell'allineamento forzato (4/12, scripts/allinea.mjs): ~300 MB–1,2 GB, scaricato una volta e poi rimesso da qui.
-      # Si accende con la variabile ALLINEA_MODELLO_URL (uno o più indirizzi .onnx, prima l'int8); vuota = tempi di Groq
+      # Acceso di base (23/12, sì di Denis) col modello italiano nei rilasci del repo; variabile ALLINEA_MODELLO_URL: «no» lo spegne
+      # (tempi di Groq), oppure uno o più indirizzi .onnx di un altro modello (col suo ALLINEA_DIZIONARIO_URL)
       - name: Cache modello allineamento
-        if: vars.ALLINEA_MODELLO_URL != '' && steps.check.outputs.cartella != '' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
+        if: startsWith(env.ALLINEA_MODELLO_URL, 'https://') && steps.check.outputs.cartella != '' && inputs.azione != 'archivio' && inputs.azione != 'squadra' && inputs.azione != 'riordina'
         uses: actions/cache@v5
         with:
           path: ~/.cache/regista-allinea
-          key: allinea-v1-${{ vars.ALLINEA_MODELLO_URL }}-${{ vars.ALLINEA_DIZIONARIO_URL }}
+          key: allinea-v1-${{ env.ALLINEA_MODELLO_URL }}-${{ env.ALLINEA_DIZIONARIO_URL }}
 
       # 🔊 SFX di ElevenLabs (7/12, scripts/sfx-cloud.mjs): la cache .cache/sfx passa da un giro all'altro, così un prompt
       # già generato non consuma crediti. Chiave per giro, ripresa dall'ultima
@@ -584,9 +588,6 @@ jobs:
           AZIONE: ${{ inputs.azione }}
           PROVA_SECONDI: ${{ inputs.secondi }}
           # più macchine (10/11): solo video intero, senza prove, correzioni né confronto; dal 4/12 anche con l'immagine Docker
-          # 🎯 allineamento forzato delle parole (scripts/allinea.mjs): vuote = tempi di Groq
-          ALLINEA_MODELLO_URL: ${{ vars.ALLINEA_MODELLO_URL }}
-          ALLINEA_DIZIONARIO_URL: ${{ vars.ALLINEA_DIZIONARIO_URL }}
           PREPARA: ${{ (inputs.azione == '' || inputs.azione == 'monta' || inputs.azione == 'render') && inputs.secondi == '' && steps.richiesta.outputs.stili != 'si' && steps.richiesta.outputs.correzione != 'si' && inputs.macchine != '' && inputs.macchine != '1' && '1' || '' }}
         run: |
           . "$RUNNER_TEMP/richiesta.env"

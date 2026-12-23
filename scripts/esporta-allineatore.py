@@ -1,4 +1,4 @@
-# Prova dell'allineatore (22/12): un modello CTC italiano da Hugging Face → ONNX per scripts/allinea.py (fp32 e int8) + dizionario.
+# Allineatore (23/12): un modello CTC italiano da Hugging Face → ONNX per scripts/allinea.py (fp32 e int8) + dizionario.
 #   python3 scripts/esporta-allineatore.py <modello HF> <cartella di uscita>
 # Si ferma se la licenza non permette l'uso commerciale (MMS, il modello previsto il 4/12, è CC-BY-NC).
 # Il grafo esce già adatto ad allinea.py: lettere accentate sommate a quelle senza accento, il separatore di parola «|» sommato al blank.

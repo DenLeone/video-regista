@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { allineaParole, azzeraAllinea } from './allinea.mjs';
+import { allineaParole, azzeraAllinea, preparaAllinea } from './allinea.mjs';
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
 const py = process.env.REGISTA_PYTHON || 'python3';
@@ -112,4 +112,14 @@ test('ripieghi: senza modello, senza Python o con un indirizzo che non risponde 
   assert.deepEqual(allineaParole('x.wav', [], { log, env: {} }).motivo, 'nessuna parola');
   azzeraAllinea();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('acceso di base in regista.yml (23/12): modello e dizionario dai rilasci del repo; «no» lo spegne', () => {
+  const yml = fs.readFileSync(path.join(QUI, '..', '.github', 'workflows', 'regista.yml'), 'utf8');
+  const base = 'https://github.com/DenLeone/video-regista/releases/download/allineatore-it-v1/allineatore-it-';
+  assert.ok(yml.includes(`  ALLINEA_MODELLO_URL: \${{ vars.ALLINEA_MODELLO_URL || '${base}int8.onnx' }}`));
+  assert.ok(yml.includes(`(vars.ALLINEA_MODELLO_URL == '' && '${base}dizionario.json')`), 'un altro modello non prende il dizionario di questo');
+  azzeraAllinea();
+  assert.equal(preparaAllinea({ env: { ALLINEA_MODELLO_URL: 'no' } }), null);
+  azzeraAllinea();
 });
