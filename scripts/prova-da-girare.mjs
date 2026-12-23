@@ -18,13 +18,14 @@ export default async function provaDaGirare({ prove, quante = 15 }, { OUT }) {
   const tmp = path.join(OUT, 'tmp'); fs.mkdirSync(tmp, { recursive: true });
   await es('rclone', ['copy', `${REMOTE}:${prove}`, tmp, '--include', '{mat,prima}-*.json']);
   const casi = fs.readdirSync(tmp).filter((f) => /^prima-\d+/.test(f)).map((f) => { const i = f.match(/\d+/)[0]; return { i, r: JSON.parse(fs.readFileSync(path.join(tmp, f), 'utf8')), mat: JSON.parse(fs.readFileSync(path.join(tmp, `mat-${i}.json`), 'utf8')) }; });
-  const cart = JSON.parse(await es('rclone', ['lsjson', '--dirs-only', `${REMOTE}:${FATTI}`]));
+  const cart = JSON.parse(await es('rclone', ['lsjson', '--dirs-only', `${REMOTE}:${FATTI}`])).sort((a, b) => String(b.ModTime).localeCompare(String(a.ModTime)));
   const provati = casi.map((c) => radici(testoDi(c.mat))), simile = (a, b) => [...a].filter((x) => b.has(x)).length / Math.max(1, Math.min(a.size, b.size));
   const testi = []; // un testo per video, senza i doppioni né gli 8 della prova (anche se rimontati in un'altra cartella)
   for (const t of (await Promise.all(cart.map((c) => leggi(`${FATTI}/${c.Name}/_regista/materiale.json`)))).filter((m) => m?.frasi?.length > 4).map(testoDi)) { const r = radici(t); if (![...provati, ...testi.map((x) => x.r)].some((x) => simile(r, x) > 0.7)) testi.push({ t, r }); }
   const catalogo = await leggi(CATALOGO_BROLL) || {}, percorsi = Object.keys(catalogo);
   const ha = percorsi.map((p) => rigaCatalogo(p, catalogo[p], { verticale: false })).filter(Boolean);
-  const risposta = JSON.parse(await chiediVeloce([{ text: `Sei il direttore della fotografia di un creator italiano (tech, prodotti, attualità, lavoro) che parla in camera. Leggi cosa dice nei suoi video e scrivi le ${quante * 2} clip di B-roll che gli conviene girare UNA volta e riusare in tanti video.
+  const usati = testi.slice(0, 60);
+  const grezza = await chiediVeloce([{ text: `Sei il direttore della fotografia di un creator italiano (tech, prodotti, attualità, lavoro) che parla in camera. Leggi cosa dice nei suoi video e scrivi le ${quante * 2} clip di B-roll che gli conviene girare UNA volta e riusare in tanti video.
 REGOLE
 - Ogni clip mostra una cosa CONCRETA che nomina spesso (oggetto, gesto, luogo, schermata), riconoscibile in un secondo a schermo piccolo. Niente concetti, niente simboli, niente riempitivi (gente che cammina, panorami a caso).
 - Deve poterla girare da solo, a casa, in ufficio o per strada, in 5 minuti, con una camera tascabile (20 mm e tele 60 mm, a fuoco da 9–15 cm).
@@ -34,9 +35,13 @@ LIBRERIA CHE HA GIÀ
 ${ha.join('\n')}
 
 I SUOI VIDEO
-${testi.map((x, i) => `[${i + 1}] ${x.t.slice(0, 2200)}`).join('\n')}
+${usati.map((x, i) => `[${i + 1}] ${x.t.slice(0, 1500)}`).join('\n')}
 
-Rispondi SOLO con un array JSON: [{"nome":"<nome_file_breve>","mostra":"<soggetto + azione + luogo, massimo 14 parole>","come":"<inquadratura e movimento, massimo 16 parole>","parole":["…"]}]` }], { primaIlModello: true, timeoutMs: 90_000 }));
+Rispondi SOLO con un array JSON: [{"nome":"<nome_file_breve>","mostra":"<soggetto + azione + luogo, massimo 14 parole>","come":"<inquadratura e movimento, massimo 16 parole>","parole":["…"]}]` }], { primaIlModello: true, timeoutMs: 120_000 });
+  fs.writeFileSync(path.join(OUT, 'risposta.txt'), grezza);
+  const m = /\[[\s\S]*\]/.exec(grezza), risposta = m ? JSON.parse(m[0]).flat() : [];
+  num(`risposta: ${grezza.length} caratteri, ${risposta.length} voci, ${risposta.filter((c) => c?.mostra).length} con «mostra», ${risposta.filter((c) => c?.parole?.length).length} con «parole», campi ${Object.keys(risposta[0] || {}).length}`);
+  if (!risposta.length) return;
   // quante volte serve lo conta il codice, non l'AI
   const lista = risposta.map((c) => { const k = [...radici((c.parole || []).join(' '))]; return { ...c, video: testi.filter((x) => k.some((r) => x.r.has(r))).length }; }).filter((c) => c.mostra && c.video >= 2).sort((a, b) => b.video - a.video).slice(0, quante);
   fs.writeFileSync(path.join(OUT, 'da-girare.json'), JSON.stringify(lista, null, 1));
