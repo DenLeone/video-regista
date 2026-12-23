@@ -155,7 +155,7 @@ ${reel ? `REEL COLLEGATO (dà solo il taglio: non nominarlo mai e non scrivere �
      · "testo": una spiegazione che non ha bisogno di foto; titolo e testo.
      · "dato": SOLO se c'è un numero forte che si capisce da solo. "numero" (una QUANTITÀ all'italiana: "150 $", "4 mln", "65.000"), titolo = che cosa conta, senza ripetere il numero, testo = da dove viene o che cosa comporta QUEL numero. Percentuale: "etichetta" = percentuale di che cosa. Il numero non compare in altre slide. Nessun numero forte = nessun "dato".
      · "elenco": da ${VOCI_ELENCO.min} a ${VOCI_ELENCO.max} voci vere, titolo e "elenco", senza testo. Una riga a voce, massimo ${LIMITI.caratteriVoceElenco} caratteri IN TUTTO, es. «Endgame · il punto di partenza», niente asterischi.
-  ultima. "chiusura": la risposta alla copertina. "titolo" = la conclusione detta come a un amico: un soggetto concreto che fa una cosa. "testo" = UNA frase, massimo 20 parole, su che cosa cambia o che cosa farne. Niente tono da comunicato stampa: mai «rappresenta», «si conferma», «rimane il centro», «sul territorio», «volto a», «nell'ottica di», né nomi astratti in fila («la solidarietà cittadina», «il rito collettivo»). Non è un riassunto delle slide prima e non ne ripete la tesi con altre parole: tira UNA conseguenza nuova, che nelle altre slide non c'è (chi resta fuori, che cosa può fare chi legge, che cosa succede al suo posto). Niente saluti, niente «salva», «segui», «commenta», «condividi».
+  ultima. "chiusura": la risposta alla copertina. "titolo" = la conclusione detta come a un amico: un soggetto concreto che fa una cosa. "testo" = UNA frase, massimo 20 parole, su che cosa cambia o che cosa farne. Niente tono da comunicato stampa: mai «rappresenta», «si conferma», «rimane il centro», «sul territorio», «volto a», «nell'ottica di», né nomi astratti in fila («la solidarietà cittadina», «il rito collettivo»). Non è un riassunto delle slide prima e non ne ripete la tesi con altre parole: tira UNA conseguenza nuova, che nelle altre slide non c'è e che risponde alla copertina. La conseguenza è SCRITTA nella fonte: tienine una da parte per qui. Mai prevedere, consigliare o dedurre che cosa «dovrà» fare qualcuno se la fonte non lo dice. Niente saluti, niente «salva», «segui», «commenta», «condividi».
      "domanda" di regola NON c'è. Solo se il tema lascia davvero aperta una questione, una domanda precisa di almeno 5 parole. Mai «X o Y?».
 - PROMESSA MANTENUTA: se la copertina promette una guida, una selezione o «N titoli/punti», una slide di mezzo è un "elenco" con le voci vere.
 - NIENTE DOPPIONI: fatti, nomi propri, titoli di opere e cifre stanno in UNA sola slide.
@@ -317,7 +317,7 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
   throw new Error('Gemini non risponde (chiavi o modelli)');
 }
 
-// fino a 3 tentativi: a ogni giro gli errori del precedente tornano nel prompt; al terzo con errori lancia, mai una scaletta non valida.
+// fino a 3 tentativi (`opz.tentativi`: 5 con un articolo o un testo, dove il revisore confronta anche la fonte): a ogni giro gli errori del precedente tornano nel prompt; all'ultimo con errori lancia, mai una scaletta non valida.
 // opz.gemini = un altro modello al posto di Gemini (sul PC di Denis: Ollama)
 export async function chiediScaletta(tema, note = '', opz = {}) {
   const chiedi = opz.gemini || gemini;
@@ -326,7 +326,8 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   const tentativi = []; // cosa è stato contestato a ogni giro: va in stato.json
   // il testo privato incollato da Denis non finisce nel log (repo pubblico): lì solo il tipo di rilievo
   const inLog = (e) => (opz.testo ? tipoRilievo(e) : String(e).replace(/\s+/g, ' '));
-  for (let t = 1; t <= 3; t++) {
+  const giri = opz.tentativi || 3;
+  for (let t = 1; t <= giri; t++) {
     const max = SLIDE_NEWS.max;
     const s = normalizzaScaletta({ ...(await chiedi(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel, bozza }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema);
     errori = [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s)];
@@ -346,7 +347,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     bozza = { promessa: s.promessa, slide: s.slide, tesi: s.tesi, numero_chiave: s.numero_chiave, fonte: s.fonte, hashtag: s.hashtag };
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
   }
-  throw Object.assign(new Error(`scaletta non valida dopo 3 tentativi (${errori.length} errori)`), { errori, tentativi });
+  throw Object.assign(new Error(`scaletta non valida dopo ${giri} tentativi (${errori.length} errori)`), { errori, tentativi });
 }
 
 // ── 2 bis. pagina che sfora l'area sicura ──────────────────────────────────────────
@@ -830,14 +831,14 @@ export function durataGiro(adesso = Date.now(), env = process.env) {
 }
 const logDurata = () => { const d = durataGiro(); log(`durata: ${String(d.minuti).replace('.', ',')} minuti su ${d.limite}`); };
 
-// una prova fermata dai testi lascia su Drive solo stato.json, coi testi e i rilievi dei 3 tentativi; il giro vero non lascia cartelle a metà
+// una prova fermata dai testi lascia su Drive solo stato.json, coi testi e i rilievi di tutti i tentativi; il giro vero non lascia cartelle a metà
 function salvaProvaFallita(e) {
   if (!PROVA || !e.tentativi) return;
   try {
     const ora = new Date().toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' }).replace(':', '');
     const dir = path.join(ROOT, 'work', 'editoriale-fallita');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify({ stato: 'fallita', data: oggiRoma(), errore: e.message, durata: durataGiro(), tentativi: e.tentativi }, null, 2));
+    fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify({ stato: 'fallita', data: oggiRoma(), errore: e.message, durata: durataGiro(), tentativi: e.tentativi, ...e.fonte }, null, 2));
     rclone('copyto', path.join(dir, 'stato.json'), remote(DIR_PUBBLICARE, `Prova editoriale - ${oggiRoma()} - fallita ${ora}`, 'stato.json'));
     log('stato.json della prova fallita salvato su Drive');
   } catch { log('stato.json della prova fallita non salvato'); }
@@ -881,7 +882,7 @@ async function main() {
   let scaletta;
   if (suo) {
     log(`testo di Denis: ${suo.length} caratteri`);
-    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: suo, oggi, testo: true });
+    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: suo, oggi, testo: true, tentativi: 5 });
   } else if (link) {
     articolo = await estraiArticolo(link.url);
     if (!articolo) {
@@ -893,7 +894,7 @@ async function main() {
     if (!l.completa) throw new Error(`articolo letto solo in parte (${l.motivo}): mi fermo, non riempio i buchi a memoria`);
     titolo = articolo.titolo || link.url;
     const note = [scelto.note, link.nota].filter(Boolean).join(' · ');
-    scaletta = await chiediScaletta(titolo, note, { reel, fonti: fontiArticolo(articolo), oggi, articolo: true });
+    scaletta = await chiediScaletta(titolo, note, { reel, fonti: fontiArticolo(articolo), oggi, articolo: true, tentativi: 5 }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
   } else {
     fonti = await fontiWikipedia(scelto.tema);
     log(`fonti: ${fonti.testo.length} caratteri, ${fonti.foto.length} foto libere`);

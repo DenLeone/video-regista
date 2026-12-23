@@ -94,6 +94,7 @@ test('revisore: i suoi no tornano al modello, una risposta illeggibile non blocc
   assert.match(prompt[2], /LA TUA BOZZA:\n\{"promessa"[\s\S]*cambia SOLO ciò che gli errori contestano/);
   assert.equal(s.revisore, 'ok');
   assert.deepEqual(s.tentativi.map((x) => [x.tentativo, x.revisore, x.rilievi.length]), [[1, 'rilievi', 1], [2, 'ok', 0]]);
+  await assert.rejects(chiediScaletta('Walkman', '', { env: {}, tentativi: 5, gemini: async () => ({ slide: [] }) }), (e) => /dopo 5 tentativi/.test(e.message) && e.tentativi.length === 5);
   // bocciata 3 volte: l'errore porta i 3 tentativi coi rilievi; il testo privato di Denis resta fuori dal log
   const no = { promessa_mantenuta: true, fuori_filo: [{ slide: 2, motivo: 'segreto' }] }, righe = [], vero = console.log;
   console.log = (...x) => righe.push(x.join(' '));

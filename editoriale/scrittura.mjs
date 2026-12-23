@@ -187,7 +187,7 @@ export function erroriScrittura(s) {
 }
 
 // ── il secondo lettore: quello che le regole non vedono (filo, promessa) ──
-export const PROMPT_REVISORE = (s, fonte = '') => `Sei il revisore di un carosello Instagram italiano. Non riscrivi: dici solo che cosa non regge. Sii severo sul filo, non sullo stile.
+export const PROMPT_REVISORE = (s, fonte = '') => `Sei il revisore di un carosello Instagram italiano. Non riscrivi: dici solo che cosa non regge. Sii severo sul filo, non sullo stile. Controlla TUTTE le slide e segnala subito tutto ciò che non regge: chi scrive ha pochi giri per correggere.
 TEMA: ${s.tema}
 PROMESSA: ${s.promessa || ''}
 SLIDE:
