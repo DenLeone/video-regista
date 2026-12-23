@@ -14,7 +14,7 @@ const SCHEDA = { nome_pulito: 'Microfono Prova X1', gancio: 'Un gancio onesto', 
 const PUNTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 // le foto di prova sono punti da 1 px: le misure vere si provano in immagini.test.mjs e qa.test.mjs
 const FINTE = { analizza: async (f) => f.map(() => ({ w: 1080, h: 1920, barraStato: false, testo: { righe: 0, area: 0 } })), simili: async () => [] };
-const posti = (immagine = PUNTO) => assegnaFoto([{ immagine, pulita: true, analisi: { w: 1080, h: 1920, volti: [], fuoco: [0.5, 0.5], bordo: { colore: [0, 0, 0], uniforme: 0 }, luce: 60 }, prodotto: [0.4, 0.4, 0.2, 0.2] }]);
+const posti = (immagine = PUNTO) => assegnaFoto([{ immagine, pulita: true, video: true, analisi: { w: 1080, h: 1920, volti: [], fuoco: [0.5, 0.5], bordo: { colore: [0, 0, 0], uniforme: 0 }, luce: 60 }, prodotto: [0.4, 0.4, 0.2, 0.2] }]);
 const pix = (n, [r, g, b]) => Uint8ClampedArray.from({ length: n * 4 }, (_, k) => [r, g, b, 255][k % 4]);
 async function browser(t) {
   const { apriBrowser } = await import('./render.mjs');

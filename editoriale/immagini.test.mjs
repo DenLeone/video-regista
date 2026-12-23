@@ -132,6 +132,10 @@ test('Shop: secondo sguardo chiuso per difetto', async () => {
   const r = await fotoPulite(cand, { ...base, scarti, simili: async () => [[0, 1]], gemini: async () => ({ immagini: [voce(1), voce(2, { interfaccia: true }), voce(3)] }) });
   assert.deepEqual(r.map((x) => x.immagine), ['a']);
   assert.deepEqual(scarti.map((x) => x.n), [2, 3]);
+  // per la copertina i simili restano, segnati; un fotogramma col volto resta anche senza prodotto intero, un ritaglio no
+  const conVolto = async (f) => f.map(() => a({ volti: [[0.4, 0.4, 0.1, 0.1]] }));
+  const t = await fotoPulite([{ immagine: 'a', video: true }, { immagine: 'b', video: true }, { immagine: 'c' }], { ...base, analizza: conVolto, tieniSimili: true, simili: async () => [[0, 1]], gemini: async () => ({ immagini: [voce(1), voce(2, { prodotto_intero: false }), voce(3, { prodotto_intero: false })] }) });
+  assert.deepEqual(t.map((x) => [x.immagine, x.simili, Boolean(x.prodotto)]), [['a', ['b'], true], ['b', ['a'], false]]);
 });
 
 // ── con OpenCV vero, su immagini disegnate qui ──

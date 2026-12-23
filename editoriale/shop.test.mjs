@@ -106,19 +106,23 @@ test('sparsi: al massimo N, distribuiti su tutta la lista', () => {
   assert.deepEqual(sparsi([1, 2], 10), [1, 2]);
 });
 
-test('sceltaValida: mai un fotogramma con sottotitoli o scritte; copertina solo dal parlato; dettagli dal B-roll', () => {
+test('sceltaValida: mai un fotogramma con sottotitoli o scritte; fino a 8 candidati da copertina; dettagli dal B-roll', () => {
   const tipi = ['parlato', 'parlato', 'parlato', 'broll', 'broll', 'broll'];
   // 1 e 4 hanno i sottotitoli: Gemini li sceglie lo stesso, si scartano
-  assert.deepEqual(sceltaValida({ con_testo: [1, 4], frame_copertina: 1, frame_dettaglio: [4, 3] }, tipi), { copertina: null, dettagli: [3] });
-  assert.deepEqual(sceltaValida({ con_testo: [], frame_copertina: 3, frame_dettaglio: [0, 5, 3, 4] }, tipi), { copertina: null, dettagli: [5, 3] }, 'copertina dal B-roll no, dettagli dal parlato no se c\'è B-roll');
-  assert.deepEqual(sceltaValida({ frame_copertina: 2, frame_dettaglio: [2, 9, -1, 'x'] }, tipi), { copertina: 2, dettagli: [] });
+  assert.deepEqual(sceltaValida({ con_testo: [1, 4], frame_copertina: 1, frame_dettaglio: [4, 3] }, tipi), { copertine: [], dettagli: [3], conTesto: 2 });
+  assert.deepEqual(sceltaValida({ con_testo: [], frame_copertina: 3, frame_dettaglio: [0, 5, 3, 4] }, tipi), { copertine: [3], dettagli: [5, 4], conTesto: 0 }, 'copertina anche dal B-roll, dettagli dal parlato no se c\'è B-roll');
+  assert.deepEqual(sceltaValida({ frame_copertina: 2, frame_dettaglio: [2, 9, -1, 'x'] }, tipi), { copertine: [2], dettagli: [], conTesto: 0 });
+  const dieci = Array.from({ length: 10 }, (_, i) => i);
+  assert.deepEqual(sceltaValida({ con_testo: [1], frame_copertina: [3, 1, 3, ...dieci] }, dieci.map(() => 'parlato')).copertine, [3, 0, 2, 4, 5, 6, 7, 8], 'al massimo 8, in ordine, senza doppi né scritte');
   // senza B-roll i dettagli vengono dal parlato, mai la copertina
-  assert.deepEqual(sceltaValida({ con_testo: [0], frame_copertina: 1, frame_dettaglio: [0, 1, 2] }, ['parlato', 'parlato', 'parlato']), { copertina: 1, dettagli: [2] });
-  assert.deepEqual(sceltaValida(null, tipi), { copertina: null, dettagli: [] });
+  assert.deepEqual(sceltaValida({ con_testo: [0], frame_copertina: 1, frame_dettaglio: [0, 1, 2] }, ['parlato', 'parlato', 'parlato']), { copertine: [1], dettagli: [2], conTesto: 1 });
+  assert.deepEqual(sceltaValida(null, tipi), { copertine: [], dettagli: [], conTesto: 0 });
   const p = PROMPT_FRAME(tipi);
   assert.match(p, /sottotitoli/);
   assert.match(p, /parlato[^\n]*0, 1, 2/);
   assert.match(p, /60%/);
+  assert.match(p, /da 6 a 8 fotogrammi/);
+  assert.match(p, /fra y 340 e y 920/);
 });
 
 test('scegliFrame: usa la scelta di Gemini (finto) sui file; se Gemini non risponde niente fotogrammi (foto dello shop)', async () => {
@@ -128,9 +132,9 @@ test('scegliFrame: usa la scelta di Gemini (finto) sui file; se Gemini non rispo
   const r = await scegliFrame(c, { leggiFile, gemini: async (pr, { immagini }) => { visti = immagini.length; prompt = pr; return { con_testo: [2], frame_copertina: 1, frame_dettaglio: [2, 4, 9, 3, 0] }; } });
   assert.equal(visti, 5);
   assert.match(prompt, /B-roll[^\n]*2, 3, 4/);
-  assert.deepEqual(r, { copertina: 'p1', dettagli: ['b4', 'b3'] });
-  assert.deepEqual(await scegliFrame(c, { leggiFile, gemini: async () => { throw new Error('quota'); } }), { copertina: null, dettagli: [] });
-  assert.deepEqual(await scegliFrame([], { gemini: async () => ({}) }), { copertina: null, dettagli: [] });
+  assert.deepEqual(r, { copertine: ['p1'], dettagli: ['b4', 'b3'], conTesto: 1 });
+  assert.deepEqual(await scegliFrame(c, { leggiFile, gemini: async () => { throw new Error('quota'); } }), { copertine: [], dettagli: [], conTesto: 0 });
+  assert.deepEqual(await scegliFrame([], { gemini: async () => ({}) }), { copertine: [], dettagli: [], conTesto: 0 });
 });
 
 test('frameShop: senza cartella o senza video non scarica niente', async () => {
@@ -266,7 +270,7 @@ test('ZONA_SHOP: le zone del verticale strette con quelle di TikTok (mai più la
 });
 
 const NATURALE = { w: 2000, h: 2600, volti: [], fuoco: [0.5, 0.5], bordo: { colore: [0, 0, 0], uniforme: 0 }, luce: 100 };
-const foto = (nome) => ({ immagine: nome, pulita: true, analisi: NATURALE, prodotto: [0.35, 0.35, 0.3, 0.3] });
+const foto = (nome) => ({ immagine: nome, pulita: true, video: true, analisi: NATURALE, prodotto: [0.35, 0.35, 0.3, 0.3] });
 const tipi = (s, n) => slideShop(s, assegnaFoto(Array.from({ length: n }, (_, i) => foto(`f${i}`)))).map((x) => x.tipo);
 
 test('foto → pagine: 0 = errore, 1 = solo copertina, ogni foto una volta sola', () => {
@@ -274,7 +278,39 @@ test('foto → pagine: 0 = errore, 1 = solo copertina, ogni foto una volta sola'
   assert.throws(() => slideShop(normalizzaScheda(SCHEDA, 1), {}), new RegExp(MANCA_FOTO));
   assert.deepEqual(Object.keys(assegnaFoto([foto('a')])), ['copertina']);
   assert.deepEqual(Object.values(assegnaFoto([foto('a'), foto('b'), foto('c')])).map((p) => p.immagine), ['a', 'b', 'c']);
-  assert.throws(() => assegnaFoto([{ immagine: 'x', analisi: NATURALE }]), /nessuna delle 1 foto/, 'non si sa dov\'è il prodotto: non si rischia il taglio');
+  assert.throws(() => assegnaFoto([{ immagine: 'x', video: true, analisi: NATURALE }]), /nessuno dei 1 fotogrammi/, 'non si sa dov\'è il prodotto: non si rischia il taglio');
+});
+
+// un fotogramma verticale o orizzontale del girato: volto e prodotto in frazioni, come li danno YuNet e Gemini
+const girato = (nome, volto, prodotto, x = {}) => ({ immagine: nome, nome, pulita: true, video: true, prodotto, analisi: { ...NATURALE, w: 1080, h: 1920, volti: volto ? [volto] : [] }, ...x });
+const VOLTO = [0.36, 0.25, 0.28, 0.19];
+
+test('copertina: volto e prodotto, poi prodotto senza volto, poi solo volto col prodotto a pagina 2', () => {
+  const insieme = girato('insieme', [0.42, 0.45, 0.13, 0.25], [0.58, 0.55, 0.12, 0.3], { analisi: { ...NATURALE, w: 1920, h: 1080, volti: [[0.42, 0.45, 0.13, 0.25]] } });
+  const mano = girato('mano', null, [0.35, 0.4, 0.3, 0.2]);
+  const petto = girato('petto', VOLTO, [0.35, 0.55, 0.3, 0.2]); // in verticale volto e prodotto insieme non ci stanno
+  const faccia = girato('faccia', VOLTO, null);
+  const scelta = (l) => { const p = assegnaFoto(l); return [p.copertina.immagine, p.copertina.scelta, p.prodotto?.immagine]; };
+  assert.deepEqual(scelta([faccia, petto, mano, insieme]), ['insieme', 'volto e prodotto', 'mano']);
+  assert.deepEqual(scelta([faccia, petto, mano]), ['mano', 'prodotto senza volto', undefined]);
+  // solo volto: il prodotto a pagina 2 è obbligatorio, e può venire dal ritaglio della schermata
+  const ritaglio = { ...foto('ritaglio'), video: false };
+  assert.deepEqual(scelta([petto, ritaglio]), ['petto', 'solo volto', 'ritaglio']);
+  assert.throws(() => assegnaFoto([petto, faccia]), /^Error: manca foto prodotto: in copertina c'è solo il volto/);
+  assert.throws(() => slideShop({ ...normalizzaScheda(SCHEDA, 1), descrizione: '' }, assegnaFoto([petto, ritaglio])), /manca foto prodotto/);
+});
+
+test('copertina: mai il ritaglio della schermata, mai due foto simili, e il diario dice il confine superato', () => {
+  const ritaglio = { ...foto('ritaglio'), video: false, nome: 'ritaglio' }, diario = [];
+  assert.throws(() => assegnaFoto([ritaglio], diario), /^Error: manca foto prodotto: nessun fotogramma pulito/);
+  assert.match(diario[0], /ritaglio: mai in copertina/);
+  const alto = girato('alto', [0.36, 0.03, 0.28, 0.12], null), basso = girato('basso', VOLTO, [0.35, 0.62, 0.3, 0.2]), righe = [];
+  assert.throws(() => assegnaFoto([alto, basso], righe), /manca foto prodotto/);
+  assert.match(righe.join('\n'), /alto: copertina «solo volto» no: volto sopra y 340 \(parte da y 58\)/);
+  assert.match(righe.join('\n'), /basso: copertina «volto e prodotto» no: prodotto sotto y 920 \(arriva a y 1\d{3}\)/);
+  const a = foto('a'), b = { ...foto('b'), simili: ['a'] }, r = [];
+  assert.deepEqual(Object.keys(assegnaFoto([a, b], r)), ['copertina']);
+  assert.match(r.join('\n'), /quasi uguale a una foto già usata/);
 });
 
 test('slideShop: ogni pagina solo con i suoi dati', () => {

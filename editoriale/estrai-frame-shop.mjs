@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { perFiltro } from '../scripts/colore.mjs';
 
 export const PASSO_S = 1;
+export const CANDIDATI_COPERTINA = 8;
 export const LIMITI_VIDEO = { quanti: 4, byte: 6e9, frameVideo: 90, candidati: 36 };
 // nitidezza: varianza del Laplaciano su grigio 320×320 (prova 8/12 su testsrc2 1080p: nitido 329, boxblur=2 173,
 // boxblur=4 72, boxblur=6 31). Minimo assoluto basso; conta soprattutto il confronto con la mediana dello stesso video
@@ -150,7 +151,7 @@ export function estraiFrame(file, dir, tag, { exec = run, filtroColore = null } 
   const voti = valutaFrame(prima, fs.existsSync(fG) ? nitidezzeGrezze(fs.readFileSync(fG)) : []);
   fs.rmSync(fG, { force: true });
   const grande = (i) => path.join(dir, `${tag}_${String(i + 1).padStart(4, '0')}.jpg`);
-  return { tenuti: voti.filter((v) => !v.scarto).map((v) => grande(v.i)).filter((f) => fs.existsSync(f)), scartati: voti.filter((v) => v.scarto).length };
+  return { tenuti: voti.filter((v) => !v.scarto).map((v) => grande(v.i)).filter((f) => fs.existsSync(f)), motivi: voti.filter((v) => v.scarto).reduce((m, v) => ({ ...m, [v.scarto]: (m[v.scarto] || 0) + 1 }), {}) };
 }
 
 export const PROMPT_FRAME = (tipi) => {
@@ -159,29 +160,33 @@ export const PROMPT_FRAME = (tipi) => {
 Dal parlato (Denis parla in camera): ${elenco('parlato')}. Dal B-roll (riprese del prodotto): ${elenco('broll')}.
 REGOLA ASSOLUTA: scarta ogni fotogramma con sottotitoli, scritte sovrapposte, didascalie, loghi o grafiche di CapCut/TikTok (anche piccoli, anche in un angolo). Mettili tutti in "con_testo" e non sceglierli mai.
 Scegli:
-- "frame_copertina": SOLO fra quelli del parlato. Denis in una pausa (bocca chiusa o quasi, niente scritte), col volto e il prodotto in mano ben visibili, nitidi e separati (il prodotto non copre il volto). Se nessuno va bene: null.
+- "frame_copertina": da 6 a 8 fotogrammi candidati, dal migliore al peggiore, di momenti diversi (mai due quasi uguali). Meno di 6 solo se gli altri non rispettano le regole; [] se nessuno va bene.
+  IL TAGLIO: la copertina mostra una finestra larga 1080 e alta 920 pixel, e la parte alta (fino a y 340) è coperta dall'intestazione. Volto e prodotto devono stare INTERI fra y 340 e y 920, cioè in una fascia di 1080×580.
+  In un fotogramma VERTICALE (1080×1920) quella fascia è larga quanto il fotogramma e alta solo il 30% della sua altezza: volto e prodotto vicini, piccoli, e almeno il 18% di spazio sopra la fronte. In uno ORIZZONTALE (1920×1080) la fascia è larga il 66% e va dal 37% dell'altezza fino al fondo: la fronte sotto quella linea.
+  Mai primi piani stretti, mai la testa in cima al fotogramma, mai un prodotto più grande della fascia.
+  ORDINE DI PREFERENZA: 1) volto e prodotto insieme, interi, il prodotto non copre il volto, bocca chiusa o quasi; 2) prodotto in mano o in uso SENZA volto; 3) solo volto intero. Includi se puoi almeno due candidati del tipo 2.
 - "frame_dettaglio": 1 o 2 close up puliti, prima dal B-roll: il prodotto intero o almeno il 60% del suo corpo principale riconoscibile, a fuoco, senza riflessi che lo coprono, senza mani che lo nascondono. Se nessuno va bene: [].
 Mai fotogrammi mossi, sfocati, bui o a metà di una transizione.
-Rispondi solo JSON: {"con_testo": [<numeri>], "frame_copertina": <numero o null>, "frame_dettaglio": [<numeri>], "motivo": "<breve>"}`;
+Rispondi solo JSON: {"con_testo": [<numeri>], "frame_copertina": [<numeri, dal migliore>], "frame_dettaglio": [<numeri>], "motivo": "<breve>"}`;
 };
 
-// la risposta di Gemini → indici validi (pura): mai un fotogramma con testo, copertina solo dal parlato,
-// dettagli dal B-roll (dal parlato solo se di B-roll non ce n'è), al massimo 2, mai la copertina
+// la risposta di Gemini → indici validi (pura): mai un fotogramma con testo; copertina = fino a 8 candidati in ordine, dal parlato o dal B-roll,
+// dettagli dal B-roll (dal parlato solo se di B-roll non ce n'è), al massimo 2, mai un candidato da copertina
 export function sceltaValida(r, tipi) {
   const ok = (n) => Number.isInteger(n) && n >= 0 && n < tipi.length;
   const testo = new Set((Array.isArray(r?.con_testo) ? r.con_testo : []).filter(ok));
   const pulito = (n) => ok(n) && !testo.has(n);
-  const copertina = pulito(r?.frame_copertina) && tipi[r.frame_copertina] === 'parlato' ? r.frame_copertina : null;
+  const copertine = [...new Set([r?.frame_copertina].flat().filter(pulito))].slice(0, CANDIDATI_COPERTINA);
   const fonte = tipi.includes('broll') ? 'broll' : 'parlato';
   const dettagli = [...new Set((Array.isArray(r?.frame_dettaglio) ? r.frame_dettaglio : [])
-    .filter((n) => pulito(n) && n !== copertina && tipi[n] === fonte))].slice(0, 2);
-  return { copertina, dettagli };
+    .filter((n) => pulito(n) && !copertine.includes(n) && tipi[n] === fonte))].slice(0, 2);
+  return { copertine, dettagli, conTesto: testo.size };
 }
 
 // Gemini sceglie fra i candidati ({ file, tipo }); se risponde male niente fotogrammi (senza Vision non si può
 // escludere un sottotitolo): le slide usano la foto del prodotto dalle schermate
 export async function scegliFrame(candidati, { gemini, leggiFile = (f) => fs.readFileSync(fs.existsSync(piccolo(f)) ? piccolo(f) : f) } = {}) {
-  const vuoto = { copertina: null, dettagli: [] };
+  const vuoto = { copertine: [], dettagli: [], conTesto: 0 };
   if (!candidati.length) return vuoto;
   const tipi = candidati.map((c) => c.tipo);
   let r = null;
@@ -189,7 +194,7 @@ export async function scegliFrame(candidati, { gemini, leggiFile = (f) => fs.rea
     r = await gemini(PROMPT_FRAME(tipi), { immagini: candidati.map((c) => ({ mime: 'image/jpeg', dati: leggiFile(c.file).toString('base64') })) });
   } catch { return vuoto; }
   const v = sceltaValida(r, tipi);
-  return { copertina: v.copertina === null ? null : candidati[v.copertina].file, dettagli: v.dettagli.map((n) => candidati[n].file) };
+  return { copertine: v.copertine.map((n) => candidati[n].file), dettagli: v.dettagli.map((n) => candidati[n].file), conTesto: v.conTesto };
 }
 
 // durata e quota di voce di un video scaricato (ffprobe + silencedetect); senza audio voce = null
@@ -204,7 +209,7 @@ export function misuraClip(file, dir, tag, { exec = run } = {}) {
   return { durata, voce };
 }
 
-// tutto il giro: cartella Drive → { copertina, dettagli } (percorsi locali) oppure null se non c'è niente da usare
+// tutto il giro: cartella Drive → { copertine, dettagli } (percorsi locali) oppure null se non c'è niente da usare
 // rclone, exec, gemini e probe si passano da fuori (prove con finti)
 export async function frameShop({ cartella, tmp, rclone, exec = run, gemini, filtroColore = null, log = () => {} }) {
   const id = idCartella(cartella);
@@ -218,23 +223,24 @@ export async function frameShop({ cartella, tmp, rclone, exec = run, gemini, fil
   fs.mkdirSync(dirV, { recursive: true });
   fs.mkdirSync(dirF, { recursive: true });
   const per = { parlato: [], broll: [] };
-  let scartati = 0;
+  const scartati = {};
   for (const [k, v] of scelti.entries()) {
     const locale = path.join(dirV, `v${k}${path.extname(v.Name).toLowerCase()}`);
     try {
       rclone('copyto', `${REMOTE()}:${v.Path || v.Name}`, locale, '--drive-root-folder-id', id);
       const tipo = tipoClip({ percorso: v.Path || v.Name, ...misuraClip(locale, dirF, `v${k}`, { exec }) });
       const e = estraiFrame(locale, dirF, `v${k}`, { exec, filtroColore });
-      per[tipo].push(...e.tenuti.map((file) => ({ file, tipo }))); scartati += e.scartati;
+      per[tipo].push(...e.tenuti.map((file) => ({ file, tipo }))); for (const [m, n] of Object.entries(e.motivi)) scartati[m] = (scartati[m] || 0) + n;
     } catch { log(`video ${k + 1}: fotogrammi non estratti`); }
     fs.rmSync(locale, { force: true }); // via subito: il disco del runner è poco
   }
-  log(`fotogrammi buoni: parlato ${per.parlato.length}, B-roll ${per.broll.length}; scartati: ${scartati}`);
+  log(`fotogrammi buoni: parlato ${per.parlato.length}, B-roll ${per.broll.length}; scartati: ${Object.entries(scartati).map(([m, n]) => `${n} ${m}`).join(', ') || 'nessuno'}`);
   // metà dei posti a ciascun tipo (quelli che avanzano all'altro), distribuiti su tutto il video
   const metaP = Math.min(per.parlato.length, Math.max(LIMITI_VIDEO.candidati / 2, LIMITI_VIDEO.candidati - per.broll.length));
   const candidati = [...sparsi(per.parlato, metaP), ...sparsi(per.broll, LIMITI_VIDEO.candidati - metaP)];
   if (!candidati.length) return null;
   const r = await scegliFrame(candidati, { gemini });
-  log(`scelti: copertina ${r.copertina ? 1 : 0}, dettagli ${r.dettagli.length}`);
+  log(`fotogrammi visti da Gemini: ${candidati.length}, con scritte o sottotitoli: ${r.conTesto}`);
+  log(`scelti: candidati copertina ${r.copertine.length}, dettagli ${r.dettagli.length}`);
   return r;
 }

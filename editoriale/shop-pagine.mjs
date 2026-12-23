@@ -6,7 +6,7 @@ import { COLORI, DATI_SCHEDA_MIN, PILL_NON_PROVATO, RIGA_CARRELLO, SHOP, SLIDE_S
 import { adatta, carica, cssBase, documento, esc, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
 import { preparaImmagini } from './foto.mjs';
 import { apriBrowser } from './render.mjs';
-import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
+import { analizzaFoto, confiniSuperati, coppieSimili, motivoMisure } from './immagini.mjs';
 import { campiShop, controlloFoto, nuovoQa, qaPagina, qaTesti } from './qa.mjs';
 
 export const MANCA_FOTO = 'manca foto prodotto';
@@ -31,27 +31,55 @@ export function postoFoto(f, tipo) {
     const box = RIQUADRO[tipo], [bx, by, bw, bh] = a.bordo.dentro || [0, 0, 1, 1]; // si inquadra il prodotto, non il bianco attorno
     const k = Math.min((box.w * 0.88) / (bw * a.w), (box.h * 0.88) / (bh * a.h), 2);
     const w = box.w / (a.w * k), h = box.h / (a.h * k);
-    return { immagine: f.immagine, pulita: f.pulita === true, box, taglio: { x: bx + (bw - w) / 2, y: by + (bh - h) / 2, w, h, scala: +k.toFixed(3) }, riquadri: [], colore: `rgb(${a.bordo.colore.join(',')})`, catalogo: true };
+    return { immagine: f.immagine, pulita: f.pulita === true, video: f.video === true, box, taglio: { x: bx + (bw - w) / 2, y: by + (bh - h) / 2, w, h, scala: +k.toFixed(3) }, riquadri: [], colore: `rgb(${a.bordo.colore.join(',')})`, catalogo: true };
   }
   // senza volto e senza il riquadro del prodotto non si sa che cosa non tagliare
   if (!a.volti.length && !f.prodotto) return null;
-  const t = taglioInPagina(a, PIENA[tipo], tipo === 'perChi' ? [] : HEADER, { tieni: f.prodotto ? [f.prodotto] : [], testa: tipo === 'perChi' ? 0 : 120 });
-  return t && { immagine: f.immagine, pulita: f.pulita === true, box: PIENA[tipo], ...t };
+  const t = taglioInPagina(a, PIENA[tipo], tipo === 'perChi' ? [] : HEADER, { tieni: f.prodotto ? [f.prodotto] : [], testa: tipo === 'perChi' ? 0 : 120, libera: tipo === 'copertina' ? SHOP.y0 : 0 });
+  return t && { immagine: f.immagine, pulita: f.pulita === true, video: f.video === true, box: PIENA[tipo], ...t };
 }
 
+// La copertina, in ordine di scelta (Denis, 23/12). «solo volto» vuole il prodotto a pagina 2.
+const SCELTE = [
+  { nome: 'volto e prodotto', va: (f) => f.analisi?.volti.length && f.prodotto, foto: (f) => f },
+  { nome: 'prodotto senza volto', va: (f) => !f.analisi?.volti.length, foto: (f) => f },
+  { nome: 'solo volto', va: (f) => f.analisi?.volti.length, foto: (f) => ({ ...f, prodotto: null }) },
+];
+const perche = (f, tipo) => (f.analisi ? confiniSuperati(f.analisi, PIENA[tipo], { tieni: f.prodotto ? [f.prodotto] : [], libera: tipo === 'copertina' ? SHOP.y0 : PIENA[tipo].y }).join(', ') : 'foto non misurata');
+
 /**
- * Le foto pulite (già senza doppioni, in ordine di preferenza) → { copertina, prodotto, perChi }. Ogni foto si usa una volta.
- * Una sola foto: solo copertina. Nessuna, o nessuna che regge la copertina: errore, prima di qualsiasi render.
+ * Le foto pulite, in ordine di preferenza → { copertina, prodotto, perChi }. Ogni foto si usa una volta, e mai due simili.
+ * Copertina: solo da un video di Denis (`video`), mai un ritaglio di schermata. Una sola foto: solo copertina.
+ * Nessuna copertina, o solo il volto senza una foto del prodotto: errore, prima di qualsiasi render.
+ * `diario` riceve una riga per ogni foto scartata, col confine superato. Mai nomi o testi: va nel log pubblico.
  */
-export function assegnaFoto(foto) {
-  const libere = [...foto], posti = {};
-  for (const tipo of ['copertina', 'prodotto', 'perChi']) {
-    for (const f of libere) {
-      const p = postoFoto(f, tipo);
-      if (p) { posti[tipo] = p; libere.splice(libere.indexOf(f), 1); break; }
+export function assegnaFoto(foto, diario = []) {
+  const posti = {}, usate = [], scrivi = (f, r) => diario.push(`${f.nome || `foto ${foto.indexOf(f) + 1}`}: ${r}`);
+  const libera = (f) => !usate.some((u) => u === f || u.immagine === f.immagine || u.simili?.includes(f.immagine) || f.simili?.includes(u.immagine));
+  const girato = foto.filter((f) => f.video === true);
+  for (const f of foto) if (!f.video) scrivi(f, 'mai in copertina, non viene dai tuoi video');
+  for (const s of SCELTE) {
+    for (const f of girato.filter(s.va)) {
+      const p = postoFoto(s.foto(f), 'copertina');
+      if (!p) { scrivi(f, `copertina «${s.nome}» no: ${perche(s.foto(f), 'copertina')}`); continue; }
+      posti.copertina = { ...p, scelta: s.nome };
+      usate.push(f);
+      scrivi(f, `in copertina, «${s.nome}»`);
+      break;
     }
-    if (tipo === 'copertina' && !posti.copertina) throw new Error(foto.length ? `${MANCA_FOTO}: nessuna delle ${foto.length} foto pulite regge la copertina` : MANCA_FOTO);
+    if (posti.copertina) break;
   }
+  if (!posti.copertina) throw new Error(foto.length ? `${MANCA_FOTO}: ${girato.length ? `nessuno dei ${girato.length} fotogrammi puliti regge la copertina` : 'nessun fotogramma pulito dai video per la copertina'}` : MANCA_FOTO);
+  for (const tipo of ['prodotto', 'perChi']) {
+    for (const f of foto) {
+      if (usate.includes(f)) continue;
+      if (!libera(f)) { if (tipo === 'prodotto') scrivi(f, 'quasi uguale a una foto già usata'); continue; }
+      const p = !f.prodotto && f.analisi?.volti.length ? null : postoFoto(f, tipo); // dentro il carosello serve il prodotto, non un altro volto
+      if (p) { posti[tipo] = p; usate.push(f); scrivi(f, `a pagina «${tipo}»`); break; }
+      scrivi(f, `pagina «${tipo}» no: ${!f.prodotto && f.analisi?.volti.length ? 'il prodotto non si vede intero' : perche(f, tipo)}`);
+    }
+  }
+  if (posti.copertina.scelta === 'solo volto' && !posti.prodotto) throw new Error(`${MANCA_FOTO}: in copertina c'è solo il volto e non resta una foto valida per pagina 2`);
   return posti;
 }
 
@@ -62,6 +90,7 @@ export function slideShop(s, posti = {}) {
   if (!posti.copertina) throw new Error(MANCA_FOTO);
   const out = [{ tipo: 'copertina', foto: posti.copertina }];
   const paginaProdotto = Boolean(posti.prodotto && s.descrizione);
+  if (posti.copertina.scelta === 'solo volto' && !paginaProdotto) throw new Error(`${MANCA_FOTO}: in copertina c'è solo il volto e manca la pagina del prodotto`);
   if (paginaProdotto) out.push({ tipo: 'prodotto', foto: posti.prodotto });
   const paginaPrezzo = Boolean(s.prezzo && (s.sconto || s.prezzoBarrato || haVoti(s)));
   const paginaPro = Boolean(s.pro?.length && s.contro?.length && s.fonteGiudizi?.length);
@@ -154,6 +183,7 @@ export async function qaFotoShop(slides, { analizza = analizzaFoto, simili = cop
   const immagini = con.map((x) => x.foto.immagine), analisi = await analizza(immagini);
   con.forEach(({ foto, i }, k) => {
     if (!foto.pulita) no(i, 'foto non passata dal filtro commissioni e interfaccia');
+    if (slides[i].tipo === 'copertina' && !foto.video) no(i, 'la foto di copertina non viene dai video di Denis');
     const m = motivoMisure(analisi[k], { shop: true });
     if (m) no(i, m);
   });

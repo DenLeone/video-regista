@@ -189,10 +189,10 @@ export const adattaJs = (G) => `<script>
 export const documento = (G, css, slide) => `<!doctype html><html lang="it"><head><meta charset="utf-8"><style>${css}</style></head><body><div class="slide ${slide.classe}">${slide.html.replace(/(?<=\p{L})&#39;(?=[\p{L}\d«])/gu, '’').replace(/(?<=\d) (?=(?:W|Wh|mAh|g|kg|cm|mm|m|ml|GB|TB|€|\$)(?![\p{L}\d]))/gu, '\u00a0')}${GRANA}</div>${adattaJs(G)}</body></html>`;
 
 /** Il taglio di una foto con gli ostacoli veri della pagina (header e testi già misurati). null = la foto non regge. */
-export function taglioInPagina(analisi, box, ostacoli = [], { tieni = [], cima = null, testa = 0 } = {}) {
+export function taglioInPagina(analisi, box, ostacoli = [], { tieni = [], cima = null, testa = 0, libera = 0 } = {}) {
   const locali = ostacoli.map((o) => ({ x: o.x - box.x - 8, y: o.y - box.y - 8, w: o.w + 16, h: o.h + 16 }));
   const y1 = cima === null ? box.h : Math.min(box.h, Math.max(1, cima - box.y));
-  const taglio = calcolaTaglio(analisi, { larghezza: box.w, altezza: box.h, ostacoli: locali, tieni, zona: { y0: Math.min(testa, y1 * 0.3), y1 } });
+  const taglio = calcolaTaglio(analisi, { larghezza: box.w, altezza: box.h, ostacoli: locali, tieni, libera, zona: { y0: Math.min(testa, y1 * 0.3), y1 } });
   return taglio && { taglio, riquadri: riquadriInPagina(analisi, taglio, box, tieni) };
 }
 

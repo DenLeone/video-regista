@@ -514,19 +514,25 @@ async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp, prova
     frame = await frameShop({ cartella: dati.cartella, tmp, rclone, gemini: geminiVero, log,
       filtroColore: (f) => { try { return filtroTecnico(probe(f).colore); } catch { return 'format=yuv420p'; } } });
   } catch { log('fotogrammi: errore'); }
-  // nessun fotogramma da copertina ma dettagli puliti dal video: la copertina è il primo dettaglio (sempre dal video di 05)
-  if (frame && !frame.copertina && frame.dettagli?.length) { frame = { copertina: frame.dettagli[0], dettagli: frame.dettagli.slice(1) }; log('copertina: di riserva, dal primo dettaglio del video'); }
-  if (!frame?.copertina) throw new SenzaVideo('niente copertina dai video di 05 · Archivio (serve la cartella video del prodotto)');
+  const girato = [...new Set([...(frame?.copertine || []), ...(frame?.dettagli || [])])];
+  if (!girato.length) throw new SenzaVideo('niente copertina dai video di 05 · Archivio (serve la cartella video del prodotto)');
 
   const s = await leggiSchermate(schermate.map((f) => fs.readFileSync(f)), String(nota || '').slice(0, 800));
   log(`scheda: dati ${s.dati.length}, pro ${s.pro.length}, contro ${s.contro.length}, prezzo ${s.prezzo ? 'sì' : 'no'}`);
 
   // ogni immagine passa gli stessi controlli, anche i fotogrammi del girato; le schermate intere non sono mai candidate
   const scarti = [];
-  const candidate = [...new Set([frame.copertina, ...(frame.dettagli || []), fotoShop(s, schermate, tmp)].filter(Boolean))].map((immagine) => ({ immagine }));
-  const pulite = await fotoPulite(candidate, { gemini: geminiVero, scarti });
-  log(`foto pulite: ${pulite.length} su ${candidate.length}${scarti.length ? ` (${scarti.map((x) => x.motivo).join('; ')})` : ''}`);
-  const slides = slideShop(s, assegnaFoto(pulite)); // 0 foto pulite: si ferma qui con «manca foto prodotto»
+  // `video`: solo queste possono fare la copertina. Il nome (video e numero del fotogramma) serve al log, senza nomi di prodotti
+  const ritaglio = fotoShop(s, schermate, tmp);
+  const candidate = [...girato.map((immagine) => ({ immagine, video: true, nome: `fotogramma ${path.basename(immagine).replace(/\.\w+$/, '')}` })), ...(ritaglio ? [{ immagine: ritaglio, nome: 'ritaglio dalla schermata' }] : [])];
+  if (!ritaglio) log('ritaglio dalla schermata: nessuno pulito');
+  const pulite = await fotoPulite(candidate, { gemini: geminiVero, scarti, tieniSimili: true });
+  for (const x of scarti) log(`${candidate[x.n - 1].nome}: scartato, ${x.motivo}`);
+  log(`foto pulite: ${pulite.length} su ${candidate.length}`);
+  const diario = [];
+  let posti;
+  try { posti = assegnaFoto(pulite, diario); } finally { for (const r of diario) log(r); }
+  const slides = slideShop(s, posti); // 0 foto pulite: si ferma qui con «manca foto prodotto»
 
   fontDiDenis(path.join(tmp, 'font'));
   const dir = path.join(tmp, 'uscita');

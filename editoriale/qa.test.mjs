@@ -44,7 +44,7 @@ test('News: foto doppia o bocciata si toglie da sola e resta scritto', async () 
 
 const SCHEDA = normalizzaScheda({ prodotto: 'Lampada Prova', nome_pulito: 'Lampada Prova · 5 W', gancio: 'Una lampada che sta in tasca', descrizione: 'Si aggancia allo zaino e fa luce sul sentiero.',
   dati: [{ etichetta: 'Peso', valore: '80 g' }, { etichetta: 'Potenza', valore: '5 W' }, { etichetta: 'Batteria', valore: 'Ricaricabile' }], verdetto: 'Conviene a chi cammina di notte. Non illumina una tenda intera.', titoli: { prodotto: 'Luce sullo zaino', scheda: 'Quanto pesa e quanto dura', chiusura: 'Buona sul sentiero' } }, 1);
-const foto = (x = {}) => ({ immagine: PNG, pulita: true, box: { x: 0, y: 0, w: 1080, h: 920 }, taglio: { x: 0, y: 0, w: 1, h: 1 }, riquadri: [], ...x });
+const foto = (x = {}) => ({ immagine: PNG, pulita: true, video: true, box: { x: 0, y: 0, w: 1080, h: 920 }, taglio: { x: 0, y: 0, w: 1, h: 1 }, riquadri: [], ...x });
 const shop = (posti, x = {}, opz = {}) => prova((d) => renderizzaShop(slideShop(SCHEDA, posti), { ...SCHEDA, ...x }, d, { ...finte, ...opz }));
 
 test('Shop: foto non filtrata, schermata, doppione e testi sbagliati fermano tutto', async () => {
@@ -52,6 +52,7 @@ test('Shop: foto non filtrata, schermata, doppione e testi sbagliati fermano tut
   const ok = await shop(due); assert.equal(ok.errore, ''); assert.equal(ok.esito.interfaccia, 'ok'); assert.ok(ok.png >= 3);
   const sporca = await shop({ copertina: foto({ pulita: false }) });
   assert.match(sporca.errore, /pagina 1 da non esportare: foto non passata dal filtro commissioni/); assert.equal(sporca.esito.interfaccia, 'bloccato'); assert.equal(sporca.png, 0);
+  assert.match((await shop({ ...due, copertina: foto({ video: false }) })).errore, /copertina non viene dai video/);
   assert.match((await shop(due, {}, { analizza: async (f) => f.map(() => ({ ...buona, barraStato: true })) })).errore, /barra di stato/);
   assert.equal((await shop(due, {}, { simili: async () => [[0, 1]] })).esito.doppioni, 'bloccato');
   assert.match((await shop(due, { verdetto: 'Easy to use and ready for your trip.' })).errore, /verdetto da non esportare: inglese non tradotto/);

@@ -45,6 +45,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      # per scrivere la durata del giro rispetto a timeout-minutes (tenerli uguali)
+      - name: Inizio
+        run: printf 'GIRO_INIZIO=%s\nGIRO_LIMITE_MIN=25\n' "$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v5
 
       - name: Drive (rclone)

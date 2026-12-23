@@ -319,21 +319,29 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   const chiedi = opz.gemini || gemini;
   if (!opz.gemini && !giriGemini(opz.env).length) throw new Error('manca GEMINI_API_KEY');
   let errori = [];
+  const tentativi = []; // cosa è stato contestato a ogni giro: va in stato.json
+  // il testo privato incollato da Denis non finisce nel log (repo pubblico): lì solo il tipo di rilievo
+  const inLog = (e) => (opz.testo ? tipoRilievo(e) : String(e).replace(/\s+/g, ' '));
   for (let t = 1; t <= 3; t++) {
     const max = SLIDE_NEWS.max;
     const s = normalizzaScaletta({ ...(await chiedi(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema);
     errori = [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s)];
+    const giro = { tentativo: t, regole: errori, revisore: 'non chiamato', rilievi: [], promessa: s.promessa || '', slide: s.slide.map(({ layout, kicker, numero, titolo, testo, elenco, domanda }) => ({ layout, kicker, numero, titolo, testo, elenco, domanda })) };
+    tentativi.push(giro);
+    for (const e of errori) log(`tentativo ${t}, regola: ${inLog(e)}`);
     // regole a posto: il secondo lettore controlla filo e promessa, che nessuna regola vede. Se non risponde valgono le sole regole
     if (!errori.length) {
       const parere = await chiedi(PROMPT_REVISORE(s), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length)).catch(() => null);
       s.revisore = parere ? 'ok' : 'saltato'; // va in stato.json: si vede subito se il filo l'hanno controllato solo le regole
-      log(`revisore: ${parere ? (parere.length ? `${parere.length} rilievi (${parere.map(tipoRilievo).join(', ')})` : 'ok') : 'saltato, valgono le sole regole'}`);
-      errori = parere || [];
+      giro.revisore = parere ? (parere.length ? 'rilievi' : 'ok') : 'saltato';
+      giro.rilievi = errori = parere || [];
+      log(`tentativo ${t}, revisore: ${parere ? (parere.length ? `${parere.length} rilievi` : 'ok') : 'saltato, valgono le sole regole'}`);
+      for (const e of errori) log(`tentativo ${t}, rilievo: ${inLog(e)}`);
     }
-    if (!errori.length) { for (const a of avvisiScrittura(s)) log(`avviso, ${a}`); return s; }
+    if (!errori.length) { for (const a of avvisiScrittura(s)) log(`avviso, ${a}`); s.tentativi = tentativi; return s; }
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
   }
-  throw Object.assign(new Error(`scaletta non valida dopo 3 tentativi (${errori.length} errori)`), { errori }); // il dettaglio resta fuori dal log pubblico
+  throw Object.assign(new Error(`scaletta non valida dopo 3 tentativi (${errori.length} errori)`), { errori, tentativi });
 }
 
 // ── 2 bis. pagina che sfora l'area sicura ──────────────────────────────────────────
@@ -808,6 +816,26 @@ function fontDiDenis(tmp) {
   log(`font del marchio: ${n}/${FONT.drive.length}${n < FONT.drive.length ? ', ATTENZIONE: il logo esce in Inter' : ''}`);
 }
 
+/** Quanto è durato il giro finora, rispetto al limite del workflow (GIRO_INIZIO in secondi, lo scrive il primo passo; in locale conta da qui). */
+export function durataGiro(adesso = Date.now(), env = process.env) {
+  const inizio = Number(env.GIRO_INIZIO) * 1000 || adesso - process.uptime() * 1000;
+  return { minuti: +((adesso - inizio) / 60_000).toFixed(1), limite: Number(env.GIRO_LIMITE_MIN) || 25 };
+}
+const logDurata = () => { const d = durataGiro(); log(`durata: ${String(d.minuti).replace('.', ',')} minuti su ${d.limite}`); };
+
+// una prova fermata dai testi lascia su Drive solo stato.json, coi testi e i rilievi dei 3 tentativi; il giro vero non lascia cartelle a metà
+function salvaProvaFallita(e) {
+  if (!PROVA || !e.tentativi) return;
+  try {
+    const ora = new Date().toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' }).replace(':', '');
+    const dir = path.join(ROOT, 'work', 'editoriale-fallita');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify({ stato: 'fallita', data: oggiRoma(), errore: e.message, durata: durataGiro(), tentativi: e.tentativi }, null, 2));
+    rclone('copyto', path.join(dir, 'stato.json'), remote(DIR_PUBBLICARE, `Prova editoriale - ${oggiRoma()} - fallita ${ora}`, 'stato.json'));
+    log('stato.json della prova fallita salvato su Drive');
+  } catch { log('stato.json della prova fallita non salvato'); }
+}
+
 async function main() {
   await controllaOpenCV(); // senza, ci si ferma subito: mai un carosello senza foto per colpa dell'ambiente
   const oggi = oggiRoma();
@@ -886,7 +914,7 @@ async function main() {
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, analisi, ...r }) => r), null, 2));
-  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, revisore: scaletta.revisore || 'saltato', video, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo };
+  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], durata: durataGiro(), video, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo };
   // il primo orario libero di oggi: 13:30 col giro di pubblicazione, 17:30 / 20:30 li pubblica il bot
   const ora = PROVA ? ORARI[0] : orarioLibero(0, minutiRoma());
   if (ora !== ORARI[0]) stato.programmato = ora || 'a mano';
@@ -923,8 +951,10 @@ async function main() {
 
 export { main };
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  main().catch(async (e) => {
+  main().then(logDurata, async (e) => {
     console.error('[editoriale] errore:', e.message);
+    salvaProvaFallita(e);
+    logDurata();
     await avvisa(`📰 Carosello di oggi non fatto: ${[e.message, ...(e.errori || []).slice(0, 5)].map((x) => String(x).replace(/[<>&]/g, '')).join('\n• ')}${process.env.RUN_URL ? `\n${process.env.RUN_URL}` : ''}`);
     process.exit(1);
   });
