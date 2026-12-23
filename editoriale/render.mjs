@@ -160,7 +160,7 @@ function corpo(slide, layout, variante) {
     case 'scena':
       return base('scena', `${titolo(T.interno, 2)}${par()}`, ` data-alto="${NEWS.y1 - NEWS.scena.testoY0}"`);
     case 'testo':
-      return variante % 2 ? base('basso ampia', `${kicker}${titolo(T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`)
+      return variante % 2 && !breve(slide.testo) ? base('basso ampia', `${kicker}${titolo(T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`)
         : base('pieno ottica ampia', `${kicker}${titolo(breve(slide.testo) ? T.testoBreve : T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`);
     case 'dato': {
       const g = grafica(slide), t = senzaNumero(slide.titolo, slide.numero);

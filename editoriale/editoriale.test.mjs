@@ -231,6 +231,7 @@ test('ritaglio senza foto: pagina piena, grassetti, due capoversi, impaginazione
   assert.match(a, /class="slide s-testo"/, 'una «scena» senza foto è una pagina di testo');
   assert.match(a, /class="contenuto pieno ottica ampia"/);
   assert.match(b, /class="contenuto basso ampia"/);
+  assert.match(htmlSlide({ ...r, testo: 'Una frase breve.' }, 4, 6, 1), /class="contenuto pieno ottica ampia"/, 'frase breve: mai tutta in basso');
   assert.equal((a.match(/<p class="testo">/g) || []).length, 2);
   assert.match(a, /<strong>9\.000 animali<\/strong>/);
   assert.equal((a.match(/>itsblackden</gi) || []).length, 1); // il marchio solo in alto a sinistra
