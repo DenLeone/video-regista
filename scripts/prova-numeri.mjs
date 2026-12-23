@@ -116,22 +116,26 @@ export function cosaSiVede({ sequenza, piano }, frasi) {
 }
 
 /** { "regia": { "quanti": 8 } }: descrive la libreria (se manca) e rifà la SOLA regia sugli ultimi discorsi; niente montaggi, niente scritture nelle cartelle dei video */
-export async function provaRegia({ quanti = 8, stile = 'blackden-v1' } = {}, { OUT }) {
+export async function provaRegia({ quanti = 8, stile = 'blackden-v1', da = '' } = {}, { OUT }) {
   const radice = new URL('..', import.meta.url).pathname; // stili e moduli del motore unico vogliono zod
   if (!fs.existsSync(path.join(radice, 'node_modules', 'zod'))) await new Promise((ok, no) => execFile('npm', ['ci', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: radice, maxBuffer: 1 << 26 }, (e) => (e ? no(e) : ok())));
   const { aggiornaCatalogoBroll, chiediVeloce } = await import('./catalogo-broll.mjs');
   const { catalogo } = await aggiornaCatalogoBroll({ chiedi: chiediVeloce, log: (m) => num(m) });
   const voti = Object.values(catalogo).map((x) => x.voto); num(`voto delle clip nel verticale: mediana ${med(voti)}, sotto 5: ${voti.filter((v) => v < 5).length}, con scritte ${Object.values(catalogo).filter((x) => x.scritte).length}`);
   const leggi = (p) => rclone('cat', `${REMOTE}:${p}`).then(JSON.parse).catch(() => null);
-  const cart = JSON.parse(await rclone('lsjson', '--dirs-only', `${REMOTE}:${FATTI}`)).sort((a, b) => String(b.ModTime).localeCompare(String(a.ModTime))).slice(0, 30);
-  const mats = (await Promise.all(cart.map((c) => leggi(`${FATTI}/${c.Name}/_regista/materiale.json`)))).filter((m) => m?.modoDiscorso && m.frasi?.length > 8 && (m.sorgenti || []).filter((s) => s.tipo === 'video' && !s.stock).length === 1).slice(0, quanti);
+  // `da`: regie già fatte in una prova prima (cartella Drive): si rifà solo il passaggio delle immagini, su un materiale identico
+  const fatte = [];
+  if (da) { await rclone('copy', `${REMOTE}:${da}`, OUT, '--include', '{mat,regia}-*.json'); for (let i = 0; i < 40; i++) { const f = path.join(OUT, `regia-${i}.json`); if (fs.existsSync(f)) { fs.renameSync(f, path.join(OUT, `prima-${i}.json`)); fatte.push(i); } } }
+  const cart = da ? [] : JSON.parse(await rclone('lsjson', '--dirs-only', `${REMOTE}:${FATTI}`)).sort((a, b) => String(b.ModTime).localeCompare(String(a.ModTime))).slice(0, 30);
+  const mats = da ? fatte.map((i) => JSON.parse(fs.readFileSync(path.join(OUT, `mat-${i}.json`), 'utf8'))) : (await Promise.all(cart.map((c) => leggi(`${FATTI}/${c.Name}/_regista/materiale.json`)))).filter((m) => m?.modoDiscorso && m.frasi?.length > 8 && (m.sorgenti || []).filter((s) => s.tipo === 'video' && !s.stock).length === 1).slice(0, quanti);
   num(`discorsi da provare: ${mats.length}`);
   const nomeDi = new Map(Object.entries(catalogo).map(([p, v]) => [p.split('/').pop().replace(/\.[a-z0-9]{2,4}$/i, '').toLowerCase(), v]));
   const tot = { sec: 0, visti: 0, stock: 0, giusti: 0, legati: 0, riempitivi: 0, inventati: 0 }; let k = 0;
   await Promise.all([0, 1, 2, 3].map(async () => { while (k < mats.length) {
     const i = k++, f = path.join(OUT, `mat-${i}.json`), o = path.join(OUT, `regia-${i}.json`); fs.writeFileSync(f, JSON.stringify(mats[i])); const T = Date.now();
     try {
-      await new Promise((ok, no) => execFile(process.execPath, [new URL(import.meta.url).pathname, 'regia', f, o, stile], { env: { ...process.env, CARTELLA: `prova-${i}` }, maxBuffer: 1 << 28, timeout: 8 * 60 * 1000 }, (e, so, se) => { fs.writeFileSync(`${o}.log`, `${so}\n${se}`); e ? no(e) : ok(); }));
+      await new Promise((ok, no) => execFile(process.execPath, [new URL(import.meta.url).pathname, 'regia', f, o, stile, ...(da ? [path.join(OUT, `prima-${fatte[i]}.json`)] : [])], { env: { ...process.env, CARTELLA: `prova-${i}` }, maxBuffer: 1 << 28, timeout: 8 * 60 * 1000 }, (e, so, se) => { fs.writeFileSync(`${o}.log`, `${so}\n${se}`); e ? no(e) : ok(); }));
+      const riga = /immagini del discorso: (\d+ proposte.*)/.exec(fs.readFileSync(`${o}.log`, 'utf8'))?.[1]; if (riga) num(`${i + 1}: ${riga}`); // solo numeri e nomi degli strumenti
       const r = JSON.parse(fs.readFileSync(o, 'utf8')), v = cosaSiVede(r, mats[i].frasi), q = {};
       for (const x of v.tratti) q[x.tipo] = (q[x.tipo] || 0) + 1;
       let buco = 0, fine = 0, visti = 0; for (const x of [...v.tratti, { da: v.t, a: v.t }]) { buco = Math.max(buco, x.da - fine); visti += Math.max(0, x.a - Math.max(fine, x.da)); fine = Math.max(fine, x.a); }
@@ -146,6 +150,6 @@ export async function provaRegia({ quanti = 8, stile = 'blackden-v1' } = {}, { O
 }
 if (process.argv[2] === 'regia' && process.argv[1]?.endsWith('prova-numeri.mjs')) {
   const { _regiaPerProva } = await import('./regista.mjs');
-  fs.writeFileSync(process.argv[4], JSON.stringify(await _regiaPerProva(JSON.parse(fs.readFileSync(process.argv[3], 'utf8')), process.argv[5])));
+  fs.writeFileSync(process.argv[4], JSON.stringify(await _regiaPerProva(JSON.parse(fs.readFileSync(process.argv[3], 'utf8')), process.argv[5], process.argv[6] ? JSON.parse(fs.readFileSync(process.argv[6], 'utf8')).regia : null)));
   process.exit(0);
 }

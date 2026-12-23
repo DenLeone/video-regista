@@ -101,7 +101,9 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Motore unico**: `proveDelPiano`/`conProve` in `adatta-regia.mjs` → `ProveVisive` + `Icone`. Solo 9:16 e non con gerarchia-3 o tahrima: lì non si
   chiedono (`proveNelloStile` in regista.mjs, stessa regola, un test le confronta) e l'immagine resta un inserto. Accanto al viso solo se larghe almeno 700 px, se no a tutto
   schermo su fondo scuro (`postoSchermo`, `LARGA_MIN` in src/prove.ts). Max 4,5 s, dopo il gancio, mai nell'ultimo secondo; card e moduli cedono alla prova, i loghi cedono a tutti.
-- **Discorsi**: `immaginiNelDiscorso` dice all'AI quando mettere grafico, mappa, documento, modulo o B-roll. «Solo faccia» o «senza B-roll» nel brief = come prima.
+- **Discorsi**: nella regia completa l'AI non metteva immagini (3% del tempo su 8 discorsi veri, anche con istruzioni dedicate). Le sceglie un secondo passaggio con un compito solo
+  (`scripts/immagini-ai.mjs`, dopo la regia, al massimo 90 s): pezzo per pezzo grafico, mappa, documento, modulo, B-roll o niente. Le regole le controlla il codice (`filtraScelte`):
+  solo cifre e luoghi detti, clip con voto ≥ 8 e parola nella frase, mai sul gancio né sull'ultima frase, 3 s tra una e l'altra, al massimo il 45% del tempo. «Solo faccia» o «senza B-roll» nel brief = come prima.
 - **Libreria descritta**: `scripts/catalogo-broll.mjs` (workflow `catalogo-broll.yml`, ogni giorno, solo i file nuovi) scrive cosa si VEDE in `00 · Preparazione/_broll-catalogo.json`.
   La clip entra solo se `stock_perche` è nella frase, sulla parola che la nomina, per 2–4 s (`finestraStock`), poi si torna al viso.
 - **Secondo orecchio** (`scripts/orecchio.mjs`): subito dopo Whisper la voce la trascrive anche Scribe v2; dove non coincidono Gemini ascolta il pezzetto alla cieca due volte
