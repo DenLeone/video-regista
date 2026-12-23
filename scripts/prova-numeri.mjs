@@ -136,7 +136,7 @@ export async function provaRegia({ quanti = 8, stile = 'blackden-v1', da = '' } 
     const i = k++, f = path.join(OUT, `mat-${i}.json`), o = path.join(OUT, `regia-${i}.json`); fs.writeFileSync(f, JSON.stringify(mats[i])); const T = Date.now();
     try {
       await new Promise((ok, no) => execFile(process.execPath, [new URL(import.meta.url).pathname, 'regia', f, o, stile, ...(da ? [path.join(OUT, `prima-${fatte[i]}.json`)] : [])], { env: { ...process.env, CARTELLA: `prova-${i}` }, maxBuffer: 1 << 28, timeout: 8 * 60 * 1000 }, (e, so, se) => { fs.writeFileSync(`${o}.log`, `${so}\n${se}`); e ? no(e) : ok(); }));
-      const riga = /immagini del discorso: (\d+ proposte.*)/.exec(fs.readFileSync(`${o}.log`, 'utf8'))?.[1]; if (riga) num(`${i + 1}: ${riga}`); // solo numeri e nomi degli strumenti
+      const riga = /clip nel discorso: (\d+ coppie.*)/.exec(fs.readFileSync(`${o}.log`, 'utf8'))?.[1]; if (riga) num(`${i + 1}: ${riga}`); // solo numeri e nomi degli strumenti
       const r = JSON.parse(fs.readFileSync(o, 'utf8')), v = cosaSiVede(r, mats[i].frasi), q = {};
       for (const x of v.tratti) q[x.tipo] = (q[x.tipo] || 0) + 1;
       const misura = (z) => { let buco = 0, fine = 0, visti = 0; for (const x of [...z.tratti, { da: z.t, a: z.t }]) { buco = Math.max(buco, x.da - fine); visti += Math.max(0, x.a - Math.max(fine, x.da)); fine = Math.max(fine, x.a); } return { buco, visti }; };

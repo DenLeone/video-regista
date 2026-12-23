@@ -101,9 +101,11 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Motore unico**: `proveDelPiano`/`conProve` in `adatta-regia.mjs` → `ProveVisive` + `Icone`. Solo 9:16 e non con gerarchia-3 o tahrima: lì non si
   chiedono (`proveNelloStile` in regista.mjs, stessa regola, un test le confronta) e l'immagine resta un inserto. Accanto al viso solo se larghe almeno 700 px, se no a tutto
   schermo su fondo scuro (`postoSchermo`, `LARGA_MIN` in src/prove.ts). Max 4,5 s, dopo il gancio, mai nell'ultimo secondo; card e moduli cedono alla prova, i loghi cedono a tutti.
-- **Discorsi**: nella regia completa l'AI non metteva immagini (3% del tempo su 8 discorsi veri, anche con istruzioni dedicate). Le sceglie un secondo passaggio con un compito solo
-  (`scripts/immagini-ai.mjs`, dopo la regia, al massimo 90 s): pezzo per pezzo grafico, mappa, documento, modulo, B-roll o niente. Le regole le controlla il codice (`filtraScelte`):
-  solo cifre e luoghi detti, clip con voto ≥ 8 e parola nella frase, mai sul gancio né sull'ultima frase, 3 s tra una e l'altra, al massimo il 45% del tempo. «Solo faccia» o «senza B-roll» nel brief = come prima.
+- **Clip nei discorsi** (`scripts/immagini-ai.mjs`, dopo la regia, al massimo 60 s): il codice cerca le frasi che nominano una cosa che una clip fa vedere (`temi` del catalogo), l'AI dice
+  solo «giusta» o «no», coppia per coppia; senza risposta resta il viso. Mai sul gancio, sull'ultima frase o vicino a una scheda; 3 s tra due clip. «Solo faccia» o «senza B-roll» nel brief la spengono.
+  Misurato su 8 discorsi veri (stesso metro): dentro la regia o con un'AI che rilegge tutto 2 clip giuste, così 6 (3% del tempo). **Il resto non dipende dalla libreria**: con 15 clip in più scelte
+  sui suoi argomenti il numero non cambia, perché nei discorsi Denis esprime opinioni e nomina poche cose. Lì l'interesse visivo lo fanno schede e loghi (18% del tempo).
+- Kal Orizzontale è sempre 16:9 per la libreria, anche senza «Formato:» nel brief (`formatoGiro`). Un continente non è una mappa (`place_rank` < 4).
 - **Libreria descritta**: `scripts/catalogo-broll.mjs` (workflow `catalogo-broll.yml`, ogni giorno, solo i file nuovi) scrive cosa si VEDE in `00 · Preparazione/_broll-catalogo.json`.
   La clip entra solo se `stock_perche` è nella frase, sulla parola che la nomina, per 2–4 s (`finestraStock`), poi si torna al viso.
 - **Secondo orecchio** (`scripts/orecchio.mjs`): subito dopo Whisper la voce la trascrive anche Scribe v2; dove non coincidono Gemini ascolta il pezzetto alla cieca due volte
