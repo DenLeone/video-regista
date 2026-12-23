@@ -1,5 +1,5 @@
-// 🎯 Allineamento forzato in cloud (4/12): le parole di Groq riagganciate all'audio con scripts/allinea.py (MMS forced-aligner
-// in ONNX, CPU, niente torch). Groq sbaglia i bordi delle parole anche di 0,2–0,3 s; allineate, i tagli possono stare più
+// 🎯 Allineamento forzato in cloud (4/12, acceso il 23/12): le parole di Groq riagganciate all'audio con scripts/allinea.py (modello
+// CTC in ONNX, CPU, niente torch; quello italiano sta nei rilasci del repo, lo rifà scripts/esporta-allineatore.py). Groq sbaglia i bordi delle parole anche di 0,2–0,3 s; allineate, i tagli possono stare più
 // stretti (scripts/audio.mjs frasi, `allineate`). Una clip si allinea una volta sola: il risultato va nella cache per clip.
 // Il modello non sta nel repo: ALLINEA_MODELLO = file .onnx già sul disco, oppure ALLINEA_MODELLO_URL = uno o più indirizzi
 // separati da spazi (prima la versione int8, poi la fp32: vince il primo che si scarica), salvato in ALLINEA_DIR (la cache di
