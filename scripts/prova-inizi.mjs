@@ -7,9 +7,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { azzeraAllinea, preparaAllinea } from './allinea.mjs';
 import { DIR_ARCHIVIO } from './archivio.mjs';
-import { frasi, HOP, inviluppo, limitaParoleAlSuono, silenziSorgente, sogliaVoce } from './audio.mjs';
+import { conVoceNascosta, frasi, HOP, inviluppo, limitaParoleAlSuono, silenziSorgente, sogliaVoce } from './audio.mjs';
 import { chiaveClip, scaricaCacheClip } from './cache-clip.mjs';
 import { coppie, erroriBordi } from './prova-allineatore.mjs';
+import { parolaBuco } from './controlli-video.mjs';
 import { norm, quantile, riempitivo } from './prova-scribe.mjs';
 import { ripetizioniDelParlato } from './regia.mjs';
 import { profiloTaglio } from './taglio.mjs';
@@ -158,12 +159,13 @@ export async function provaNascoste({ da }, { SCARICO }) {
     const scritte = d.scribe ? new Set(coppie(d.whisper, d.scribe).map(([, s]) => s)) : null, S = d.scribe || [];
     const R = regole(d.whisper, d.grezzi, d.silenzi), nuova = applica(d.whisper, d.grezzi, R['punteggio -1 entro 5']), prima = limitaParoleAlSuono(d.whisper, db);
     const oggi = applica(d.whisper, d.grezzi, R.oggi);
-    const modi = { groq: [prima, false], oggi: [limitaParoleAlSuono(oggi, db), true], nuova: [limitaParoleAlSuono(nuova, db), true], 'nuova+voce': [limitaParoleAlSuono(nuova, db).map((p, i) => ({ ...p, groq: [prima[i].s, prima[i].e] })), true] };
+    const modi = { groq: [prima, false], oggi: [limitaParoleAlSuono(oggi, db), true], nuova: [limitaParoleAlSuono(nuova, db), true], finale: [limitaParoleAlSuono(conVoceNascosta(nuova, prima, db), db), true] }; // come regista.mjs
     for (const [k, [q, allineate]] of Object.entries(modi)) {
       const fr = frasi(q, db, durata, { maxDur: 3, minDur: 0.6, pausaMax, attacco, coda, tagliaPause: true, allineate }).map((f, i) => ({ ...f, id: `F${i + 1}`, principale: 'V' }));
       const in_ = (t) => fr.some((f) => t >= f.inizio && t <= f.fine);
       let v = 0; for (let i = 0; i < db.length; i++) if (db[i] > soglia && !in_(i * HOP)) v++;
-      const t = ((tot[d.gruppo] ||= {})[k] ||= { mont: 0, voce: 0, scritte: 0, nascoste: 0, ridette: 0, ehm: 0, frasi: 0, muti: 0 });
+      const t = ((tot[d.gruppo] ||= {})[k] ||= { mont: 0, voce: 0, scritte: 0, nascoste: 0, ridette: 0, ehm: 0, frasi: 0, muti: 0, buchi: 0 });
+      t.buchi += fr.filter((f) => parolaBuco(q.filter((w) => w.s >= f.inizio - 0.3 && w.s < f.fine)) >= 0).length;
       t.mont += fr.reduce((a, f) => a + f.fine - f.inizio, 0); t.voce += v * HOP; t.frasi += fr.length; t.muti += fr.filter((f) => !f.testo.trim()).length;
       S.forEach((p, i) => {
         if (!norm(p.w) || in_((p.s + p.e) / 2)) return;
@@ -173,6 +175,6 @@ export async function provaNascoste({ da }, { SCARICO }) {
       });
     }
   }
-  for (const [g, T] of Object.entries(tot)) for (const [k, t] of Object.entries(T)) num(`TOTALE ${g} ${k}: montato ${t.mont.toFixed(1)} s, voce fuori ${t.voce.toFixed(1)} s, frasi ${t.frasi} (senza testo ${t.muti}), fuori: scritte ${t.scritte}, nascoste ${t.nascoste} (ridette vicino ${t.ridette})`);
+  for (const [g, T] of Object.entries(tot)) for (const [k, t] of Object.entries(T)) num(`TOTALE ${g} ${k}: montato ${t.mont.toFixed(1)} s, voce fuori ${t.voce.toFixed(1)} s, frasi ${t.frasi} (senza testo ${t.muti}), fuori: scritte ${t.scritte}, nascoste ${t.nascoste} (ridette vicino ${t.ridette}), ripetizioni nascoste viste ${t.buchi}`);
   num(`${n} clip`);
 }

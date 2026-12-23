@@ -19,7 +19,7 @@ const pyJson = (codice) => {
   return JSON.parse(r.stdout);
 };
 
-test('Viterbi CTC: ritrova le parole dove le emissioni le mettono; numeri in lettere; parole lontane tengono Groq', { skip: !conNumpy && 'senza numpy' }, () => {
+test('Viterbi CTC: ritrova le parole dove le emissioni le mettono; numeri in lettere; lontano da Groq solo se è sicuro', { skip: !conNumpy && 'senza numpy' }, () => {
   const r = pyJson(`
 import numpy as np
 diz = {c: i for i, c in enumerate(A.MMS_FA)}
@@ -36,7 +36,10 @@ metti('mondo', 160)          # 3,20 s
 groq = [{'w': 'Ciao,', 's': 0.1, 'e': 0.9}, {'w': '45', 's': 1.4, 'e': 2.0}, {'w': 'mondo.', 's': 3.0, 'e': 3.9}]
 nuove, trovate = A.allinea(groq, lp, diz, 4.0)
 print(json.dumps({'nuove': nuove, 'trovate': trovate, 'lettere': A.in_lettere(2017), 'vuota': A.lettere('?!', diz),
-  'lontana': A.allinea([{'w': 'ciao', 's': 2.5, 'e': 2.9}], lp, diz, 4.0)}))`);
+  'lontana': A.allinea([{'w': 'ciao', 's': 2.5, 'e': 2.9}], lp, diz, 4.0),
+  'incerta': A.allinea([{'w': 'ciao', 's': 2.5, 'e': 2.9}], np.where(lp == 0, -3.0, -20.0), diz, 4.0),
+  'troppo': A.allinea([{'w': 'ciao', 's': 5.9, 'e': 6.3}], lp, diz, 7.0),
+  'pausa': A.allinea([{'w': 'ciao', 's': 0.4, 'e': 0.7}, {'w': 'mondo', 's': 0.7, 'e': 3.6}], lp, diz, 4.0)}))`);
   assert.equal(r.trovate, 3);
   assert.ok(Math.abs(r.nuove[0].s - 0.40) < 0.03 && Math.abs(r.nuove[0].e - 0.70) < 0.05, JSON.stringify(r.nuove[0]));
   assert.ok(Math.abs(r.nuove[1].s - 1.60) < 0.03, `«45» → quarantacinque a 1,60 s: ${JSON.stringify(r.nuove[1])}`);
@@ -44,9 +47,13 @@ print(json.dumps({'nuove': nuove, 'trovate': trovate, 'lettere': A.in_lettere(20
   assert.deepEqual(r.nuove.map((p) => p.w), ['Ciao,', '45', 'mondo.'], 'le parole restano scritte come le ha date Groq');
   assert.equal(r.lettere, 'duemiladiciassette');
   assert.deepEqual(r.vuota, []);
-  // trovata a 0,40 s ma Groq la dava a 2,5 s: oltre 1 s di differenza vince Groq
+  // trovata a 0,40 s ma Groq la dava a 2,5 s: vince il modello solo se è sicuro, e mai oltre 5 s; non conta tra le «trovate»
   assert.equal(r.lontana[1], 0);
-  assert.equal(r.lontana[0][0].s, 2.5);
+  assert.ok(Math.abs(r.lontana[0][0].s - 0.40) < 0.03, JSON.stringify(r.lontana));
+  assert.equal(r.incerta[0][0].s, 2.5);
+  assert.equal(r.troppo[0][0].s, 5.9);
+  // il caso vero (23/12): dopo una pausa Groq fa partire «mondo» appena finisce «ciao», 2,5 s prima di quando si sente
+  assert.ok(Math.abs(r.pausa[0][1].s - 3.20) < 0.03, `inizio di frase: ${JSON.stringify(r.pausa)}`);
 });
 
 // modello ONNX finto: audio (1, n) → (1, n/320, V) con una matrice fissa; V giusto (28 = MMS_FA) o sbagliato

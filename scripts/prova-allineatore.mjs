@@ -8,8 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allineaParole, azzeraAllinea } from './allinea.mjs';
 import { DIR_ARCHIVIO } from './archivio.mjs';
-import { frasi, inviluppo, limitaParoleAlSuono, silenziSorgente } from './audio.mjs';
-import { nelTaglio, norm, quantile } from './prova-scribe.mjs';
+import { conVoceNascosta, frasi, inviluppo, limitaParoleAlSuono, silenziSorgente } from './audio.mjs';
+import { nelTaglio, norm, quantile, riempitivo } from './prova-scribe.mjs';
 import { ripetizioniDelParlato } from './regia.mjs';
 import { profiloTaglio } from './taglio.mjs';
 
@@ -80,7 +80,7 @@ export default async function provaAllineatore({ modello, da, url, dizionario },
         const t0 = Date.now(), righe = [];
         const a = allineaParole(wav, d.whisper, { dir, log: (...x) => righe.push(x.join(' ')), env: vero ? { ...process.env, ...vero } : { ...process.env, ALLINEA_MODELLO: path.join(modelli, `${k}.onnx`), ALLINEA_MODELLO_URL: '', ALLINEA_DIZIONARIO_URL: '', ALLINEA_DIZIONARIO: path.join(modelli, 'dizionario.json') } });
         if (!a.allineate) { num(`${n + 1} ${k} non riuscito: ${String(a.motivo).replace(/[^\p{L}\p{N} :,.()-]/gu, '').slice(0, 90)}`); continue; }
-        T[k] = { parole: a.parole, allineate: true };
+        T[k] = { parole: conVoceNascosta(a.parole, limitaParoleAlSuono(d.whisper, db), db), allineate: true }; // come regista.mjs
         num(`${n + 1} ${k}: ${a.motivo} ritrovate, ${((Date.now() - t0) / 1000).toFixed(1)} s per ${Math.round(d.durata)} s di voce`);
       }
       passo = 'misure'; n++;
@@ -98,6 +98,7 @@ export default async function provaAllineatore({ modello, da, url, dizionario },
         const t = (tot[chi] ||= { attacchi: [], code: [], conScribe: [], inizioFrase: [], perse: 0, montato: 0, tolte: 0 });
         t.attacchi.push(...b.attacchi); t.code.push(...b.code); t.conScribe.push(...conScribe); t.inizioFrase.push(...inizioFrase); t.perse += perse; t.montato += montato; t.tolte += tolte.size;
         num(`${n} ${chi}: attacchi ${riga(b.attacchi)}`);
+        const nascoste = d.scribe.filter((p) => norm(p.w) && !riempitivo(p.w) && !sicure.includes(p)); t.nascoste = (t.nascoste || 0) + nelTaglio(tenute, fr, { ehm: [], sicure: nascoste }).parolePerse.length;
         num(`${n} ${chi} nel taglio: ${montato.toFixed(1)} s montati, parole sicure fuori ${perse}, frasi tolte ${tolte.size}`);
       }
       fs.writeFileSync(path.join(OUT, `allineate-${n}.json`), JSON.stringify({ file: d.file, durata: d.durata, ...Object.fromEntries(Object.entries(T).map(([k, x]) => [k, x.parole])) }));
@@ -108,7 +109,7 @@ export default async function provaAllineatore({ modello, da, url, dizionario },
     num(`TOTALE ${chi}: attacchi ${riga(t.attacchi)}`);
     num(`TOTALE ${chi}: code ${riga(t.code)}`);
     if (t.conScribe.length) { num(`TOTALE ${chi}: distanza da Scribe ${riga(t.conScribe)}`); num(`TOTALE ${chi}: distanza da Scribe a inizio frase ${riga(t.inizioFrase)}`); }
-    num(`TOTALE ${chi} nel taglio: ${t.montato.toFixed(1)} s montati, parole sicure fuori ${t.perse}, frasi tolte ${t.tolte}`);
+    num(`TOTALE ${chi} nel taglio: ${t.montato.toFixed(1)} s montati, parole sicure fuori ${t.perse}, nascoste fuori ${t.nascoste}, frasi tolte ${t.tolte}`);
   }
   num(`${n} parlati su ${indice.length}`);
   if (!n || n < indice.length) process.exitCode = 1;

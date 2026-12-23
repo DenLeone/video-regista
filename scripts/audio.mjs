@@ -200,6 +200,20 @@ export function limitaParoleAlSuono(parole, db, { lunga = 0.45, silenzio = 0.15 
     return { ...w, e: +Math.max(w.s + 0.05, sil.da + 0.02).toFixed(3) };
   });
 }
+// 🎯 parole allineate (23/12): Groq a volte allunga una parola sopra parlato che non ha scritto. L'allineatore la rimette corta e quel parlato resterebbe
+// senza parole (fuori dal taglio; una ripetizione nascosta non si riconoscerebbe più). Dove il tratto di Groq copre voce che nessuna parola allineata copre,
+// la parola se lo porta dietro in `groq` [da, a]: lo leggono frasi() e parolaBuco. `prima` = le parole di Groq, stesso ordine
+export function conVoceNascosta(allineate, prima, db, { minimo = 0.2, margine = 0.1 } = {}) {
+  if (!db?.length) return allineate;
+  const { fondo, voce } = sogliaVoce(db), soglia = fondo + (voce - fondo) * 0.35, i = (t) => Math.max(0, Math.min(db.length, Math.round(t / HOP)));
+  const coperto = new Uint8Array(db.length);
+  for (const w of allineate) coperto.fill(1, i(w.s - margine), i(w.e + margine));
+  return allineate.map((w, k) => {
+    let n = 0;
+    for (let j = i(prima[k].s); j < i(prima[k].e); j++) if (!coperto[j] && db[j] > soglia) n++;
+    return n * HOP >= minimo ? { ...w, groq: [prima[k].s, prima[k].e] } : w;
+  });
+}
 // i silenzi veri della sorgente [[da, a]] (almeno 80 ms sotto soglia: le chiusure di t, p, c dentro una parola sono più corte), per tagliare solo dove non c'è voce (regia.mjs valleVicina)
 export function silenziSorgente(db) {
   if (!db?.length) return [];
@@ -285,7 +299,7 @@ export function frasi(parole, db, durata, { maxDur = 5, minDur = 1.2, pausaMin =
   // il "che" vero 1 s dopo in un gruppo "vuoto" buttato via → parole mozzate o sparite). Si uniscono
   // al gruppo prima se la pausa è breve, sennò a quello dopo
   // Se è staccato da tutti e due, resta un gruppo suo e si porta dietro la parola che lo copre di più
-  // parole allineate: vale anche il tratto che copriva Groq (`groq`), se no il parlato che Groq non ha scritto esce dal taglio (23/12)
+  // (con le parole allineate vale anche il tratto di Groq, se copriva voce non scritta: conVoceNascosta)
   const dentro = (p, g) => Math.min(Math.max(p.e, p.groq?.[1] ?? p.e), g.a) - Math.max(Math.min(p.s, p.groq?.[0] ?? p.s), g.da);
   for (let k = 0; k < gruppi.length; k++) {
     const g = gruppi[k];
