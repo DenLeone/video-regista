@@ -635,6 +635,7 @@ async function main() {
   if (ric.primadopo) await (await import('./prova-primadopo.mjs')).default(ric.primadopo, { OUT });
   if (ric.testi) await (await import('./prova-testi-revisore.mjs')).default(ric.testi, { OUT });
   if (ric.orizzontali) await (await import('./prova-orizzontali.mjs')).default();
+  if (ric.dagirare) await (await import('./prova-da-girare.mjs')).default(ric.dagirare, { OUT });
   if (ric.sfx) trovaSfx(ric);
   if (ric.estraiSfx) estraiSfx(ric);
   if (ric.ritmo) ritmo(ric);
