@@ -1,16 +1,18 @@
 // Prova (23/12, «Sistema inizi di frase»): perché alcuni inizi di frase restano fuori di ~1 s dopo l'allineatore, e quale regola li corregge.
 // Dal laboratorio: { "inizi": { "da": "<cartella dei parole-N.json>", "altri": 8, "url": …, "dizionario": … } }.
 // «altri» = clip parlate mai usate per scegliere la regola, con le parole di Groq già in cache (niente crediti). Repo PUBBLICO: nel log solo numeri.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { azzeraAllinea, preparaAllinea } from './allinea.mjs';
 import { DIR_ARCHIVIO } from './archivio.mjs';
-import { inviluppo, silenziSorgente } from './audio.mjs';
+import { frasi, HOP, inviluppo, limitaParoleAlSuono, silenziSorgente, sogliaVoce } from './audio.mjs';
 import { chiaveClip, scaricaCacheClip } from './cache-clip.mjs';
 import { coppie, erroriBordi } from './prova-allineatore.mjs';
-import { quantile } from './prova-scribe.mjs';
+import { norm, quantile, riempitivo } from './prova-scribe.mjs';
+import { ripetizioniDelParlato } from './regia.mjs';
+import { profiloTaglio } from './taglio.mjs';
 
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive', QUI = path.dirname(fileURLToPath(import.meta.url));
 const num = (...a) => console.log('[prova] fatto', ...a); // passa dal filtro di muto.sh: SOLO numeri
@@ -103,4 +105,42 @@ export default async function provaInizi({ da, altri = 8, url, dizionario }, { O
   }
   num(`${n} clip su ${lista.length}`);
   if (!n) process.exitCode = 1;
+}
+
+/** ✂️ cosa resta fuori dal taglio con ogni regola. Riusa i grezzi-N.json della diagnosi (stesse clip, niente modello): serve solo l'audio.
+ *  { "taglio": { "da": "<cartella dei grezzi-N.json>" } } */
+export async function provaTaglio({ da }, { OUT, SCARICO }) {
+  const dir = path.join(SCARICO, 'taglio'); fs.mkdirSync(dir, { recursive: true });
+  const { pausaMax, attacco, coda } = profiloTaglio({});
+  const nomi = JSON.parse(rclone('lsjson', '--files-only', `${REMOTE}:${da}`)).filter((x) => /^grezzi-\d+\.json$/.test(x.Name)).map((x) => x.Name).sort((a, b) => a.match(/\d+/)[0] - b.match(/\d+/)[0]);
+  const tot = {}; let fatti = 0, prossimo = 0;
+  const una = async (nome) => {
+    const n = nome.match(/\d+/)[0], d = JSON.parse(rclone('cat', `${REMOTE}:${da}/${nome}`)), src = path.join(dir, `s${n}${path.extname(d.file).toLowerCase()}`), wav = path.join(dir, `v${n}.wav`);
+    try {
+      await new Promise((ok, no) => execFile('rclone', ['copyto', `${REMOTE}:${DIR_ARCHIVIO}/${d.file}`, src, '--multi-thread-streams', '4'], { timeout: 20 * 60 * 1000 }, (e) => (e ? no(e) : ok())));
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', src, '-map', '0:a:0', '-ac', '1', '-ar', '16000', wav], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const db = inviluppo(wav), durata = db.length * HOP, { fondo, voce } = sogliaVoce(db), soglia = fondo + (voce - fondo) * 0.35;
+      fs.writeFileSync(path.join(OUT, `db-${n}.json`), JSON.stringify(Array.from(db, (x) => +x.toFixed(1)))); // così la prossima misura non riscarica niente
+      // parole di Scribe che Groq non ha scritto: le vere «parole nascoste»
+      const scritte = d.scribe ? new Set(coppie(d.whisper, d.scribe).map(([, s]) => s)) : null, vere = (d.scribe || []).filter((p) => norm(p.w) && !riempitivo(p.w));
+      const R = regole(d.whisper, d.grezzi, d.silenzi), modi = { groq: null, oggi: R.oggi, nuova: R['punteggio -1 entro 5'] };
+      for (const [k, fido] of Object.entries(modi)) {
+        const q = fido ? applica(d.whisper, d.grezzi, fido) : d.whisper;
+        const fr = frasi(limitaParoleAlSuono(q, db), db, durata, { maxDur: 3, minDur: 0.6, pausaMax, attacco, coda, tagliaPause: true, allineate: Boolean(fido) }).map((f, i) => ({ ...f, id: `F${i + 1}`, principale: 'V' }));
+        const in_ = (t) => fr.some((f) => t >= f.inizio && t <= f.fine), fuori = vere.filter((p) => !in_((p.s + p.e) / 2));
+        let v = 0, tenuta = 0; for (let i = 0; i < db.length; i++) if (db[i] > soglia) { v++; if (in_(i * HOP)) tenuta++; }
+        const mont = fr.reduce((a, f) => a + f.fine - f.inizio, 0), rip = ripetizioniDelParlato(fr).size;
+        const t = ((tot[d.gruppo] ||= {})[k] ||= { scritte: 0, nascoste: 0, tutteN: 0, voceFuori: 0, mont: 0, rip: 0, frasi: 0 });
+        const fs_ = fuori.filter((p) => scritte.has(p)).length, fn = fuori.length - fs_, nasc = scritte ? vere.filter((p) => !scritte.has(p)).length : 0;
+        t.scritte += fs_; t.nascoste += fn; t.tutteN += nasc; t.voceFuori += (v - tenuta) * HOP; t.mont += mont; t.rip += rip; t.frasi += fr.length;
+        num(`${n} ${k}: montato ${mont.toFixed(1)} s, voce fuori ${((v - tenuta) * HOP).toFixed(1)} s, frasi ${fr.length}, ripetizioni ${rip}${d.scribe ? `, parole fuori: scritte ${fs_}, nascoste ${fn} su ${nasc}` : ''}`);
+      }
+      fatti++;
+    } catch (e) { num(`${n} saltata, non riuscita (${e.code || e.name})`); }
+    finally { fs.rmSync(src, { force: true }); }
+  };
+  await Promise.all([1, 2, 3].map(async () => { while (prossimo < nomi.length) await una(nomi[prossimo++]); }));
+  for (const [g, T] of Object.entries(tot)) for (const [k, t] of Object.entries(T)) num(`TOTALE ${g} ${k}: montato ${t.mont.toFixed(1)} s, voce fuori ${t.voceFuori.toFixed(1)} s, frasi ${t.frasi}, ripetizioni ${t.rip}, parole fuori: scritte ${t.scritte}, nascoste ${t.nascoste} su ${t.tutteN}`);
+  num(`${fatti} clip su ${nomi.length}`);
+  if (fatti < nomi.length) process.exitCode = 1;
 }
