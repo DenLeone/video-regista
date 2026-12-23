@@ -1,0 +1,1 @@
+{ "uscita": "12 · Risorse/_registri/prova-allineatore-vera", "allineatore": { "url": "https://github.com/DenLeone/video-regista/releases/download/allineatore-it-v1/allineatore-it-int8.onnx", "dizionario": "https://github.com/DenLeone/video-regista/releases/download/allineatore-it-v1/allineatore-it-dizionario.json", "da": "12 · Risorse/_registri/prova-scribe" } }

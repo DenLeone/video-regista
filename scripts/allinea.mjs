@@ -38,8 +38,8 @@ export function preparaAllinea({ log = () => {}, env = process.env, py = env.REG
     for (const u of urls) { const f = path.join(dir, nomeDa(u, '.onnx')); if (scarica(u, f, log)) { modello = f; break; } }
   }
   if (!modello) { log('allineamento spento: nessun modello (ALLINEA_MODELLO_URL), restano i tempi di Groq'); return pronto; }
-  let dizionario = null;
-  if (env.ALLINEA_DIZIONARIO_URL) {
+  let dizionario = env.ALLINEA_DIZIONARIO && fs.existsSync(env.ALLINEA_DIZIONARIO) ? env.ALLINEA_DIZIONARIO : null;
+  if (!dizionario && env.ALLINEA_DIZIONARIO_URL) {
     const f = path.join(dir, nomeDa(env.ALLINEA_DIZIONARIO_URL, '.json'));
     if (!scarica(env.ALLINEA_DIZIONARIO_URL, f, log)) { log('allineamento spento: dizionario del modello non scaricato'); return pronto; }
     dizionario = f;

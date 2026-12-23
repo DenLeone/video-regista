@@ -181,11 +181,11 @@ export function prefissoTroncato(a, b, { min = 2, max = 5 } = {}) {
 
 // 🕳️ ripetizione nascosta da Whisper (Gita, 4/12): «E [il parallelo con l'ultima,] il parallelo…» trascritto come una «E» lunga 1,5 s.
 // Si guarda solo la durata della singola parola (fine − inizio), mai il silenzio tra due parole: pause volute e respiri restano.
-// Parola corta = al massimo 3 lettere. Indice della prima parola così, o -1.
+// Parola corta = al massimo 3 lettere. Indice della prima parola così, o -1. Parole allineate: conta il tratto di Groq (audio.mjs conVoceNascosta).
 export const BUCO_PAROLA = 0.8;
 export function parolaBuco(parole, { max = BUCO_PAROLA, lettere = 3 } = {}) {
   // numeri e sigle («5.7k», «x5», «360») si dicono piano e sono lunghi: non nascondono parlato (Insta360 X5 3: «5.7k» tolta per sbaglio)
-  return parole.findIndex((w) => { const n = (String(w.w).match(/\p{L}/gu) || []).length; return n > 0 && n <= lettere && !/\d/.test(String(w.w)) && w.e - w.s > max; });
+  return parole.findIndex((w) => { const n = (String(w.w).match(/\p{L}/gu) || []).length; return n > 0 && n <= lettere && !/\d/.test(String(w.w)) && (w.groq ? w.groq[1] - w.groq[0] : w.e - w.s) > max; });
 }
 
 // ⏱️ Pausa più lunga tra due parole consecutive del piano finito (15/12, «pause di pensiero»): conta il vuoto tra una parola e la

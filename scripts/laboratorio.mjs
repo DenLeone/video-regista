@@ -622,6 +622,11 @@ async function main() {
   briefLab = String(ric.brief || '');
   fs.mkdirSync(SCARICO, { recursive: true });
   if (ric.trascrivi) await trascrizioni(ric);
+  if (ric.scribe) await (await import('./prova-scribe.mjs')).default(ric.scribe, { OUT, SCARICO });
+  if (ric.allineatore) await (await import('./prova-allineatore.mjs')).default(ric.allineatore, { OUT, SCARICO });
+  if (ric.inizi) await (await import('./prova-inizi.mjs')).default(ric.inizi, { OUT, SCARICO });
+  if (ric.taglio) await (await import('./prova-inizi.mjs')).provaTaglio(ric.taglio, { OUT, SCARICO });
+  if (ric.nascoste) await (await import('./prova-inizi.mjs')).provaNascoste(ric.nascoste, { OUT, SCARICO });
   if (ric.sfx) trovaSfx(ric);
   if (ric.estraiSfx) estraiSfx(ric);
   if (ric.ritmo) ritmo(ric);

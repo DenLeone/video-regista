@@ -441,7 +441,10 @@ Come si accende ogni cosa (brief o `stile.txt`) e dove sta il codice.
   Modello: `jonatasgrosman/wav2vec2-large-xlsr-53-italian` (Apache 2.0) in int8, 355 MB, nel rilascio `allineatore-it-v1` di questo repo;
   lo rifà `scripts/esporta-allineatore.py`. NON usare MMS forced-aligner (previsto il 4/12): è CC-BY-NC, vietato per lavoro.
   Misurato su 3 parlati veri (529 parole): oltre 150 ms da Scribe v2 il 27% con Groq, il 3% allineate; 4–24 s a parlato.
-  Resta aperto: dove Groq sbaglia di più di 1 s l'allineatore tiene il tempo di Groq (8 inizi di frase su 77).
+  Inizi di frase (23/12): dopo una pausa Groq fa partire la parola appena finisce quella prima, 1–3 s in anticipo. Fino a 1 s vale il
+  modello, fino a 5 s solo se è sicuro della parola (`VICINA`, `LONTANA`, `SICURA` in allinea.py): da 8 inizi fuori su 77 a 0.
+  Parlato che Groq non ha scritto (`conVoceNascosta` in audio.mjs): la parola che lo copriva porta il tratto di Groq in `groq`, così resta
+  nel taglio e `parolaBuco` lo riconosce. Misure: ricette `lab/inizi*.json` del laboratorio (solo numeri, niente crediti).
   Variabile del repo `ALLINEA_MODELLO_URL`: vuota = questo modello, «no» = spento, oppure uno o più indirizzi `.onnx` (con
   `ALLINEA_DIZIONARIO_URL`). Cache di GitHub in `~/.cache/regista-allinea`. Se il modello non si scarica, il grafo non torna o meno di
   metà delle parole si ritrova entro 1 s da Groq, restano i tempi di Groq. Una clip si allinea una volta sola (`allineate` nella cache

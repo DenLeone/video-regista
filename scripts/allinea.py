@@ -1,7 +1,7 @@
 # Allineamento forzato in cloud (4/12): riaggancia le parole di Groq all'audio con un modello CTC (MMS forced-aligner) in ONNX,
 # sulla CPU del runner, senza torch. Come pc/locale/allinea.py (che usa torchaudio sulla scheda video): il testo è già noto,
 # si cerca solo DOVE sta nell'audio. I numeri in cifre si allineano scritti in lettere; le parole che il modello non trova, o
-# trova a più di 1 s da Groq, tengono i tempi di Groq ristretti tra le vicine. Se meno di metà delle parole torna, tutto resta
+# trova lontano da Groq senza esserne sicuro (VICINA, LONTANA, SICURA), tengono i tempi di Groq ristretti tra le vicine. Se meno di metà delle parole torna, tutto resta
 # di Groq (uscita con "ok": false).
 #   python3 scripts/allinea.py <audio> <parole.json> <uscita.json> <modello.onnx> [dizionario.json]
 # Uscita: {"ok": bool, "motivo": str, "grafo": {...}, "parole": [{w, s, e}], "trovate": n}. Niente testo nei log (repo pubblico).
@@ -10,6 +10,10 @@ import numpy as np
 
 SR = 16000
 PASSO = 320  # campioni per fotogramma di wav2vec2: 20 ms
+# quanto il modello può stare lontano da Groq (23/12, 11 clip vere): Groq fa partire la prima parola dopo una pausa appena finisce quella
+# prima, anche 1–3 s in anticipo. Fino a VICINA secondi vale il modello; fino a LONTANA solo se è sicuro della parola (media delle
+# log-probabilità delle sue lettere sopra SICURA: quelle giuste stavano tra 0 e -0,83, una sbagliata a -5,9); oltre vale Groq
+VICINA, LONTANA, SICURA = 1.0, 5.0, -1.0
 # dizionario di torchaudio MMS_FA (bundle.get_dict(star=None)); un altro modello porta il suo (vocab.json: {"a": 1, ...})
 MMS_FA = ['-', 'a', 'i', 'e', 'n', 'o', 'u', 't', 's', 'r', 'm', 'k', 'l', 'd', 'g', 'h', 'y', 'b', 'p', 'w', 'c', 'v', 'j', 'z', 'f', "'", 'q', 'x']
 
@@ -102,7 +106,7 @@ def emissioni(sessione, audio):
     return e - m - np.log(np.exp(e - m).sum(axis=1, keepdims=True))
 
 def allinea(parole, lp, diz, durata):
-    # parole di Groq [{w, s, e}] + log-probabilità → parole con i tempi nuovi; trovate = quante tornano entro 1 s da Groq
+    # parole di Groq [{w, s, e}] + log-probabilità → parole con i tempi nuovi; trovate = quante tornano entro VICINA da Groq
     toks, di = [], []
     for i, p in enumerate(parole):
         t = lettere(p['w'], diz)
@@ -113,16 +117,17 @@ def allinea(parole, lp, diz, durata):
     trovate = 0
     if spans:
         per = {}
-        for (k, sp) in zip(di, spans):
+        for (k, tok, sp) in zip(di, toks, spans):
             if sp is None: continue
-            a, b = per.get(k, (sp[0], sp[1]))
-            per[k] = (min(a, sp[0]), max(b, sp[1]))
+            a, b, voti = per.get(k, (sp[0], sp[1], []))
+            per[k] = (min(a, sp[0]), max(b, sp[1]), voti + [float(lp[sp[0]:sp[1] + 1, tok].max())])
         sec = PASSO / SR
-        for i, (a, b) in per.items():
+        for i, (a, b, voti) in per.items():
             s, e = a * sec, min(durata, (b + 1) * sec)
-            if abs(s - parole[i]['s']) <= 1.0:
+            lontana = abs(s - parole[i]['s'])
+            if lontana <= VICINA or (lontana <= LONTANA and sum(voti) / len(voti) > SICURA):
                 nuove[i]['s'], nuove[i]['e'] = round(s, 3), round(max(e, s + 0.04), 3)
-                trovate += 1
+                trovate += lontana <= VICINA
     # le parole rimaste con i tempi di Groq si stringono tra le vicine (mai sovrapposte, mai all'indietro)
     for i, p in enumerate(nuove):
         if i: p['s'] = round(max(p['s'], nuove[i - 1]['e']), 3)

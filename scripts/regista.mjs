@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 import { clipDelTratto, dividi, fotogrammiClip, sceltePerCopertina } from './pezzi.mjs';
 import { composizioneCopertina, cropCopertina916, filtroCopertina916, visoAlTempo } from './copertina.mjs';
 import path from 'node:path';
-import { audioMuto, frasi, inviluppo, limitaParoleAlSuono, silenziSorgente, silenziStanza, sincronizza, sogliaVoce } from './audio.mjs';
+import { audioMuto, frasi, inviluppo, limitaParoleAlSuono, silenziSorgente, silenziStanza, sincronizza, sogliaVoce, conVoceNascosta } from './audio.mjs';
 import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
 import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
@@ -3549,7 +3549,7 @@ export async function analizza(nome, brief, cache) {
     // 🎯 allineamento forzato (4/12, scripts/allinea.mjs): una volta per clip, poi nella cache per clip; se non va, tempi di Groq
     if (parole?.length && !allineate) {
       const a = SOTTO.misura('allineamento', () => allineaParole(path.join(MEDIA, p.voce), parole, { dir: WORK, log }));
-      if (a.allineate) { parole = a.parole; allineate = true; }
+      if (a.allineate) { parole = conVoceNascosta(a.parole, limitaParoleAlSuono(parole, db.get(p.id)), db.get(p.id)); allineate = true; }
       log(`${p.id}: allineamento ${a.allineate ? 'fatto' : 'saltato'} (${a.motivo})`);
     }
     p.allineate = allineate;
