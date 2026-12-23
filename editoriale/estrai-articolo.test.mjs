@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trovaLink, daHtml, daJina, estraiArticolo, fontiArticolo, dominio } from './estrai-articolo.mjs';
+import { letturaDi, trovaLink, daHtml, daJina, estraiArticolo, fontiArticolo, dominio } from './estrai-articolo.mjs';
 
 const lungo = (n) => Array.from({ length: n }, (_, i) => `<p>Paragrafo numero ${i} con abbastanza parole per passare il filtro.</p>`).join('');
 const HTML = `<html><head><title>Titolo pagina</title>
@@ -65,4 +65,19 @@ test('estraiArticolo: pagina corta (JS) → Jina, ma testata e copertina dalla p
 test('estraiArticolo: entrambi falliti → null', async () => {
   const a = await estraiArticolo('https://y.com/p', { fetchFn: async () => { throw new Error('rete'); } });
   assert.equal(a, null);
+});
+
+test('lettura: intera, tagliata da un paywall o pagina di blocco', async () => {
+  const righe = (n) => Array.from({ length: n }, (_, i) => `<p>Paragrafo numero ${i} con abbastanza parole per contare davvero qualcosa.</p>`).join('');
+  const pagina = (n, ld = {}, coda = '') => `<html><head><title>T</title><script type="application/ld+json">${JSON.stringify({ '@type': 'NewsArticle', headline: 'T', ...ld })}</script></head><body><article>${righe(n)}${coda}</article></body></html>`;
+  const leggi = (html, jina = '') => estraiArticolo('https://y.com/p', { fetchFn: async (u) => (u.startsWith('https://r.jina.ai/') ? new Response(jina, { status: jina ? 200 : 500 }) : new Response(html, { headers: { 'content-type': 'text/html' } })) });
+  const intera = await leggi(pagina(20, { wordCount: 200 }));
+  assert.equal(intera.lettura.completa, true); assert.equal(intera.lettura.paragrafi, 20); assert.equal(intera.lettura.dichiarate, 200);
+  assert.match((await leggi(pagina(20, { wordCount: 900 }))).lettura.motivo, /200 parole su 900/);
+  assert.equal((await leggi(pagina(20, { isAccessibleForFree: false }))).lettura.completa, false);
+  assert.match((await leggi(pagina(20, {}, '<p>Subscribe to continue reading this story and get more.</p>'))).lettura.motivo, /abbonarsi/);
+  // blocco: né la pagina «sei umano?» né l'errore riportato da Jina sono un articolo
+  const muro = `<html><body><article><p>Access Denied. ${'Verify you are human to go on with this page. '.repeat(20)}</p></article></body></html>`;
+  assert.equal(await leggi(muro, `Title: x\nWarning: Target URL returned error 403: Forbidden\nMarkdown Content:\n${'riga di testo abbastanza lunga da contare\n'.repeat(30)}`), null);
+  assert.equal(letturaDi({ testo: 'x '.repeat(9000) }).tagliata, true);
 });

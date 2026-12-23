@@ -79,6 +79,17 @@ test('Gemini: una chiave piena si salta nelle domande dopo; se sono tutte piene 
   for (let i = 1; i <= 2; i++) { await assert.rejects(gemini('c', { fetch: piene, env, attese: [] }), /non risponde/); assert.equal(n, 6 * i); }
 });
 
+test('accento Tiffany: si legge sul fondo e dietro lo scrim anche con una foto bianca o azzurra; tema.ts resta com\'era', async () => {
+  const { COLORI, SCRIM } = await import('./design.ts'), { TEMA } = await import('./tema.ts');
+  assert.equal(COLORI.accento, '#81D8D0'); assert.equal(TEMA.colori.oro, '#F5B041'); assert.ok(SCRIM.testo >= 0.82);
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const luce = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrasto = (a, b) => { const [x, y] = [luce(a), luce(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const fondo = rgb(COLORI.fondo), dietro = (foto) => fondo.map((v, i) => v * 0.82 + foto[i] * 0.18);
+  assert.ok(contrasto(rgb(COLORI.accento), fondo) > 10);
+  for (const foto of ['#FFFFFF', '#81D8D0', '#4FA3E0', '#BFE3FF', '#0A5FB0']) assert.ok(contrasto(rgb(COLORI.accento), dietro(rgb(foto))) >= 4.5, foto);
+});
+
 test('logo: qa.json dice se il font del marchio manca', async () => {
   const { fontLogo } = await import('./qa.mjs');
   const { FONT } = await import('./design.ts');
@@ -106,5 +117,5 @@ test('soloScelte: senza controllo visivo va in pagina solo la foto scelta per no
   };
   assert.equal(await giro([1], true), 'Foto 2.jpg');
   assert.equal(await giro([], true), '', 'nessuna scelta = pagina tipografica');
-  assert.notEqual(await giro([], false), '', 'nei workflow resta com\'era');
+  assert.equal(await giro([1], false), '', 'nei workflow senza controllo visivo niente foto');
 });

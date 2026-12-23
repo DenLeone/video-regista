@@ -9,7 +9,7 @@ export const contaParole = (t) => pulito(t).split(/\s+/).filter((w) => /[\p{L}\p
 // ───────────────────────── 1. inglese non tradotto ─────────────────────────
 // parole inglesi che in italiano non esistono (fuori le ambigue: a, in, no, me, do, come, more, all, or, are, per)
 const EN = new Set(('the of and with for from your you is was were this that these those its it will can has have been not now but what how why when who best than into by on to at be my we our they their there here just only even over under after before while because '
-  + 'new coming soon available release released launch launched free limited update updated watch must get gets make makes made every first last next most right back up out').split(' '));
+  + 'said says which would could should between through during against also such than faster better cheaper according including companies customers about new coming soon available release released launch launched free limited update updated watch must get gets make makes made every first last next most right back up out').split(' '));
 // parole italiane di servizio: qui una sequenza inglese finisce di sicuro
 const IT = new Set(('il lo la i gli le un uno una di a da in con su per tra fra e ed o ma se che chi cui non piu poi del dello della dei degli delle al allo alla ai agli alle dal dallo dalla dai dagli dalle nel nello nella nei negli nelle sul sullo sulla sui sugli sulle '
   + 'come quando dove perche anche ancora ogni solo quello quella questo questa sono era ha hanno ho si ci ne mai senza dopo prima').split(' '));
@@ -22,8 +22,11 @@ const maiuscola = (s) => /^[\p{Lu}\p{N}]/u.test(s);
  * termini singoli («open source», «streaming») e ciò che è già scritto nel tema (`ammessi`).
  */
 export function inglese(testo, ammessi = '') {
+  // il tema scusa un pezzo in inglese solo se è scritto in italiano: il titolo di un articolo straniero non è un lasciapassare
+  if (!(piatto(ammessi).match(/\p{L}+/gu) || []).some((p) => IT.has(p) && !['a', 'in', 'come'].includes(p))) ammessi = '';
   const noto = ` ${piatto(ammessi).replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
-  const t = pulito(testo).replace(/`[^`]*`|https?:\/\/\S+|\/[a-z][\w:-]*[^.;]*|\b(?:npm|npx|pip|pip3|brew|git|curl|docker|sudo|claude|gh)\s+[^.;]*/gi, ' · ');
+  const t = pulito(testo).replace(/`[^`]*`|https?:\/\/\S+|\/[a-z][\w:-]*[^.;]*/gi, ' · ')
+    .replace(/\b(?:npm|npx|pip|pip3|brew|git|curl|docker|sudo|claude|gh)\s+[^.;]*/g, ' · '); // comandi solo in minuscolo: «Claude is…» è una frase, non un comando
   const trovati = [];
   for (const frase of t.split(/[.!?;:()«»“”"·\n]+|\s[–—-]\s/)) {
     const p = [...frase.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’&-]*/gu)].map((m) => { const k = piatto(m[0]); return { s: m[0], k, en: EN.has(k) || /^(it's|don't|you're|we're|can't|i'm|that's|let's)$/.test(k), it: IT.has(k) }; });
@@ -99,6 +102,17 @@ export function erroriLingua(dove, testo, ammessi = '') {
   ];
 }
 
+// numeri da 11 in su scritti in lettere («cinquemila pasti»). Fuori: secoli e nomi con la maiuscola (il Novecento), decenni («anni ottanta»), «cento per cento»
+const UNITA = '(?:due|tre|quattro|cinque|sei|sette|otto|nove)';
+const DECINE = '(?:venti|trenta|quaranta|cinquanta|sessanta|settanta|ottanta|novanta)';
+const SOTTO_CENTO = `(?:${DECINE}(?:due|tre|quattro|cinque|sei|sette|nove)|(?:vent|trent|quarant|cinquant|sessant|settant|ottant|novant)(?:uno|otto)|trenta|quaranta|cinquanta|sessanta|settanta|ottanta|novanta|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|diciotto|diciannove)`;
+const IN_LETTERE = new RegExp(`(?<![\\p{L}])(?<!anni )(?:${UNITA}?cento${SOTTO_CENTO}|${UNITA}cento|(?:${UNITA}|dieci|venti|${SOTTO_CENTO}|${UNITA}?cento)mila|${SOTTO_CENTO})(?![\\p{L}])`, 'gu');
+export const numeriInLettere = (t) => [...new Set([...pulito(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^\p{Lu}/u, (x) => x.toLowerCase()).matchAll(IN_LETTERE)].map((m) => m[0]))];
+
+// la chiusura non è un comunicato stampa
+export const PAROLE_CHIUSURA = 28; // il prompt ne chiede 20
+const COMUNICATO = re(['rappresenta(?:no)? (?:un|il|la|lo|l)', 'si conferma(?:no)?', '(?:rimane|resta) il (?:centro|cuore|punto)', 'sul territorio', 'volt[aoie] a(?![\\p{L}])', "nell'ottica di", "in un'ottica", 'al fine di', 'a sostegno d', 'testimonia', 'mira a(?![\\p{L}])', 'si inserisce in', 'nel segno d', "all'insegna d"].join('|'));
+
 // ───────────────────────── 4. ripetizioni ─────────────────────────
 const VUOTE = new Set(('sono hanno viene essere avere fare molto tutto tutti tutte prima dopo sempre anche ancora quando quanto quello quella questo questa delle degli della dello dalla nella sulla perche senza circa oltre invece altri altre').split(' '));
 /** Le parole piene di un testo ridotte alla radice (prime 5 lettere: «batteria/batterie», «carica/caricare») più i numeri. */
@@ -129,6 +143,7 @@ export function erroriScrittura(s) {
     const k = `slide ${i + 1}`;
     for (const c of ['kicker', 'titolo', 'testo', 'etichetta', 'domanda']) if (x[c]) e.push(...erroriLingua(`${k}, ${c}`, x[c], tema));
     (x.elenco || []).forEach((v, n) => e.push(...erroriLingua(`${k}, voce ${n + 1}`, v, tema)));
+    for (const t of [x.kicker, x.titolo, x.testo, x.numero, x.etichetta, ...(x.elenco || [])]) for (const n of numeriInLettere(t)) e.push(`${k}: «${n}» va in cifre, con accanto che cosa conta`);
     if (x.testo && radici(x.titolo).size >= 3 && [...radici(x.titolo)].every((p) => radici(x.testo).has(p))) e.push(`${k}: il testo ripete il titolo: parti da ciò che il titolo non dice`);
   });
 
@@ -152,6 +167,8 @@ export function erroriScrittura(s) {
   // la chiusura conclude, non riassume
   const fine = slide.at(-1);
   if (fine?.layout === 'chiusura') {
+    for (const frase of cerca(`${fine.titolo}. ${fine.testo || ''}`, COMUNICATO)) e.push(`chiusura: tono da comunicato («${frase}»): di' chi fa che cosa, con parole tue`);
+    if (contaParole(fine.testo) > PAROLE_CHIUSURA) e.push(`chiusura: ${contaParole(fine.testo)} parole sono troppe: una frase sola, massimo 20`);
     slide.slice(1, -1).forEach((x, i) => { if (sovrapposizione(fine.testo, testoDi(x), 4) >= 0.7) e.push(`la chiusura ripete la slide ${i + 2}: di' che cosa se ne ricava`); });
     if (fine.domanda) {
       if (domandaChiusa(fine.domanda)) e.push('domanda «X o Y?» forzata: chiedi una cosa sola e vera, oppure togli "domanda"');
@@ -170,16 +187,17 @@ export function erroriScrittura(s) {
 }
 
 // ── il secondo lettore: quello che le regole non vedono (filo, promessa) ──
-export const PROMPT_REVISORE = (s) => `Sei il revisore di un carosello Instagram italiano. Non riscrivi: dici solo che cosa non regge. Sii severo sul filo, non sullo stile.
+export const PROMPT_REVISORE = (s, fonte = '') => `Sei il revisore di un carosello Instagram italiano. Non riscrivi: dici solo che cosa non regge. Sii severo sul filo, non sullo stile.
 TEMA: ${s.tema}
 PROMESSA: ${s.promessa || ''}
 SLIDE:
-${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}
+${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte ? `\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}
 
-Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}]}
-- "promessa_mantenuta": chi legge solo la copertina e poi arriva in fondo ha avuto ciò che la copertina prometteva?
+Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}]${fonte ? ',"senza_fonte":[{"slide":n,"testo":"…"}]' : ''}}
+- "promessa_mantenuta": chi legge solo la copertina e poi arriva in fondo ha avuto ciò che la copertina prometteva? Se promette un «perché», un «chi» o un «quanto», la risposta precisa (nome, causa, cifra) deve essere SCRITTA in una slide: se manca è false, e in "perche" di' che cosa manca.
 - "fuori_filo": le slide che si possono togliere senza perdere niente della promessa, o che parlano di un'altra notizia sullo stesso marchio. Vuoto se non ce ne sono.
-- "non_italiano": frasi non italiane, tradotte male o senza senso. Nomi propri, titoli di opere e comandi vanno bene.`;
+- "non_italiano": frasi non italiane, tradotte male o senza senso. Nomi propri, titoli di opere, comandi e nomi ufficiali di prodotti e modelli vanno bene.
+- "numeri_vaghi": numeri di cui non si capisce che cosa contano o di chi sono. I numeri di versione di un prodotto vanno bene.${fonte ? '\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Una spiegazione o una conseguenza ovvia non è un fatto nuovo.' : ''}`;
 
 /** Il parere del revisore → errori per il modello. null = risposta non leggibile (il chiamante lo scrive nel log e valgono le sole regole). */
 export function erroriRevisore(j, n) {
@@ -190,11 +208,13 @@ export function erroriRevisore(j, n) {
     ...(j.promessa_mantenuta ? [] : [`la promessa della copertina non è mantenuta: ${breve(j.perche)}`]),
     ...voci(j.fuori_filo).map((x) => `slide ${x.slide}: fuori filo: ${breve(x.motivo)}`),
     ...voci(j.non_italiano).map((x) => `slide ${x.slide}: italiano da rifare: «${breve(x.testo)}»`),
+    ...voci(j.numeri_vaghi).map((x) => `slide ${x.slide}: numero senza soggetto chiaro: «${breve(x.testo)}»`),
+    ...voci(j.senza_fonte).map((x) => `slide ${x.slide}: non è nella fonte: «${breve(x.testo)}»: toglilo o correggilo`),
   ];
 }
 
 /** Il tipo di rilievo senza testi: è l'unica cosa che può andare nel log pubblico. */
-export const tipoRilievo = (e) => (/^la promessa/.test(e) ? 'promessa non mantenuta' : /fuori filo/.test(e) ? `${e.split(':')[0]} fuori filo` : /italiano da rifare/.test(e) ? `${e.split(':')[0]} italiano` : 'altro');
+export const tipoRilievo = (e) => (/^la promessa/.test(e) ? 'promessa non mantenuta' : /fuori filo/.test(e) ? `${e.split(':')[0]} fuori filo` : /italiano da rifare/.test(e) ? `${e.split(':')[0]} italiano` : /numero senza soggetto|non è nella fonte/.test(e) ? `${e.split(':')[0]} ${/numero/.test(e) ? 'numero vago' : 'senza fonte'}` : 'altro');
 
 // ───────────────────────── 6. Shop: niente brochure, niente giudizi inventati, niente ripetizioni ─────────────────────────
 const FOTO = /(?<![\p{L}])(?:(?:nella|nelle|dalla|dalle) (?:foto|immagin\p{L}+|schermat\p{L}+)(?! (?:notturn|scattat|macro|di notte))|nell'immagine|(?:foto|immagin\p{L}+|schermat\p{L}+) (?:mostra|mostrano|raffigura)|si ved(?:e|ono)|come mostrato)/gu;

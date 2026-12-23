@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PROMPT, chiediScaletta, durataGiro, normalizzaScaletta, validaScaletta } from './genera.mjs';
-import { avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, sovrapposizione, tempiCheScadono, tipoRilievo } from './scrittura.mjs';
+import { PROMPT_REVISORE, avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, numeriInLettere, sovrapposizione, tempiCheScadono, tipoRilievo } from './scrittura.mjs';
 import { PROMPT_SCHEDA, normalizzaScheda, validaScheda } from './shop.mjs';
 
 const tutto = (t) => [...inglese(t), ...tempiCheScadono(t), ...frasiFatte(t).map((x) => x.frase)];
@@ -50,6 +50,24 @@ test('News: il deck buono passa; filo, promessa, ritmo e chiusura si controllano
   assert.match(con((s) => { s.slide[3].domanda = 'Lo useresti?'; }), /troppo generica/);
   assert.match(con((s) => { s.tesi = 'Il Walkman porta la musica fuori di casa'; }), /è il titolo della copertina/);
   assert.match(con((s) => { s.slide[1].testo = 'Lo stereo stava nel salotto di tutti e nessuno lo portava mai fuori da lì.'; }), /slide 2: il testo ripete il titolo/);
+});
+
+test('numeri in cifre, chiusura asciutta, titolo inglese che non fa da lasciapassare', () => {
+  for (const [t, n] of [['cinquemila pasti distribuiti', 1], ['Cinquemila pasti', 1], ['costa duecento dollari', 1], ['trentadue giorni', 1], ['quindici lingue', 1], ['5.000 pasti', 0], ['Tre progetti e nove città', 0], ['Il Novecento e gli anni ottanta', 0], ['al cento per cento', 0], ['un ventilatore accanto', 0]]) assert.equal(numeriInLettere(t).length, n, t);
+  const con = (cambia) => { const s = deck(); cambia(s); return erroriScrittura(s).join('\n'); };
+  assert.match(con((s) => { s.slide[1].testo = 'Sony ne vendette cinquemila al mese.'; }), /«cinquemila» va in cifre/);
+  assert.match(con((s) => { s.slide.at(-1).testo = 'L\'abete rimane il centro delle feste.'; }), /tono da comunicato/);
+  assert.match(con((s) => { s.slide.at(-1).testo = 'parola '.repeat(30); }), /30 parole sono troppe/);
+  const titolo = 'Anthropic says the new Claude is better than its rivals';
+  assert.ok(inglese('Claude is better than its rivals', titolo).length, 'pezzo del titolo inglese copiato');
+  for (const t of ['Claude Opus 5.6 e Claude Sonnet 5.6 costano meno', 'Anthropic ha presentato Claude Opus 5.6', 'Con Claude Code si lavora dal terminale']) assert.deepEqual(inglese(t, titolo), [], t);
+});
+
+test('revisore: con un articolo vede la fonte e segnala i fatti che non ci sono', () => {
+  assert.match(PROMPT_REVISORE(deck(), 'Testo fonte.'), /Testo fonte\.[\s\S]*senza_fonte/);
+  assert.doesNotMatch(PROMPT_REVISORE(deck()), /senza_fonte/);
+  const e = erroriRevisore({ promessa_mantenuta: true, numeri_vaghi: [{ slide: 2, testo: '65' }], senza_fonte: [{ slide: 3, testo: 'costa 9 $' }] }, 4);
+  assert.deepEqual(e.map(tipoRilievo), ['slide 2 numero vago', 'slide 3 senza fonte']);
 });
 
 test('News: la domanda non si ripete in didascalia', () => {

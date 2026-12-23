@@ -227,7 +227,7 @@ test('controllo visivo: esito dalle risposte del modello; risposta illeggibile n
   assert.deepEqual(esitoControlloFoto({ banner: true }), { ok: false, motivo: 'banner o intestazione di testata', punteggio: null, intrinseco: true, primoPiano: false });
   assert.deepEqual(esitoControlloFoto({ testoDominante: true }), { ok: false, motivo: 'testo predominante', punteggio: null, intrinseco: true, primoPiano: false });
   assert.equal(esitoControlloFoto(null).ok, true);
-  assert.ok(SOGLIE_FOTO.copertina.pertinenza > SOGLIE_FOTO.interna.pertinenza, 'la copertina è più severa');
+  assert.ok(SOGLIE_FOTO.copertina.riconoscibile > SOGLIE_FOTO.interna.riconoscibile, 'la copertina è più severa');
   assert.match(promptControlloFoto({ tema: 'T', slide: { titolo: 'X' } }), /wordmark \(anche tagliato/);
   // senza chiavi Gemini (qui nessuna) o senza data URI valido: passa, i metadati hanno già filtrato
   assert.equal((await controllaFoto('non-un-data-uri', { env: {} })).ok, true);

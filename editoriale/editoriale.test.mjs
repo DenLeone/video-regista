@@ -95,7 +95,7 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   const cerca = async (q) => { cercate.push(q); return q.includes('TPS-L2') ? [foto('TPS-L2.jpg')] : []; };
   let voci;
   const scegli = async (v) => { voci = v; return [0, null, 0, null, null, null]; }; // la terza rivuole la stessa foto
-  const n = await aggiungiImmagini(s, { cerca, scegli, pool: [foto('Akio Morita.jpg')], scarica: async (u) => `data:image/jpeg;base64,${u}` });
+  const n = await aggiungiImmagini(s, { cerca, scegli, pool: [foto('Akio Morita.jpg')], scarica: async (u) => `data:image/jpeg;base64,${u}`, controlla: async () => ({ ok: true, motivo: '', punteggio: null }) });
   // 12/12: «nessuna foto» del modello non ferma più nulla: le foto avanzate si provano comunque (ognuna una volta sola)
   assert.equal(n, 2);
   assert.deepEqual(cercate.slice(0, 2), ['Sony Walkman TPS-L2', 'Sony Walkman']);
@@ -173,14 +173,14 @@ test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza 
   const scegli = async (v) => { voci = v; return v.map(() => 0); };
   const proprie = new Set(s.slide.map((x) => x.cerca).filter(Boolean)); // solo le ricerche delle slide: la ricerca mirata (12/12) non trova nulla
   const cerca = async (q) => (proprie.has(q) ? [{ url: `u:${q}`, titolo: q, descrizione: '', credito: 'X · CC BY' }] : []);
-  const n = await aggiungiImmagini(s, { cerca, scegli, mie: [{ nome: '01.jpg', immagine: 'data:a' }], scarica: async (u) => `data:${u}` });
+  const n = await aggiungiImmagini(s, { cerca, scegli, mie: [{ nome: '01.jpg', immagine: 'data:a' }], scarica: async (u) => `data:${u}`, controlla: async () => ({ ok: true, motivo: '', punteggio: null }) });
   assert.equal(n, 3);
   assert.equal(s.slide[0].immagine, 'data:a');
   assert.equal(s.slide[0].credito, undefined);
   assert.deepEqual(voci.map((v) => v.n), [3, 5]);
   const t = normalizzaScaletta(buona(), 'Walkman');
   const tre = ['01', '02', '03', '04'].map((x) => ({ nome: `${x}.jpg`, immagine: `data:${x}` }));
-  await aggiungiImmagini(t, { cerca, scegli, mie: tre, scarica: async (u) => `data:${u}` });
+  await aggiungiImmagini(t, { cerca, scegli, mie: tre, scarica: async (u) => `data:${u}`, controlla: async () => ({ ok: true, motivo: '', punteggio: null }) });
   assert.deepEqual(t.slide.map((x) => x.fotoFile || null).slice(0, 6), ['01.jpg', '04.jpg', '02.jpg', null, '03.jpg', null], 'prima copertina e ritagli, poi dato/verdetto');
   assert.equal(cartellaFoto('storia di Resident Evil', ['Zelda', 'Resident Evil', 'Evil']), 'Resident Evil');
   assert.equal(cartellaFoto('Storia del Walkman', ['walkman']), 'walkman');
@@ -437,7 +437,7 @@ test('articolo: le sue foto vengono prima e la caption chiude con «Fonte: testa
   const art = { url: 'https://x.it/a', titolo: 'Pezzo', testata: 'Il Post', data: '2026-12-01', testo: 't', immagini: [{ url: 'u:art', titolo: 'Il Post · foto 1', descrizione: 'il walkman', credito: 'Il Post', fonte: 'Articolo' }] };
   let voci;
   const scegli = async (v) => { voci = v; return [v[0].candidati.findIndex((c) => c.fonte === 'Articolo')]; }; // la foto dell'articolo è DOPO quelle della slide (12/12)
-  await aggiungiImmagini(s, { cerca: async () => [{ url: 'u:c', titolo: 'C.jpg', credito: 'Autore · CC BY' }], stock: async () => [], scegli, articolo: art.immagini, scarica: async (u) => `data:image/jpeg;base64,${u}` });
+  await aggiungiImmagini(s, { cerca: async () => [{ url: 'u:c', titolo: 'C.jpg', credito: 'Autore · CC BY' }], stock: async () => [], scegli, articolo: art.immagini, scarica: async (u) => `data:image/jpeg;base64,${u}`, controlla: async () => ({ ok: true, motivo: '', punteggio: null }) });
   assert.equal(voci[0].candidati[0].url, 'u:c', 'prima i candidati della slide');
   assert.equal(voci[0].candidati.at(-1).fonte, 'Articolo', 'poi quelli dell\'articolo');
   assert.equal(s.slide[0].fotoFonte, 'Articolo');

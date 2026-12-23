@@ -127,7 +127,7 @@ export function cssShop() {
 .blocco ul{list-style:none;display:flex;flex-direction:column;gap:24px}
 .voce{display:flex;gap:20px;font-size:42px;line-height:54px;color:${c.testo}}
 .voce i{font-style:normal;font-weight:700;width:26px;flex-shrink:0;color:${c.secondario}}
-.pro .voce i{color:${c.oro}}
+.pro .voce i{color:${c.accento}}
 .nota{font-size:28px;line-height:38px;color:${c.secondario};margin-top:24px}
 .chiude .blocco{margin-top:44px}
 .chiude .blocco .testo{margin:0}

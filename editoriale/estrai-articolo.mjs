@@ -45,6 +45,20 @@ function meta(html, ...nomi) {
 const assoluto = (src, base) => { try { const u = new URL(src, base); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch { return ''; } };
 const dataBreve = (d) => (/^(\d{4}-\d{2}-\d{2})/.exec(String(d || '').trim()) || [])[1] || '';
 
+const contaParole = (t) => (String(t || '').match(/\S+/g) || []).length;
+// una pagina di blocco non è un articolo; un invito ad abbonarsi in fondo vuol dire che il resto manca
+const BLOCCO = /access denied|verify (?:that )?you(?:'| a)re (?:a )?human|enable javascript|unusual traffic|captcha|just a moment|target url returned error/i;
+const PAYWALL = /subscribe (?:now )?to (?:continue|read|keep)|to continue reading|already a subscriber|(?:for|available to) (?:[\w ]{0,20})?(?:subscribers|members) only|exclusive to (?:[\w ]{0,20})?subscribers|abbonati per (?:leggere|continuare)|contenuto riservato agli abbonati|per continuare a leggere/i;
+
+/** Abbiamo l'articolo intero? `dichiarate` = le parole che la pagina stessa dice di avere (JSON-LD); senza, si guardano solo i segni di un paywall. */
+export function letturaDi({ testo = '', parole: dichiarate = 0, chiuso = false } = {}) {
+  const parole = contaParole(testo), base = { parole, dichiarate: dichiarate || null, paragrafi: testo.split('\n').filter(Boolean).length, tagliata: testo.length > TESTO_MAX };
+  const motivo = dichiarate && parole < dichiarate * 0.7 ? `${parole} parole su ${dichiarate}`
+    : !dichiarate && chiuso ? 'la pagina dice che è a pagamento'
+    : PAYWALL.test(testo.slice(-800)) && !(dichiarate && parole >= dichiarate * 0.9) ? 'invito ad abbonarsi in fondo al testo' : '';
+  return { completa: !motivo, motivo, ...base };
+}
+
 // JSON-LD (schema.org NewsArticle e simili): titolo, data, testata, immagini
 function jsonLd(html) {
   const fuori = {};
@@ -54,6 +68,8 @@ function jsonLd(html) {
     for (const v of voci) {
       const tipo = [].concat(v?.['@type'] || []).join(' ');
       if (!/Article|BlogPosting|Report/i.test(tipo)) continue;
+      fuori.parole ||= Number(v.wordCount) || contaParole(v.articleBody);
+      if (/^false$/i.test(String(v.isAccessibleForFree ?? ''))) fuori.chiuso = true;
       fuori.titolo ||= v.headline || '';
       fuori.data ||= v.datePublished || v.dateCreated || '';
       fuori.testata ||= v.publisher?.name || '';
@@ -99,6 +115,8 @@ export function daHtml(html, url) {
     testata: pulito(meta(html, 'og:site_name', 'application-name') || ld.testata),
     data: dataBreve(meta(html, 'article:published_time', 'datepublished', 'date', 'pubdate', 'og:article:published_time') || ld.data || attr(/<time\b[^>]*datetime[^>]*>/i.exec(html)?.[0] || '', 'datetime')),
     testo: testoHtml(html),
+    parole: ld.parole || 0,
+    chiuso: Boolean(ld.chiuso),
     immagini,
   };
 }
@@ -128,7 +146,7 @@ function rifinisci(a, url, via) {
     immagini.push({ url: im.url, titolo: `${testata} · foto ${immagini.length + 1}`, descrizione: String(im.descrizione || a.titolo || '').slice(0, 220), anno: a.data.slice(0, 4), credito: testata, fonte: 'Articolo' });
     if (immagini.length >= IMMAGINI_MAX) break;
   }
-  return { url, titolo: a.titolo, testata, data: a.data, testo: a.testo.slice(0, TESTO_MAX), immagini, via };
+  return { url, titolo: a.titolo, testata, data: a.data, testo: a.testo.slice(0, TESTO_MAX), immagini, lettura: letturaDi(a), via };
 }
 
 // null se non si legge in nessuno dei due modi
@@ -138,18 +156,21 @@ export async function estraiArticolo(url, { fetchFn = globalThis.fetch, attesa =
     const r = await fetchFn(url, { headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml', 'accept-language': 'it-IT,it;q=0.9,en;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(attesa) });
     if (r.ok && /html|xml/i.test(r.headers.get('content-type') || 'text/html')) diretto = daHtml(await r.text(), r.url || url);
   } catch { /* bloccato o lento: si prova Jina */ }
-  if (diretto && diretto.testo.length >= TESTO_MINIMO) return rifinisci(diretto, url, 'diretto');
+  if (diretto && diretto.testo.length < 2500 && BLOCCO.test(diretto.testo)) diretto = null;
+  if (diretto && diretto.testo.length >= TESTO_MINIMO && letturaDi(diretto).completa) return rifinisci(diretto, url, 'diretto');
   try {
     const r = await fetchFn(`https://r.jina.ai/${url}`, { headers: { accept: 'text/plain', 'x-with-images-summary': 'false' }, signal: AbortSignal.timeout(attesa * 2) });
-    if (r.ok) {
-      const j = daJina(await r.text(), url);
-      if (j.testo.length >= TESTO_MINIMO) {
+    const grezzo = r.ok ? await r.text() : '';
+    if (grezzo && !/^Warning: Target URL returned error/mi.test(grezzo)) {
+      const j = daJina(grezzo, url);
+      if (j.testo.length >= TESTO_MINIMO && !(j.testo.length < 2500 && BLOCCO.test(j.testo))) {
         // dalla pagina diretta (se arrivata) si tengono testata, data e immagini che Jina non dà
-        if (diretto) Object.assign(j, { testata: diretto.testata || j.testata, data: j.data || diretto.data, titolo: j.titolo || diretto.titolo, immagini: [...diretto.immagini, ...j.immagini] });
+        if (diretto) Object.assign(j, { testata: diretto.testata || j.testata, data: j.data || diretto.data, titolo: j.titolo || diretto.titolo, immagini: [...diretto.immagini, ...j.immagini], parole: diretto.parole, chiuso: diretto.chiuso });
         return rifinisci(j, url, 'jina');
       }
     }
   } catch { /* niente */ }
+  if (diretto && diretto.testo.length >= TESTO_MINIMO) return rifinisci(diretto, url, 'diretto'); // letto a metà: lo dice `lettura`, e chi chiama si ferma
   return null;
 }
 

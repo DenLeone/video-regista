@@ -1,6 +1,6 @@
 // 🎨 Editoriale: design system v2 dei caroselli (News 1080×1350 e Shop 1080×1920). Vale SOLO per i caroselli:
 // i Reel e gli altri giri leggono ancora tema.ts, che qui non si tocca.
-// Regole: due font più quello del logo, fondo piatto, oro solo come accento, niente sfondi colorati dietro le parole.
+// Regole: due font più quello del logo, fondo piatto, Tiffany solo come accento, niente sfondi colorati dietro le parole.
 // TypeScript cancellabile (node --experimental-strip-types): niente enum né namespace.
 
 export const COLORI = {
@@ -9,7 +9,7 @@ export const COLORI = {
   testo: '#F4F1EA', // titoli ed enfasi (Inter 700)
   corpo: '#DBD7CE', // corpo Inter 400
   secondario: '#A8A49B', // contatore, crediti, etichette
-  oro: '#F5B041', // una parola del titolo, cifre, segni «+»
+  accento: '#81D8D0', // Tiffany (Denis, 23/12), pieno e piatto: mai aloni o sfumature. Solo caroselli: i Reel restano su tema.ts. Una parola del titolo, cifre, segni «+»
 } as const;
 
 export const FONT = {
@@ -99,7 +99,7 @@ export function enfasiHtml(testo: unknown, titolo = ''): string {
   }).join('');
 }
 
-// Al massimo UNA parola del titolo in oro (la prima valida: almeno 3 caratteri, presente come parola intera)
+// Al massimo UNA parola del titolo in accento, classe «oro» (la prima valida: almeno 3 caratteri, presente come parola intera)
 export function titoloOro(titolo: unknown, evidenzia: unknown = []): string {
   const t = String(titolo ?? '').replace(/\*+/g, '');
   for (const e of ([] as unknown[]).concat(evidenzia ?? [])) {

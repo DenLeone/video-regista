@@ -2,7 +2,7 @@
 // Il rapporto completo va in qa.json accanto alle pagine; negli errori (che finiscono nel log pubblico) mai i testi, solo dove e che cosa.
 import fs from 'node:fs';
 import path from 'node:path';
-import { FONT } from './design.ts';
+import { COLORI, FONT } from './design.ts';
 import { frasiFatte, inglese, tempiCheScadono } from './scrittura.mjs';
 
 export const CONTROLLI = {
@@ -43,7 +43,7 @@ export function nuovoQa(tipo, dir) {
       const sue = voci.filter((v) => v.controllo === k);
       return { controllo: k, cosa, esito: k === 'interfaccia' && tipo === 'news' ? 'solo Shop' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
     });
-    fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, logo: fontLogo(), controlli }, null, 2));
+    fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, logo: fontLogo(), accento: COLORI.accento, controlli }, null, 2));
     return controlli;
   };
   return {

@@ -57,12 +57,17 @@ test('soglie: la copertina è più severa; fuori tema e non riconoscibile hanno 
   assert.ok(SOGLIE_FOTO.copertina.pertinenza >= 7 && SOGLIE_FOTO.copertina.riconoscibile >= 7);
   const pascal = { pertinenza: 6, riconoscibile: 5, scena: true };
   assert.equal(esitoControlloFoto(pascal, { soglia: SOGLIE_FOTO.copertina }).ok, false);
-  assert.equal(esitoControlloFoto(pascal, { soglia: SOGLIE_FOTO.interna }).ok, true);
+  assert.equal(esitoControlloFoto({ ...pascal, pertinenza: 7 }, { soglia: SOGLIE_FOTO.interna }).ok, true);
+  assert.equal(esitoControlloFoto(pascal, { soglia: SOGLIE_FOTO.interna }).ok, false, 'dal 23/12 nemmeno 6/10: era la piazza d\'estate per una notizia di Natale');
+  // la piazza giusta senza l'albero, o nella stagione sbagliata: fuori anche col punteggio pieno
+  assert.match(esitoControlloFoto({ soggetto: false, contesto: true, pertinenza: 9, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.interna }).motivo, /non mostra il soggetto/);
+  assert.match(esitoControlloFoto({ soggetto: true, contesto: false, pertinenza: 9, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.copertina }).motivo, /stagione, epoca o luogo/);
+  assert.match(promptControlloFoto({ tema: 'AI', slide: { titolo: 'X' } }), /robot, cervelli e volti digitali[\s\S]*"contesto"/);
   assert.equal(esitoControlloFoto({ pertinenza: 5, riconoscibile: 5, scena: true }, { soglia: SOGLIE_FOTO.interna }).ok, false, 'dal 14/12 una foto appena pertinente (5/10) non basta');
   assert.ok(SOGLIE_FOTO.stock.pertinenza >= 8 && SOGLIE_FOTO.stock.riconoscibile >= 6, 'lo stock è più severo');
   assert.equal(esitoControlloFoto({ mappaFitta: true, pertinenza: 10, riconoscibile: 10 }, { soglia: SOGLIE_FOTO.interna }).intrinseco, true, 'una mappa fitta è fuori ovunque');
   assert.equal(esitoControlloFoto({ generica: true, pertinenza: 10, riconoscibile: 10 }, { soglia: SOGLIE_FOTO.interna }).ok, false, 'foto da archivio');
-  assert.match(esitoControlloFoto({ pertinenza: 3, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.interna }).motivo, /fuori tema \(pertinenza 3\/10, serve almeno 6\)/);
+  assert.match(esitoControlloFoto({ pertinenza: 3, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.interna }).motivo, /fuori tema \(pertinenza 3\/10, serve almeno 7\)/);
   assert.match(esitoControlloFoto({ pertinenza: 9, riconoscibile: 2 }, { soglia: SOGLIE_FOTO.interna }).motivo, /non riconoscibile a colpo d'occhio \(2\/10/);
   assert.deepEqual(esitoControlloFoto({ pertinenza: '8', riconoscibile: 7 }, { soglia: SOGLIE_FOTO.copertina }).punteggio, { pertinenza: 8, riconoscibile: 7 });
   assert.equal(esitoControlloFoto({ scena: true }, { soglia: SOGLIE_FOTO.copertina }).ok, true, 'senza punteggi non scarta');
@@ -96,7 +101,7 @@ test('copertina: il primo piano generico dall\'articolo è bocciato per pertinen
   assert.deepEqual(scelta.punteggio, { pertinenza: 9, riconoscibile: 9 });
   // lo stesso primo piano su una pagina interna (soglia più bassa) invece va bene
   const t = scaletta();
-  await aggiungiImmagini(t, { articolo: [foto('pascal-tuta-spaziale.jpg')], cerca: async () => [], stock: async () => [], scarica, scegli: async (v) => v.map(() => [0]), controlla: punteggi({ 'pascal-tuta-spaziale.jpg': { pertinenza: 6, riconoscibile: 5 } }) });
+  await aggiungiImmagini(t, { articolo: [foto('pascal-tuta-spaziale.jpg')], cerca: async () => [], stock: async () => [], scarica, scegli: async (v) => v.map(() => [0]), controlla: punteggi({ 'pascal-tuta-spaziale.jpg': { pertinenza: 7, riconoscibile: 5 } }) });
   assert.ok(!t.slide[0].immagine, 'cover: bocciato');
   assert.ok(t.slide.slice(1).some((x) => x.fotoFile === 'pascal-tuta-spaziale.jpg'), 'interna: accettato');
 });

@@ -48,7 +48,7 @@ test('foto: la rete di sicurezza toglie il doppione (la prima pagina, la coperti
   assert.notEqual(chiaveFoto({ fonte: 'Pixabay', titolo: 'Pixabay 1' }), chiaveFoto({ fonte: 'Pexels', titolo: 'Pixabay 1' }));
 });
 
-test('foto: senza controllo visivo una foto stock non entra; con TMDB, Commons e articolo non cambia nulla', async () => {
+test('foto: senza controllo visivo nessuna foto entra: meglio la pagina tipografica', async () => {
   const s = scaletta();
   const stock = async () => [{ url: 'https://s/1.jpg', titolo: 'Pexels 1', fonte: 'Pexels', credito: 'A · Pexels' }];
   const senza = async () => ({ ok: true, motivo: '', punteggio: null, senzaControllo: true });
@@ -56,7 +56,7 @@ test('foto: senza controllo visivo una foto stock non entra; con TMDB, Commons e
   assert.equal(s.slide.filter((x) => x.immagine).length, 0, 'nessuna foto stock alla cieca');
   const t = scaletta();
   await aggiungiImmagini(t, { cerca: async () => [{ url: 'https://c/1.jpg', titolo: 'Walkman.jpg', credito: 'A · CC BY' }], stock: async () => [], scarica, scegli: async (v) => v.map(() => [0]), controlla: senza });
-  assert.ok(t.slide.some((x) => x.immagine), 'Commons passa anche senza controllo (era così e resta)');
+  assert.ok(!t.slide.some((x) => x.immagine), 'nemmeno da Commons: nessuno ha verificato soggetto e contesto');
 });
 
 test('foto: repo, comandi e `haFoto: false` → pagina senza foto, niente ricerca', async () => {

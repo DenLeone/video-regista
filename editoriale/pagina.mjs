@@ -53,13 +53,13 @@ html,body{width:${G.w}px;height:${G.h}px;overflow:hidden;background:${c.fondo}}
 .contenuto.basso{bottom:${G.h - G.y1}px}
 .contenuto.pieno{top:${G.y0}px;height:${G.y1 - G.y0}px}
 .titolo{font-family:${FONT.titolo};font-weight:800;text-transform:uppercase;line-height:.94;letter-spacing:-.005em;overflow-wrap:normal;word-break:keep-all;hyphens:none;text-wrap:balance}
-.titolo .oro{color:${c.oro};white-space:nowrap}
+.titolo .oro{color:${c.accento};white-space:nowrap}
 .kicker{font-weight:600;font-size:28px;line-height:36px;color:${c.secondario};margin-bottom:20px}
 .testo{font-size:var(--corpo,${G.corpo.px}px);line-height:1.46;font-weight:400;color:${c.corpo};text-wrap:pretty}
 .testo strong{font-weight:700;color:${c.testo};white-space:nowrap}
 .titolo + .testo{margin-top:32px}
 .testo + .testo{margin-top:24px}
-.numero{font-family:${FONT.titolo};font-weight:800;color:${c.oro};line-height:.86;white-space:nowrap;letter-spacing:-.01em;font-variant-numeric:lining-nums}
+.numero{font-family:${FONT.titolo};font-weight:800;color:${c.accento};line-height:.86;white-space:nowrap;letter-spacing:-.01em;font-variant-numeric:lining-nums}
 .su-foto .contatore{color:${c.testo}}
 .su-foto .kicker{color:${c.corpo}}
 .blocco{background:${c.superficie};padding:32px 36px;border-radius:4px}`;

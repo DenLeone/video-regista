@@ -108,7 +108,7 @@ export function cssNews() {
 .s-dato .numero + .titolo{margin-top:28px}
 .s-dato .numero.scende + .titolo{margin-top:72px}
 .barra{height:14px;background:${c.superficie};margin:28px 0 12px}
-.barra i{display:block;height:100%;width:calc(var(--p)*100%);background:${c.oro};transform-origin:left center}
+.barra i{display:block;height:100%;width:calc(var(--p)*100%);background:${c.accento};transform-origin:left center}
 .s-dato .nota{font-size:28px;line-height:38px;color:${c.secondario};margin-bottom:28px}
 .lista{list-style:none;flex:1;display:flex;flex-direction:column;margin-top:44px}
 .voce{flex:1;max-height:280px;display:flex;flex-direction:column;justify-content:center;gap:6px;border-top:2px solid ${c.superficie}}

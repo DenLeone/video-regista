@@ -417,7 +417,7 @@ test('render: PNG 1080×1920 con testi al massimo, tutto dentro le zone', { time
 
 test('Shop: colori del design, parole vietate', () => {
   const css = cssShop().toUpperCase();
-  for (const c of ['#141416', '#1E1E21', '#DBD7CE', '#F4F1EA', '#F5B041']) assert.ok(css.includes(c), c);
+  for (const c of ['#141416', '#1E1E21', '#DBD7CE', '#F4F1EA', '#81D8D0']) assert.ok(css.includes(c), c);
   assert.doesNotMatch(css, /PLAYFAIR|JETBRAINS|#7FA6C9/);
   assert.ok(SHOP.y0 >= ZONA_SHOP.y0 && SHOP.y1 <= ZONA_SHOP.y1 && SHOP.x1 <= ZONA_SHOP.x1 && SHOP.testa >= ZONA_SHOP.y0, 'la griglia sta nelle zone di TikTok');
   assert.ok(validaScheda(normalizzaScheda({ ...SCHEDA, gancio: 'Un prodotto incredibile' }, 1)).some((e) => e.includes('incredibile')));
