@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PROMPT, chiediScaletta, normalizzaScaletta, validaScaletta } from './genera.mjs';
-import { avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, sovrapposizione, tempiCheScadono } from './scrittura.mjs';
+import { avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, sovrapposizione, tempiCheScadono, tipoRilievo } from './scrittura.mjs';
 import { PROMPT_SCHEDA, normalizzaScheda, validaScheda } from './shop.mjs';
 
 const tutto = (t) => [...inglese(t), ...tempiCheScadono(t), ...frasiFatte(t).map((x) => x.frase)];
@@ -64,6 +64,7 @@ test('revisore: i suoi no tornano al modello, una risposta illeggibile non blocc
   assert.deepEqual(erroriRevisore({ promessa_mantenuta: true }, 4), []);
   const e = erroriRevisore({ promessa_mantenuta: false, perche: 'manca il perché', fuori_filo: [{ slide: 3, motivo: 'altra notizia' }, { slide: 9, motivo: 'non esiste' }], non_italiano: [{ slide: 2, testo: 'bla' }] }, 4);
   assert.equal(e.length, 3);
+  assert.deepEqual(e.map(tipoRilievo), ['promessa non mantenuta', 'slide 3 fuori filo', 'slide 2 italiano']);
   const prompt = [], grezza = { ...deck() };
   const risposte = [grezza, { promessa_mantenuta: true, fuori_filo: [{ slide: 3, motivo: 'altra notizia' }] }, grezza, { promessa_mantenuta: true }];
   const fetch = async (_u, o) => { prompt.push(JSON.parse(o.body).contents[0].parts[0].text); return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(risposte.shift()) }] } }] }); };

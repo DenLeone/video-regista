@@ -193,6 +193,9 @@ export function erroriRevisore(j, n) {
   ];
 }
 
+/** Il tipo di rilievo senza testi: è l'unica cosa che può andare nel log pubblico. */
+export const tipoRilievo = (e) => (/^la promessa/.test(e) ? 'promessa non mantenuta' : /fuori filo/.test(e) ? `${e.split(':')[0]} fuori filo` : /italiano da rifare/.test(e) ? `${e.split(':')[0]} italiano` : 'altro');
+
 // ───────────────────────── 6. Shop: niente brochure, niente giudizi inventati, niente ripetizioni ─────────────────────────
 const FOTO = /(?<![\p{L}])(?:(?:nella|nelle|dalla|dalle) (?:foto|immagin\p{L}+|schermat\p{L}+)(?! (?:notturn|scattat|macro|di notte))|nell'immagine|(?:foto|immagin\p{L}+|schermat\p{L}+) (?:mostra|mostrano|raffigura)|si ved(?:e|ono)|come mostrato)/gu;
 const PROVA = /(?<![\p{L}])(?:(?:l'ho|li ho|le ho|abbiamo|ho) (?:provat|testat|usat)[aeio]|provat[aeio] (?:da|per|in)|dopo (?:\d+|una|un|due|tre|qualche) (?:giorn|settiman|mes)\p{L}+ (?:di uso|d'uso|di prova|con)|mi (?:sono trovat|ha convint|e piaciut)|ci (?:ha convint|e piaciut)|nella mia esperienza|alla prova dei fatti|nell'uso (?:reale|quotidiano)|sul campo)/gu;

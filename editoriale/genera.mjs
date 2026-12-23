@@ -20,7 +20,7 @@ import { LIMITI, PAROLE_VIETATE, captionCarosello, paroleVietate, pulisciHashtag
 import { FONT, LAYOUT_NEWS, SLIDE_NEWS, VOCI_ELENCO, layoutNews } from './design.ts';
 import { datoForte, renderizza, senzaNumero, taglioStimato } from './render.mjs';
 import { analizzaFoto, controllaOpenCV, coppieSimili, motivoMisure } from './immagini.mjs';
-import { PROMPT_REVISORE, erroriRevisore, erroriScrittura, avvisiScrittura } from './scrittura.mjs';
+import { PROMPT_REVISORE, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
@@ -327,7 +327,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     if (!errori.length) {
       const parere = await chiedi(PROMPT_REVISORE(s), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length)).catch(() => null);
       s.revisore = parere ? 'ok' : 'saltato'; // va in stato.json: si vede subito se il filo l'hanno controllato solo le regole
-      log(`revisore: ${parere ? (parere.length ? `${parere.length} rilievi` : 'ok') : 'saltato, valgono le sole regole'}`);
+      log(`revisore: ${parere ? (parere.length ? `${parere.length} rilievi (${parere.map(tipoRilievo).join(', ')})` : 'ok') : 'saltato, valgono le sole regole'}`);
       errori = parere || [];
     }
     if (!errori.length) { for (const a of avvisiScrittura(s)) log(`avviso, ${a}`); return s; }
@@ -925,7 +925,7 @@ export { main };
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   main().catch(async (e) => {
     console.error('[editoriale] errore:', e.message);
-    await avvisa(`📰 Carosello di oggi non fatto: ${String(e.message).replace(/[<>&]/g, '')}${process.env.RUN_URL ? `\n${process.env.RUN_URL}` : ''}`);
+    await avvisa(`📰 Carosello di oggi non fatto: ${[e.message, ...(e.errori || []).slice(0, 5)].map((x) => String(x).replace(/[<>&]/g, '')).join('\n• ')}${process.env.RUN_URL ? `\n${process.env.RUN_URL}` : ''}`);
     process.exit(1);
   });
 }
