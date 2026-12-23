@@ -6,6 +6,8 @@
 // Prefissi del nome: hook_ (apertura), stacco_ (cambio scena), tech_ (dato tecnico), shop_ (solo video Shop).
 // Rotazione: _stock-usati.json in 00 · Preparazione, { "<percorso>": { n, ultimo } }; si aggiorna una volta a montaggio finito.
 
+import { rigaCatalogo } from './catalogo-broll.mjs';
+
 export const PREFISSI = ['hook', 'stacco', 'tech', 'shop'];
 export const REGISTRO_STOCK = `${process.env.DIR_PREPARAZIONE || '00 · Preparazione'}/_stock-usati.json`;
 
@@ -49,9 +51,16 @@ export function sceltaPerAI(percorsi, registro, { formato = '9:16', seme = '', c
 
 const nomeSenzaEstensione = (p) => String(p).replace(/\\/g, '/').split('/').pop().replace(/\.[a-z0-9]{2,4}$/i, '');
 // sezione del prompt di regia (per ogni motore): non ripete gli stili su misura, che hanno la loro
-export function promptLibreria(scelta, { conShop = false } = {}) {
+// 23/12: col catalogo (scripts/catalogo-broll.mjs) ogni nome ha accanto cosa si vede: l'AI sceglie dal contenuto, non dal nome del file
+export function promptLibreria(scelta, { conShop = false, catalogo = null, registro = {}, verticale = true } = {}) {
   const tutti = Object.values(scelta).flat();
   if (!tutti.length) return '';
+  if (tutti.some((p) => catalogo?.[p]?.mostra)) {
+    const righe = tutti.map((p) => rigaCatalogo(p, catalogo[p], { usi: registro[p]?.n || 0, verticale })).filter(Boolean);
+    return ['## B-roll della libreria di Denis',
+      'Sono clip sue, si SOMMANO alle riprese della cartella. Su un elemento con `frase` puoi mettere `"stock": "<nome esatto>"` al posto di `camera`/`broll`: lo script mostra quella clip a tutto schermo, muta, sotto la voce. Accanto al nome c\'è COSA SI VEDE davvero nella clip: scegline una SOLO se mostra la cosa concreta che Denis nomina in quella frase (oggetto, luogo, gesto), e scrivi sull\'elemento `"stock_perche": "<la cosa detta che si vede>"`. Se nessuna la mostra, niente `stock`: mai riempitivi. `hook_…` solo nei primi secondi, `stacco_…` anche per un cambio di argomento netto. A parità preferisci quelle mai usate; la stessa clip una volta sola (o su due elementi di fila).',
+      ...righe].join('\n');
+  }
   const e = (g, testo) => (scelta[g]?.length ? [`- \`${g}_…\`: ${testo} Nomi: ${scelta[g].map(nomeSenzaEstensione).join(', ')}.`] : []);
   return ['## B-roll della libreria di Denis',
     'Sono clip sue (girate o scelte da lui), si SOMMANO alle riprese della cartella. Su un elemento con `frase` puoi mettere `"stock": "<nome esatto>"` al posto di `camera`/`broll`: lo script mostra quella clip a tutto schermo, muta, mentre Denis parla. Solo se illustra davvero quello che dice (niente riempitivi); mai due di fila; al massimo uno ogni 10–15 s; se il nome non c\'è nella lista, non usarlo. Sono già in ordine di rotazione: a parità di scelta prendi i primi.',

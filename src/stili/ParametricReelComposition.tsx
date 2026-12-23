@@ -20,6 +20,9 @@ import {
 import { computeEntryAnimation } from '../motion/entrata';
 import { sottotitoliSottoTaglio, type StylePack } from '../../stili/schema.ts';
 import { measureText } from '@remotion/layout-utils';
+import { Icone, usaFps } from '../comune';
+import type { Piano } from '../piano';
+import { ProveVisive } from '../ProveVisive';
 import { volumeMusica } from '../volumi';
 import { ZONA } from '../zone';
 import { adattaFormato, boxCard, dimensioni, formatoValido, zonaDelFormato, type Formato } from '../../stili/formato.ts';
@@ -144,6 +147,8 @@ export type ParametricReelProps = {
   cards: ReelCard[];
   /** blackden-cinema-v1 (opt-in): frasi del gancio per l'editorial-lockup; assente negli altri stili. */
   lockups?: Lockup[];
+  /** 🗞️ documento evidenziato, mappa, grafico e loghi del piano (adatta-regia proveDelPiano), col viso misurato: mai sulla faccia. */
+  prove?: Pick<Piano, 'documenti' | 'mappe' | 'grafici' | 'icone' | 'viso'> | null;
   punchIns: ReelPunchIn[];
   sfxEnabled?: boolean;
   sfxVolumeScale?: number;
@@ -356,9 +361,11 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   sfxVolumeScale = 1,
   gerarchia = null,
   tahrima = null,
+  prove = null,
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
+  usaFps({ fps }); // i componenti delle prove visive contano i fotogrammi con gli fps del video
   const timeSec = frame / fps;
   // 9:16 = lo stile così com'è; 16:9 = posizioni ricavate dalla zona orizzontale di zone.json (stili/formato.ts)
   const formato = formatoValido(formatoIn);
@@ -724,6 +731,10 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
       {style.cinema?.scramble.quadratino && lockups.length > 0 && words.length > 0 && flashAttivo(frame - Math.round(words[0].startSec * fps), 2) ? (
         <div style={{ position: 'absolute', left: sz.xMin, top: style.subtitles.y + style.subtitles.fontSize * 0.3, width: style.subtitles.fontSize * 0.32, height: style.subtitles.fontSize * 0.32, backgroundColor: style.cinema.paletta.bianco }} />
       ) : null}
+
+      {/* 5d. 🗞️ Prove visive e loghi del piano (23/12): fuori dal viso, dentro le zone (src/prove.ts) */}
+      {prove ? <ProveVisive piano={prove as Piano} /> : null}
+      {prove ? <Icone piano={prove as Piano} sopra={style.subtitles.y - 60} /> : null}
 
       {/* 6. Card Prova / Dati */}
       {activeCard ? (

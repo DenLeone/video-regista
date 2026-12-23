@@ -641,6 +641,27 @@ export function moduliDelPiano(piano, durationSec, formato) {
   return { moduli: posti.moduli, scartati: [...limitati.scartati, ...posti.scartati] };
 }
 
+/**
+ * 🗞️ Prove visive (documento evidenziato, mappa, grafico: scripts/prove-visive.mjs) e loghi del piano (23/12). La regia di blackden-v1 li
+ * scrive già e regia.mjs per far posto alla prova toglie la scheda della clip: senza disegnarle, l'immagine spariva dal video.
+ * Solo 9:16 (il posto fuori dal viso è quello di src/prove.ts, nelle zone del verticale). I loghi lasciano il passo a prove, titolo del
+ * gancio e grafiche a tutto schermo. null = niente da mostrare (la chiave non c'è nelle props).
+ */
+export function proveDelPiano(piano, durationSec, formato, { fineGancio = 0 } = {}) {
+  if (formato !== '9:16') return null;
+  const buoni = (v) => (Array.isArray(v) ? v : []).filter((x) => Number.isFinite(x?.at) && x.dur > 0 && x.at < durationSec - 0.4);
+  const documenti = buoni(piano?.documenti).filter((d) => d.file).map((d) => ({ ...d, evidenzia: Array.isArray(d.evidenzia) ? d.evidenzia : [] }));
+  // una mappa senza coordinate (luogo non trovato, preparaMappe) non si può disegnare
+  const mappe = buoni(piano?.mappe).filter((m) => Array.isArray(m.punti) && m.punti.length && Array.isArray(m.forme) && m.da && m.a);
+  const grafici = buoni(piano?.grafici).filter((g) => Array.isArray(g.valori) && g.valori.length >= 2);
+  const prove = [...documenti, ...mappe, ...grafici];
+  const icone = buoni(piano?.icone).filter((i) => i.file)
+    .map((i) => (i.at < fineGancio ? { ...i, dur: +(i.dur - (fineGancio + 0.1 - i.at)).toFixed(3), at: +(fineGancio + 0.1).toFixed(3) } : i))
+    .filter((i) => i.dur >= 0.8 && !prove.some((p) => i.at < p.at + p.dur && i.at + i.dur > p.at));
+  if (!prove.length && !icone.length) return null;
+  return { documenti, mappe, grafici, icone, viso: Array.isArray(piano?.viso) ? piano.viso : [] };
+}
+
 export function adattaRegiaAParametricReel({ piano, style, regia = null, formato: formatoIn = '9:16' }) {
   if (!piano || typeof piano !== 'object') {
     throw new Error('adattaRegiaAParametricReel: manca oggetto piano valido');
@@ -766,7 +787,12 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   }
   for (const c of clips) delete c.crop43; // d'appoggio: nei props restano solo `cropX` e `fuoco`
   const pianoVisoCanvas = { ...piano, viso: visoCanvas };
-  const { moduli, scartati: moduliScartati } = moduliDelPiano(pianoVisoCanvas, durationSec, formato);
+  const { moduli: tuttiModuli, scartati: moduliScartati } = moduliDelPiano(pianoVisoCanvas, durationSec, formato);
+  // una cosa alla volta: la prova che Denis cita (documento, mappa, grafico) vince su moduli e card; il logo cede ai moduli e alle card
+  const provePiano = proveDelPiano(piano, durationSec, formato, { fineGancio: hookGrezzo?.endSec ?? 0 });
+  const proveTempi = provePiano ? [...provePiano.documenti, ...provePiano.mappe, ...provePiano.grafici].map((x) => ({ startSec: x.at, endSec: x.at + x.dur })) : [];
+  const libero = (x, altri) => !altri.some((m) => x.startSec < m.endSec + 0.2 && x.endSec > m.startSec - 0.2);
+  const moduli = tuttiModuli.filter((m) => libero(m, proveTempi));
   const { hook, words, cards: tutteCard, lockups } = applicaRegoleRegia(regole, {
     hook: hookGrezzo,
     words: estraiParole(piano, durationSec),
@@ -776,8 +802,9 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   });
   // una cosa alla volta (Style Guide 1.2): le card dello stile che cadono su un modulo escono
   const { cards, scartate: cardScartate } = posizionaCard(
-    tutteCard.filter((c) => !moduli.some((m) => c.startSec < m.endSec + 0.2 && c.endSec > m.startSec - 0.2)), piano.viso, formato, validatedStyle);
-  const punchIns = estraiPunchIns(clips, validatedStyle, durationSec, piano.keywords, [...cards, ...moduli], piano.parole);
+    tutteCard.filter((c) => libero(c, [...moduli, ...proveTempi])), piano.viso, formato, validatedStyle);
+  const prove = provePiano && { ...provePiano, icone: provePiano.icone.filter((i) => libero({ startSec: i.at, endSec: i.at + i.dur }, [...moduli, ...cards])) };
+  const punchIns = estraiPunchIns(clips, validatedStyle, durationSec, piano.keywords, [...cards, ...moduli, ...proveTempi], piano.parole);
 
   const sfxEnabled = piano.sfx !== false;
   const sfxVolumeScale =
@@ -806,6 +833,7 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
       hook,
       words,
       cards,
+      ...(prove && (proveTempi.length || prove.icone.length) ? { prove } : {}),
       // solo con l'apertura editorial-lockup: gli altri stili non hanno la chiave. Ogni lockup porta l'ingombro del viso misurato nel suo tratto
       // (px del frame del formato, già rimappato nel 4:3 ritagliato): il lockup non lo copre mai (scegliPostoLockup).
       ...(lockups?.length ? { lockups: lockups.map((l) => {
