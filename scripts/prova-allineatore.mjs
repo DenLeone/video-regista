@@ -56,11 +56,13 @@ function esporta(modello, dir) {
   return path.join(dir, 'modello');
 }
 
-export default async function provaAllineatore({ modello, da }, { OUT, SCARICO }) {
+export default async function provaAllineatore({ modello, da, url, dizionario }, { OUT, SCARICO }) {
   const dir = path.join(SCARICO, 'allineatore'); fs.mkdirSync(dir, { recursive: true });
   let modelli, indice;
   try { indice = JSON.parse(rclone('lsjson', '--files-only', `${REMOTE}:${da}`)).filter((f) => /^parole-\d+\.json$/.test(f.Name)).map((f) => f.Name).sort(); } catch (e) { num(`trascrizioni di prima non lette (${e.code || e.name})`); process.exitCode = 1; return; }
-  try { modelli = esporta(modello, dir); } catch { process.exitCode = 1; return; }
+  // con `url` si prova la strada vera di regista.mjs: stesso modello, stesso scarico, python dell'immagine (23/12)
+  const vero = url ? { ALLINEA_MODELLO: '', ALLINEA_MODELLO_URL: url, ALLINEA_DIZIONARIO_URL: dizionario, ALLINEA_DIR: path.join(dir, 'scaricato') } : null;
+  try { modelli = vero ? '' : esporta(modello, dir); } catch { process.exitCode = 1; return; }
   const { pausaMax, attacco, coda } = profiloTaglio({});
   const tot = {}; let n = 0;
   for (const nome of indice) {
@@ -76,7 +78,7 @@ export default async function provaAllineatore({ modello, da }, { OUT, SCARICO }
       for (const k of ['int8']) { // fp32 dava gli stessi numeri (giro 51108361917)
         azzeraAllinea();
         const t0 = Date.now(), righe = [];
-        const a = allineaParole(wav, d.whisper, { dir, log: (...x) => righe.push(x.join(' ')), env: { ...process.env, ALLINEA_MODELLO: path.join(modelli, `${k}.onnx`), ALLINEA_MODELLO_URL: '', ALLINEA_DIZIONARIO_URL: '', ALLINEA_DIZIONARIO: path.join(modelli, 'dizionario.json') } });
+        const a = allineaParole(wav, d.whisper, { dir, log: (...x) => righe.push(x.join(' ')), env: vero ? { ...process.env, ...vero } : { ...process.env, ALLINEA_MODELLO: path.join(modelli, `${k}.onnx`), ALLINEA_MODELLO_URL: '', ALLINEA_DIZIONARIO_URL: '', ALLINEA_DIZIONARIO: path.join(modelli, 'dizionario.json') } });
         if (!a.allineate) { num(`${n + 1} ${k} non riuscito: ${String(a.motivo).replace(/[^\p{L}\p{N} :,.()-]/gu, '').slice(0, 90)}`); continue; }
         T[k] = { parole: a.parole, allineate: true };
         num(`${n + 1} ${k}: ${a.motivo} ritrovate, ${((Date.now() - t0) / 1000).toFixed(1)} s per ${Math.round(d.durata)} s di voce`);
