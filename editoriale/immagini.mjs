@@ -18,15 +18,15 @@ const EST = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 export const SENZA_OPENCV = 'OpenCV non disponibile';
 const GUASTI = { 3: `${SENZA_OPENCV}: installa con «python -m pip install numpy opencv-python-headless»`, 4: `${SENZA_OPENCV}: manca il modello dei volti (pc/rotolo/modelli/face_detection_yunet_2023mar.onnx, oppure VISO_MODELLO)` };
 const lancia = (args) => new Promise((ok, ko) => {
-  execFile(python(), [SCRIPT, ...args], { encoding: 'utf8', timeout: 120_000, maxBuffer: 1 << 26 }, (e, out) => {
+  execFile(python(), [SCRIPT, ...args], { encoding: 'utf8', timeout: 120_000, maxBuffer: 1 << 26, windowsHide: true }, (e, out) => {
     if (e?.code === 'ENOENT') return ko(new Error(`${SENZA_OPENCV}: Python non trovato (EDITORIALE_PYTHON per indicarlo)`));
     if (e) return ko(new Error(GUASTI[e.code] || 'analisi delle foto non riuscita'));
     try { ok(JSON.parse(out)); } catch { ko(new Error('analisi delle foto non riuscita')); }
   });
 });
 
-/** Da chiamare all'inizio di ogni giro, prima di Gemini e del render: lancia «OpenCV non disponibile» se manca qualcosa. */
-export const controllaOpenCV = () => lancia([]);
+/** Da chiamare all'inizio di ogni giro, prima di Gemini e del render: lancia «OpenCV non disponibile» se manca qualcosa. Restituisce { python, versione, opencv }. */
+export const controllaOpenCV = () => lancia(['--chi']);
 
 // data: URI o percorsi → file veri in una cartella temporanea, poi `fn(file)`; quelli illeggibili restano null
 async function conFile(foto, fn) {

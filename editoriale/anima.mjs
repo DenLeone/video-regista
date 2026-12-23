@@ -65,12 +65,13 @@ async function server(pagine) {
   return s;
 }
 
-function codifica(uscita) {
+const X264 = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'];
+function codifica(uscita, codec = X264) {
   const ff = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
     '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-shortest', '-map', '0:v', '-map', '1:a',
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', String(FPS),
+    ...codec, '-pix_fmt', 'yuv420p', '-r', String(FPS),
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-    '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', uscita], { stdio: ['pipe', 'ignore', 'pipe'] });
+    '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', uscita], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
   let err = '';
   ff.stderr.on('data', (d) => { err += d; });
   const fine = new Promise((ok, ko) => {
@@ -98,7 +99,7 @@ export async function controllaPrimoFotogramma(p, jpg) {
 
 // scrive dir/video/NN.mp4 per le pagine da animare (daAnimare) e rifà NN.png e jpg/NN.jpg dall'ultimo fotogramma
 // (tutto entrato, numero contato: la pagina completa) solo se il video è riuscito; restituisce i nomi dei video
-export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato = null } = {}) {
+export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato = null, codec } = {}) {
   const n = scaletta.slide.length; // contatore e nomi dei file: una pagina per slide
   const quali = daAnimare(scaletta.slide).map((i) => ({ s: scaletta.slide[i], i, pagina: i }));
   if (!quali.length) return [];
@@ -123,7 +124,7 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
         if (rotta) throw new Error(`la scena non parte: ${(errori[0] || rotta).slice(0, 120)}`);
         const problemi = await p.evaluate(() => window.__problemi || []);
         if (problemi.length) throw new Error(`pagina da non esportare: ${[...new Set(problemi)].join('; ')}`);
-        const enc = codifica(uscita);
+        const enc = codifica(uscita, codec);
         let ultimo;
         try {
           for (let f = 0; f < DURATA * FPS; f++) {

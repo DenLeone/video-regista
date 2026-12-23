@@ -87,3 +87,23 @@ test('logo: qa.json dice se il font del marchio manca', async () => {
   for (const f of FONT.drive) fs.writeFileSync(path.join(d, f.file), '');
   assert.equal(fontLogo(d), 'Tactic Sans Wide');
 });
+
+test('un altro modello al posto di Gemini (PC): dopo 3 scalette sbagliate si ferma e dice perché', async () => {
+  const { chiediScaletta } = await import('./genera.mjs');
+  let giri = 0;
+  await assert.rejects(chiediScaletta('Tema', '', { env: {}, gemini: async () => { giri++; return { slide: [] }; } }), (e) => /non valida dopo 3 tentativi/.test(e.message) && e.errori.length > 0);
+  assert.equal(giri, 3);
+});
+
+test('soloScelte: senza controllo visivo va in pagina solo la foto scelta per nome', async () => {
+  const { aggiungiImmagini } = await import('./genera.mjs');
+  const c = (n) => ({ titolo: `Foto ${n}.jpg`, url: `https://x/${n}.jpg`, credito: 'A', fonte: 'Commons', descrizione: 'piazza Duomo', w: 1600, h: 2000 });
+  const giro = async (scelta, soloScelte) => {
+    const s = { tema: 'Milano', slide: [{ layout: 'copertina', titolo: 'Milano', cerca: 'piazza Duomo' }] };
+    await aggiungiImmagini(s, { cerca: async () => [c(1), c(2)], stock: async () => [], tmdb: null, scarica: async () => PNG, scegli: async (v) => v.map(() => scelta), analizza: async (l) => l.map(() => buona), simili: async () => [], stima: () => ({}), valuta: async (l) => l.map(() => ({ ok: true, senzaControllo: true })), ritaglia: null, soloScelte });
+    return s.slide[0].fotoFile || '';
+  };
+  assert.equal(await giro([1], true), 'Foto 2.jpg');
+  assert.equal(await giro([], true), '', 'nessuna scelta = pagina tipografica');
+  assert.notEqual(await giro([], false), '', 'nei workflow resta com\'era');
+});

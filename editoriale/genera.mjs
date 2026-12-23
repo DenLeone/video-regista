@@ -313,17 +313,19 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
   throw new Error('Gemini non risponde (chiavi o modelli)');
 }
 
-// fino a 3 tentativi: a ogni giro gli errori del precedente tornano nel prompt
+// fino a 3 tentativi: a ogni giro gli errori del precedente tornano nel prompt; al terzo con errori lancia, mai una scaletta non valida.
+// opz.gemini = un altro modello al posto di Gemini (sul PC di Denis: Ollama)
 export async function chiediScaletta(tema, note = '', opz = {}) {
-  if (!giriGemini(opz.env).length) throw new Error('manca GEMINI_API_KEY');
+  const chiedi = opz.gemini || gemini;
+  if (!opz.gemini && !giriGemini(opz.env).length) throw new Error('manca GEMINI_API_KEY');
   let errori = [];
   for (let t = 1; t <= 3; t++) {
     const max = SLIDE_NEWS.max;
-    const s = normalizzaScaletta({ ...(await gemini(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema);
+    const s = normalizzaScaletta({ ...(await chiedi(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema);
     errori = [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s)];
     // regole a posto: il secondo lettore controlla filo e promessa, che nessuna regola vede. Se non risponde valgono le sole regole
     if (!errori.length) {
-      const parere = await gemini(PROMPT_REVISORE(s), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length)).catch(() => null);
+      const parere = await chiedi(PROMPT_REVISORE(s), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length)).catch(() => null);
       s.revisore = parere ? 'ok' : 'saltato'; // va in stato.json: si vede subito se il filo l'hanno controllato solo le regole
       log(`revisore: ${parere ? (parere.length ? `${parere.length} rilievi` : 'ok') : 'saltato, valgono le sole regole'}`);
       errori = parere || [];
@@ -331,7 +333,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     if (!errori.length) { for (const a of avvisiScrittura(s)) log(`avviso, ${a}`); return s; }
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
   }
-  throw new Error(`scaletta non valida dopo 3 tentativi (${errori.length} errori)`);
+  throw Object.assign(new Error(`scaletta non valida dopo 3 tentativi (${errori.length} errori)`), { errori }); // il dettaglio resta fuori dal log pubblico
 }
 
 // ── 2 bis. pagina che sfora l'area sicura ──────────────────────────────────────────
@@ -376,7 +378,7 @@ ${JSON.stringify(campi)}`;
 
 // ── 3. immagini ──────────────────────────────────────────────────────────────────────────────────────
 const UA = 'blackden-editoriale/1.0 (caroselli Instagram)';
-const FONTI_MINIME = 800; // caratteri di Wikipedia sotto cui, se nemmeno la ricerca Google ha funzionato, il carosello non si fa
+export const FONTI_MINIME = 800; // caratteri di Wikipedia sotto cui, se nemmeno la ricerca Google ha funzionato, il carosello non si fa
 async function scaricaDataUri(url, fetchFn = globalThis.fetch) {
   const r = await fetchFn(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(60_000) });
   if (!r.ok) return null;
@@ -502,7 +504,7 @@ ${voci.map((v) => `\nSLIDE ${v.n} (${v.slide.layout}): ${v.slide.titolo}. ${v.sl
 
 Rispondi SOLO con JSON: {"scelte":[{"slide":1,"foto":"F2","alternative":["F5","F1"]},{"slide":3,"foto":null}]}`;
 async function scegliConGemini(voci, opz) {
-  const j = await gemini(PROMPT_FOTO(voci), opz);
+  const j = await (opz.gemini || gemini)(PROMPT_FOTO(voci), opz);
   const indice = (f, n) => { const i = Number(/^F(\d+)$/i.exec(String(f || ''))?.[1]) - 1; return i >= 0 && i < n ? i : null; };
   // per ogni slide: la scelta migliore e le alternative, in ordine di prova (array di indici; vuoto = nessuna)
   return voci.map((v) => {
@@ -524,7 +526,7 @@ export async function valutaFoto(dataUris, opz = {}, contesto = {}) {
   const valide = imgs.filter(Boolean);
   if (!valide.length) return dataUris.map(senza);
   try {
-    const j = await gemini(promptControlloFoto({ ...contesto, n: valide.length }), { ...opz, immagini: valide });
+    const j = await (opz.gemini || gemini)(promptControlloFoto({ ...contesto, n: valide.length }), { ...opz, immagini: valide });
     const esiti = esitiDaBatch(j, valide.length, { soglia: contesto.soglia, copertina: contesto.copertina });
     let k = 0;
     return imgs.map((i) => (i ? esiti[k++] : senza()));
@@ -547,7 +549,7 @@ const daScelta = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
  * slide. Ogni fase ha il suo budget di richieste (BUDGET_CHIAMATE). `rapporto` riceve una riga per foto valutata, `ricerche` le query usate (con quanti
  * risultati per sorgente), `riepilogo` i conteggi (richieste, immagini, dalla cache): tutto va in stato.json.
  */
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, tmdb = cercaTmdb, scarica = scaricaDataUri, scegli = scegliConGemini, analizza = analizzaFoto, simili = coppieSimili, stima = taglioStimato, valuta = valutaFoto, controlla = null, ritaglia = ritagliaCentrale, pool = [], mie = [], articolo = [], opz = {}, log = () => {}, rapporto = [], ricerche = [], riepilogo = {} } = {}) {
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, tmdb = cercaTmdb, scarica = scaricaDataUri, scegli = scegliConGemini, analizza = analizzaFoto, simili = coppieSimili, stima = taglioStimato, valuta = valutaFoto, controlla = null, ritaglia = ritagliaCentrale, soloScelte = false, pool = [], mie = [], articolo = [], opz = {}, log = () => {}, rapporto = [], ricerche = [], riepilogo = {} } = {}) {
   const valutaBatch = controlla ? (imgs, o, ctx) => Promise.all(imgs.map((i) => controlla(i, o, ctx))) : valuta; // `controlla` = una immagine alla volta (test)
   const voci = [];
   let mia = 0;
@@ -608,6 +610,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   const scartiIntrinseci = new Map(); // url → motivo: logo, wordmark, banner, testo predominante valgono per l'immagine, non per la slide
   let trovate = mia;
   const budget = { ...BUDGET_CHIAMATE };
+  const sceltePerNome = new Set(conCandidati.flatMap((v, k) => daScelta(scelte[k]).map((i) => `${v.n} ${v.candidati[i]?.url}`)));
   const conteggi = { scartate: 0, fuoriTema: 0, mirate: 0, misure: 0, doppie: 0 };
   const messe = scaletta.slide.map((s) => s.immagine).filter(Boolean); // le foto già in pagina (anche quelle di Denis): le altre si confrontano con queste
   const soglia = (v) => (v.slide.layout === 'copertina' ? SOGLIE_FOTO.copertina : SOGLIE_FOTO.interna);
@@ -651,6 +654,8 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
         let e = esiti[i] || { ok: true, motivo: '', punteggio: null, senzaControllo: true };
         // senza il controllo visivo (Gemini giù) una foto stock non si mette alla cieca: tastiere e codice generici sono proprio quelle che passerebbero
         if (e.ok && e.senzaControllo && ['Pixabay', 'Pexels'].includes(c.fonte)) e = { ...e, ok: false, motivo: 'foto stock senza controllo visivo: meglio la pagina pulita' };
+        // soloScelte (PC, senza nessuno che guardi le foto): vale solo quella che il modello ha scelto per questa slide leggendone nome e descrizione
+        if (soloScelte && e.ok && e.senzaControllo && !sceltePerNome.has(`${v.n} ${c.url}`)) e = { ...e, ok: false, motivo: 'nessun controllo visivo e non scelta per questa slide' };
         const p = e.punteggio, st = SOGLIE_FOTO.stock;
         if (e.ok && p && ['Pixabay', 'Pexels'].includes(c.fonte) && ((p.pertinenza ?? 0) < st.pertinenza || (p.riconoscibile ?? 0) < st.riconoscibile)) e = { ...e, ok: false, motivo: `foto stock fuori contesto (${p.pertinenza ?? '-'}/${p.riconoscibile ?? '-'}, servono almeno ${st.pertinenza}/${st.riconoscibile})` };
         if (!e.ok && e.intrinseco) scartiIntrinseci.set(c.url, e.motivo);

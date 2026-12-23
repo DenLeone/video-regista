@@ -96,7 +96,7 @@ export const fattiOggi = (registro, data) => Object.values(registro).filter((r) 
 const log = (...a) => console.log('[shop]', ...a);
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
 export const W = 1080, H = 1920;
-export const prefissoShop = (data) => `Editoriale Shop - ${data} - `;
+export const prefissoShop = (data, prova = false) => `${prova ? 'Prova editoriale' : 'Editoriale'} Shop - ${data} - `;
 
 // zone: le tassative del verticale (zone.json, si possono solo stringere) ∩ TikTok (sopra 180, sotto 450, destra 120)
 export const ZONA_SHOP = {
@@ -385,6 +385,7 @@ async function main() {
   await controllaOpenCV(); // senza, ci si ferma subito: mai un falso «manca foto prodotto» per colpa dell'ambiente
   const chiave = (process.env.CHIAVE = inputEvento('chiave') || process.env.CHIAVE || '');
   const auto = String(inputEvento('auto') || process.env.AUTO || '').trim();
+  if (inputEvento('prova') === 'true') return provaShop(auto);
   if (!chiave && auto === 'ordina') return smistaSfusi(true);
   if (!chiave && auto) return fabbrica(auto);
   if (!/^[\w-]{4,64}$/.test(chiave)) throw new Error('chiave della richiesta mancante');
@@ -423,6 +424,39 @@ async function smistaSfusi(subito = false) {
   catch { log('smistamento non riuscito: le schermate restano sfuse'); return 0; }
 }
 
+// Prova: un prodotto solo, quello indicato. Su Drive scrive soltanto la cartella «Prova editoriale Shop»: niente smistamento,
+// niente registro (il prodotto resta fatto o da fare com'era), niente prodotto successivo se questo non va
+async function provaShop(auto) {
+  const id = /^rifai:([\w-]{10,})$/.exec(auto)?.[1];
+  if (!id) throw new Error('la prova vuole auto = rifai:<ID cartella del prodotto>');
+  const p = JSON.parse(rclone('lsjson', remote(DIR_SHOP), '--dirs-only')).find((v) => v.ID === id);
+  if (!p) throw new Error(`prova: il prodotto non è in ${DIR_SHOP}`);
+  log('prova: un prodotto solo, registro e schermate sfuse non si toccano');
+  await generaProdotto(p, { prova: true });
+}
+
+// da una cartella di Shop da fare al carosello su Drive; restituisce il nome della cartella
+async function generaProdotto(p, { prova = false } = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-'));
+  const file = JSON.parse(rclone('lsjson', remote(DIR_SHOP, p.Name), '--files-only'));
+  const txt = file.find((v) => /\.txt$/i.test(v.Name));
+  let { cartella, nota } = leggiNotaShop(txt ? rclone('cat', remote(DIR_SHOP, p.Name, txt.Name)) : '');
+  if (!cartella) {
+    if (!archivio) { try { archivio = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO), '--dirs-only')); } catch { archivio = []; } }
+    const trovata = cartellaArchivio(p.Name, archivio) || await cartellaArchivioGemini(p.Name, archivio);
+    log(`cartella video dal nome: ${trovata ? 'sì' : 'nessuna'}`);
+    if (trovata) cartella = `https://drive.google.com/drive/folders/${trovata.ID}`;
+  }
+  const schermate = [];
+  for (const f of file.filter((v) => IMMAGINE.test(v.Name)).sort((a, b) => a.Name.localeCompare(b.Name)).slice(0, 10)) {
+    const dest = path.join(tmp, `s${schermate.length}${path.extname(f.Name).toLowerCase()}`);
+    rclone('copyto', remote(DIR_SHOP, p.Name, f.Name), dest);
+    schermate.push(dest);
+  }
+  return generaShop({ schermate, cartellaVideo: cartella, nota, tmp, prova });
+}
+let archivio = null; // le cartelle di 05, lette una volta per giro
+
 // Fabbrica: un prodotto da Shop da fare per giro; «auto» = numero del giro del giorno (solo al primo si avvisa se è vuota)
 async function fabbrica(auto) {
   const oggi = oggiRoma();
@@ -445,27 +479,10 @@ async function fabbrica(auto) {
     fs.writeFileSync(f, JSON.stringify(registro, null, 2));
     rclone('copyto', f, remote(REGISTRO_SHOP));
   };
-  let archivio = null;
   // Denis (9/12): senza copertina dai video di 05 il carosello non vale → quel prodotto si salta (senza contarlo) e si prova il prossimo
   for (const p of coda.slice(0, 8)) {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-'));
     try {
-      const file = JSON.parse(rclone('lsjson', remote(DIR_SHOP, p.Name), '--files-only'));
-      const txt = file.find((v) => /\.txt$/i.test(v.Name));
-      let { cartella, nota } = leggiNotaShop(txt ? rclone('cat', remote(DIR_SHOP, p.Name, txt.Name)) : '');
-      if (!cartella) {
-        if (!archivio) { try { archivio = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO), '--dirs-only')); } catch { archivio = []; } }
-        const trovata = cartellaArchivio(p.Name, archivio) || await cartellaArchivioGemini(p.Name, archivio);
-        log(`cartella video dal nome: ${trovata ? 'sì' : 'nessuna'}`);
-        if (trovata) cartella = `https://drive.google.com/drive/folders/${trovata.ID}`;
-      }
-      const schermate = [];
-      for (const f of file.filter((v) => IMMAGINE.test(v.Name)).sort((a, b) => a.Name.localeCompare(b.Name)).slice(0, 10)) {
-        const dest = path.join(tmp, `s${schermate.length}${path.extname(f.Name).toLowerCase()}`);
-        rclone('copyto', remote(DIR_SHOP, p.Name, f.Name), dest);
-        schermate.push(dest);
-      }
-      const fatta = await generaShop({ schermate, cartellaVideo: cartella, nota, tmp });
+      const fatta = await generaProdotto(p);
       registro[p.ID] = { nome: p.Name, data: oggi, cartella: fatta };
       salvaRegistro();
       return;
@@ -487,7 +504,7 @@ async function fabbrica(auto) {
 // la copertina deve venire dai video di 05 · Archivio (Denis, 9/12: «sennò non viene considerato»)
 export class SenzaVideo extends Error {}
 
-async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp }) {
+async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp, prova = false }) {
   const dati = { cartella: cartellaVideo };
   log(`schermate: ${schermate.length}, cartella video: ${dati.cartella ? 'sì' : 'no'}`);
   if (!schermate.length) throw new Error('nessuna schermata del prodotto');
@@ -519,10 +536,10 @@ async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp }) {
 
   let esistenti = [];
   try { esistenti = JSON.parse(rclone('lsjson', remote(DIR_PUBBLICARE), '--dirs-only')).map((v) => v.Name); } catch { /* cartella vuota o nuova */ }
-  const cartella = nomeLibero(`${prefissoShop(oggiRoma())}${slugga(s.nomePulito) || 'Prodotto'}`, esistenti);
+  const cartella = nomeLibero(`${prefissoShop(oggiRoma(), prova)}${slugga(s.nomePulito) || 'Prodotto'}`, esistenti);
   rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
   log('salvato su Drive');
-  if (!(await inviaShop({ dir, cartella }))) await avvisaShop(`🛍 Editoriale Shop pronto in <b>03 · Da pubblicare</b>, ma l'anteprima non è arrivata.`);
+  if (!(await inviaShop({ dir, cartella }))) await avvisaShop(`🛍 ${prova ? 'Prova dell\'' : ''}Editoriale Shop pronto in <b>03 · Da pubblicare</b>, ma l'anteprima non è arrivata.`);
   return cartella;
 }
 

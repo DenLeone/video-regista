@@ -157,4 +157,7 @@ if __name__ == '__main__':
     arg = sys.argv[1:]
     if not os.path.exists(MODELLO):
         sys.exit(4)
+    if arg[:1] == ['--chi']:  # quale Python risponde: sul PC può essere diverso da quello del terminale
+        print(json.dumps({'python': sys.executable, 'versione': sys.version.split()[0], 'opencv': cv2.__version__}))
+        sys.exit(0)
     print(json.dumps(simili(arg[1:]) if arg[:1] == ['--simili'] else [prova(f) for f in arg]))

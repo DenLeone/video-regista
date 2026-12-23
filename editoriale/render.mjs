@@ -242,7 +242,7 @@ export async function apriBrowser({ args = [] } = {}) {
 
 // scrive dir/01.png … e dir/jpg/01.jpg …; restituisce i nomi dei PNG
 // compatta(slide, problemi) → slide col testo accorciato (o null): lo dà genera.mjs. `scarti` riceve le foto tolte e perché.
-export async function renderizza(scaletta, dir, { log = null, compatta = null, analizza, simili, scarti = [] } = {}) {
+export async function renderizza(scaletta, dir, { log = null, compatta = null, analizza, simili, scarti = [], browser: dato = null } = {}) {
   fs.mkdirSync(path.join(dir, 'jpg'), { recursive: true });
   const slides = scaletta.slide, n = slides.length;
   const qa = nuovoQa('news', dir), tema = scaletta.tema || '';
@@ -250,7 +250,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
   if (n && scaletta.fonte && layoutNews(slides[n - 1]) === 'chiusura') slides[n - 1].fonte ||= scaletta.fonte;
   await verificaFoto(slides, { ...(analizza ? { analizza } : {}), ...(simili ? { simili } : {}), scarti });
   for (const s of scarti) log?.(`foto pagina ${s.pagina} tolta: ${s.motivo}`);
-  const browser = await apriBrowser();
+  const browser = dato || await apriBrowser(); // il PC di Denis passa il suo Chrome con la scheda video
   const fatti = [];
   try {
     const pagina = await browser.newPage({ viewport: { width: NEWS.w, height: NEWS.h }, deviceScaleFactor: 1 });
@@ -293,7 +293,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
       fatti.push(nome);
     }
   } finally {
-    await browser.close();
+    if (!dato) await browser.close();
   }
   qa.corretto(scarti.map((x) => ({ controllo: controlloFoto(x.motivo), dove: `pagina ${x.pagina}`, errore: x.motivo, rimedio: 'foto tolta, pagina tipografica' })));
   qa.fine();
