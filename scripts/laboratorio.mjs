@@ -629,6 +629,7 @@ async function main() {
   if (ric.nascoste) await (await import('./prova-inizi.mjs')).provaNascoste(ric.nascoste, { OUT, SCARICO });
   if (ric.qualita) await (await import('./prova-qualita.mjs')).default(ric.qualita, { OUT, SCARICO });
   if (ric.numeri) await (await import('./prova-numeri.mjs')).default(ric.numeri, { OUT });
+  if (ric.immagini) await (await import('./prova-numeri.mjs')).provaImmagini(ric.immagini);
   if (ric.sfx) trovaSfx(ric);
   if (ric.estraiSfx) estraiSfx(ric);
   if (ric.ritmo) ritmo(ric);

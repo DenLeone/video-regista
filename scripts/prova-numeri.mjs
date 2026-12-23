@@ -75,3 +75,26 @@ export default async function provaNumeri(_, { OUT }) {
   for (const c of ['durata', 'clipAlMinuto', 'copertura', 'cambi3', 'piuLunga', 'primaImmagine', 'scritteAlMinuto', 'paroleAlSecondo', 'primaParola']) num(`tutti i montaggi, ${c}: ${[0.1, 0.5, 0.9].map((p) => q(video.map((v) => v.m?.[c] ?? NaN), p).toFixed(2)).join(' / ')}`);
   fs.writeFileSync(path.join(OUT, 'numeri.json'), JSON.stringify({ rev: rev.map((v) => v.rev), post: post.map(({ nostro, ...v }) => ({ ...v, m: nostro?.m })) }));
 }
+
+/** { "immagini": { "quanti": 20 } }: negli ultimi montaggi, cosa c'era da mostrare e cosa ha chiesto la regia (solo conteggi) */
+export async function provaImmagini({ quanti = 20 } = {}) {
+  const leggi = (p) => rclone('cat', `${REMOTE}:${p}`).then(JSON.parse).catch(() => null);
+  const lib = (await rclone('lsf', '-R', '--files-only', `${REMOTE}:${process.env.DIR_ASSETS || '12 · Risorse/Assets'}/Sfondi e B-roll`).catch(() => '')).split('\n').filter(Boolean);
+  const pre = (p) => (/^(hook|stacco|tech|shop)_/i.exec(p.split('/').pop()) || [])[1]?.toLowerCase() || 'altri', q = {};
+  for (const p of lib) { const g = `${/^(9-16|16-9)\//.test(p) ? p.split('/')[0] : 'fuori'} ${pre(p)}`; q[g] = (q[g] || 0) + 1; }
+  const reg = await leggi('00 · Preparazione/_stock-usati.json');
+  num(`libreria B-roll: ${lib.length} file (${Object.entries(q).map(([k, n]) => `${k} ${n}`).join(', ')}), usati almeno una volta ${Object.keys(reg || {}).length}, volte ${Object.values(reg || {}).reduce((s, x) => s + (x.n || 0), 0)}`);
+  const cart = JSON.parse(await rclone('lsjson', '--dirs-only', `${REMOTE}:${FATTI}`)).sort((a, b) => String(b.ModTime).localeCompare(String(a.ModTime))).slice(0, quanti);
+  const tot = { n: 0, discorso: 0, soloVoce: 0, stock: 0 };
+  const righe = await Promise.all(cart.map(async (c) => {
+    const d = `${FATTI}/${c.Name}/_regista`; const [p, m, r] = await Promise.all(['piano.json', 'materiale.json', 'regia.json'].map((f) => leggi(`${d}/${f}`)));
+    if (!p || !m) return null;
+    const S = (m.sorgenti || []), vid = S.filter((s) => s.tipo === 'video' && !s.stock), extra = vid.filter((s) => !s.principale && !s.sync), t = (p.clips || []).reduce((s, x) => s + x.end - x.start, 0);
+    tot.n++; if (m.modoDiscorso) tot.discorso++; if (!extra.length && !(m.immagini || []).length) tot.soloVoce++; const st = (r?.sequenza || []).filter((x) => x.stock).length; if (st) tot.stock++;
+    const n = (k) => (Array.isArray(p[k]) ? p[k].length : 0), cose = ['schermate', 'moduli', 'documenti', 'mappe', 'grafici', 'icone', 'iconeConcetto', 'etichette'].filter((k) => n(k)).map((k) => `${k} ${n(k)}`).join(', ');
+    const visti = [...(p.clips || []).filter((x) => x.broll || x.inserto).map((x) => x.end - x.start), ...['schermate', 'moduli', 'documenti', 'mappe', 'grafici'].flatMap((k) => (p[k] || []).map((x) => x.dur || 0))].reduce((a, b) => a + b, 0);
+    return `${Math.round(t)} s, ${String(p.fps || 30)} fps, video di Denis ${vid.length} (oltre alla voce ${extra.length}), immagini ${(m.immagini || []).length}, discorso ${m.modoDiscorso ? 1 : 0}, stock chiesti ${st}, inserti chiesti ${(r?.sequenza || []).filter((x) => x.inserto || x.broll).length}, moduli chiesti ${(r?.moduli || []).length}, nel piano: ${cose || 0}, secondi con qualcosa da vedere ${Math.round(visti)}`;
+  }));
+  righe.filter(Boolean).forEach((x, i) => num(`${i + 1}: ${x}`));
+  num(`TOTALE ${tot.n}: discorso ${tot.discorso}, solo la voce in cartella ${tot.soloVoce}, con stock ${tot.stock}`);
+}
