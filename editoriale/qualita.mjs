@@ -214,10 +214,11 @@ export function titoliAstratti(scaletta) {
 }
 
 // Dati pratici di una fonte (nomi di repo, comandi, codice): se un articolo o un testo li contiene, nelle slide devono restare scritti ESATTI, non riassunti.
-const VERBI_COMANDO = 'npm|npx|pnpm|yarn|pip|pip3|pipx|brew|git|curl|docker|cargo|go|claude|gh|apt|apt-get|sudo|uv|bun|deno';
+const VERBI_COMANDO = 'npm|npx|pnpm|yarn|pip|pip3|pipx|brew|git|curl|docker|cargo|go (?:run|get|install|build|mod|test)|claude|gh|apt (?:install|update)|apt-get|sudo|uv|bun|deno';
 const RE_BACKTICK = /`([^`\n]{3,80})`/g;
 const RE_REPO = /(?<![\p{L}\p{N}_./:@-])([a-z][\w-]{1,38}\/[a-z][\w.-]{1,60})(?![\p{L}\p{N}_/-])/giu;
-const RE_COMANDO = new RegExp(`(?:^|[\\s>])((?:\\/[a-z][\\w:-]*|(?:${VERBI_COMANDO}))\\s+[^\\s\`][^\\n\`]{2,70})`, 'giu');
+// solo in minuscolo: «Claude Opus 5.6 is a better…» è una frase dell'articolo, non un comando da copiare (prova del 23/12)
+const RE_COMANDO = new RegExp(`(?:^|[\\s>])((?:\\/[a-z][\\w:-]*|(?:${VERBI_COMANDO}))\\s+[^\\s\`][^\\n\`]{2,70})`, 'gu');
 const non_dato = /^(?:e\/o|and\/or|s\/n|n\/a|24\/7|km\/h|min\/max|input\/output|on\/off|si\/no|sì\/no|dati\/tempo|\w{1,2}\/\w{1,2})$/i;
 /** I dati pratici nel testo di una fonte: repo («obra/superpowers»), comandi («/plugin install x», «npm i x»), codice tra apici inversi. Senza duplicati, al massimo 8. */
 export function datiPratici(fonti) {

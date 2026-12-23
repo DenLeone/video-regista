@@ -129,6 +129,8 @@ test('dati pratici: repo, comandi e codice della fonte restano esatti nelle slid
   const fonte = 'Superpowers è un plugin. Installalo con `/plugin install superpowers@obra`. Repo: obra/superpowers e anthropics/claude-code. Dal 12/10/2024 costa 24/7 meno, and/or no. Vedi https://github.com/obra/superpowers';
   assert.deepEqual(datiPratici(fonte), ['/plugin install superpowers@obra', 'obra/superpowers', 'anthropics/claude-code']);
   assert.deepEqual(datiPratici('Un articolo senza comandi, 12/10/2024 e 24/7.'), []);
+  assert.deepEqual(datiPratici('Claude Opus 5.6 is a better collaborator than its predecessor.\nClaude Sonnet 5.6 is the new default model. Companies go to market faster and are apt to change.'), [], 'frasi inglesi, non comandi');
+  assert.deepEqual(datiPratici('Lancia claude mcp add foo\nPoi go install bar'), ['claude mcp add foo', 'go install bar']);
   const generica = buona();
   generica.slide[1].testo = 'Un **comando** semplice per installare un tool **open source**.';
   const e = datiPraticiPersi(fonte, generica);
