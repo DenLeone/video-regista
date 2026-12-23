@@ -8,13 +8,15 @@ import { MappaVerticale } from './MappaVerticale';
 import { Grana } from './motion/tema';
 import { AR_GRAFICO_SCHERMO, AR_MAPPA, FONDO_GRAFICO, LARGA_MIN, postoProva, postoSchermo } from './prove';
 import { LuceAnamorfica } from './LuceAnamorfica';
+import { visoTra } from './viso';
 import type { Piano } from './piano';
 
 // `fondo`: colore del fondo a tutto schermo (motore unico); senza, la prova sta solo accanto al viso, come prima
 export const ProveVisive: React.FC<{ piano: Piano; fondo?: string }> = ({ piano, fondo }) => {
   const { width, height } = useVideoConfig();
   const pezzo = (key: string, at: number, dur: number, ar: number, dentro: (posto: NonNullable<ReturnType<typeof postoProva>>, len: number) => React.ReactNode) => {
-    const accanto = postoProva(piano.viso, at, dur, ar);
+    // motore unico senza viso misurato in quel tratto: a tutto schermo, mai a caso sopra la faccia
+    const accanto = fondo && !visoTra(piano.viso, at, at + dur) ? null : postoProva(piano.viso, at, dur, ar);
     const pieno = Boolean(fondo && !(accanto && accanto.w >= LARGA_MIN));
     const posto = pieno ? postoSchermo(key[0] === 'g' ? AR_GRAFICO_SCHERMO : ar, key[0] === 'd' ? 0.92 : 1) : accanto;
     const len = Math.max(2, f(dur));

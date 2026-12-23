@@ -632,6 +632,7 @@ async function main() {
   if (ric.immagini) await (await import('./prova-numeri.mjs')).provaImmagini(ric.immagini);
   if (ric.regia) await (await import('./prova-numeri.mjs')).provaRegia(ric.regia, { OUT });
   if (ric.orecchio) await (await import('./prova-orecchio.mjs')).default(ric.orecchio, { OUT });
+  if (ric.primadopo) await (await import('./prova-primadopo.mjs')).default(ric.primadopo, { OUT });
   if (ric.sfx) trovaSfx(ric);
   if (ric.estraiSfx) estraiSfx(ric);
   if (ric.ritmo) ritmo(ric);
