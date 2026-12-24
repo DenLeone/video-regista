@@ -19,16 +19,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LIMITI, PAROLE_VIETATE, paroleVietate, pulisciHashtag, senzaMarkdown } from './tema.ts';
 import { ARCHETIPI, FONT, LAYOUT_NEWS, MAX_AUTOMATICO, SLIDE_NEWS, VOCI_ELENCO, VOCI_GRAFICO, archetipoDi, eCopertina, layoutNews } from './design.ts';
 import { boxStretto, datoForte, graficoPulito, renderizza, senzaNumero, taglioStimato } from './render.mjs';
-import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure } from './immagini.mjs';
-import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, titoliUguali } from './scrittura.mjs';
+import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure, voltoMaggiore } from './immagini.mjs';
+import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, ritocchi, senzaProva } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
-import { ELENCO_MARCHI } from './loghi.mjs';
+import { ELENCO_MARCHI, marchioInQuery } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
 import { inputEvento } from './accoda.mjs';
 import { avvisa, allaSquadra } from './squadra.mjs';
 import { chiaveFoto, datiPratici, datiPraticiPersi, erroriQualita, senzaFotoUtile, togliDateRiempitive, togliFotoRipetute } from './qualita.mjs';
-import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, creditoFoto, esitiDaBatch, esitoControlloFoto, motivoScarto, promptControlloFoto, punteggioDiScelta } from './filtro-foto.mjs';
+import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, creditoFoto, esitiDaBatch, esitoControlloFoto, motivoScarto, promptControlloFoto, punteggioDiScelta, voltoEstraneo } from './filtro-foto.mjs';
 import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, ordineDiProva, conNomeIntero, conNomeProprio, eBandaPanoramica, nomiCompleti, nomiPropri, ordinaPanoramici, queryMirate, queryOpere } from './ricerca-foto.mjs';
 import { cercaTmdb } from './tmdb.mjs';
 import { ritagliaCentrale } from './ritaglio-copertina.mjs';
@@ -157,6 +157,7 @@ ${bloccoArchetipi(archetipo)}
 - Come lo spieghi a voce a un amico sveglio: soggetto, verbo, cosa concreta («Claude Code ha un marketplace di plugin: ne bastano 3»). Ogni frase dice un fatto o spiega il fatto prima.
 - Titoli: CHI fa CHE COSA, con un nome, una cifra o un comando, ${LIMITI.paroleTitolo} parole al massimo (meglio 6–9). Mai un concetto astratto in apertura: niente «La continuità narrativa premia la sintesi», «Il paradosso di…», «L'era di…», «Il potere di…».
 - MAI PIÙ LARGO DELLA FONTE: titolo e copertina dicono esattamente ciò che la fonte sostiene, con i suoi limiti (quale versione, quale uso, chi, che cosa succede invece). Se il blocco vale per un modello e per un tipo di richiesta, non scrivere che «vieta di creare AI». Una decisione dell'azienda non diventa di una persona sola. Se nella fonte il fatto vale per UN modello, UNA versione o UN Paese, il nome sta già nel titolo di copertina: «Claude Opus 5.6 non aiuta ad addestrare altre AI», non «Anthropic blocca…».
+- STESSA FORZA DELLA FONTE: per ogni frase devi poter indicare la frase della fonte che la sostiene. Riassumi e cambia parole quanto vuoi, ma non aggiungere luoghi, cause o tempi («arrivata a destinazione» non è «arrivata a casa»), non alzare le quantità («poche strade, per ora» non è «pochissime strade» né «resta ferma»), non trasformare un confronto in un giudizio («gestire una flotta è un'altra cosa» non è «è ancora tutta da costruire»). Vale anche per copertina, domanda e didascalia: la tensione si trova nei fatti, non si gonfia.
 - «PUÒ» NON È «FA»: could, may, might, risks → «può», «potrebbe», «rischia di». Mai «porterà», «colpirà» se la fonte parla di possibilità.
 - VALE ANCHE PER I TITOLI: «alcune richieste innocue potrebbero essere bloccate» non diventa «accetta di bloccare», ma «rischia di bloccare».
 - NOMI E RUOLI SOLO DALLA FONTE: se la fonte dice «la sua azienda di AI», non scriverne il nome a memoria. «Rivale» e «concorrente» solo per chi la fonte chiama così: se vale per uno, mai il plurale che ne include altri.
@@ -168,6 +169,7 @@ ${bloccoArchetipi(archetipo)}
 - TERMINI TECNICI: la prima volta si spiegano in 3–8 parole accanto («il pretraining, cioè il primo addestramento su enormi quantità di testo»). Vale per ogni parola che un lettore curioso ma non del mestiere non conosce. Nei titoli usa l'equivalente comune («il primo addestramento», non «il pretraining»). In copertina il termine va bene solo se il testo della slide 2 lo spiega con «…, cioè …».
 - DATE: quella di un fatto è il giorno del fatto, non quello dell'articolo (articolo di lunedì 21 che dice «venerdì»: è il 18). Se non è certa, non scriverla.
 - Il testo non ripete il titolo: comincia da ciò che il titolo non dice.
+- UN VERBO PER TITOLO: lo stesso verbo («rischia», «blocca») non torna in un altro titolo.
 - TITOLI DI LUNGHEZZA DIVERSA: uno di 3–5 parole, uno di 8–10. Quattro titoli lunghi uguali fanno sembrare le pagine la stessa pagina.
 - RITMO: la lunghezza la decide il contenuto. Un fatto secco sta in 6–15 parole, un perché ne chiede 25–${LIMITI.paroleTesto}. Mai allungare o tagliare una frase buona solo per variare.
 - Niente tono da rassegna stampa: «fa discutere», «cresce l'attesa», «si prepara a», «resta da vedere», «un vero e proprio», «nel mondo di», «secondo quanto riportato». Niente frasi a effetto: «non è solo X, è Y», «non solo… ma anche», «c'è di più». Niente morale.
@@ -199,7 +201,7 @@ ${bloccoArchetipi(archetipo)}
 
 4. DIDASCALIA: la componiamo noi (massimo ${LIMITI.caratteriCaption} caratteri), dai solo i pezzi.
 - "tesi": è la PRIMA RIGA, quella che si legge prima di «altro»: la tensione della copertina detta in una frase intera, massimo 140 caratteri, con un nome o un fatto che nel titolo non c'è. Mai il titolo ricopiato, mai attacchi fatti («Ieri il reel, oggi le prove», «Ecco», «Scopri», «Sapevi che»).
-- "fatti": una o due frasi, massimo 220 caratteri, coi fatti che la reggono: nomi, cifre, date.
+- "fatti": una o due frasi, massimo 220 caratteri, coi fatti che la reggono: nomi, cifre, date. Non ripete espressioni della "tesi".
 - "metodo": solo se ci sono dati o sondaggi: chi ha misurato, che cosa, su chi, quando. Una frase, massimo 140 caratteri. Altrimenti "".
 - "fonte": UNA fonte autorevole: testata o ente, con la data se c'è${articolo ? '; qui è la testata dell\'articolo' : ''}.
 - "hashtag": al massimo ${HASHTAG_NEWS}, SPECIFICI (il prodotto, il tool, la persona, la serie); mai generici come #viral #fyp #tech #ai #novita, mai la stessa parola in più forme.
@@ -383,10 +385,11 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   let errori = [], bozza = null; // il giro dopo corregge la bozza: riscrivere da zero creava errori nuovi ogni volta (prova del 23/12)
   const lette = new Map(); // slide già lette dal revisore, coi giudizi rimasti aperti
   const visti = new Set(); // tipi di rilievo già usciti in questo giro
-  let buona = null, chiesto = false; // i titoli tutti uguali si fanno ritoccare una volta sola: se il ritocco va storto resta la versione già approvata
+  let buona = null; const chiesti = new Set(); // ogni ritocco di stile (titoli, verbo, didascalia) si chiede una volta sola: se va storto resta la versione già approvata
   const tentativi = []; // cosa è stato contestato a ogni giro: va in stato.json
   // il testo privato incollato da Denis non finisce nel log (repo pubblico): lì solo il tipo di rilievo
   const inLog = (e) => (opz.testo ? tipoRilievo(e) : String(e).replace(/\s+/g, ' '));
+  const avvisi = (s) => { for (const a of avvisiScrittura(s)) log(`avviso, ${opz.testo ? a.split(':')[0] : a}`); };
   const giri = opz.tentativi || 3;
   for (let t = 1; t <= giri; t++) {
     const max = SLIDE_NEWS.max;
@@ -399,11 +402,27 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     if (!errori.length) {
       const aperti = [], ignorati = [], riaperti = [], chiavi = s.slide.map(chiaveSlide);
       const gia = chiavi.flatMap((k, i) => (lette.has(k) && !lette.get(k).size ? [i + 1] : []));
-      const parere = await chiedi(PROMPT_REVISORE(s, opz.articolo || opz.testo ? opz.fonti : '', gia), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length, { slide: s.slide, lette, aperti, ignorati, visti, riaperti, fonte: opz.fonti || '' })).catch(() => null);
+      const conFonte = Boolean((opz.articolo || opz.testo) && opz.fonti), prove = {};
+      // temperatura 0: sulla stessa frase il revisore non cambia parere da un giro all'altro
+      const leggi = () => chiedi(PROMPT_REVISORE(s, conFonte ? opz.fonti : '', gia), { ...opz, ricerca: false, info: {}, temperatura: 0 });
+      let mancano = [];
+      const parere = await leggi().then(async (j) => {
+        mancano = conFonte ? senzaProva(j, s) : [];
+        if (mancano.length > s.slide.length / 2) { // senza le frasi di supporto il controllo sui fatti non c'è stato: si richiede una volta
+          log(`tentativo ${t}, revisore: mancano le frasi di supporto di ${mancano.length} pagine, richiesto di nuovo`);
+          const k = await leggi().catch(() => null), ora = k ? senzaProva(k, s) : mancano;
+          if (typeof k?.promessa_mantenuta === 'boolean' && ora.length < mancano.length) { j = k; mancano = ora; }
+        }
+        return erroriRevisore(j, s.slide.length, { slide: s.slide, lette, aperti, ignorati, visti, riaperti, prove, fonte: opz.fonti || '' });
+      }).catch(() => null);
+      if (parere && conFonte) {
+        giro.prove = { affermazioni: prove.elenco, ...(prove.dubbie.length ? { dubbie: prove.dubbie } : {}), ...(mancano.length ? { mancano } : {}) };
+        log(`tentativo ${t}, frasi di supporto: ${prove.elenco.filter((x) => x.regge).length} su ${prove.elenco.length} reggono${prove.dubbie.length ? `, ${prove.dubbie.length} con una citazione che nella fonte non si trova` : ''}${mancano.length ? `, ATTENZIONE nessuna per: ${mancano.map((n) => (n ? `slide ${n}` : 'didascalia')).join(', ')}` : ''}`);
+      }
       if (parere) chiavi.forEach((k, i) => lette.set(k, new Set(aperti.filter((x) => x.slide === i + 1).map((x) => x.tipo))));
       if (ignorati.length) giro.ignorati = ignorati;
       for (const e of ignorati) log(`tentativo ${t}, ignorato (slide già letta e identica): ${inLog(e)}`);
-      s.revisore = parere ? 'ok' : 'saltato'; // va in stato.json: si vede subito se il filo l'hanno controllato solo le regole
+      s.revisore = parere ? (mancano.length ? 'ok, prove incomplete' : 'ok') : 'saltato'; // va in stato.json: si vede subito se il filo l'hanno controllato solo le regole
       giro.revisore = parere ? (parere.length ? 'rilievi' : 'ok') : 'saltato';
       giro.rilievi = errori = parere || [];
       // unico rilievo: una copertina (o slide 2) già accettata al giro prima. Si corregge, ma se poi non si trova di meglio il carosello esce, segnato
@@ -411,13 +430,14 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
       log(`tentativo ${t}, revisore: ${parere ? (parere.length ? `${parere.length} rilievi` : 'ok') : 'saltato, valgono le sole regole'}`);
       for (const e of errori) log(`tentativo ${t}, rilievo: ${inLog(e)}`);
     }
-    const uguali = chiesto ? '' : titoliUguali(s), approvata = !errori.length;
-    if (approvata && (!uguali || t === giri)) { for (const a of avvisiScrittura(s)) log(`avviso, ${a}`); s.tentativi = tentativi; return s; }
-    if (uguali) { chiesto = true; if (approvata) buona = s; errori = [...errori, uguali]; giro.consiglio = uguali; log(`tentativo ${t}, consiglio: ${inLog(uguali)}`); }
+    const daRitoccare = ritocchi(s).filter(([k]) => !chiesti.has(k)), approvata = !errori.length;
+    if (approvata && (!daRitoccare.length || t === giri)) { avvisi(s); s.tentativi = tentativi; return s; }
+    if (approvata) buona = s;
+    for (const [k, testo] of daRitoccare) { chiesti.add(k); errori = [...errori, testo]; giro.consiglio = [giro.consiglio, testo].filter(Boolean).join(' · '); log(`tentativo ${t}, consiglio: ${opz.testo ? k : inLog(testo)}`); }
     bozza = { archetipo: s.archetipo, perche_fermarsi: s.perche_fermarsi, impatto: s.impatto, promessa: s.promessa, slide: s.slide, tesi: s.tesi, fatti: s.fatti, metodo: s.metodo, fonte: s.fonte, hashtag: s.hashtag };
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
   }
-  if (buona) { log(`il ritocco non è riuscito: resta la versione già approvata (revisore: ${buona.revisore})`); for (const a of avvisiScrittura(buona)) log(`avviso, ${a}`); return Object.assign(buona, { tentativi }); }
+  if (buona) { log(`il ritocco non è riuscito: resta la versione già approvata (revisore: ${buona.revisore})`); avvisi(buona); return Object.assign(buona, { tentativi }); }
   throw Object.assign(new Error(`scaletta non valida dopo ${giri} tentativi (${errori.length} errori)`), { errori, tentativi });
 }
 
@@ -641,11 +661,12 @@ export async function valutaFoto(dataUris, opz = {}, contesto = {}) {
   const valide = imgs.filter(Boolean);
   if (!valide.length) return dataUris.map(senza);
   try {
-    const guarda = async (foto) => esitiDaBatch(await (opz.gemini || gemini)(promptControlloFoto({ ...contesto, n: foto.length }), { ...opz, immagini: foto }), foto.length, { soglia: contesto.soglia, copertina: contesto.copertina });
+    const volti = (contesto.volti || []).filter((_, i) => imgs[i]);
+    const guarda = async (foto, quali = foto.map((_, i) => i)) => esitiDaBatch(await (opz.gemini || gemini)(promptControlloFoto({ ...contesto, n: foto.length }), { ...opz, immagini: foto }), foto.length, { soglia: contesto.soglia, copertina: contesto.copertina, volti: quali.map((i) => volti[i]) });
     const esiti = await guarda(valide), mute = esiti.flatMap((e, i) => (e.senzaControllo ? [i] : []));
     if (mute.length) { // ha risposto ma senza il giudizio di qualche foto (24/12: due foto buone perse così): si richiede una volta, solo per quelle
       log(`controllo visivo: ${mute.length} foto senza giudizio su ${valide.length}, richiesto di nuovo`);
-      const ancora = await guarda(mute.map((i) => valide[i])).catch(() => []);
+      const ancora = await guarda(mute.map((i) => valide[i]), mute).catch(() => []);
       mute.forEach((i, k) => { if (ancora[k]) esiti[i] = ancora[k]; });
     }
     let k = 0;
@@ -687,8 +708,9 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   // una ricerca = una riga in stato.json: un errore (429, rete) resta scritto come errore, mai come 0 risultati. La stessa query si fa una volta sola.
   const cache = new Map(), guasti = {}, propri = nomiPropri(scaletta), completi = nomiCompleti(scaletta, fonte);
   const interroga = async (v, fase, fonte, q) => {
-    const nome = fonte === 'Stock' && conNomeProprio(q, propri); // archivi stock: solo soggetti generici, mai persone, marchi o luoghi col loro nome
-    if (nome) { ricerche.push({ slide: v.n, fase, fonte, query: q, risultati: 0, saltata: `nome proprio: ${nome}` }); return []; }
+    // archivi stock: solo soggetti generici, mai persone, marchi o luoghi col loro nome. Il marchio dell'elenco vale ovunque, anche a inizio frase
+    const marchio = fonte === 'Stock' && marchioInQuery(q), nome = fonte === 'Stock' && !marchio && conNomeProprio(q, propri);
+    if (marchio || nome) { ricerche.push({ slide: v.n, fase, fonte, query: q, risultati: 0, saltata: marchio ? `marchio: ${marchio}` : `nome proprio: ${nome}` }); return []; }
     const k = `${fonte} ${q}`;
     if (!cache.has(k)) cache.set(k, await (fonte === 'Stock' ? stock : cerca)(q).then((r) => ({ r: r || [] }), (e) => ({ r: [], errore: String(e?.message || e).slice(0, 80) })));
     const { r, errore } = cache.get(k);
@@ -743,7 +765,8 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   const conCandidati = voci.filter((v) => v.candidati.length);
   const scelte = conCandidati.length ? await scegli(conCandidati, opz).catch(() => conCandidati.map(() => [])) : [];
   const usate = new Set(), usateFile = new Set(); // per indirizzo e per file (fonte + nome): Pixabay cambia l'URL dello stesso file a ogni ricerca
-  const immagini = new Map(); // url → data URI (o null): un'immagine si scarica una volta sola
+  const immagini = new Map(); // url → data URI (o null): un'immagine si scarica una volta sola, e quella rifiutata dal sito non si riprova sulle altre pagine
+  const nomiIn = (s, soloTitolo) => { const t = [s.titolo, ...(soloTitolo ? [] : [s.testo, ...(s.elenco || [])])].filter(Boolean).join(' ').replace(/\*+/g, ''); return [...completi.values()].filter((n) => t.includes(n)); };
   const scartiIntrinseci = new Map(); // url → motivo: logo, wordmark, banner, testo predominante valgono per l'immagine, non per la slide
   let trovate = mia;
   const budget = { ...BUDGET_CHIAMATE };
@@ -759,7 +782,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     const validi = [];
     for (let giro = 0; giro < MAX_CHIAMATE_VOCE && budget[fase] > 0; giro++) {
       const lotto = [];
-      const coda = lista.filter((c) => c && !usate.has(c.url) && !usateFile.has(chiaveFoto(c)) && !v.provati.has(c.url) && passa(v, c, origine));
+      const coda = lista.filter((c) => c && immagini.get(c.url) !== null && !usate.has(c.url) && !usateFile.has(chiaveFoto(c)) && !v.provati.has(c.url) && passa(v, c, origine));
       while (lotto.length < MAX_IMMAGINI_CHIAMATA && coda.length) {
         const gruppo = [];
         for (const c of coda.splice(0, MAX_IMMAGINI_CHIAMATA - lotto.length)) {
@@ -774,9 +797,9 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
         gruppo.forEach((g, i) => {
           const fermo = motivoMisure(misure[i]);
           const taglio = fermo ? null : stima(v.slide, misure[i]);
-          const box = boxStretto(layoutNews(v.slide, true));
-          const motivo = fermo || (taglio ? '' : `non regge il taglio di «${v.slide.layout}» senza tagliare o coprire un volto${box && misure[i]?.w ? ` (foto ${misure[i].w}×${misure[i].h}: ${confiniSuperati(misure[i], box, { giaTagliata: ['scena', 'copertina'].includes(layoutNews(v.slide, true)) }).join(', ')})` : ''}`);
-          if (!motivo) { lotto.push({ ...g, taglio }); return; }
+          const box = boxStretto(layoutNews(v.slide, true)), volto = voltoMaggiore(misure[i], taglio);
+          const motivo = fermo || (taglio && voltoEstraneo(g.c, volto, nomiIn(v.slide, cop))) || (taglio ? '' : `non regge il taglio di «${v.slide.layout}» senza tagliare o coprire un volto${box && misure[i]?.w ? ` (foto ${misure[i].w}×${misure[i].h}: ${confiniSuperati(misure[i], box, { giaTagliata: ['scena', 'copertina'].includes(layoutNews(v.slide, true)) }).join(', ')})` : ''}`);
+          if (!motivo) { lotto.push({ ...g, taglio, volto }); return; }
           if (fermo) scartiIntrinseci.set(g.c.url, fermo);
           conteggi.misure++;
           rapporto.push({ slide: v.n, layout: v.slide.layout, file: g.c.titolo, fonte: g.c.fonte || 'Commons', origine, fase, punteggio: null, scelta: false, motivo });
@@ -788,7 +811,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
       const tagli = cop && ritaglia ? lotto.map(({ img, taglio }) => ritaglia(img, { taglio })) : [];
       const daValutare = lotto.map(({ img }, i) => tagli[i] || img);
       const ritagliate = cop && tagli.length > 0 && tagli.every(Boolean);
-      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: v.slide, copertina: cop, panoramica: pano, soglia: soglia(v), ritagliate }).catch(() => []);
+      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: v.slide, copertina: cop, panoramica: pano, soglia: soglia(v), ritagliate, volti: lotto.map((x) => x.volto) }).catch(() => []);
       lotto.forEach(({ c, img }, i) => {
         let e = esiti[i] || { ok: true, motivo: '', punteggio: null, senzaControllo: true };
         // senza il controllo visivo (Gemini giù) nessuno ha verificato soggetto e contesto: la foto non si mette alla cieca
@@ -1012,7 +1035,7 @@ async function main() {
     }
     const l = articolo.lettura;
     log(`articolo: ${articolo.testo.length} caratteri, ${articolo.immagini.length} foto, via ${articolo.via}`);
-    log(`lettura: ${l.completa ? 'completa' : `INCOMPLETA (${l.motivo})`}, ${l.paragrafi} paragrafi, ${l.parole} parole${l.dichiarate ? ` su ${l.dichiarate} dichiarate dalla pagina` : ', lunghezza non dichiarata dalla pagina'}${l.tagliata ? ', testo tagliato al nostro limite' : ''}`);
+    log(`lettura: ${l.completa ? 'completa' : `INCOMPLETA (${l.motivo})`}, ${l.paragrafi} paragrafi, ${l.parole} parole${l.dichiarate ? ` su ${l.dichiarate} dichiarate dalla pagina` : ', lunghezza non dichiarata dalla pagina'}${l.tagliata ? ', testo tagliato al nostro limite' : ''}${l.tolte ? `, tolte ${l.tolte} righe di menu e altri articoli` : ''}`);
     if (!l.completa) throw new Error(`articolo letto solo in parte (${l.motivo}): mi fermo, non riempio i buchi a memoria`);
     titolo = articolo.titolo || link.url;
     const note = [scelto.note, link.nota].filter(Boolean).join(' · ');

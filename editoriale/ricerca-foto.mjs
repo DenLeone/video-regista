@@ -54,6 +54,7 @@ export function conNomeProprio(query, propri = new Set()) {
  * Le query per cercare una foto della slide, dalla più specifica alla più larga, al massimo 3, ognuna di 1–5 parole:
  * - copertina: prima il SOGGETTO DEL TEMA (deve evocare subito titolo e tema), poi il «cerca» del modello, poi le entità della slide;
  * - pagine interne: prima il «cerca» del modello, poi le entità (nomi di opere, persone, eventi), poi il soggetto del tema.
+ * Il tema vale solo se ci sta intero: il titolo di un articolo tagliato a 4 parole non cerca niente («Tesla consegna il primo», prova del 24/12).
  */
 export function queryMirate(slide, tema, { copertina = false, completi = new Map() } = {}) {
   const s = slide || {};
@@ -63,7 +64,7 @@ export function queryMirate(slide, tema, { copertina = false, completi = new Map
   // una persona si cerca da sola, con nome e cognome; le altre entità in coppia, senza parole doppie
   const interi = entita.map((e) => conNomeIntero(e, completi)), persona = completi.size && interi.find((e) => [...completi.values()].some((n) => senzaAccenti(e).startsWith(senzaAccenti(n))));
   const ent = persona ? [...completi.values()].find((n) => senzaAccenti(persona).startsWith(senzaAccenti(n))) : [...new Set(interi.slice(0, 2).join(' ').split(' '))].join(' ');
-  const soggetto = corta(soggettoDelTema(tema), 4) || corta(parolePiene(s.titolo).join(' '), 3);
+  const intero = corta(soggettoDelTema(tema), 99), soggetto = intero ? (intero.split(' ').length <= 4 ? intero : '') : corta(parolePiene(s.titolo).join(' '), 3);
   const ordine = copertina ? [soggetto, cerca, ent] : [cerca, ent, soggetto];
   const viste = new Set();
   return ordine.map((q) => corta(q)).filter((q) => q && !viste.has(senzaAccenti(q)) && viste.add(senzaAccenti(q))).slice(0, 3);

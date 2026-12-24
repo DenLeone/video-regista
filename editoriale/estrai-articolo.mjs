@@ -94,14 +94,59 @@ function immaginiHtml(html, base) {
   return fuori;
 }
 
+// ── solo l'articolo ──
+// Il 24/12 il testo di ainews.it portava con sé menu, piè di pagina e una decina di altri articoli: un fatto preso da lì sarebbe passato per «nella fonte».
+// Da questi titoletti in poi non è più l'articolo…
+const FINE = /^(?:articoli (?:simili|correlati|recenti|consigliati)|(?:altre|ultime|ultimissime) (?:news|notizie)|notizie (?:correlate|simili)|(?:i |le )?più lett[ie]|related(?: (?:articles|stories|posts|news|content|topics))?|more (?:from|stories|news)(?: .*)?|latest (?:news|stories|articles)|most (?:read|popular)|(?:read|up) next|recommended(?: for you)?|you (?:may|might) also like|(?:ti )?potrebbe(?:ro)? (?:anche )?interessar[et].*|trending(?: now)?|(?:copyright|©).*|all rights reserved.*|tutti i diritti riservati.*|(?:privacy|cookie) policy.*|(?:\d+ )?comment[is]|lascia un commento.*|leave a (?:comment|reply).*)$/i;
+// …da questi solo se l'articolo c'è già: possono stare anche in mezzo al testo
+const FORSE = /^(?:in evidenza|leggi anche|(?:read|see) also|newsletter|iscriviti (?:alla|a|ora|per).*|subscribe(?: (?:to|now).*)?|sign up(?: (?:for|to).*)?|condividi(?: (?:su|questo|l').*)?|share(?: (?:this|on).*)?|segui(?:ci)? su.*|follow us.*|tags?:?|argomenti:?)$/i;
+const RINVIO = /(?:^|\s)(?:continua|continue reading|read more|leggi (?:tutto|di più))\s*(?:\.{2,}|…|»|›)?$/i; // l'anteprima di un altro articolo
+const alfabeto = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** La riga è il titolo dell'articolo? La pagina spesso ci aggiunge la testata («… | AI news»). */
+const eTitolo = (riga, titolo) => { const a = alfabeto(riga), b = alfabeto(titolo); return Boolean(a && b) && (a === b || (a.split(' ').length >= 3 && a.length >= b.length * 0.5 && b.startsWith(a)) || (b.split(' ').length >= 3 && a.startsWith(b) && a.length <= b.length * 1.5)); };
+
+/**
+ * Le righe della pagina → { righe, da, a, tolte }: ciò che sta fra il titolo e la fine dell'articolo, senza menu, rinvii e righe fatte di soli link.
+ * righe = [{ testo, titolo: è un titoletto, link: è fatta di link }]. Il titolo può comparire più volte (menu, «ultime notizie»).
+ */
+export function soloArticolo(righe, titolo = '') {
+  const prosa = (t) => t.length >= 80 || (t.length > 30 && /[.!?»”"]$/.test(t));
+  const leggi = (da, minimo) => {
+    const presi = [];
+    let a = righe.length, lunghezza = 0;
+    for (let i = da; i < righe.length; i++) {
+      const { testo: t, titolo: capo = false, link = false } = righe[i], pieno = lunghezza >= TESTO_MINIMO, corta = t.length <= 60 && !/[.!?]$/.test(t);
+      if (PAYWALL.test(t)) { presi.push({ t }); continue; } // resta: è il segno che manca il resto
+      if ((corta && FINE.test(t) && lunghezza >= minimo) || (pieno && ((corta && FORSE.test(t)) || (capo && link) || RINVIO.test(t)))) {
+        if (RINVIO.test(t) && presi.length && !/[.!?»”"]$/.test(presi.at(-1).t)) presi.pop(); // il titolo di quell'anteprima
+        a = i; break;
+      }
+      if (link || t.length <= 30 || (corta && (FINE.test(t) || FORSE.test(t))) || RINVIO.test(t)) continue;
+      presi.push({ t, capo }); if (prosa(t)) lunghezza += t.length;
+    }
+    while (presi.length && presi.at(-1).capo) presi.pop(); // il titoletto di ciò che è stato tagliato
+    return { da, a, lunghezza, righe: [...new Set(presi.map((x) => x.t))] };
+  };
+  const partenze = righe.flatMap((r, i) => (eTitolo(r.testo, titolo) ? [i + 1] : []));
+  // un «Commenti» subito sotto il titolo non è la fine: se così resta troppo poco si riprova, fermandosi solo quando l'articolo c'è
+  // fra più titoli vale l'ultimo che ha ancora sotto l'articolo: quello in un menu in cima si porterebbe dietro ciò che sta in mezzo
+  const migliore = (minimo) => { const l = (partenze.length ? partenze : [0]).map((da) => leggi(da, minimo)), piu = Math.max(...l.map((x) => x.lunghezza)); return l.findLast((x) => x.lunghezza >= piu * 0.6); };
+  let m = migliore(1);
+  if (m.lunghezza < TESTO_MINIMO) m = migliore(TESTO_MINIMO);
+  return { righe: m.righe, da: m.da, a: m.a, tolte: righe.filter((r) => r.testo.length > 30).length - m.righe.length };
+}
+
 // testo: i paragrafi dentro <article> (o il blocco principale), sennò tutti i <p> della pagina
-function testoHtml(html) {
+function testoHtml(html, titolo = '') {
   const senza = html.replace(/<(script|style|noscript|svg|nav|header|footer|aside|form|figure)\b[\s\S]*?<\/\1>/gi, ' ');
   const blocco = /<article\b[\s\S]*<\/article>/i.exec(senza)?.[0] || /<main\b[\s\S]*<\/main>/i.exec(senza)?.[0] || senza;
-  const par = (s) => (s.match(/<(p|h2|h3|li)\b[^>]*>[\s\S]*?<\/\1>/gi) || []).map(pulito).filter((t) => t.length > 30);
-  let righe = par(blocco);
-  if (righe.join(' ').length < TESTO_MINIMO && blocco !== senza) righe = par(senza);
-  return [...new Set(righe)].join('\n');
+  const par = (s) => soloArticolo((s.match(/<(p|h[1-4]|li)\b[^>]*>[\s\S]*?<\/\1>/gi) || []).map((h) => {
+    const testo = pulito(h), nei = (h.match(/<a\b[^>]*>[\s\S]*?<\/a>/gi) || []).map(pulito).join(' ');
+    return { testo, titolo: /^<h/i.test(h), link: Boolean(testo) && nei.length >= testo.length * 0.9 };
+  }).filter((r) => r.testo), titolo);
+  let r = par(blocco);
+  if (r.righe.join(' ').length < TESTO_MINIMO && blocco !== senza) r = par(senza);
+  return { testo: r.righe.join('\n'), tolte: r.tolte };
 }
 
 export function daHtml(html, url) {
@@ -110,11 +155,12 @@ export function daHtml(html, url) {
   const og = meta(html, 'og:image', 'twitter:image', 'og:image:url');
   const immagini = [og, ...(ld.immagini || [])].map((x) => ({ url: assoluto(x, url), descrizione: '' }))
     .concat(immaginiHtml(articolo || html, url));
+  const titolo = pulito(meta(html, 'og:title', 'twitter:title') || ld.titolo || /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1]);
   return {
-    titolo: pulito(meta(html, 'og:title', 'twitter:title') || ld.titolo || /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1]),
+    titolo,
     testata: pulito(meta(html, 'og:site_name', 'application-name') || ld.testata),
     data: dataBreve(meta(html, 'article:published_time', 'datepublished', 'date', 'pubdate', 'og:article:published_time') || ld.data || attr(/<time\b[^>]*datetime[^>]*>/i.exec(html)?.[0] || '', 'datetime')),
-    testo: testoHtml(html),
+    ...testoHtml(html, titolo),
     parole: ld.parole || 0,
     chiuso: Boolean(ld.chiuso),
     immagini,
@@ -127,13 +173,18 @@ export function daJina(testo, url) {
   const campo = (k) => (new RegExp(`^${k}:\\s*(.+)$`, 'mi').exec(s) || [])[1]?.trim() || '';
   const i = s.search(/^Markdown Content:\s*$/mi);
   const corpo = i >= 0 ? s.slice(i).replace(/^Markdown Content:\s*/i, '') : s;
-  const immagini = [...corpo.matchAll(/!\[([^\]]*)\]\((\S+?)(?:\s+"[^"]*")?\)/g)].map((m) => ({ url: assoluto(m[2], url), descrizione: m[1].replace(/^Image \d+:?\s*/i, '').trim() }));
-  const pulitoMd = corpo
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')        // immagini
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')       // link → solo il testo
-    .split('\n').map((r) => r.replace(/^[#>*\-\s]+/, '').replace(/[*_`]+/g, '').trim())
-    .filter((r) => r.length > 30).join('\n');
-  return { titolo: campo('Title'), testata: '', data: dataBreve(campo('Published Time')), testo: pulitoMd, immagini };
+  const grezze = corpo.split('\n'), LINK = /\[([^\]]*)\]\([^)]*\)/g;
+  const righe = grezze.map((g) => {
+    const senza = g.replace(/!\[[^\]]*\]\([^)]*\)/g, ' '); // immagini
+    const netto = (t) => t.replace(/^[#>*\-\s]+/, '').replace(/[*_`]+/g, '').replace(/\s+/g, ' ').trim();
+    const testo = netto(senza.replace(LINK, '$1')), resto = netto(senza.replace(LINK, ' '));
+    // fatta di link: fuori dai link non resta una frase («Innovazione - Trasporti, Redazione 24 dic 2026»)
+    return { testo, titolo: /^\s*#{1,6}\s/.test(g), link: senza.search(LINK) >= 0 && resto.length < 40 && !/[\p{L}\d»”"')][.!?]$/u.test(resto) };
+  });
+  const titolo = campo('Title'), r = soloArticolo(righe, titolo);
+  // solo le foto dell'articolo (o appena sopra il titolo), non quelle degli altri pezzi in pagina
+  const immagini = [...grezze.slice(Math.max(0, r.da - 6), r.a).join('\n').matchAll(/!\[([^\]]*)\]\((\S+?)(?:\s+"[^"]*")?\)/g)].map((m) => ({ url: assoluto(m[2], url), descrizione: m[1].replace(/^Image \d+:?\s*/i, '').trim() }));
+  return { titolo, testata: '', data: dataBreve(campo('Published Time')), testo: r.righe.join('\n'), tolte: r.tolte, immagini };
 }
 
 function rifinisci(a, url, via) {
@@ -146,7 +197,7 @@ function rifinisci(a, url, via) {
     immagini.push({ url: im.url, titolo: `${testata} · foto ${immagini.length + 1}`, descrizione: String(im.descrizione || a.titolo || '').slice(0, 220), anno: a.data.slice(0, 4), credito: testata, fonte: 'Articolo' });
     if (immagini.length >= IMMAGINI_MAX) break;
   }
-  return { url, titolo: a.titolo, testata, data: a.data, testo: a.testo.slice(0, TESTO_MAX), immagini, lettura: letturaDi(a), via };
+  return { url, titolo: a.titolo, testata, data: a.data, testo: a.testo.slice(0, TESTO_MAX), immagini, lettura: { ...letturaDi(a), tolte: a.tolte || 0 }, via };
 }
 
 // null se non si legge in nessuno dei due modi

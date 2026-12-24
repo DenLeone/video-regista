@@ -71,10 +71,20 @@ ${panoramica ? 'La foto andrà in una BANDA PANORAMICA (circa 16:9); un ritratto
 - Su un tema di tecnologia o AI sono SEMPRE "generica": robot, cervelli e volti digitali, reti luminose, codice qualsiasi, chip senza nome, schermate finte o ricostruite.
 - "soggetto": true solo se si vede PROPRIO la cosa, la persona o il luogo di cui parla la slide. Il luogo giusto senza la cosa di cui si parla è false (la piazza senza l'albero, la sede senza il prodotto); una cosa simile ma diversa è false (una struttura di metallo se il testo dice abete, un altro modello, un'altra edizione).
 - "contesto": true solo se stagione, epoca, luogo e occasione sono compatibili col testo. Una piazza d'estate per una notizia di Natale è false. Se la foto non dice niente che lo contraddica è true.
-- "sconosciuti": true se titolo o testo nominano una persona e nella foto si riconosce anche il volto di qualcun altro che il testo non nomina (ospite, intervistatore, collega): chi legge lo scambierebbe per la persona citata. Pubblico sfocato e attori della stessa opera non contano.
+- "sconosciuti": true se titolo o testo nominano una persona e nella foto c'è, IN PRIMO PIANO, il volto di qualcun altro (ospite, intervistatore, collega, un passante vicino all'obiettivo): un ritratto o un soggetto abbastanza grande e nitido da essere scambiato per la persona citata. Vale anche se la foto mostra un oggetto. Passanti piccoli sullo sfondo, pubblico sfocato e attori della stessa opera non contano: in quel caso false.
 - "generataAI": true se è un'immagine generata con l'AI o un rendering spacciato per foto (volti lisci e irreali, mani o scritte sbagliate, luci impossibili). Una foto ritoccata va bene.${copertina ? '\n- "nonCitato": true se si riconosce il volto di una persona che il TITOLO qui sopra non nomina per nome. Folla e persone piccole sullo sfondo non contano.' : ''}
 - "pertinenza": quanto l'immagine si collega a titolo e tema della slide (10 = mostra proprio il soggetto, 0 = non c'entra).
 - "riconoscibile": quanto un lettore che scorre capisce SUBITO, guardando solo l'immagine, di che soggetto o tema si parla (10 = inconfondibile; un primo piano generico di una persona senza contesto, un frame ambiguo o scuro = 2 o 3).${copertina ? "\n- È la copertina: deve evocare subito il soggetto del titolo. Preferisci scene corali o iconiche dell'opera (più personaggi, un luogo o un frame d'insieme riconoscibile) al primo piano di un singolo attore; sii severo con frame generici o ambigui." : ''}`;
+
+// Altezza del volto (fronte-mento) in pixel della pagina 1080×1350. Misure del 24/12: i passanti sul fondo di una copertina stavano fra 20 e 52, un uomo
+// accanto all'auto a 73, un ritratto sta oltre 200. Sotto PICCOLO nessuno lo scambia per la persona citata; da PROMINENTE in su decide anche il codice.
+export const VOLTO = { piccolo: 60, prominente: 90 };
+/** Un ritratto di Commons porta il nome di chi si vede: volto in primo piano e nessuno dei nomi citati dalla pagina = è qualcun altro. `volto` = altezza in px. */
+export function voltoEstraneo(c = {}, volto = 0, nomi = []) {
+  if (volto < VOLTO.prominente || !nomi.length || !['Commons', undefined, ''].includes(c.fonte)) return '';
+  const chi = `${c.titolo || ''} ${c.descrizione || ''}`.toLowerCase();
+  return nomi.some((n) => chi.includes(n.split(' ').at(-1).toLowerCase())) ? '' : `volto in primo piano (${Math.round(volto)} px) di chi la pagina non nomina: si scambierebbe per ${nomi[0]}`;
+}
 
 /**
  * Dalla risposta del controllo visivo per UNA immagine: { ok, motivo, punteggio, intrinseco, primoPiano }.
@@ -82,7 +92,7 @@ ${panoramica ? 'La foto andrà in una BANDA PANORAMICA (circa 16:9); un ritratto
  * in copertina scarta anche collage e split-screen (verrebbero tagliati ai lati); con `soglia` scarta le foto fuori tema o non riconoscibili.
  * Una risposta illeggibile, o senza punteggi, non scarta (i metadati hanno già filtrato).
  */
-export function esitoControlloFoto(j, { soglia = null, copertina = false } = {}) {
+export function esitoControlloFoto(j, { soglia = null, copertina = false, volto = null } = {}) {
   if (!j || typeof j !== 'object') return { ok: true, motivo: '', punteggio: null, intrinseco: false, primoPiano: false };
   const num = (x) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Math.max(0, Math.min(10, Number(x))));
   const punteggio = { pertinenza: num(j.pertinenza), riconoscibile: num(j.riconoscibile) };
@@ -94,11 +104,12 @@ export function esitoControlloFoto(j, { soglia = null, copertina = false } = {})
   if (j.testoDominante === true) return no('testo predominante', true);
   if (j.mappaFitta === true) return no('mappa, schema o documento illeggibile da telefono', true);
   if (j.generataAI === true) return no('immagine generata con l\'AI', true);
-  if (copertina && j.nonCitato === true) return no('in copertina il volto di una persona che il titolo non nomina');
+  const lontani = volto > 0 && volto < VOLTO.piccolo; // volti misurati, tutti minuscoli: passanti sullo sfondo
+  if (copertina && j.nonCitato === true && !lontani) return no('in copertina il volto di una persona che il titolo non nomina');
   if (j.generica === true) return no('foto generica da archivio: meglio la pagina tipografica');
   if (j.soggetto === false) return no('fuori tema: non mostra il soggetto della slide');
   if (j.contesto === false) return no('fuori contesto: stagione, epoca o luogo non coerenti col testo');
-  if (j.sconosciuti === true) return no('accanto alla persona citata c\'è uno sconosciuto: si scambierebbero');
+  if (j.sconosciuti === true && !lontani) return no('accanto alla persona citata c\'è uno sconosciuto: si scambierebbero');
   if (copertina && j.collage === true) return no('collage o split-screen: in copertina verrebbe tagliato ai lati');
   if (soglia) {
     if (punteggio.pertinenza !== null && punteggio.pertinenza < soglia.pertinenza) return no(`fuori tema (pertinenza ${punteggio.pertinenza}/10, serve almeno ${soglia.pertinenza})`);
@@ -119,6 +130,6 @@ export function esitiDaBatch(j, n, opzioni = {}) {
   const voci = Array.isArray(j?.immagini) ? j.immagini : Array.isArray(j) ? j : n === 1 && j && typeof j === 'object' && 'soggetto' in j ? [j] : []; // a volte manca l'involucro
   return Array.from({ length: n }, (_, i) => {
     const v = voci.find((x) => Number(x?.n) === i + 1) ?? (voci.length === n ? voci[i] : null);
-    return v && typeof v === 'object' ? esitoControlloFoto(v, opzioni) : { ...esitoControlloFoto(null), senzaControllo: true };
+    return v && typeof v === 'object' ? esitoControlloFoto(v, { ...opzioni, volto: opzioni.volti?.[i] ?? null }) : { ...esitoControlloFoto(null), senzaControllo: true };
   });
 }

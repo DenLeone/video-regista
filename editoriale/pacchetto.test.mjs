@@ -10,10 +10,11 @@ import { angoloLibero, animaPagine, difettiMoto, difettiVideo, htmlAnimata, misu
 import { apriBrowser, boxFoto, graficoPulito, htmlSlide, taglioFoto, taglioStimato, togliFoto } from './render.mjs';
 import { carica, parolaUnita } from './pagina.mjs';
 import { misuraContrasto } from './sfondi.mjs';
-import { ELENCO_MARCHI, marchioDi } from './loghi.mjs';
+import { ELENCO_MARCHI, marchioDi, marchioInQuery } from './loghi.mjs';
+import { voltoMaggiore } from './immagini.mjs';
 import { conNomeIntero, nomiCompleti, queryMirate } from './ricerca-foto.mjs';
 import { decidiTrattamento, statistiche } from './foto.mjs';
-import { esitiDaBatch, esitoControlloFoto, promptControlloFoto } from './filtro-foto.mjs';
+import { esitiDaBatch, esitoControlloFoto, promptControlloFoto, voltoEstraneo } from './filtro-foto.mjs';
 import { PROMPT, aggiungiImmagini, captionRovesciata, cartellaProva, chiediScaletta, normalizzaScaletta, validaScaletta, valutaFoto } from './genera.mjs';
 import { PROMPT_REVISORE, avvisiScrittura, titoliUguali, datiFuoriFonte, erroriRevisore, erroriScrittura, tipoRilievo } from './scrittura.mjs';
 
@@ -239,3 +240,35 @@ test('titoli tutti uguali: un consiglio solo, e la versione già approvata non s
 });
 
 test('logo: il Cybercab è di Tesla', () => assert.equal(marchioDi({ titolo: 'Il primo Cybercab è arrivato da solo' }), 'tesla'));
+
+test('stock: mai un marchio dell\'elenco, ovunque stia nella query; mai il titolo dell\'articolo tagliato', async () => {
+  for (const q of ['Tesla consegna il primo', 'interno della tesla', 'claude ai chat', 'robotaxi WAYMO uber']) assert.ok(marchioInQuery(q), q);
+  assert.equal(marchioInQuery('empty city street at night'), '');
+  const tema = 'Tesla consegna il primo Cybercab a un privato, e arriva da solo';
+  assert.deepEqual(queryMirate({ layout: 'chiusura', titolo: 'Fabbricare non basta', testo: 'La consegna rimane un segnale.' }, tema), []);
+  assert.deepEqual(queryMirate({ titolo: 'Il Cybercab', cerca: 'Tesla Cybercab' }, tema, { copertina: true }), ['Tesla Cybercab']);
+  const viste = [], ricerche = [];
+  const s = { tema, slide: [{ layout: 'copertina', titolo: 'Il Cybercab fa poche strade', cerca: 'Tesla Cybercab' }, { layout: 'scena', titolo: 'Arriva da solo', testo: 'Il primo cliente lo riceve.', cerca: 'Tesla factory robot' }, { layout: 'chiusura', titolo: 'Non basta', testo: 'È un segnale.' }] };
+  // le foto dell'articolo rifiutate dal sito: un solo tentativo ciascuna, una sola riga nel rapporto
+  const scaricate = [], rapporto = [], articolo = [1, 2, 3].map((n) => ({ url: `https://y.com/${n}.jpg`, titolo: `foto ${n}`, fonte: 'Articolo' }));
+  const { aggiungiImmagini: finta } = await import('./finte.fixture.mjs');
+  await finta(s, { cerca: async () => [], stock: async (q) => { viste.push(q); return []; }, tmdb: null, scegli: async (v) => v.map(() => []), scarica: async (u) => { scaricate.push(u); return null; }, valuta: async () => [], articolo, ricerche, rapporto });
+  assert.deepEqual(viste, []);
+  assert.equal(ricerche.find((r) => r.fonte === 'Stock').saltata, 'marchio: tesla');
+  assert.ok(!ricerche.some((r) => r.query === 'Tesla consegna il primo'));
+  assert.equal(scaricate.length, 3); assert.equal(rapporto.filter((r) => /non scaricata/.test(r.motivo)).length, 3);
+});
+
+test('sconosciuti: contano solo i volti in primo piano, non i passanti sullo sfondo', () => {
+  const buona = { soggetto: true, contesto: true, pertinenza: 9, riconoscibile: 9, sconosciuti: true, nonCitato: true };
+  assert.equal(esitoControlloFoto(buona, { copertina: true, volto: 52 }).ok, true);
+  assert.equal(esitoControlloFoto(buona, { volto: 73 }).ok, false); assert.equal(esitoControlloFoto(buona).ok, false, 'senza misura vale Gemini');
+  assert.deepEqual(esitiDaBatch({ immagini: [{ ...buona, n: 1 }, { ...buona, n: 2 }] }, 2, { volti: [30, 200] }).map((x) => x.ok), [true, false]);
+  assert.match(promptControlloFoto({}), /IN PRIMO PIANO[\s\S]*Passanti piccoli sullo sfondo/);
+  // un ritratto di Commons senza il nome di chi la pagina cita
+  assert.match(voltoEstraneo({ titolo: 'Man at car show.jpg' }, 210, ['Matt Holm']), /non nomina/);
+  assert.equal(voltoEstraneo({ titolo: 'Matt Holm 2024.jpg' }, 210, ['Matt Holm']), ''); assert.equal(voltoEstraneo({ titolo: 'Man at car show.jpg' }, 73, ['Matt Holm']), '');
+  assert.equal(voltoEstraneo({ titolo: 'foto 1', fonte: 'Articolo' }, 210, ['Matt Holm']), ''); assert.equal(voltoEstraneo({ titolo: 'Man.jpg' }, 210, []), '');
+  // si misurano solo i volti che restano nel taglio
+  assert.equal(voltoMaggiore({ h: 1000, volti: [[0.1, 0.1, 0.05, 0.1], [0.8, 0.8, 0.1, 0.3]] }, { x: 0, y: 0, w: 0.5, h: 0.5, scala: 0.5 }), 50);
+});

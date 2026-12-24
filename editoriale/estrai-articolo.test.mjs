@@ -81,3 +81,54 @@ test('lettura: intera, tagliata da un paywall o pagina di blocco', async () => {
   assert.equal(await leggi(muro, `Title: x\nWarning: Target URL returned error 403: Forbidden\nMarkdown Content:\n${'riga di testo abbastanza lunga da contare\n'.repeat(30)}`), null);
   assert.equal(letturaDi({ testo: 'x '.repeat(9000) }).tagliata, true);
 });
+
+// la forma vera di una pagina letta con Jina: menu di link, titolo ripetuto, corpo, altri articoli, piè di pagina (24/12)
+const CORPO = Array.from({ length: 8 }, (_, i) => `Il paragrafo ${i + 1} racconta la consegna del furgone elettrico con abbastanza parole da sembrare vero, e finisce qui.`);
+const PAGINA = ({ dopo, titolo = 'Il furgone elettrico arriva da solo dal primo cliente' }) => `Title: ${titolo} | Notizie di prova\nURL Source: https://y.com/p\nPublished Time: 2026-12-24T10:00:00Z\nMarkdown Content:
+[Economia](https://y.com/e)[Finanza](https://y.com/f)[Governance](https://y.com/g)[Infrastrutture](https://y.com/i)
+### [${titolo}](https://y.com/p)
+[Sport: il meglio di tutta la settimana](https://y.com/s)
+![Image 1](https://y.com/sfondo-di-un-altro-pezzo.jpg)
+altro
+altro
+altro
+altro
+altro
+# ${titolo}
+Il primo cliente ha ricevuto il furgone: ecco che cosa sappiamo della consegna avvenuta in autunno.
+[Innovazione](https://y.com/n) - [Trasporti](https://y.com/t)Redazione 24 dic 2026
+![Image 2: Il furgone](https://y.com/furgone.jpg)
+${CORPO.slice(0, 4).join('\n\n')}
+Leggi anche
+[Un altro furgone, molto più vecchio di questo](https://y.com/v)
+## Che cosa resta da capire sul furgone elettrico
+${CORPO.slice(4).join('\n\n')}
+${dopo}
+[Privacy policy](https://y.com/pp)|[Cookie policy](https://y.com/cp)
+Copyright 2026 Notizie di prova, tutti i diritti riservati`;
+const ALTRI = `## [Una banca compra una startup di Vienna per 25 milioni](https://y.com/1)\nLa startup viennese chiude un accordo da 25 milioni e apre una sede nuova in centro. continua...\n![Image 3](https://y.com/banca.jpg)\n## [Il furgone elettrico arriva da solo dal primo cliente](https://y.com/p)\nIl furgone elettrico è arrivato dal primo…`;
+
+test('Jina: restano sommario e corpo, senza menu, rinvii, altri articoli e piè di pagina', () => {
+  for (const dopo of [`Articoli simili\n${ALTRI}`, `### Ultime news\n${ALTRI}`, `In Evidenza\n${ALTRI}`, ALTRI, `Una banca compra una startup di Vienna per 25 milioni\nLa startup viennese chiude un accordo da 25 milioni. continua...`.replace(/^/, '## ')]) {
+    const a = daJina(PAGINA({ dopo }), 'https://y.com/p'), righe = a.testo.split('\n');
+    assert.equal(righe[0], 'Il primo cliente ha ricevuto il furgone: ecco che cosa sappiamo della consegna avvenuta in autunno.');
+    assert.equal(righe.at(-1), CORPO.at(-1), dopo.slice(0, 20));
+    assert.deepEqual(righe.filter((r) => CORPO.includes(r)), CORPO, 'il corpo c\'è tutto, anche dopo «Leggi anche»');
+    assert.ok(righe.includes('Che cosa resta da capire sul furgone elettrico'));
+    assert.doesNotMatch(a.testo, /banca|Vienna|Finanza|Privacy|Copyright|più vecchio|settimana/);
+    assert.deepEqual(a.immagini.map((x) => x.url), ['https://y.com/furgone.jpg'], 'niente foto degli altri pezzi');
+    assert.ok(a.tolte > 0);
+  }
+});
+
+test('Jina: «Commenti» sotto il titolo non taglia l\'articolo; l\'invito ad abbonarsi resta e ferma la lettura', () => {
+  const a = daJina(PAGINA({ dopo: '' }).replace('Innovazione](https://y.com/n)', 'x](https://y.com/n)').replace('![Image 2', 'Commenti\n![Image 2'), 'https://y.com/p');
+  assert.ok(a.testo.includes(CORPO.at(-1)));
+  const p = daJina(PAGINA({ dopo: `Abbonati per continuare la lettura di questo articolo\nArticoli simili\n${ALTRI}` }), 'https://y.com/p');
+  assert.match(letturaDi(p).motivo, /abbonarsi/);
+});
+
+test('HTML: anche nella pagina diretta l\'articolo finisce agli «articoli correlati»', () => {
+  const html = `<html><head><meta property="og:title" content="Il furgone arriva da solo dal cliente"></head><body><article><h1>Il furgone arriva da solo dal cliente</h1>${CORPO.map((x) => `<p>${x}</p>`).join('')}<h3>Articoli correlati</h3><p>Una banca compra una startup di Vienna e apre una sede nuova.</p></article></body></html>`;
+  assert.deepEqual(daHtml(html, 'https://y.com/p').testo.split('\n'), CORPO);
+});

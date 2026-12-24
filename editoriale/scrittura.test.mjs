@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PROMPT, chiediScaletta, durataGiro, normalizzaScaletta, validaScaletta } from './genera.mjs';
-import { PROMPT_REVISORE, assenzeDette, chiaveSlide, spiegato, titoloRipetuto, avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, numeriInLettere, sovrapposizione, tempiCheScadono, tipoRilievo } from './scrittura.mjs';
+import { PROMPT_REVISORE, didascaliaRipetuta, ritocchi, verboRipetuto, assenzeDette, chiaveSlide, spiegato, titoloRipetuto, avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, numeriInLettere, sovrapposizione, tempiCheScadono, tipoRilievo } from './scrittura.mjs';
 import { PROMPT_SCHEDA, normalizzaScheda, validaScheda } from './shop.mjs';
 
 const tutto = (t) => [...inglese(t), ...tempiCheScadono(t), ...frasiFatte(t).map((x) => x.frase)];
@@ -238,4 +238,47 @@ test('copertina che non ferma su una slide già letta: si chiede di correggerla,
   const s = await chiediScaletta('Walkman', '', { env: {}, gemini: async () => structuredClone(risposte.shift()) });
   assert.equal(s.revisore, 'ok con riserva');
   assert.deepEqual(s.tentativi.map((x) => x.rilievi.length), [1, 1, 1]);
+});
+
+test('revisore: ogni affermazione porta la frase della fonte; passa la sintesi, non ciò che dice di più', () => {
+  const fonte = 'Il furgone è arrivato da solo a destinazione. Il primo acquirente potrebbe trovarsi con un furgone che fa poche strade, per ora. The van has no steering wheel and no pedals. Fabbricare un furgone è una cosa, gestire una flotta è un\'altra.';
+  const j = (prove, x = {}) => ({ promessa_mantenuta: true, prove, ...x });
+  // sinonimi, sintesi e traduzioni reggono; una citazione appena accorciata si riconosce lo stesso
+  assert.deepEqual(erroriRevisore(j([
+    { slide: 1, testo: 'Non ha volante né pedali', fonte: 'The van has no steering wheel and no pedals.', regge: true },
+    { slide: 2, testo: 'Per ora potrebbe fare poche strade', fonte: 'Il primo acquirente potrebbe trovarsi con un furgone che fa poche strade', regge: true },
+    { slide: 3, testo: 'Gestire una flotta è un altro mestiere', fonte: 'Fabbricare un furgone è una cosa, gestire una flotta… un\'altra', regge: true }]), 3, { fonte }), []);
+  const prove = {}, e = erroriRevisore(j([
+    { slide: 1, testo: 'Rischia di restare fermo', fonte: 'potrebbe trovarsi con un furgone che fa poche strade, per ora', regge: false, scarto: 'fermo non è poche strade' },
+    { slide: 0, testo: 'È arrivato a casa', fonte: 'Il furgone è arrivato da solo a destinazione.', regge: false, scarto: 'a casa' },
+    { slide: 2, testo: 'Costa 30.000 euro', fonte: null, regge: false },
+    { slide: 3, testo: 'Ha due posti', fonte: 'Il furgone porta due persone e un cane', regge: false }],
+  { piu_largo: [{ slide: 1, testo: 'rischia di restare fermo', motivo: 'solo poche strade' }], senza_fonte: [{ slide: 2, testo: 'costa 30.000 euro' }], didascalia: [{ testo: 'è arrivato a casa', motivo: 'a destinazione' }] }), 3, { fonte, prove });
+  assert.equal(e.length, 3, 'la stessa frase non si contesta due volte');
+  assert.match(e[0], /^slide 1: dice più della fonte: «Rischia di restare fermo»: la fonte dice «potrebbe .* per ora»: di troppo: fermo non è poche strade/);
+  assert.match(e[1], /^didascalia: dice più della fonte.*correggi "tesi" o "fatti"$/);
+  assert.match(e[2], /^slide 2: non è nella fonte: «Costa 30.000 euro»/);
+  assert.deepEqual(e.map(tipoRilievo), ['slide 1 dice più della fonte', 'didascalia dice più della fonte', 'slide 2 senza fonte']);
+  assert.match(prove.dubbie[0], /^slide 3: .*nella fonte non si trova/); assert.equal(prove.elenco.length, 4);
+  assert.match(PROMPT_REVISORE(deck(), fonte), /"prove":\[\{"slide":n[\s\S]*NON servono le stesse parole/);
+  assert.doesNotMatch(PROMPT_REVISORE(deck()), /"prove"/, 'senza fonte non c\'è niente da provare');
+});
+
+test('revisore senza frasi di supporto: si richiede una volta, poi resta scritto che mancano', async () => {
+  const fonti = 'Il Walkman di Sony esce nel 1979 a 150 dollari e pesa 390 grammi, senza altoparlante.', opz = { env: {}, articolo: true, fonti }, d = deck();
+  const vuota = { promessa_mantenuta: true }, piena = { promessa_mantenuta: true, prove: [0, 1, 2, 3, 4].map((slide) => ({ slide, testo: 'esce nel 1979', fonte: 'esce nel 1979 a 150 dollari', regge: true })) };
+  const gira = async (risposte) => { const temp = []; const s = await chiediScaletta('Walkman', '', { ...opz, gemini: async (_p, o) => { temp.push(o.temperatura); return structuredClone(risposte.shift()); } }); return { s, temp }; };
+  const a = await gira([d, vuota, piena]);
+  assert.equal(a.s.revisore, 'ok'); assert.equal(a.s.tentativi[0].prove.affermazioni.length, 5); assert.deepEqual(a.temp.slice(1), [0, 0], 'il revisore a temperatura 0');
+  const b = await gira([d, vuota, vuota]);
+  assert.equal(b.s.revisore, 'ok, prove incomplete'); assert.ok(b.s.tentativi[0].prove.mancano.includes(1));
+});
+
+test('ritocchi: stesso verbo in due titoli e stessa espressione in didascalia', () => {
+  const t = (...titoli) => ({ slide: titoli.map((titolo) => ({ titolo })) });
+  assert.match(verboRipetuto(t('Il furgone rischia di fare poche strade', 'Arriva da solo', 'Le regole rischiano di bloccarlo')), /«rischia» \(slide 1\) e «rischiano» \(slide 3\)/);
+  assert.equal(verboRipetuto(t('Il furgone rischia poco', 'Le regole cambiano', 'Costa troppo', 'La costa è lontana')), '');
+  assert.match(didascaliaRipetuta({ tesi: 'Il furgone a due posti è arrivato da solo.', fatti: 'La vettura a due posti non ha pedali.' }), /«a due posti» c'è due volte/);
+  assert.equal(didascaliaRipetuta({ tesi: 'Il furgone di Matt Holm è arrivato.', fatti: 'La consegna di Matt Holm vale come segnale.' }), '');
+  assert.deepEqual(ritocchi(t('Uno', 'Due furgoni bianchi arrivano', 'Tre')), []);
 });

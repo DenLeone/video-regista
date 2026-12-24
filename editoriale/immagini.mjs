@@ -176,6 +176,9 @@ export function confiniSuperati(a, box, { tieni = [], libera = box.y, ingrandime
   return e.length ? e : ['coperto dall\'header, troppo vicino al bordo, o un altro volto verrebbe tagliato'];
 }
 
+/** L'altezza in pixel della pagina del volto più grande che si vede in quel taglio (0 = nessun volto misurato). */
+export const voltoMaggiore = (a, t) => (!t?.scala ? 0 : Math.max(0, ...(a?.volti || []).filter(([x, y, w, h]) => x + w > t.x && y + h > t.y && x < t.x + t.w && y < t.y + t.h).map((v) => v[3] * a.h * t.scala)));
+
 /** Lo stile dell'<img> dentro il suo riquadro (overflow nascosto) per mostrare esattamente quel taglio. */
 export const stileTaglio = (t) => `left:${(-t.x / t.w * 100).toFixed(3)}%;top:${(-t.y / t.h * 100).toFixed(3)}%;width:${(100 / t.w).toFixed(3)}%;height:${(100 / t.h).toFixed(3)}%`;
 

@@ -24,6 +24,11 @@ for (const m of Object.values(MARCHI)) { m.re = parola(m.nomi); if (m.con) m.ctx
 export const ELENCO_MARCHI = Object.keys(MARCHI);
 export const tracciato = (id) => TRACCIATI[id] || null;
 
+// per le ricerche il marchio vale scritto comunque e senza contesto: meglio una ricerca in meno che una foto d'archivio al posto di un marchio
+const IN_QUERY = Object.entries(MARCHI).map(([id, m]) => [id, new RegExp(`(?<![\\p{L}\\p{N}])(?:${m.nomi.replaceAll('(?! \\p{Lu})', '')})(?![\\p{L}\\p{N}])`, 'iu')]);
+/** Il primo marchio dell'elenco chiuso nominato in una query, in qualunque punto, o ''. */
+export const marchioInQuery = (q) => IN_QUERY.find(([, re]) => re.test(String(q || '')))?.[0] || '';
+
 const testoDi = (s) => [s?.kicker, s?.titolo, s?.testo, ...(s?.elenco || [])].filter(Boolean).join(' . ').replace(/\*+/g, '');
 /** I marchi in elenco nominati in un testo; quelli ambigui solo se `contesto` li chiarisce. */
 export const marchiIn = (testo, contesto = testo) => ELENCO_MARCHI.filter((id) => MARCHI[id].re.test(String(testo || '')) && (!MARCHI[id].ctx || MARCHI[id].ctx.test(String(contesto || ''))));
