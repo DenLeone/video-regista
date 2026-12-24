@@ -55,10 +55,10 @@ test('priorità in copertina: quota disegnata, poi foto, marchio, oggetto; il ri
   const conMarchio = f({ titolo: 'Anthropic compra casa', disegno: { oggetto: 'casa' } }); assert.deepEqual([conMarchio.logo, conMarchio.disegno], ['anthropic', undefined]);
   assert.equal(f({ disegno: { oggetto: 'casa' } }).disegno.oggetto, 'casa');
   assert.deepEqual([scena3d(cop({ disegno: REGALI }), 0).tipo, scena3d(cop({ disegno: REGALI }), 0).posti.length, scena3d(cop(), 0).tipo], ['oggetti', 4, 'scena']);
-  const chieste = [], prova = (disegno, mie = []) => { const s = { tema: 'T', slide: [cop({ cerca: 'gift boxes', disegno }), { layout: 'chiusura', titolo: 'V' }] }; return aggiungiImmagini(s, { mie, cerca: async (q) => { chieste.push(q); return []; }, stock: async () => [], scegli: async (v) => v.map(() => []) }).then(() => s); };
+  const chieste = [], prova = (disegno, galleria = null) => { const s = { tema: 'T', slide: [cop({ cerca: 'gift boxes', disegno }), { layout: 'chiusura', titolo: 'V' }] }; return aggiungiImmagini(s, { galleria, analizza: async (f) => f.map(() => ({ w: 1600, h: 1000, volti: [], testo: { righe: 0, area: 0, bordi: 0 }, righe: [], barraStato: false, fuoco: [0.5, 0.5] })), simili: async () => [], controlla: async () => ({ ok: true, motivo: '', punteggio: { pertinenza: 9, riconoscibile: 9 } }), cerca: async (q) => { chieste.push(q); return []; }, stock: async () => [], scegli: async (v) => v.map(() => []) }).then(() => s); };
   await prova(REGALI); assert.ok(!chieste.includes('gift boxes'), 'con la quota niente foto cercate in copertina');
   await prova({ oggetto: 'regalo' }); assert.ok(chieste.includes('gift boxes'));
-  assert.equal((await prova(REGALI, [{ nome: 'a.jpg', immagine: 'data:x' }])).slide[0].fotoFile, 'a.jpg', 'la foto di Denis vince sempre');
+  assert.equal((await prova(REGALI, { storico: {}, oggi: '2026-12-24', prendi: () => 'data:x', foto: [{ url: 'galleria:a', chiave: 'a', percorso: 'a.jpg', titolo: 'a.jpg', fonte: 'Foto tua' }] })).slide[0].fotoFile, 'a.jpg', 'la foto della cartella del tema vince sulla quota disegnata');
   // l'oggetto che manca: assente al fotogramma 0 e alla fine, presente in mezzo
   assert.deepEqual([fantasma(0).vista, fantasma(1.2).vista, fantasma(6).vista], [0, 1, 0]);
 });

@@ -24,6 +24,7 @@ import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMis
 import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, affermazioni, ritocchi, senzaProva } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
 import { segnaVerifica } from './qa.mjs';
+import { DIR_GALLERIA, GALLERIA, REGOLE, TEMA, avvisoScartate, candidate, elenco, leggiStorico, motivoFormato, motivoVoto, salvaUso, usateIn } from './galleria.mjs';
 import { VERIFICATO, NON_VERIFICATO, avvisoNonVerificato, verificaFatti } from './verifica.mjs';
 import { ELENCO_MARCHI, marchioInQuery } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
@@ -673,7 +674,7 @@ async function scegliConGemini(voci, opz) {
 
 // per ogni pagina (7/12: anche dato e verdetto, foto scurita dietro il testo): candidati dalla sua ricerca
 // su Commons (intera, poi più corta) + foto stock (Pixabay o Pexels) + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
-// mie = le foto di Denis (data: URI, già in ordine di nome): vanno prima, senza credito
+// galleria = le foto di Denis (galleria.mjs): { foto, storico, oggi, prendi }. Vanno prima di tutto, senza credito, con gli stessi controlli per tutte
 // articolo = le foto dell'articolo mandato da Denis: prime tra i candidati di ogni pagina, subito dopo le sue foto
 // Controllo visivo (Gemini Vision) di un GRUPPO di immagini di una slide in UNA richiesta (fino a 6): niente più una chiamata per immagine (nel giro reale MCU
 // 72 errori 429 e 21 minuti di job). Per ogni immagine: logo/banner/testo/collage/primo piano e pertinenza + riconoscibilità sul tema e sul titolo, con la
@@ -713,19 +714,20 @@ const daScelta = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
  * slide. Ogni fase ha il suo budget di richieste (BUDGET_CHIAMATE). `rapporto` riceve una riga per foto valutata, `ricerche` le query usate (con quanti
  * risultati per sorgente), `riepilogo` i conteggi (richieste, immagini, dalla cache): tutto va in stato.json.
  */
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, tmdb = cercaTmdb, scarica = scaricaDataUri, scegli = scegliConGemini, analizza = analizzaFoto, simili = coppieSimili, stima = taglioStimato, valuta = valutaFoto, controlla = null, ritaglia = ritagliaCentrale, soloScelte = false, fonte = '', pool = [], mie = [], articolo = [], opz = {}, log = () => {}, rapporto = [], ricerche = [], riepilogo = {} } = {}) {
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, tmdb = cercaTmdb, scarica = scaricaDataUri, scegli = scegliConGemini, analizza = analizzaFoto, simili = coppieSimili, stima = taglioStimato, valuta = valutaFoto, controlla = null, ritaglia = ritagliaCentrale, soloScelte = false, fonte = '', pool = [], galleria = null, articolo = [], opz = {}, log = () => {}, rapporto = [], ricerche = [], riepilogo = {} } = {}) {
   const valutaBatch = controlla ? (imgs, o, ctx) => Promise.all(imgs.map((i) => controlla(i, o, ctx))) : valuta; // `controlla` = una immagine alla volta (test)
-  const voci = [];
-  let mia = 0;
-  // le foto di Denis (Editoriale foto) prima dove la foto è il soggetto (copertina, scena), poi come sfondo di dato/chiusura
+  const voci = [], proprie = []; // proprie = le pagine da provare prima con le foto di Denis
   const pagine = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => PAGINE_FOTO.includes(s.layout) && !senzaFotoUtile(s)); // repo, comandi, software: pagina pulita
   const sfondo = ({ s }) => ['dato', 'chiusura'].includes(s.layout);
-  for (const { s, i } of [...pagine.filter((p) => !sfondo(p)), ...pagine.filter(sfondo)]) {
-    if (mia < mie.length) { Object.assign(s, { immagine: mie[mia].immagine, fotoFile: mie[mia].nome }); delete s.credito; mia++; continue; }
-    if (s.layout === 'copertina' && conQuota(s.disegno)) continue; // la quota disegnata dice la notizia meglio di una foto trovata
-    voci.push({ n: i + 1, slide: s, candidati: [], provati: new Set() });
+  if (galleria?.foto?.length) {
+    // prima dove la foto è il soggetto (copertina, scena), poi le pagine di testo (con una foto buona diventano «scena»), poi gli sfondi di dato e chiusura
+    const testi = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => s.layout === 'testo' && !conQuota(s.disegno) && !senzaFotoUtile({ ...s, haFoto: undefined }));
+    for (const { s, i } of [...pagine.filter((p) => !sfondo(p)), ...testi, ...pagine.filter(sfondo)]) {
+      const copertina = s.layout === 'copertina';
+      const foto = candidate({ ...galleria, slide: s, tema: scaletta.tema, copertina, soloTema: copertina && conQuota(s.disegno), minimo: s.layout === 'testo' ? 2 : 1 });
+      if (foto.length) proprie.push({ n: i + 1, slide: s, come: s.layout === 'testo' ? 'scena' : '', foto: foto.slice(0, REGOLE.misurate).map((f) => ({ ...f, prendi: () => galleria.prendi(f) })), provati: new Set() });
+    }
   }
-  voci.sort((a, b) => a.n - b.n);
   Object.assign(riepilogo, { chiamate: 0, immagini: 0, dallaCache: 0, tmdb: false, ...riepilogo });
   const usaTmdb = typeof tmdb === 'function' && eTemaCinema(scaletta); // senza chiave o fuori dal cinema/TV: nessuna chiamata, nessun errore
   riepilogo.tmdb = usaTmdb;
@@ -753,6 +755,10 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     }
     return Boolean(c) && !motivo;
   };
+  const cercaPerPagine = async () => { // la ricerca online, solo per le pagine che la galleria non ha riempito
+    for (const { s, i } of pagine) if (!s.immagine && !(s.layout === 'copertina' && conQuota(s.disegno))) voci.push({ n: i + 1, slide: s, candidati: [], provati: new Set() }); // la quota disegnata dice la notizia meglio di una foto trovata
+    await raccogli();
+  };
   const cacheTmdb = new Map(); // query → candidati: un'opera si cerca una volta sola
   const daTmdb = async (v, fase) => {
     const fuori = [];
@@ -764,7 +770,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     }
     return fuori;
   };
-  for (const v of voci) {
+  const raccogli = async () => { for (const v of voci) {
     const visti = new Set();
     const nuovi = (lista, dest) => { for (const c of lista || []) if (!visti.has(c.url)) { visti.add(c.url); dest.push(c); } };
     const tm = [], comm = [], stk = [], wiki = [], art = [];
@@ -785,44 +791,44 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     v.candidati = [...specifici, ...art].slice(0, 22).filter((c) => passa(v, c, 'candidati')); // anti-logo e anti-banner sui metadati, prima che il modello scelga
     if (eBandaPanoramica(v.slide)) v.candidati = ordinaPanoramici(v.candidati); // banda stretta: prima le orizzontali (i backdrop TMDB 16:9), le verticali in fondo: se il volto ci sta lo dicono le misure
     v.scartati = Math.min(prima, 22) - v.candidati.length;
-  }
-  const conCandidati = voci.filter((v) => v.candidati.length);
-  const scelte = conCandidati.length ? await scegli(conCandidati, opz).catch(() => conCandidati.map(() => [])) : [];
+  } };
   const usate = new Set(), usateFile = new Set(); // per indirizzo e per file (fonte + nome): Pixabay cambia l'URL dello stesso file a ogni ricerca
   const immagini = new Map(); // url → data URI (o null): un'immagine si scarica una volta sola, e quella rifiutata dal sito non si riprova sulle altre pagine
   const nomiIn = (s, soloTitolo) => { const t = [s.titolo, ...(soloTitolo ? [] : [s.testo, ...(s.elenco || [])])].filter(Boolean).join(' ').replace(/\*+/g, ''); return [...completi.values()].filter((n) => t.includes(n)); };
   const scartiIntrinseci = new Map(); // url → motivo: logo, wordmark, banner, testo predominante valgono per l'immagine, non per la slide
-  let trovate = mia;
+  let trovate = 0;
   const budget = { ...BUDGET_CHIAMATE };
-  const sceltePerNome = new Set(conCandidati.flatMap((v, k) => daScelta(scelte[k]).map((i) => `${v.n} ${v.candidati[i]?.url}`)));
+  const sceltePerNome = new Set();
   const conteggi = { scartate: 0, fuoriTema: 0, mirate: 0, misure: 0, doppie: 0, nonScaricate: 0 };
   const messe = scaletta.slide.map((s) => s.immagine).filter(Boolean); // le foto già in pagina (anche quelle di Denis): le altre si confrontano con queste
   const soglia = (v) => (v.slide.layout === 'copertina' ? SOGLIE_FOTO.copertina : SOGLIE_FOTO.interna);
 
   // valuta i candidati `lista` per la pagina `v` a gruppi di 6 (una richiesta a gruppo); la migliore tra le valide va in pagina. true se ne ha messo una
   const prova = async (v, lista, origine, fase) => {
-    const cop = v.slide.layout === 'copertina';
-    const pano = eBandaPanoramica(v.slide);
+    const sua = fase === 'galleria', quante = sua ? REGOLE.perPagina : MAX_IMMAGINI_CHIAMATA;
+    const pagina = v.come ? { ...v.slide, layout: v.come } : v.slide; // la pagina di testo si misura come diventerebbe con la foto
+    const cop = pagina.layout === 'copertina', layout = layoutNews(pagina, true);
+    const pano = eBandaPanoramica(pagina);
     const validi = [];
-    for (let giro = 0; giro < MAX_CHIAMATE_VOCE && budget[fase] > 0; giro++) {
+    for (let giro = 0; giro < (sua ? 1 : MAX_CHIAMATE_VOCE) && budget[fase] > 0; giro++) {
       const lotto = [];
       const coda = lista.filter((c) => c && immagini.get(c.url) !== null && !usate.has(c.url) && !usateFile.has(chiaveFoto(c)) && !v.provati.has(c.url) && passa(v, c, origine));
-      while (lotto.length < MAX_IMMAGINI_CHIAMATA && coda.length) {
+      while (lotto.length < quante && coda.length) {
         const gruppo = [];
-        for (const c of coda.splice(0, MAX_IMMAGINI_CHIAMATA - lotto.length)) {
+        for (const c of coda.splice(0, quante - lotto.length)) {
           v.provati.add(c.url);
           if (scartiIntrinseci.has(c.url)) { riepilogo.dallaCache++; continue; } // già scartata su un'altra slide: non si ricontrolla
-          if (!immagini.has(c.url)) immagini.set(c.url, await scarica(c.url).catch(() => null));
+          if (!immagini.has(c.url)) immagini.set(c.url, await (async () => (c.prendi ? c.prendi() : scarica(c.url)))().catch(() => null));
           if (immagini.get(c.url)) gruppo.push({ c, img: immagini.get(c.url) });
-          else { conteggi.nonScaricate++; rapporto.push({ slide: v.n, layout: v.slide.layout, file: c.titolo, fonte: c.fonte || 'Commons', origine, fase, punteggio: null, scelta: false, motivo: 'immagine non scaricata (rifiutata dal sito o rete)' }); }
+          else { conteggi.nonScaricate++; rapporto.push({ slide: v.n, layout: v.slide.layout, file: c.titolo, fonte: c.fonte || 'Commons', origine, fase, punteggio: null, scelta: false, motivo: sua ? 'il file non si apre' : 'immagine non scaricata (rifiutata dal sito o rete)' }); }
         }
         // prima le misure (gratis): dimensione, scritte fitte, barra del telefono; poi se la foto regge il taglio di QUESTA pagina coi volti interi
         const misure = await analizza(gruppo.map((g) => g.img));
         gruppo.forEach((g, i) => {
           const fermo = motivoMisure(misure[i]);
-          const taglio = fermo ? null : stima(v.slide, misure[i]);
-          const box = boxStretto(layoutNews(v.slide, true)), volto = voltoMaggiore(misure[i], taglio);
-          const motivo = fermo || (taglio && (voltoEstraneo(g.c, volto, nomiIn(v.slide, cop), usaTmdb ? null : [...completi.values()]) || scritteSottoTesto(v.slide, misure[i], taglio))) || (taglio ? '' : `non regge il taglio di «${v.slide.layout}» senza tagliare o coprire un volto${box && misure[i]?.w ? ` (foto ${misure[i].w}×${misure[i].h}: ${confiniSuperati(misure[i], box, { giaTagliata: ['scena', 'copertina'].includes(layoutNews(v.slide, true)) }).join(', ')})` : ''}`);
+          const taglio = fermo ? null : stima(pagina, misure[i]);
+          const box = boxStretto(layout), volto = voltoMaggiore(misure[i], taglio), nomi = nomiIn(pagina, cop);
+          const motivo = fermo || (sua && motivoFormato(g.c, misure[i], taglio, { nomi, sfondo: ['dato', 'chiusura'].includes(layout) })) || (taglio && (voltoEstraneo(g.c, volto, nomi, usaTmdb ? null : [...completi.values()]) || scritteSottoTesto(pagina, misure[i], taglio))) || (taglio ? '' : `non regge il taglio di «${pagina.layout}» senza tagliare o coprire un volto${box && misure[i]?.w ? ` (foto ${misure[i].w}×${misure[i].h}: ${confiniSuperati(misure[i], box, { giaTagliata: ['scena', 'copertina'].includes(layout) }).join(', ')})` : ''}`);
           if (!motivo) { lotto.push({ ...g, taglio, volto }); return; }
           if (fermo) scartiIntrinseci.set(g.c.url, fermo);
           conteggi.misure++;
@@ -835,13 +841,14 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
       const tagli = cop && ritaglia ? lotto.map(({ img, taglio }) => ritaglia(img, { taglio })) : [];
       const daValutare = lotto.map(({ img }, i) => tagli[i] || img);
       const ritagliate = cop && tagli.length > 0 && tagli.every(Boolean);
-      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: v.slide, copertina: cop, panoramica: pano, soglia: soglia(v), ritagliate, volti: lotto.map((x) => x.volto) }).catch(() => []);
+      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: pagina, copertina: cop, panoramica: pano, soglia: sua ? (cop ? REGOLE.copertina : REGOLE.interna) : soglia(v), ritagliate, volti: lotto.map((x) => x.volto), ...(sua ? { nomiFile: lotto.map((x) => x.c.percorso) } : {}) }).catch(() => []);
       lotto.forEach(({ c, img }, i) => {
         let e = esiti[i] || { ok: true, motivo: '', punteggio: null, senzaControllo: true };
         // senza il controllo visivo (Gemini giù) nessuno ha verificato soggetto e contesto: la foto non si mette alla cieca
         if (e.ok && e.senzaControllo && (!soloScelte || ['Pixabay', 'Pexels'].includes(c.fonte))) e = { ...e, ok: false, motivo: 'foto senza controllo visivo: meglio la pagina pulita' };
         // soloScelte (PC, senza nessuno che guardi le foto): vale solo quella che il modello ha scelto per questa slide leggendone nome e descrizione
         if (soloScelte && e.ok && e.senzaControllo && !sceltePerNome.has(`${v.n} ${c.url}`)) e = { ...e, ok: false, motivo: 'nessun controllo visivo e non scelta per questa slide' };
+        if (sua && e.ok) { const no = motivoVoto(e, cop); if (no) e = { ...e, ok: false, motivo: no }; }
         const p = e.punteggio, st = SOGLIE_FOTO.stock;
         if (e.ok && p && ['Pixabay', 'Pexels'].includes(c.fonte) && ((p.pertinenza ?? 0) < st.pertinenza || (p.riconoscibile ?? 0) < st.riconoscibile)) e = { ...e, ok: false, motivo: `foto stock fuori contesto (${p.pertinenza ?? '-'}/${p.riconoscibile ?? '-'}, servono almeno ${st.pertinenza}/${st.riconoscibile})` };
         if (!e.ok && e.intrinseco) scartiIntrinseci.set(c.url, e.motivo);
@@ -855,7 +862,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
       if (validi.length && !cop) break; // pagine interne: basta un gruppo con una foto valida (in copertina si guardano entrambi i gruppi e vince la migliore)
     }
     if (!validi.length) return false;
-    validi.sort((a, b) => b.voto - a.voto);
+    validi.sort((a, b) => Number(b.c.fonte === TEMA) - Number(a.c.fonte === TEMA) || b.voto - a.voto); // la cartella del tema è la prima scelta
     // la migliore che non è (quasi) la stessa foto di una già in pagina; confronto non riuscito = non si rischia
     while (messe.length && validi.length) {
       const coppie = await simili([validi[0].img, ...messe]);
@@ -868,15 +875,24 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     const [meglio, ...altre] = validi;
     messe.push(meglio.img);
     usate.add(meglio.c.url); usateFile.add(chiaveFoto(meglio.c));
-    Object.assign(v.slide, { immagine: meglio.img, credito: meglio.c.credito, fotoFile: meglio.c.titolo, fotoFonte: meglio.c.fonte || 'Commons' });
+    Object.assign(v.slide, { immagine: meglio.img, credito: meglio.c.credito, fotoFile: meglio.c.titolo, fotoFonte: meglio.c.fonte || 'Commons', ...(sua ? { fotoChiave: meglio.c.chiave } : {}) });
+    if (v.come) { v.slide.layout = v.come; delete v.slide.haFoto; }
     rapporto.push({ ...meglio.riga, scelta: true, motivo: meglio.e.senzaControllo ? 'controllo visivo non disponibile' : (meglio.e.motivo || 'passa i controlli') });
-    for (const x of altre) rapporto.push({ ...x.riga, scelta: false, motivo: `valida ma meno adatta (voto ${x.voto} contro ${meglio.voto})` });
+    for (const x of altre) rapporto.push({ ...x.riga, scelta: false, riserva: true, motivo: `valida ma meno adatta (voto ${x.voto} contro ${meglio.voto})` });
     trovate++;
     return true;
   };
   // candidati nuovi da una query: TMDB (cinema), Commons e stock; le query usate vanno nel rapporto
   const daQuery = async (v, q, fase) => [...await interroga(v, fase, 'Commons', q), ...await interroga(v, fase, 'Stock', q)];
 
+  // 0. la galleria di Denis: prima di ogni ricerca, con i suoi controlli. Le pagine che riempie non si cercano online
+  let sue = 0;
+  for (const v of proprie) if (await prova(v, v.foto, v.foto[0].fonte === TEMA ? 'tema' : 'galleria', 'galleria')) sue++;
+  if (galleria) log(`galleria: ${proprie.length} pagine con foto candidate, ${sue} foto messe`);
+  await cercaPerPagine();
+  const conCandidati = voci.filter((v) => v.candidati.length);
+  const scelte = conCandidati.length ? await scegli(conCandidati, opz).catch(() => conCandidati.map(() => [])) : [];
+  conCandidati.forEach((v, k) => { for (const i of daScelta(scelte[k])) sceltePerNome.add(`${v.n} ${v.candidati[i]?.url}`); });
   // 1. i candidati della pagina, in ordine di prova
   for (const v of voci) {
     const k = conCandidati.indexOf(v);
@@ -901,7 +917,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   for (const s of scaletta.slide) if (s.layout === 'scena' && !s.immagine) s.layout = 'testo';
   for (const [g, n] of Object.entries(guasti)) log(`ricerca foto, errore ${g} (${n} volte)`);
   if (conteggi.nonScaricate) log(`foto non scaricate: ${conteggi.nonScaricate}`);
-  log(`foto: ${trovate - mia} messe su ${voci.length} pagine, ${conteggi.misure} scartate dalle misure, ${conteggi.scartate} dal controllo visivo (${conteggi.fuoriTema} fuori tema), ${conteggi.doppie} quasi uguali, ${conteggi.mirate} da ricerca mirata, ${riepilogo.chiamate} richieste Gemini per ${riepilogo.immagini} immagini (${riepilogo.dallaCache} dalla cache)${usaTmdb ? ', TMDB attivo' : ''}`);
+  log(`foto: ${trovate - sue} messe su ${voci.length} pagine cercate online, ${conteggi.misure} scartate dalle misure, ${conteggi.scartate} dal controllo visivo (${conteggi.fuoriTema} fuori tema), ${conteggi.doppie} quasi uguali, ${conteggi.mirate} da ricerca mirata, ${riepilogo.chiamate} richieste Gemini per ${riepilogo.immagini} immagini (${riepilogo.dallaCache} dalla cache)${usaTmdb ? ', TMDB attivo' : ''}`);
   return trovate;
 }
 
@@ -959,28 +975,26 @@ export function cartellaFoto(tema, cartelle) {
   const ok = cartelle.filter((c) => { const n = norma(c); return n && (n === t || n.split(' ').every((w) => parole.has(w))); });
   return ok.sort((a, b) => norma(b).length - norma(a).length)[0] || null;
 }
-const FOTO_OK = /\.(jpe?g|png|webp)$/i;
-function fotoDiDenis(tema, tmp) {
+/** Le foto di Denis per il giro: la cartella del tema più la galleria, con lo storico d'uso. null = storico illeggibile, allora si saltano: meglio nessuna foto che la stessa ogni giorno. */
+export function galleriaDiDenis(tema, tmp, { oggi = oggiRoma(), rc = rclone } = {}) {
+  let storico;
+  try { storico = leggiStorico(rc, remote(DIR_PREPARAZIONE)); } catch (e) { log(`ATTENZIONE galleria saltata: lo storico delle foto non si legge (${String(e.message).split('\n')[0].slice(0, 60)})`); return null; }
+  const leggi = (cartella, fonte, ...opz) => { try { return elenco(JSON.parse(rc('lsjson', cartella, '--files-only', '--hash', ...opz)), fonte, cartella); } catch (e) { if (e.status !== 3) log(`ATTENZIONE cartella delle foto non letta (${fonte})`); return { foto: [], illeggibili: 0 }; } }; // 3 = la cartella non c'è
   const base = remote(DIR_PREPARAZIONE, DIR_FOTO);
-  let cartelle = [];
-  try { cartelle = JSON.parse(rclone('lsjson', base, '--dirs-only')).map((d) => d.Name); } catch { return []; }
-  const c = cartellaFoto(tema, cartelle);
-  if (!c) return [];
-  const nomi = JSON.parse(rclone('lsjson', `${base}/${c}`, '--files-only')).map((f) => f.Name).sort((a, b) => a.localeCompare(b, 'it', { numeric: true }));
-  const buone = nomi.filter((n) => FOTO_OK.test(n));
-  if (buone.length < nomi.length) log(`${nomi.length - buone.length} file nella cartella foto non sono jpg/png/webp: saltati`);
+  let c = null;
+  try { c = cartellaFoto(tema, JSON.parse(rc('lsjson', base, '--dirs-only')).map((d) => d.Name)); } catch { /* nessuna */ }
+  const sue = c ? leggi(`${base}/${c}`, TEMA) : { foto: [], illeggibili: 0 }, tutte = leggi(remote(DIR_ASSETS, DIR_GALLERIA), GALLERIA, '-R');
+  const chiavi = new Set(sue.foto.map((f) => f.chiave)), foto = [...sue.foto, ...tutte.foto.filter((f) => !chiavi.has(f.chiave))];
+  log(`foto di Denis: ${sue.foto.length} per il tema, ${tutte.foto.length} in galleria${sue.illeggibili + tutte.illeggibili ? `, ${sue.illeggibili + tutte.illeggibili} in un formato che non si usa (servono jpg, png o webp)` : ''}`);
   fs.mkdirSync(tmp, { recursive: true });
-  const fuori = [];
-  for (const [i, nome] of buone.entries()) {
-    const orig = path.join(tmp, `o${i}${path.extname(nome).toLowerCase()}`), piccola = path.join(tmp, `f${i}.jpg`);
-    try {
-      rclone('copyto', `${base}/${c}/${nome}`, orig);
-      // al massimo 1600 px di lato: basta per 1080×1350 e tiene leggera la pagina
-      execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', orig, '-vf', "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease", '-q:v', '3', piccola]);
-      fuori.push({ nome, immagine: `data:image/jpeg;base64,${fs.readFileSync(piccola).toString('base64')}` });
-    } catch { log(`una foto della cartella non si apre: saltata`); }
-  }
-  return fuori;
+  // si scarica solo quella che serve; al massimo 2000 px di lato: basta per 1080×1350 senza ingrandire e tiene leggera la pagina
+  const prendi = (f) => {
+    const orig = path.join(tmp, `${f.chiave}${path.extname(f.percorso).toLowerCase()}`), piccola = path.join(tmp, `${f.chiave}-p.jpg`);
+    rc('copyto', f.remoto, orig);
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', orig, '-vf', "scale='min(2000,iw)':'min(2000,ih)':force_original_aspect_ratio=decrease", '-q:v', '3', piccola]);
+    return `data:image/jpeg;base64,${fs.readFileSync(piccola).toString('base64')}`;
+  };
+  return { foto, storico, oggi, prendi };
 }
 
 // i font del marchio da 12 · Risorse/Assets/Fonts (mai nel repo, è pubblico): in una cartella fuori da quella
@@ -1085,10 +1099,9 @@ async function main() {
   for (const x of scaletta.slide) delete x.fonte;
   if (scaletta.fonte && scaletta.slide.at(-1).layout === 'chiusura') scaletta.slide.at(-1).fonte = scaletta.fonte;
   fontDiDenis(path.join(ROOT, 'work', 'editoriale-font'));
-  const mie = fotoDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'));
-  log(`foto di Denis: ${mie.length}`);
+  const galleria = galleriaDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'), { oggi });
   const rapporto = [], ricerche = [], riepilogo = {}; // foto valutate (motivo e punteggio), query usate e conteggi: vanno in stato.json su Drive, nel log solo i conteggi
-  const trovate = await aggiungiImmagini(scaletta, { mie, articolo: articolo?.immagini || [], fonte: articolo?.testo || '', log, rapporto, ricerche, riepilogo });
+  const trovate = await aggiungiImmagini(scaletta, { galleria, articolo: articolo?.immagini || [], fonte: articolo?.testo || '', log, rapporto, ricerche, riepilogo });
   // ogni prova ha la sua cartella, con l'ora: due giri sullo stesso tema non si sovrascrivono (24/12)
   let cartella = PROVA ? cartellaProva(oggi, oraRoma(), scaletta.slug) : `${prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
@@ -1110,7 +1123,7 @@ async function main() {
   if (!verificato && !PROVA) cartella = cartellaProva(oggi, oraRoma(), `${scaletta.slug} - ${NON_VERIFICATO}`);
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, analisi, ...r }) => r), null, 2));
-  const stato = { stato: !verificato ? NON_VERIFICATO : PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(link ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica, durata: durataGiro(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo };
+  const stato = { stato: !verificato ? NON_VERIFICATO : PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(link ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica, durata: durataGiro(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo, galleria: usateIn(scaletta.slide) };
   // il primo orario libero di oggi: 13:30 col giro di pubblicazione, 17:30 / 20:30 li pubblica il bot
   // oltre 10 pagine l'API di Instagram non pubblica: si carica a mano dall'app, che ne accetta di più
   const troppe = pagine.length > MAX_AUTOMATICO;
@@ -1122,6 +1135,10 @@ async function main() {
   log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video; foto vere: ${vere}/${scaletta.slide.length} pagine`);
 
   rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
+  // le foto di Denis in anteprima scendono in fondo all'ordine; il fermo di 30 giorni parte solo alla pubblicazione (pubblica-ig.mjs)
+  try { salvaUso(rclone, remote(DIR_PREPARAZIONE), path.join(ROOT, 'work', 'editoriale-foto'), stato.galleria, oggi, false); } catch (e) { log(`ATTENZIONE storico delle foto non aggiornato: ${String(e.message).split('\n')[0].slice(0, 60)}`); }
+  const scartate = avvisoScartate(rapporto, titolo);
+  if (scartate) await avvisa(scartate);
   if (!verificato) { // si vede e si capisce perché, ma non si pubblica; il piano resta com'è, così col link giusto si rifà
     stato.anteprima_inviata = await inviaAnteprima({ dir, data: oggi, cartella, caption, prova: true });
     log(`carosello non verificato: anteprima ${stato.anteprima_inviata ? 'inviata senza tasti' : 'non inviata'}`);

@@ -170,20 +170,20 @@ test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segna
   assert.doesNotMatch(captionFinale(s), /Foto:/);
 });
 
-test('foto di Denis: prima di Wikipedia, in ordine sulle pagine con foto, senza credito; cartella dal tema', async () => {
+test('foto di Denis: prima della ricerca online, prima dove la foto è il soggetto, senza credito; cartella dal tema', async () => {
+  const galleria = (...nomi) => ({ storico: {}, oggi: '2026-12-24', foto: nomi.map((n) => ({ url: `galleria:${n}`, chiave: n, percorso: n, titolo: n, fonte: 'Foto tua' })), prendi: (f) => `data:${f.chiave}` }), buono = async () => ({ ok: true, motivo: '', punteggio: { pertinenza: 9, riconoscibile: 9 } });
   const s = normalizzaScaletta(buona(), 'Walkman');
   let voci = [];
   const scegli = async (v) => { voci = v; return v.map(() => 0); };
   const proprie = new Set(s.slide.map((x) => x.cerca).filter(Boolean)); // solo le ricerche delle slide: la ricerca mirata (12/12) non trova nulla
   const cerca = async (q) => (proprie.has(q) ? [{ url: `u:${q}`, titolo: q, descrizione: '', credito: 'X · CC BY' }] : []);
-  const n = await aggiungiImmagini(s, { cerca, scegli, mie: [{ nome: '01.jpg', immagine: 'data:a' }], scarica: async (u) => `data:${u}`, controlla: async () => ({ ok: true, motivo: '', punteggio: null }) });
+  const n = await aggiungiImmagini(s, { cerca, scegli, galleria: galleria('01.jpg'), scarica: async (u) => `data:${u}`, controlla: buono });
   assert.equal(n, 3);
-  assert.equal(s.slide[0].immagine, 'data:a');
+  assert.equal(s.slide[0].immagine, 'data:01.jpg');
   assert.equal(s.slide[0].credito, undefined);
   assert.deepEqual(voci.map((v) => v.n), [3, 5]);
   const t = normalizzaScaletta(buona(), 'Walkman');
-  const tre = ['01', '02', '03', '04'].map((x) => ({ nome: `${x}.jpg`, immagine: `data:${x}` }));
-  await aggiungiImmagini(t, { cerca, scegli, mie: tre, scarica: async (u) => `data:${u}`, controlla: async () => ({ ok: true, motivo: '', punteggio: null }) });
+  await aggiungiImmagini(t, { cerca, scegli, galleria: galleria('01.jpg', '02.jpg', '03.jpg', '04.jpg'), scarica: async (u) => `data:${u}`, controlla: buono });
   assert.deepEqual(t.slide.map((x) => x.fotoFile || null).slice(0, 6), ['01.jpg', '04.jpg', '02.jpg', null, '03.jpg', null], 'prima copertina e ritagli, poi dato/verdetto');
   assert.equal(cartellaFoto('storia di Resident Evil', ['Zelda', 'Resident Evil', 'Evil']), 'Resident Evil');
   assert.equal(cartellaFoto('Storia del Walkman', ['walkman']), 'walkman');

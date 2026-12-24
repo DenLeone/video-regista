@@ -225,11 +225,12 @@ test('ordine: prima i candidati della slide (e le foto di Denis), poi quelli del
   const primo = chiamate[0].nomi;
   assert.deepEqual(primo.slice(0, 3), ['tmdb-z.jpg', 'commons-x.jpg', 'stock-y.jpg'], 'TMDB, Commons, stock');
   assert.ok(primo.indexOf('art-a.jpg') > primo.indexOf('stock-y.jpg'), 'l\'articolo dopo');
-  // una foto manuale in «Editoriale foto» va in pagina senza controlli
+  // una foto manuale in «Editoriale foto» viene prima, ma passa gli stessi controlli (Denis, 24/12)
   const t = { tema: 'T', slide: [{ layout: 'copertina', titolo: 'C' }, { layout: 'chiusura', titolo: 'V' }] };
   const c2 = contaChiamate();
-  await aggiungiImmagini(t, { mie: [{ immagine: 'data:image/jpeg;base64,AAA', nome: 'mia.jpg' }], cerca: async () => [], stock: async () => [], scarica, scegli: async () => [], valuta: c2.valuta, ritaglia: null });
+  await aggiungiImmagini(t, { galleria: { storico: {}, oggi: '2026-12-24', prendi: () => 'data:image/jpeg;base64,AAA', foto: [{ url: 'galleria:m', chiave: 'm', percorso: 'mia.jpg', titolo: 'mia.jpg', fonte: 'Foto tua' }] }, cerca: async () => [], stock: async () => [], scarica, scegli: async () => [], valuta: c2.valuta, ritaglia: null });
   assert.equal(t.slide[0].fotoFile, 'mia.jpg');
+  assert.equal(c2.chiamate.length ?? 1, 1, 'l\'ha guardata Gemini');
 });
 
 test('stato.json: le query di ricerca effettivamente usate, per slide e fase, con quanti risultati', async () => {

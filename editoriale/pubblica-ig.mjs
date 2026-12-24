@@ -13,7 +13,8 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
-import { oggiRoma, prefissoCartella, avvisa } from './genera.mjs';
+import { DIR_PREPARAZIONE, oggiRoma, prefissoCartella, avvisa } from './genera.mjs';
+import { salvaUso } from './galleria.mjs';
 import { elencoMotivi, motivoBlocco } from './verifica.mjs';
 
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
@@ -179,6 +180,9 @@ async function main() {
   // prima lo stato (se lo spostamento fallisce, il giro dopo non ripubblica), poi l'archivio
   stato = { ...stato, stato: 'pubblicato', pubblicato: { id: fatto.id, link, quando: new Date().toISOString() } };
   salvaStato();
+  // le foto della galleria pubblicate restano ferme 30 giorni. Se non riesce il post è già fuori: si avvisa e basta
+  let storico = '';
+  try { salvaUso(rclone, remote(DIR_PREPARAZIONE), tmp, stato.galleria, oggiRoma(), true); } catch (e) { log(`ATTENZIONE storico delle foto non aggiornato: ${String(e.message).split('\n')[0].slice(0, 60)}`); storico = '\n⚠️ Storico delle foto non aggiornato: le foto di questo carosello possono tornare presto.'; }
   const arch = remote(DIR_ARCHIVIO, DIR_EDITORIALE, cartella);
   let spostato = false;
   try {
@@ -186,7 +190,7 @@ async function main() {
     if (c.includes(cartella)) log('in archivio c\'è già una cartella con questo nome: la lascio dov\'è');
     else { rclone('moveto', dir, arch); spostato = true; }
   } catch { rclone('moveto', dir, arch); spostato = true; }
-  await avvisa(`📰 Carosello pubblicato su Instagram (${pagine.length} pagine).\n${link}${spostato ? `\nCartella in <b>${DIR_ARCHIVIO}/${DIR_EDITORIALE}</b>.` : ''}`);
+  await avvisa(`📰 Carosello pubblicato su Instagram (${pagine.length} pagine).\n${link}${spostato ? `\nCartella in <b>${DIR_ARCHIVIO}/${DIR_EDITORIALE}</b>.` : ''}${storico}`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
