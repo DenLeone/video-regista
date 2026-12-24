@@ -1,6 +1,6 @@
-# Editoriale v2: da fare prima del merge su `main`
+# Editoriale v2: che cosa resta da provare
 
-Il merge è vietato finché questa lista non è chiusa. `main` è in uso subito: lo leggono i workflow e il motore caroselli del PC.
+Unito a `main` il 24/12 su richiesta di Denis, con le voci senza spunta ancora aperte. `main` è in uso subito: lo leggono i workflow e il motore caroselli del PC.
 
 - [x] **Motore caroselli del PC** (`aiden-pc-agent/lib/carosello-locale.mjs`, repo `den`, branch `feat/caroselli-pc-v2`): usa `renderizza` e `animaPagine` di questo repo al posto di `totalePagine`, `paginaDi` e `largo`; esporta solo con `qa.json` a posto; al terzo tentativo con errori si ferma.
 - [ ] **Ordine dei merge:** prima questo branch, poi quello di `den`. Al contrario il PC si ferma con «motore vecchio».
