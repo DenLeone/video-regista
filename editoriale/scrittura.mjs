@@ -308,27 +308,39 @@ export function sostenuta(frase, fonte) {
   const r = [...radici(frase)], pezzi = String(fonte || '').split(/(?<=[.!?…])\s+|\n+/).filter(Boolean);
   return r.length >= 3 && pezzi.some((p, i) => { const q = radici(`${p} ${pezzi[i + 1] || ''}`); return r.filter((x) => q.has(x)).length / r.length >= 0.75; });
 }
-/** Le pagine (0 = didascalia) per cui il revisore deve portare la frase della fonte e non l'ha portata. */
-export function senzaProva(j, s) {
-  const viste = new Set((Array.isArray(j?.prove) ? j.prove : []).map((x) => Number(x?.slide)));
-  return [...(s?.slide || []).map((_, i) => i + 1), ...(s?.tesi || s?.fatti ? [0] : [])].filter((n) => !viste.has(n));
-}
+const FRASI = /(?<=[.!?…])\s+(?=[\p{Lu}\d«"“])/u;
 /**
- * Le affermazioni con la loro frase di supporto → { errori, dubbie, elenco }. Non si pretende il testo identico: si boccia solo ciò che dice DI PIÙ della fonte
+ * Le frasi da provare, una per riga e col loro codice («2b» = seconda frase della slide 2, «0a» = didascalia): [{ id, slide, testo, domanda }].
+ * Le divide il codice: il revisore da solo prendeva la slide intera come una frase sola, sbagliava citazione e lasciava passare il resto (prova del 24/12, 10:44).
+ */
+export function affermazioni(s) {
+  const di = (slide, voci) => voci.filter(([v]) => String(v || '').trim()).map(([v, domanda = false], i) => ({ id: `${slide}${String.fromCharCode(97 + i)}`, slide, testo: pulito(v).replace(/\s+/g, ' ').trim(), domanda }));
+  return [
+    ...(s?.slide || []).flatMap((x, i) => di(i + 1, [[[x.numero, x.titolo].filter(Boolean).join(' ')], ...String(x.testo || '').split(FRASI).map((f) => [f]), ...(x.elenco || []).map((f) => [f]), [x.domanda, true]])),
+    ...di(0, [s?.tesi, s?.fatti].flatMap((c) => String(c || '').split(FRASI)).map((f) => [f])),
+  ];
+}
+const proveDi = (j) => new Map((Array.isArray(j?.prove) ? j.prove : []).filter((x) => x && typeof x === 'object').map((x) => [String(x.id ?? '').toLowerCase().replace(/[^\da-z]/g, ''), x]));
+/** Le frasi per cui il revisore non ha risposto. */
+export const senzaProva = (j, frasi) => { const p = proveDi(j); return frasi.filter((f) => typeof p.get(f.id)?.regge !== 'boolean'); };
+/**
+ * Le frasi col loro supporto → { errori, dubbie, elenco }. Non si pretende il testo identico: si boccia solo ciò che dice DI PIÙ della fonte
  * («a destinazione» → «a casa», prova del 24/12) o che nessuna frase sostiene. dubbie = la frase citata dal revisore nella fonte non si trova: non blocca
  * chi scrive (l'errore è del revisore), ma resta in stato.json.
  */
-export function esaminaProve(j, n, fonte = '') {
-  const breve = (t, m = 200) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, m);
-  const errori = [], dubbie = [], elenco = [];
-  for (const x of Array.isArray(j?.prove) ? j.prove : []) {
-    const di = Number(x?.slide);
-    if (!(di >= 0 && di <= n) || !x?.testo) continue;
-    const dove = di ? `slide ${di}` : 'didascalia', coda = di ? '' : ': correggi "tesi" o "fatti"', regge = x.regge === true, citata = breve(x.fonte), c = Boolean(citata) && sostenuta(citata, fonte);
-    elenco.push({ slide: di, testo: breve(x.testo), fonte: citata || null, regge });
-    if (!citata && !regge) errori.push({ slide: di, testo: x.testo, errore: `${dove}: non è nella fonte: «${breve(x.testo, 160)}»: toglilo o correggilo${coda}` });
-    else if (!c) dubbie.push(`${dove}: «${breve(x.testo, 160)}»: ${citata ? `la frase citata nella fonte non si trova: «${citata}»` : 'nessuna frase citata'}`);
-    else if (!regge) errori.push({ slide: di, testo: x.testo, errore: `${dove}: dice più della fonte: «${breve(x.testo, 160)}»: la fonte dice «${citata}»${x.scarto ? `: di troppo: ${breve(x.scarto, 120)}` : ''}: riscrivila con la stessa forza${coda}` });
+export function esaminaProve(j, frasi, fonte = '') {
+  const breve = (t, m = 300) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, m);
+  const errori = [], dubbie = [], elenco = [], p = proveDi(j);
+  for (const { id, slide, testo } of frasi) {
+    const x = p.get(id);
+    if (typeof x?.regge !== 'boolean') continue;
+    const dove = slide ? `slide ${slide}` : 'didascalia', coda = slide ? '' : ': correggi "tesi" o "fatti"', citata = breve(x.fonte);
+    // due frasi citate insieme si controllano una per una
+    const c = Boolean(citata) && citata.split(/\s*(?:\||\[…\]|\[\.\.\.\])\s*/).filter(Boolean).every((f) => sostenuta(f, fonte));
+    elenco.push({ slide, testo, fonte: citata || null, regge: x.regge });
+    if (!citata && !x.regge) errori.push({ slide, testo, errore: `${dove}: non è nella fonte: «${breve(testo)}»: toglilo o correggilo${coda}` });
+    else if (!c) dubbie.push(`${dove}: «${breve(testo)}»: ${citata ? `la frase citata nella fonte non si trova: «${citata}»` : 'nessuna frase citata'}`);
+    else if (!x.regge) errori.push({ slide, testo, errore: `${dove}: dice più della fonte: «${breve(testo)}»: la fonte dice «${citata}»${x.scarto ? `: di troppo: ${breve(x.scarto, 200)}` : ''}: cambia solo questa frase, con la stessa forza della fonte${coda}` });
   }
   return { errori, dubbie, elenco };
 }
@@ -344,12 +356,13 @@ export const PROMPT_REVISORE = (s, fonte = '', lette = []) => `Sei il revisore d
 TEMA: ${s.tema}
 PROMESSA: ${s.promessa || ''}
 SLIDE:
-${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), ...(x.grafico ? [...(x.grafico.voci || []).map((v) => `${v.etichetta}: ${v.valore} ${x.grafico.unita || ''}`.trim()), x.grafico.nota] : []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte && (s.tesi || s.fatti) ? `\nDIDASCALIA: ${pulito([s.tesi, s.fatti].filter(Boolean).join(' '))}` : ''}${fonte ? `\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}${lette.length ? `\n\nHAI GIÀ LETTO, IDENTICHE, le slide ${lette.join(', ')}: su queste controlla solo i fatti e la fonte. Il giudizio su filo, termini e ripetizioni l\'hai già dato: non cambiarlo. "ferma" e "slide2_piatta" invece valutali sempre.` : ''}
+${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), ...(x.grafico ? [...(x.grafico.voci || []).map((v) => `${v.etichetta}: ${v.valore} ${x.grafico.unita || ''}`.trim()), x.grafico.nota] : []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte && (s.tesi || s.fatti) ? `\nDIDASCALIA: ${pulito([s.tesi, s.fatti].filter(Boolean).join(' '))}` : ''}${fonte ? `\n\nFRASI DA PROVARE (0 = didascalia):\n${affermazioni(s).map((f) => `${f.id}. ${f.domanda ? '[domanda] ' : ''}${f.testo}`).join('\n')}\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}${lette.length ? `\n\nHAI GIÀ LETTO, IDENTICHE, le slide ${lette.join(', ')}: su queste controlla solo i fatti e la fonte. Il giudizio su filo, termini e ripetizioni l\'hai già dato: non cambiarlo. "ferma" e "slide2_piatta" invece valutali sempre.` : ''}
 
-Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}],"termini":[{"slide":n,"testo":"il termine","semplice":"l'equivalente comune"}],"titolo_oscuro":[{"slide":n,"testo":"…","motivo":"…"}],"chiusura_ripete":{"slide":n,"motivo":"…"}|null,"ferma":true|false,"ferma_perche":"…","slide2_piatta":"motivo"|null${fonte ? ',"prove":[{"slide":n,"testo":"che cosa afferma la slide","fonte":"frase identica della FONTE"|null,"regge":true|false,"scarto":"…"}],"senza_fonte":[{"slide":n,"testo":"…"}],"virgolettati":[{"slide":n,"testo":"…"}],"piu_largo":[{"slide":n,"testo":"…","motivo":"che cosa dice davvero la fonte"}],"limite_copertina":{"limite":"…","fonte":"frase identica della FONTE"}|null,"certezza":[{"slide":n,"testo":"…","fonte":"frase identica della FONTE"}],"conflitto":[{"slide":n,"chi":"…","interesse":"…","fonte":"frase identica della FONTE"}],"didascalia":[{"testo":"…","motivo":"che cosa dice davvero la fonte"}]' : ''}}
-${fonte ? `- "prove": IL CONTROLLO PIÙ IMPORTANTE, fallo per primo. Prendi ogni affermazione di fatto di OGNI slide (titolo, testo, voci, la premessa dentro una domanda) e della DIDASCALIA ("slide": 0). Accanto a ognuna metti in "fonte" la frase della FONTE che la sostiene, copiata IDENTICA e nella lingua della FONTE; null se nessuna frase la sostiene. Almeno una voce per ogni slide e una per la didascalia.
-  "regge": true se la slide dice la stessa cosa con la stessa forza. NON servono le stesse parole: sintesi, sinonimi, traduzioni e dettagli tralasciati vanno bene.
-  "regge": false se la slide dice DI PIÙ o un'altra cosa: un luogo, una causa o un tempo aggiunti («arrivata a destinazione» diventa «a casa»); una quantità o un esito più forti («fa poche strade, per ora» diventa «pochissime strade» o «resta ferma»); un «per ora» tolto; un confronto diventato un giudizio («gestire una flotta è un'altra cosa» diventa «è ancora tutta da costruire»); uno stato cambiato («in movimento» diventa «provvisoria»). «Rischia di» al posto di «potrebbe» va bene solo se ciò che si rischia è la stessa cosa. In "scarto" di' in poche parole che cosa c'è di troppo.
+Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}],"termini":[{"slide":n,"testo":"il termine","semplice":"l'equivalente comune"}],"titolo_oscuro":[{"slide":n,"testo":"…","motivo":"…"}],"chiusura_ripete":{"slide":n,"motivo":"…"}|null,"ferma":true|false,"ferma_perche":"…","slide2_piatta":"motivo"|null${fonte ? ',"prove":[{"id":"1a","fonte":"frase identica della FONTE"|null,"regge":true|false,"scarto":"…"}],"senza_fonte":[{"slide":n,"testo":"…"}],"virgolettati":[{"slide":n,"testo":"…"}],"piu_largo":[{"slide":n,"testo":"…","motivo":"che cosa dice davvero la fonte"}],"limite_copertina":{"limite":"…","fonte":"frase identica della FONTE"}|null,"certezza":[{"slide":n,"testo":"…","fonte":"frase identica della FONTE"}],"conflitto":[{"slide":n,"chi":"…","interesse":"…","fonte":"frase identica della FONTE"}],"didascalia":[{"testo":"…","motivo":"che cosa dice davvero la fonte"}]' : ''}}
+${fonte ? `- "prove": IL CONTROLLO PIÙ IMPORTANTE, fallo per primo. Una voce per OGNI riga di FRASI DA PROVARE, col suo "id", nessuna saltata e mai due righe insieme. In "fonte" metti la frase della FONTE che la sostiene, copiata IDENTICA e nella lingua della FONTE (se ne servono due, separale con « | »); null se nessuna la sostiene. Prima di bocciare rileggi TUTTA la FONTE: il supporto può stare in un altro paragrafo.
+  "regge": true se dice la stessa cosa con la stessa forza. NON servono le stesse parole: sintesi, sinonimi, traduzioni e dettagli tralasciati vanno bene («le norme variano stato per stato» regge «dipende dalle regole dei singoli stati»). Se chi legge si farebbe la stessa idea dei fatti, regge.
+  "regge": false se dice DI PIÙ o un'altra cosa: un luogo, una causa o un tempo aggiunti («arrivata a destinazione» diventa «a casa»); una quantità o un esito più forti («fa poche strade, per ora» diventa «pochissime strade» o «resta ferma»); un «potrebbe» diventato certo; un «per ora» tolto quando cambia il senso; un confronto diventato un giudizio («gestire una flotta è un'altra cosa» diventa «è ancora tutta da costruire»); uno stato cambiato («in movimento» diventa «provvisoria»). «Rischia di» al posto di «potrebbe» va bene solo se ciò che si rischia è la stessa cosa. In "scarto" di' in poche parole che cosa c'è di troppo in QUELLA riga.
+  Le righe [domanda] chiedono un parere a chi legge: bocciale solo se danno per vero un fatto che la FONTE non dice.
 ` : ''}- "promessa_mantenuta": chi legge solo la copertina e poi arriva in fondo ha avuto ciò che la copertina prometteva? Se promette un «perché», un «chi» o un «quanto», la risposta precisa (nome, causa, cifra) deve essere SCRITTA in una slide: se manca è false, e in "perche" di' che cosa manca.
 - "fuori_filo": le slide che si possono togliere senza perdere niente della promessa, o che parlano di un'altra notizia sullo stesso marchio. La chiusura che tira le somme su ciò che il carosello ha mostrato NON è fuori filo. Vuoto se non ce ne sono.
 - "non_italiano": frasi non italiane, tradotte male o senza senso. Nomi propri, titoli di opere, comandi e nomi ufficiali di prodotti e modelli vanno bene.
@@ -368,7 +381,7 @@ ${fonte ? `- "prove": IL CONTROLLO PIÙ IMPORTANTE, fallo per primo. Prendi ogni
  * visti = i tipi già contestati nel giro: «copertina che non ferma» e «slide 2 piatta» la prima volta valgono anche su una slide già letta (Denis, 24/12); `riaperti` riceve i testi di questi.
  */
 const PRIMA_VOLTA = ['ferma', 'piatta'];
-export function erroriRevisore(j, n, { slide = [], lette = new Map(), aperti = [], ignorati = [], fonte = '', visti = new Set(), riaperti = [], prove = {} } = {}) {
+export function erroriRevisore(j, n, { slide = [], lette = new Map(), aperti = [], ignorati = [], fonte = '', visti = new Set(), riaperti = [], frasi = [], prove = {} } = {}) {
   if (typeof j?.promessa_mantenuta !== 'boolean') return null;
   const breve = (t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const voci = (l) => (Array.isArray(l) ? l : []).filter((x) => Number(x?.slide) >= 1 && Number(x.slide) <= n);
@@ -387,13 +400,13 @@ export function erroriRevisore(j, n, { slide = [], lette = new Map(), aperti = [
   const limite = j.limite_copertina, generale = limite?.limite && nellaFonte(limite.fonte, fonte) && !limiteScritto(limite.limite, slide[0]);
   const certezza = voci(j.certezza).filter((x) => nellaFonte(x.fonte, fonte) && POSSIBILE.test(piatto(x.fonte)));
   const conflitto = voci(j.conflitto).filter((x) => x.chi && nellaFonte(x.fonte, fonte));
-  const esame = Object.assign(prove, esaminaProve(j, n, fonte));
+  const esame = Object.assign(prove, esaminaProve(j, frasi, fonte));
   // la stessa frase contestata due volte (con la prova e fra i «senza fonte») si dice una volta sola
   const nuovo = (x) => !esame.errori.some((p) => p.slide === Number(x.slide || 0) && (spiana(p.testo) === spiana(x.testo) || sovrapposizione(p.testo, x.testo, 2) >= 0.7));
   return [
     ...esame.errori.map((x) => x.errore),
     ...(generale ? [`slide 1: più largo della fonte: vale solo per «${breve(limite.limite)}»: scrivi quel nome nel titolo`] : []),
-    ...giudizio('certezza', certezza, (x) => `slide ${x.slide}: possibilità data per certa: «${breve(x.testo)}»: la fonte dice «${breve(x.fonte)}», usa «può», «potrebbe» o «rischia di»`),
+    ...giudizio('certezza', certezza.filter(nuovo), (x) => `slide ${x.slide}: possibilità data per certa: «${breve(x.testo)}»: la fonte dice «${breve(x.fonte)}», usa «può», «potrebbe» o «rischia di»`),
     ...giudizio('conflitto', conflitto, (x) => `slide ${x.slide}: interesse taciuto di ${breve(x.chi)}: ${breve(x.interesse)}: scrivilo in poche parole accanto al nome`),
     ...(j.promessa_mantenuta ? [] : [`la promessa della copertina non è mantenuta: ${breve(j.perche)}`]),
     ...giudizio('filo', voci(j.fuori_filo), (x) => `slide ${x.slide}: fuori filo: ${breve(x.motivo)}`),
@@ -405,7 +418,7 @@ export function erroriRevisore(j, n, { slide = [], lette = new Map(), aperti = [
     ...voci(j.piu_largo).filter(nuovo).map((x) => `slide ${x.slide}: più largo della fonte: «${breve(x.testo)}»: ${breve(x.motivo)}`),
     ...giudizio('termini', termini, (x) => `slide ${x.slide}: termine tecnico non spiegato: «${breve(x.testo)}»: ${Number(x.slide) === 1 ? `nel titolo SOSTITUISCILO con ${x.semplice ? `«${breve(x.semplice)}»` : 'l\'equivalente semplice'}, oppure spiegalo nel testo della slide 2 («…, cioè …»)` : `spiegalo in poche parole nel testo («…, cioè …») o usa ${x.semplice ? `«${breve(x.semplice)}»` : 'l\'equivalente comune'}`}`),
     ...giudizio('titolo', voci(j.titolo_oscuro), (x) => `slide ${x.slide}: titolo che da solo non si capisce: «${breve(x.testo)}»: ${breve(x.motivo)}: scrivi chi fa che cosa`),
-    ...giudizio('ferma', j.ferma === false ? [{ slide: 1 }] : [], () => `slide 1: copertina che non ferma nessuno: ${breve(j.ferma_perche)}: metti nel titolo quella tensione, solo coi fatti della fonte`),
+    ...giudizio('ferma', j.ferma === false ? [{ slide: 1 }] : [], () => `slide 1: copertina che non ferma nessuno: ${breve(j.ferma_perche)}: metti nel titolo quella tensione con la stessa forza della fonte: se lì è «potrebbe», nel titolo è «può» o «potrebbe», mai certo`),
     ...giudizio('piatta', n > 2 && j.slide2_piatta && typeof j.slide2_piatta === 'string' ? [{ slide: 2 }] : [], () => `slide 2: non aggiunge niente alla copertina: ${breve(j.slide2_piatta)}: parti dal fatto che la ribalta`),
     ...giudizio('ripete', voci([j.chiusura_ripete]).filter((x) => Number(x.slide) > 1 && Number(x.slide) < n), (x) => `la chiusura ripete la slide ${x.slide}: ${breve(x.motivo)}: usa una conseguenza scritta nella fonte, o tira le somme fra le posizioni emerse con parole nuove; niente scenari inventati`,
       (x) => lette.has(chiaveSlide(slide[Number(x.slide) - 1]))),

@@ -20,7 +20,7 @@ import { LIMITI, PAROLE_VIETATE, paroleVietate, pulisciHashtag, senzaMarkdown } 
 import { ARCHETIPI, FONT, LAYOUT_NEWS, MAX_AUTOMATICO, SLIDE_NEWS, VOCI_ELENCO, VOCI_GRAFICO, archetipoDi, eCopertina, layoutNews } from './design.ts';
 import { boxStretto, datoForte, graficoPulito, renderizza, senzaNumero, taglioStimato } from './render.mjs';
 import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure, voltoMaggiore } from './immagini.mjs';
-import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, ritocchi, senzaProva } from './scrittura.mjs';
+import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, affermazioni, ritocchi, senzaProva } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
 import { ELENCO_MARCHI, marchioInQuery } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
@@ -377,8 +377,9 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
   throw new Error('Gemini non risponde (chiavi o modelli)');
 }
 
-// fino a 3 tentativi (`opz.tentativi`: 5 con un articolo o un testo, dove il revisore confronta anche la fonte): a ogni giro gli errori del precedente tornano nel prompt; all'ultimo con errori lancia, mai una scaletta non valida.
+// fino a 3 tentativi (`opz.tentativi`: 7 con un articolo o un testo, dove il revisore confronta anche la fonte): a ogni giro gli errori del precedente tornano nel prompt; all'ultimo con errori lancia, mai una scaletta non valida.
 // opz.gemini = un altro modello al posto di Gemini (sul PC di Denis: Ollama)
+export const TENTATIVI_FONTE = 7; // il 24/12 il quinto è caduto su una parola sola («farà» per «potrebbe fare»): un tentativo dura circa 50 secondi
 export async function chiediScaletta(tema, note = '', opz = {}) {
   const chiedi = opz.gemini || gemini;
   if (!opz.gemini && !giriGemini(opz.env).length) throw new Error('manca GEMINI_API_KEY');
@@ -395,29 +396,29 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     const max = SLIDE_NEWS.max;
     const s = normalizzaScaletta({ ...(await chiedi(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel, bozza, archetipo: opz.archetipo || '' }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema, { archetipo: opz.archetipo });
     errori = [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s), ...(opz.articolo || opz.testo ? [...nomiFuoriFonte(s, `${opz.fonti} ${tema} ${note}`), ...datiFuoriFonte(s, opz.fonti)] : [])];
-    const giro = { tentativo: t, regole: errori, revisore: 'non chiamato', rilievi: [], archetipo: s.archetipo, perche_fermarsi: s.perche_fermarsi, promessa: s.promessa || '', slide: s.slide.map(({ layout, kicker, numero, titolo, testo, elenco, domanda, grafico }) => ({ layout, kicker, numero, titolo, testo, elenco, domanda, grafico })) };
+    const giro = { tentativo: t, regole: errori, revisore: 'non chiamato', rilievi: [], archetipo: s.archetipo, perche_fermarsi: s.perche_fermarsi, promessa: s.promessa || '', tesi: s.tesi, fatti: s.fatti, slide: s.slide.map(({ layout, kicker, numero, titolo, testo, elenco, domanda, grafico }) => ({ layout, kicker, numero, titolo, testo, elenco, domanda, grafico })) };
     tentativi.push(giro);
     for (const e of errori) log(`tentativo ${t}, regola: ${inLog(e)}`);
     // regole a posto: il secondo lettore controlla filo e promessa, che nessuna regola vede. Se non risponde valgono le sole regole
     if (!errori.length) {
       const aperti = [], ignorati = [], riaperti = [], chiavi = s.slide.map(chiaveSlide);
       const gia = chiavi.flatMap((k, i) => (lette.has(k) && !lette.get(k).size ? [i + 1] : []));
-      const conFonte = Boolean((opz.articolo || opz.testo) && opz.fonti), prove = {};
+      const conFonte = Boolean((opz.articolo || opz.testo) && opz.fonti), prove = {}, frasi = conFonte ? affermazioni(s) : [];
       // temperatura 0: sulla stessa frase il revisore non cambia parere da un giro all'altro
       const leggi = () => chiedi(PROMPT_REVISORE(s, conFonte ? opz.fonti : '', gia), { ...opz, ricerca: false, info: {}, temperatura: 0 });
       let mancano = [];
       const parere = await leggi().then(async (j) => {
-        mancano = conFonte ? senzaProva(j, s) : [];
-        if (mancano.length > s.slide.length / 2) { // senza le frasi di supporto il controllo sui fatti non c'è stato: si richiede una volta
-          log(`tentativo ${t}, revisore: mancano le frasi di supporto di ${mancano.length} pagine, richiesto di nuovo`);
-          const k = await leggi().catch(() => null), ora = k ? senzaProva(k, s) : mancano;
+        mancano = senzaProva(j, frasi);
+        if (mancano.length > frasi.length / 4) { // senza le frasi di supporto il controllo sui fatti non c'è stato: si richiede una volta
+          log(`tentativo ${t}, revisore: mancano ${mancano.length} frasi di supporto su ${frasi.length}, richiesto di nuovo`);
+          const k = await leggi().catch(() => null), ora = k ? senzaProva(k, frasi) : mancano;
           if (typeof k?.promessa_mantenuta === 'boolean' && ora.length < mancano.length) { j = k; mancano = ora; }
         }
-        return erroriRevisore(j, s.slide.length, { slide: s.slide, lette, aperti, ignorati, visti, riaperti, prove, fonte: opz.fonti || '' });
+        return erroriRevisore(j, s.slide.length, { slide: s.slide, lette, aperti, ignorati, visti, riaperti, frasi, prove, fonte: opz.fonti || '' });
       }).catch(() => null);
       if (parere && conFonte) {
-        giro.prove = { affermazioni: prove.elenco, ...(prove.dubbie.length ? { dubbie: prove.dubbie } : {}), ...(mancano.length ? { mancano } : {}) };
-        log(`tentativo ${t}, frasi di supporto: ${prove.elenco.filter((x) => x.regge).length} su ${prove.elenco.length} reggono${prove.dubbie.length ? `, ${prove.dubbie.length} con una citazione che nella fonte non si trova` : ''}${mancano.length ? `, ATTENZIONE nessuna per: ${mancano.map((n) => (n ? `slide ${n}` : 'didascalia')).join(', ')}` : ''}`);
+        giro.prove = { affermazioni: prove.elenco, ...(prove.dubbie.length ? { dubbie: prove.dubbie } : {}), ...(mancano.length ? { mancano: mancano.map((f) => `${f.id}. ${f.testo}`) } : {}) };
+        log(`tentativo ${t}, frasi di supporto: ${prove.elenco.filter((x) => x.regge).length} su ${prove.elenco.length} reggono${prove.dubbie.length ? `, ${prove.dubbie.length} con una citazione che nella fonte non si trova` : ''}${mancano.length ? `, ATTENZIONE senza risposta: ${mancano.map((f) => f.id).join(', ')}` : ''}`);
       }
       if (parere) chiavi.forEach((k, i) => lette.set(k, new Set(aperti.filter((x) => x.slide === i + 1).map((x) => x.tipo))));
       if (ignorati.length) giro.ignorati = ignorati;
@@ -1027,7 +1028,7 @@ async function main() {
   let scaletta;
   if (suo) {
     log(`testo di Denis: ${suo.length} caratteri`);
-    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: suo, oggi, archetipo, testo: true, tentativi: 5 });
+    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: suo, oggi, archetipo, testo: true, tentativi: TENTATIVI_FONTE });
   } else if (link) {
     articolo = await estraiArticolo(link.url);
     if (!articolo) {
@@ -1039,7 +1040,7 @@ async function main() {
     if (!l.completa) throw new Error(`articolo letto solo in parte (${l.motivo}): mi fermo, non riempio i buchi a memoria`);
     titolo = articolo.titolo || link.url;
     const note = [scelto.note, link.nota].filter(Boolean).join(' · ');
-    scaletta = await chiediScaletta(titolo, note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: 5 }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
+    scaletta = await chiediScaletta(titolo, note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
   } else {
     fonti = await fontiWikipedia(scelto.tema);
     log(`fonti: ${fonti.testo.length} caratteri, ${fonti.foto.length} foto libere`);
