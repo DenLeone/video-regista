@@ -187,34 +187,56 @@ export function erroriScrittura(s) {
 }
 
 // ── il secondo lettore: quello che le regole non vedono (filo, promessa) ──
-export const PROMPT_REVISORE = (s, fonte = '') => `Sei il revisore di un carosello Instagram italiano. Non riscrivi: dici solo che cosa non regge. Sii severo sul filo, non sullo stile. Controlla TUTTE le slide e segnala subito tutto ciò che non regge: chi scrive ha pochi giri per correggere.
+/** Una slide già letta è la stessa se non cambia niente di ciò che si legge (foto e accento non contano). */
+export const chiaveSlide = (x = {}) => JSON.stringify([x.layout, x.kicker, x.numero, x.titolo, x.testo, x.elenco, x.domanda].map((v) => v || ''));
+/** Il termine è spiegato in quel testo? «il pretraining, cioè il primo addestramento», «il primo addestramento (pretraining)». */
+export function spiegato(termine, testo) {
+  const t = piatto(termine).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return Boolean(t) && new RegExp(`(?<![\\p{L}])${t}(?:\\W{0,4}(?:cioe|ovvero|ossia|vale a dire|la fase|il primo|la prima|e (?:la|il|l'|lo))(?![\\p{L}])|\\s*\\()|\\(\\s*(?:il |la |l'|detto |chiamato )?${t}\\s*\\)|(?:chiamat|dett)[oa] ${t}(?![\\p{L}])`, 'u').test(piatto(testo).replace(/\*+/g, ''));
+}
+
+export const PROMPT_REVISORE = (s, fonte = '', lette = []) => `Sei il revisore di un carosello Instagram italiano. Non riscrivi: dici solo che cosa non regge. Sii severo sul filo, non sullo stile. Controlla TUTTE le slide e segnala subito tutto ciò che non regge: chi scrive ha pochi giri per correggere.
 TEMA: ${s.tema}
 PROMESSA: ${s.promessa || ''}
 SLIDE:
-${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte ? `\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}
+${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte ? `\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}${lette.length ? `\n\nHAI GIÀ LETTO, IDENTICHE, le slide ${lette.join(', ')}: su queste controlla solo i fatti e la fonte. Il giudizio su filo, termini e ripetizioni l\'hai già dato: non cambiarlo.` : ''}
 
-Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}],"termini":[{"slide":n,"testo":"il termine"}],"chiusura_ripete":{"slide":n,"motivo":"…"}|null${fonte ? ',"senza_fonte":[{"slide":n,"testo":"…"}],"piu_largo":[{"slide":n,"testo":"…","motivo":"che cosa dice davvero la fonte"}]' : ''}}
+Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}],"termini":[{"slide":n,"testo":"il termine","semplice":"l'equivalente comune"}],"chiusura_ripete":{"slide":n,"motivo":"…"}|null${fonte ? ',"senza_fonte":[{"slide":n,"testo":"…"}],"piu_largo":[{"slide":n,"testo":"…","motivo":"che cosa dice davvero la fonte"}]' : ''}}
 - "promessa_mantenuta": chi legge solo la copertina e poi arriva in fondo ha avuto ciò che la copertina prometteva? Se promette un «perché», un «chi» o un «quanto», la risposta precisa (nome, causa, cifra) deve essere SCRITTA in una slide: se manca è false, e in "perche" di' che cosa manca.
-- "fuori_filo": le slide che si possono togliere senza perdere niente della promessa, o che parlano di un'altra notizia sullo stesso marchio. Vuoto se non ce ne sono.
+- "fuori_filo": le slide che si possono togliere senza perdere niente della promessa, o che parlano di un'altra notizia sullo stesso marchio. La chiusura che tira le somme su ciò che il carosello ha mostrato NON è fuori filo. Vuoto se non ce ne sono.
 - "non_italiano": frasi non italiane, tradotte male o senza senso. Nomi propri, titoli di opere, comandi e nomi ufficiali di prodotti e modelli vanno bene.
 - "numeri_vaghi": numeri di cui non si capisce che cosa contano o di chi sono. I numeri di versione di un prodotto vanno bene.
-- "termini": parole tecniche che un lettore curioso ma non del mestiere non capisce (es. pretraining, inferenza) e che né quella slide né una prima spiegano in poche parole. Nomi di prodotti e parole ormai comuni (AI, app, streaming, chatbot, open source) no.
-- "chiusura_ripete": la slide di mezzo di cui l'ultima ripete la tesi, anche con parole diverse, senza aggiungere una conseguenza nuova. null se l'ultima aggiunge qualcosa. Rispondere alla copertina non è ripetere.${fonte ? '\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Una spiegazione o una conseguenza ovvia non è un fatto nuovo.\n- "piu_largo": titoli che promettono o affermano più di ciò che la FONTE sostiene: un limite tolto (solo un modello, solo un tipo di richiesta, «può» diventato «fa»), una scelta dell\'azienda attribuita a una persona sola. Una semplificazione che resta vera va bene.' : ''}`;
+- "termini": parole tecniche che un lettore curioso ma non del mestiere non capisce (es. pretraining, inferenza) e che né quella slide né una prima spiegano in poche parole. Nel titolo di copertina un termine è ammesso se la slide 2 lo spiega: in quel caso non segnalarlo. In "semplice" metti le parole comuni da usare al suo posto (es. «primo addestramento»). Nomi di prodotti e parole ormai comuni (AI, app, streaming, chatbot, open source) no.
+- "chiusura_ripete": la slide di mezzo di cui l'ultima ripete la tesi, copiandone la frase o quasi. null se l'ultima aggiunge una conseguenza, oppure mette a confronto le posizioni emerse (che cosa sostiene l'azienda davanti alle critiche). Rispondere alla copertina non è ripetere.${fonte ? '\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Una spiegazione o una conseguenza ovvia non è un fatto nuovo.\n- "piu_largo": titoli che promettono o affermano più di ciò che la FONTE sostiene: un limite tolto (solo un modello, solo un tipo di richiesta, «può» diventato «fa»), una scelta dell\'azienda attribuita a una persona sola. Una semplificazione che resta vera va bene.' : ''}`;
 
-/** Il parere del revisore → errori per il modello. null = risposta non leggibile (il chiamante lo scrive nel log e valgono le sole regole). */
-export function erroriRevisore(j, n) {
+/**
+ * Il parere del revisore → errori per il modello. null = risposta non leggibile (il chiamante lo scrive nel log e valgono le sole regole).
+ * slide = il mazzo letto; lette = Map chiave della slide → Set dei rilievi di giudizio rimasti aperti: su una slide già letta e identica un giudizio
+ * NUOVO (filo, termini, ripetizioni) non vale, così il revisore non cambia idea all'ultimo giro (prova del 23/12). Fatti, fonte e lingua valgono sempre.
+ * `aperti` riceve { slide, tipo } dei giudizi tenuti, `ignorati` i testi di quelli lasciati cadere.
+ */
+export function erroriRevisore(j, n, { slide = [], lette = new Map(), aperti = [], ignorati = [] } = {}) {
   if (typeof j?.promessa_mantenuta !== 'boolean') return null;
   const breve = (t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const voci = (l) => (Array.isArray(l) ? l : []).filter((x) => Number(x?.slide) >= 1 && Number(x.slide) <= n);
+  const giudizio = (tipo, l, frase, anche = () => true) => l.flatMap((x) => {
+    const di = tipo === 'ripete' ? n : Number(x.slide), prima = lette.get(chiaveSlide(slide[di - 1])), testo = frase(x);
+    if (slide[di - 1] && prima && !prima.has(tipo) && anche(x)) { ignorati.push(testo); return []; }
+    aperti.push({ slide: di, tipo });
+    return [testo];
+  });
+  // in copertina il termine passa se la slide 2 lo spiega davvero
+  const termini = voci(j.termini).filter((x) => !(Number(x.slide) === 1 && slide[1] && spiegato(x.testo, `${slide[1].titolo || ''}. ${slide[1].testo || ''}`)));
   return [
     ...(j.promessa_mantenuta ? [] : [`la promessa della copertina non è mantenuta: ${breve(j.perche)}`]),
-    ...voci(j.fuori_filo).map((x) => `slide ${x.slide}: fuori filo: ${breve(x.motivo)}`),
+    ...giudizio('filo', voci(j.fuori_filo), (x) => `slide ${x.slide}: fuori filo: ${breve(x.motivo)}`),
     ...voci(j.non_italiano).map((x) => `slide ${x.slide}: italiano da rifare: «${breve(x.testo)}»`),
     ...voci(j.numeri_vaghi).map((x) => `slide ${x.slide}: numero senza soggetto chiaro: «${breve(x.testo)}»`),
     ...voci(j.senza_fonte).map((x) => `slide ${x.slide}: non è nella fonte: «${breve(x.testo)}»: toglilo o correggilo`),
     ...voci(j.piu_largo).map((x) => `slide ${x.slide}: più largo della fonte: «${breve(x.testo)}»: ${breve(x.motivo)}`),
-    ...voci(j.termini).map((x) => `slide ${x.slide}: termine tecnico non spiegato: «${breve(x.testo)}»: ${Number(x.slide) === 1 ? 'in copertina non c\'è posto per spiegarlo: riscrivi il titolo SENZA questa parola, con parole comuni' : 'spiegalo in poche parole nel testo e toglilo dal titolo, o usa l\'equivalente comune'}`),
-    ...voci([j.chiusura_ripete]).filter((x) => Number(x.slide) > 1 && Number(x.slide) < n).map((x) => `la chiusura ripete la slide ${x.slide}: ${breve(x.motivo)}: tira una conseguenza nuova`),
+    ...giudizio('termini', termini, (x) => `slide ${x.slide}: termine tecnico non spiegato: «${breve(x.testo)}»: ${Number(x.slide) === 1 ? `nel titolo SOSTITUISCILO con ${x.semplice ? `«${breve(x.semplice)}»` : 'l\'equivalente semplice'}, oppure spiegalo nel testo della slide 2 («…, cioè …»)` : `spiegalo in poche parole nel testo («…, cioè …») o usa ${x.semplice ? `«${breve(x.semplice)}»` : 'l\'equivalente comune'}`}`),
+    ...giudizio('ripete', voci([j.chiusura_ripete]).filter((x) => Number(x.slide) > 1 && Number(x.slide) < n), (x) => `la chiusura ripete la slide ${x.slide}: ${breve(x.motivo)}: usa una conseguenza scritta nella fonte, o tira le somme fra le posizioni emerse con parole nuove; niente scenari inventati`,
+      (x) => lette.has(chiaveSlide(slide[Number(x.slide) - 1]))),
   ];
 }
 
@@ -227,6 +249,10 @@ const PROVA = /(?<![\p{L}])(?:(?:l'ho|li ho|le ho|abbiamo|ho) (?:provat|testat|u
 const GIUDIZI = /(?<![\p{L}])(?:comod|silenzios|robust|resistent|morbid|buon|ottim|gustos|veloc|affidabil|solid|precis|pratic|maneggevol|facil|intuitiv|delicat|saporit|cremos|potent|elegant)[aeio]{1,2}(?![\p{L}])|(?<![\p{L}])legger[oai](?![\p{L}])/gu;
 export const HA_LIMITE = /(?<![\p{L}])(?:non|se|solo|evita\p{L}*|meglio|invece|no|manca|senza|purche|niente|nessun\p{L}*|troppo)(?![\p{L}])/u;
 
+// «non ha», «senza porte USB-A», «unicamente uscite USB-C»: dire che manca qualcosa vuole la frase della scheda che lo dice (prova del 23/12: la porta c'era)
+const ASSENZE = /(?<![\p{L}])(?:non (?:ha|hanno|c'e|ci sono|inclus\p{L}+|include|dispone|supporta|prevede|offre|integra|comprende)|manca(?:no)?|priv[oaie] di|sprovvist\p{L}+|assen(?:te|ti|za di)|unicamente|esclusivamente|(?:solo|soltanto) (?:port[ae]|uscit[ae]|ingress[oi]|connettor[ei]|pres[ae])|senza (?:\p{L}+ )?(?:port[ae]|pres[ae]|uscit[ae]|ingress[oi]|connettor[ei]|display|schermo|batteri[ae]|custodia|app|bluetooth|wi-?fi|wireless|caricator[ei]|garanzia|telecomando|adattator[ei]))(?![\p{L}])/gu;
+export const assenzeDette = (t) => cerca(String(t || ''), ASSENZE);
+
 /** Errori di scrittura di una scheda Shop già normalizzata (vuoto = va bene). */
 export function erroriScritturaShop(s) {
   const e = [], nome = `${s.prodotto} ${s.nomePulito}`;
@@ -236,6 +262,7 @@ export function erroriScritturaShop(s) {
     if (!t) continue;
     e.push(...erroriLingua(k, t, nome));
     for (const x of cerca(t, FOTO)) e.push(`${k}: descrive la foto («${x}»): di' che cosa fa o che cosa manca al prodotto`);
+    if (!s.assenze?.length) for (const x of assenzeDette(t)) e.push(`${k}: dice che manca qualcosa («${x}»), ma in "assenze" non c'è la frase della scheda che lo dichiara: toglilo, o parti da un dato che si legge`);
     if (!s.provaDenis) for (const x of cerca(t, PROVA)) e.push(`${k}: racconta una prova che non c'è («${x}»)`);
   }
   // un giudizio vuole chi l'ha dato: senza recensioni né nota restano i dati, con la cifra o il nome della cosa
@@ -253,6 +280,6 @@ export function erroriScritturaShop(s) {
   const testi = [['descrizione', s.descrizione], ['per_chi', s.perChi], ['verdetto', s.verdetto], ['caption', String(s.caption || '').replace(/#\S+/g, '')]];
   testi.forEach(([a, x], i) => testi.slice(i + 1).forEach(([b, y]) => { if (sovrapposizione(x, y, 4) >= 0.7) e.push(`${a} e ${b} dicono la stessa cosa: ognuno porta un'informazione sua`); }));
 
-  if (s.verdetto && !HA_LIMITE.test(piatto(s.verdetto))) e.push('verdetto: manca il limite: di\' anche per chi non è adatto, partendo da un dato della scheda (peso, prezzo, una funzione che non c\'è). Non inventare un difetto');
+  if (s.verdetto && !HA_LIMITE.test(piatto(s.verdetto))) e.push('verdetto: manca il limite: di\' anche per chi non è adatto, partendo da un dato della scheda (peso, prezzo, una funzione che la scheda dichiara assente). Non inventare un difetto');
   return e;
 }

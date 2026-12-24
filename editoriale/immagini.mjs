@@ -250,7 +250,7 @@ export async function fotoPulite(candidate, { gemini, analizza = analizzaFoto, s
   return tenute.map(foto);
 }
 
-function comeParte(f) {
+export function comeParte(f) {
   const m = /^data:([^;]+);base64,(.+)$/.exec(String(f));
   if (m) return { mime: m[1], dati: m[2] };
   const est = path.extname(f).toLowerCase();

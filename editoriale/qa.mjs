@@ -12,6 +12,7 @@ export const CONTROLLI = {
   volti: 'volti e prodotto interi e liberi dal testo',
   foto: 'foto bocciate (piccole, schermate, mappe, piene di scritte)',
   doppioni: 'stessa foto due volte',
+  fatti: 'testi non smentiti dalle foto e dalla scheda',
   interfaccia: 'commissioni ed elementi dell\'app',
 };
 
@@ -41,7 +42,7 @@ export function nuovoQa(tipo, dir) {
     fs.mkdirSync(dir, { recursive: true });
     const controlli = Object.entries(CONTROLLI).map(([k, cosa]) => {
       const sue = voci.filter((v) => v.controllo === k);
-      return { controllo: k, cosa, esito: k === 'interfaccia' && tipo === 'news' ? 'solo Shop' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
+      return { controllo: k, cosa, esito: ['interfaccia', 'fatti'].includes(k) && tipo === 'news' ? 'solo Shop' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
     });
     fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, logo: fontLogo(), accento: COLORI.accento, controlli }, null, 2));
     return controlli;

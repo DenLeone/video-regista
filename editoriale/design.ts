@@ -47,7 +47,7 @@ export const SHOP = {
   testa: 260,
   y0: 340, y1: 1450,
   scrimAlto: 340,
-  foto: { copertina: 920, prodotto: 1000, perChiY0: 980 }, // copertina y 0–920, prodotto y 0–1000, perChi dal basso
+  foto: { copertina: 920, prodotto: 1000, prodottoMax: 1100, perChiY0: 980 }, // copertina y 0–920, prodotto y 0–1000 (fino a 1100 se il prodotto è alto), perChi dal basso
   titolo: { copertina: 96, interno: 88, min: 56, righe: 3 },
   corpo: { px: 40, min: 34 },
   numero: { max: 300, min: 160 },

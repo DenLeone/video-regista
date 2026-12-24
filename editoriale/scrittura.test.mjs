@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PROMPT, chiediScaletta, durataGiro, normalizzaScaletta, validaScaletta } from './genera.mjs';
-import { PROMPT_REVISORE, avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, numeriInLettere, sovrapposizione, tempiCheScadono, tipoRilievo } from './scrittura.mjs';
+import { PROMPT_REVISORE, assenzeDette, chiaveSlide, spiegato, avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, numeriInLettere, sovrapposizione, tempiCheScadono, tipoRilievo } from './scrittura.mjs';
 import { PROMPT_SCHEDA, normalizzaScheda, validaScheda } from './shop.mjs';
 
 const tutto = (t) => [...inglese(t), ...tempiCheScadono(t), ...frasiFatte(t).map((x) => x.frase)];
@@ -167,8 +167,42 @@ test('revisore: più largo della fonte, termini non spiegati, chiusura che ripet
   const e = erroriRevisore({ promessa_mantenuta: true, piu_largo: [{ slide: 1, testo: 'creare AI', motivo: 'solo il primo addestramento' }], termini: [{ slide: 2, testo: 'pretraining' }], chiusura_ripete: { slide: 2, motivo: 'stessa tesi' } }, 4);
   assert.deepEqual(e.map(tipoRilievo), ['slide 1 più largo della fonte', 'slide 2 termine non spiegato', 'chiusura che ripete']);
   const termini = erroriRevisore({ promessa_mantenuta: true, termini: [{ slide: 1, testo: 'pretraining' }, { slide: 2, testo: 'pretraining' }] }, 4);
-  assert.match(termini[0], /SENZA questa parola/, 'in copertina si toglie');
+  assert.match(termini[0], /nel titolo SOSTITUISCILO/, 'in copertina si sostituisce');
   assert.match(termini[1], /spiegalo in poche parole nel testo/);
   assert.deepEqual(erroriRevisore({ promessa_mantenuta: true, chiusura_ripete: null }, 4), []);
   assert.deepEqual(erroriRevisore({ promessa_mantenuta: true, chiusura_ripete: { slide: 1 } }, 4), [], 'rispondere alla copertina non è ripetere');
+});
+
+// i casi veri della prova del 23/12 (CNBC, 5 tentativi)
+test('revisore: il termine in copertina passa se la slide 2 lo spiega, altrimenti dice con che cosa sostituirlo', () => {
+  assert.ok(spiegato('pretraining', 'Opus non aiuterà nel pretraining, cioè il primo addestramento dei modelli.'));
+  assert.ok(spiegato('pretraining', 'Riguarda il primo addestramento (pretraining) dei modelli.'));
+  assert.ok(!spiegato('pretraining', 'Anthropic blocca il pretraining, per impedire abusi.'));
+  const j = { promessa_mantenuta: true, termini: [{ slide: 1, testo: 'pretraining', semplice: 'primo addestramento' }] };
+  const slide = (testo) => [{ layout: 'copertina', titolo: "Perché Opus blocca l'aiuto al pretraining" }, { layout: 'testo', titolo: 'Il blocco', testo }, { layout: 'testo', titolo: 'c' }, { layout: 'chiusura', titolo: 'd' }];
+  assert.deepEqual(erroriRevisore(j, 4, { slide: slide('Non aiuterà nel pretraining, cioè il primo addestramento.') }), []);
+  assert.match(erroriRevisore(j, 4, { slide: slide('Non aiuterà nel pretraining.') })[0], /SOSTITUISCILO con «primo addestramento»/);
+});
+
+test('revisore: su una slide già letta e identica non cambia idea sul filo, ma i fatti li controlla sempre', async () => {
+  const d = deck(), filo = (n) => ({ promessa_mantenuta: true, fuori_filo: [{ slide: n, motivo: 'non serve' }] });
+  // 1: rilievo sulla 2; 2: la 2 è identica e il rilievo resta, sulla 3 (già letta senza rilievi) il giudizio nuovo cade; 3: resta solo quello sulla 3 → passa
+  const giri = [d, filo(2), d, { promessa_mantenuta: true, fuori_filo: [{ slide: 2, motivo: 'non serve' }, { slide: 3, motivo: 'ripensamento' }] }, d, filo(3)], prompt = [];
+  const s = await chiediScaletta('Walkman', '', { env: {}, gemini: async (p) => { prompt.push(p); return giri.shift(); } });
+  assert.deepEqual(s.tentativi.map((x) => [x.rilievi.length, (x.ignorati || []).length]), [[1, 0], [1, 1], [0, 1]]);
+  assert.doesNotMatch(prompt[1], /HAI GIÀ LETTO/);
+  assert.match(prompt[3], /HAI GIÀ LETTO, IDENTICHE, le slide 1, 3, 4:/);
+  // stessa slide: il giudizio nuovo cade, un fatto fuori fonte no; se la slide cambia vale tutto
+  const lette = new Map(d.slide.map((x) => [chiaveSlide(x), new Set()]));
+  const j = { ...filo(3), senza_fonte: [{ slide: 3, testo: 'costa 9 $' }] };
+  assert.deepEqual(erroriRevisore(j, 4, { slide: d.slide, lette }).map(tipoRilievo), ['slide 3 senza fonte']);
+  const nuova = d.slide.map((x, i) => (i === 2 ? { ...x, testo: 'Tutto diverso.' } : x));
+  assert.equal(erroriRevisore(j, 4, { slide: nuova, lette }).length, 2);
+});
+
+test('Shop: dire che manca qualcosa vuole la frase della scheda', () => {
+  for (const t of ['Dispone unicamente di uscite USB-C, senza porte USB-A', 'Non ha lo schermo', 'Solo porte USB-C']) assert.ok(assenzeDette(t).length, t);
+  for (const t of ['Carica il computer senza portare cavi', 'Non è adatto a chi viaggia leggero', 'Pesa 600 g']) assert.deepEqual(assenzeDette(t), [], t);
+  assert.match(shop({ contro: ['Pesa 600 g e non ha lo schermo'], assenze: [] }), /contro 1: dice che manca qualcosa/);
+  assert.doesNotMatch(shop({ contro: ['Pesa 600 g e non ha lo schermo'], assenze: [{ cosa: 'schermo', scritta: 'Senza display' }] }), /dice che manca/);
 });

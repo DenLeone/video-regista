@@ -38,11 +38,11 @@ test('Shop: titolo con parola lunghissima rimpicciolito, mai spezzato; testo fuo
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-r-'));
   try {
     const lungo = normalizzaScheda({ ...SCHEDA, gancio: "L'INTRATTENIMENTOOOOO totale" }, 1);
-    const pagine = await renderizzaShop(slideShop(lungo, posti()), lungo, dir, FINTE);
+    const pagine = await renderizzaShop(slideShop(lungo, posti()), { ...lungo, verificata: true }, dir, FINTE);
     assert.equal(pagine.length, 5);
     // una parola che non entra nemmeno a metà corpo → pagina bloccata, motivo chiaro e nessun testo del prodotto
     const rotto = normalizzaScheda({ ...SCHEDA, gancio: 'W'.repeat(60) }, 1);
-    await assert.rejects(renderizzaShop(slideShop(rotto, posti()), rotto, dir, FINTE), (e) => {
+    await assert.rejects(renderizzaShop(slideShop(rotto, posti()), { ...rotto, verificata: true }, dir, FINTE), (e) => {
       assert.match(e.message, /^pagina 1 da non esportare: .*(spezzat|più largo|fuori|righe)/);
       assert.ok(!e.message.includes('WWW') && !e.message.includes('Microfono'), 'nessun testo nel messaggio');
       return true;
@@ -75,7 +75,7 @@ test('Shop: render vero con foto prodotto scura e a colori; i colori restano col
     const scura = path.join(dir, 'scura.jpg');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x3a1010:s=1080x1920', '-frames:v', '1', scura]); // rosso molto scuro
     const s = normalizzaScheda(SCHEDA, 1);
-    const pagine = await renderizzaShop(slideShop(s, posti(`data:image/jpeg;base64,${fs.readFileSync(scura).toString('base64')}`)), s, dir);
+    const pagine = await renderizzaShop(slideShop(s, posti(`data:image/jpeg;base64,${fs.readFileSync(scura).toString('base64')}`)), { ...s, verificata: true }, dir);
     assert.equal(pagine.length, 5);
     const sharpOut = execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(dir, '01.png'), '-vf', 'crop=200:200:100:600,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' });
     const [r, g, bl] = sharpOut;

@@ -21,8 +21,9 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { paroleVietate } from './tema.ts';
 import { DATI_SCHEDA_MIN, FONT, RIGA_CARRELLO, titoloGenerico } from './design.ts';
-import { controllaOpenCV, boxProdotto, fotoPulite } from './immagini.mjs';
+import { controllaOpenCV, boxProdotto, comeParte, fotoPulite } from './immagini.mjs';
 import { erroriScritturaShop } from './scrittura.mjs';
+import { campiShop } from './qa.mjs';
 import { MANCA_FOTO, assegnaFoto, marchio, renderizzaShop, slideShop } from './shop-pagine.mjs';
 import { gemini as geminiVero, oggiRoma, slugga } from './genera.mjs';
 import { chiediSquadra, allaSquadra } from './squadra.mjs';
@@ -123,7 +124,7 @@ export const senzaMarcatori = (s) => marchio(String(s ?? '').replace(/\*+/g, '')
 const TIPI = ['cibo', 'elettronica', 'casa', 'cura', 'moda', 'altro'];
 export const LIMITI_SHOP = { dati: 6, pro: 3, contro: 3, gancio: 60, titolo: 44, parole: 40, caption: 2200, nome: 48 };
 
-export const PROMPT_SCHEDA = (n, nota = '', errori = []) => `Sei il redattore di itsblackden: schede di prodotti oneste, per TikTok Shop. Ti mando ${n} schermate della scheda di un prodotto (pagina del negozio, recensioni).${nota ? `\nNote di Denis (valgono più della scheda): ${nota}` : '\nDenis NON ha lasciato note: il prodotto non risulta provato, non scrivere mai come se lo fosse.'}
+export const PROMPT_SCHEDA = (n, nota = '', errori = [], bozza = null) => `Sei il redattore di itsblackden: schede di prodotti oneste, per TikTok Shop. Ti mando ${n} schermate della scheda di un prodotto (pagina del negozio, recensioni).${nota ? `\nNote di Denis (valgono più della scheda): ${nota}` : '\nDenis NON ha lasciato note: il prodotto non risulta provato, non scrivere mai come se lo fosse.'}
 LEGGI
 - SOLO quello che si vede. Prezzo, prezzo barrato, sconto, stelle e numero di recensioni: solo se si leggono, altrimenti "" o null. Mai inventare un numero.
 - "prodotto" esatto come sulla scheda; "nome_pulito" è quello da mostrare: marca, modello e 1-2 dati chiave, max ${LIMITI_SHOP.nome} caratteri, mai il titolo SEO del negozio (niente UFFICIALE, NUOVO, elenchi di usi, virgole, parentesi, parole in maiuscolo), es. "Anker Laptop Power Bank 25.000 mAh · 165W".
@@ -137,7 +138,9 @@ SCRIVI per chi sta decidendo se comprarlo: che cosa ci fa, che cosa gli manca, q
 - Niente che scade: mai «oggi», «solo per oggi», «fino a venerdì».
 - Niente «salva», «segui», «commenta», «link in bio», e niente domande finali.
 - OGNI CAMPO DICE UNA COSA SUA. "descrizione" = a che cosa serve e in che situazione, SENZA i numeri che stanno in "dati". "dati" = le cifre. "pro" e "contro" = che cosa comporta un dato o che cosa dicono le recensioni, mai il dato ricopiato. "verdetto" = a chi conviene E a chi no.
-- IL LIMITE viene da una recensione o dalle note. Se non ci sono, scrivi per chi non è adatto partendo da un dato che si legge: il peso, il prezzo, le misure, una funzione che la scheda dichiara assente. Mai un difetto inventato, e mai dire che manca qualcosa solo perché la schermata non ne parla.
+- IL LIMITE viene da una recensione o dalle note. Se non ci sono, scrivi per chi non è adatto partendo da un dato che si legge: il peso, il prezzo, le misure, una funzione che la scheda dichiara assente. Mai un difetto inventato.
+- MAI SCRIVERE CHE MANCA QUALCOSA («non ha», «senza porte…», «solo uscite…») se la scheda o le note non lo dichiarano con una frase: una schermata che non ne parla non è una prova. Se c'è, copia la frase in "assenze".
+- Un dato vale solo per ciò a cui la scheda lo riferisce: «100W per ogni USB-C» non diventa «100W su ogni porta». Un elenco (porte, pezzi nella scatola) si scrive solo se è completo.
 
 ADATTATI AL PRODOTTO ("tipo")
 - cibo: dati = gusto, peso, ingredienti, allergeni, conservazione, porzioni. Mai «come funziona», «prestazioni», «specifiche».
@@ -163,15 +166,16 @@ Rispondi solo JSON:
  "dati": [{"etichetta": "<es. Batteria; per il cibo: Gusto, Peso, Ingredienti, Conservazione>", "valore": "<es. 25.000 mAh>"}] (0-${LIMITI_SHOP.dati}, solo quelli che si leggono),
  "pro": ["<breve>"] (0-${LIMITI_SHOP.pro}),
  "contro": ["<breve e concreto>"] (0-${LIMITI_SHOP.contro}),
+ "assenze": [{"cosa": "<che cosa manca>", "scritta": "<la frase identica della scheda o della nota>"}] ([] se nessuna frase lo dice),
  "fonte_giudizi": ["recensioni" | "dati" | "nota"] (da dove vengono pro e contro, o []),
- "per_chi": "<facoltativo: a chi serve e a chi no, max ${LIMITI_SHOP.parole} parole, o "">",
+ "per_chi": "<facoltativo: una situazione d'uso concreta che NON è già nel verdetto, max ${LIMITI_SHOP.parole} parole, o "">",
  "prova_denis": "<la frase delle note di Denis che racconta come si è trovato usandolo, copiata identica; "" se non c'è>",
  "titoli": {"prodotto": "…", "scheda": "…", "prezzo": "…", "pro_contro": "…", "per_chi": "…", "chiusura": "…"} (max ${LIMITI_SHOP.titolo} caratteri l'uno),
  "verdetto": "<max 30 parole: a chi conviene e a chi no, solo da ciò che si legge${nota ? ' o dalle note' : ''}>",
  "caption": "<didascalia TikTok: 2-3 frasi con un'informazione che non è già nel verdetto né nella descrizione, poi 3-5 hashtag specifici>",
  "foto_prodotto": {"schermata": <indice da 0>, "box_2d": [ymin, xmin, ymax, xmax]}
 }
-"foto_prodotto": la foto principale del prodotto (quella grande della scheda), coordinate 0-1000, stretta sul prodotto: dentro niente prezzo, tasti, scritte o icone dell'app; null se non c'è.${errori.length ? `\nLa risposta precedente aveva questi errori, correggili senza crearne altri:\n- ${errori.join('\n- ')}` : ''}`;
+"foto_prodotto": la foto principale del prodotto (quella grande della scheda), coordinate 0-1000, stretta sul prodotto: dentro niente prezzo, tasti, scritte o icone dell'app; null se non c'è.${errori.length ? `\nLa risposta precedente aveva questi errori, correggili senza crearne altri:\n- ${errori.join('\n- ')}${bozza ? `\nLA RISPOSTA DA CORREGGERE (tocca solo ciò che serve, il resto copialo identico):\n${JSON.stringify(bozza)}` : ''}` : ''}`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 const lista = (v, max) => (Array.isArray(v) ? v : []).map((x) => taglia(x, 90)).filter(Boolean).slice(0, max);
@@ -256,6 +260,7 @@ export function normalizzaScheda(j = {}, nSchermate = 0, nota = '') {
     dati: (Array.isArray(j.dati) ? j.dati : []).map((d) => ({ etichetta: taglia(d?.etichetta, 28), valore: m(d?.valore, 60) })).filter((d) => d.etichetta && d.valore).slice(0, LIMITI_SHOP.dati),
     pro: lm(j.pro, LIMITI_SHOP.pro),
     contro: lm(j.contro, LIMITI_SHOP.contro),
+    assenze: (Array.isArray(j.assenze) ? j.assenze : []).map((a) => ({ cosa: taglia(a?.cosa, 60), scritta: taglia(a?.scritta, 200) })).filter((a) => a.cosa && a.scritta),
     fonteGiudizi: ['recensioni', 'dati', 'nota'].filter((f) => (Array.isArray(j.fonte_giudizi) ? j.fonte_giudizi : []).includes(f) && (f !== 'nota' || nota)),
     perChi: m(j.per_chi, 400),
     provaDenis: provaVera(j.prova_denis, nota),
@@ -302,17 +307,50 @@ export function mimeDi(buf) {
 }
 
 // fino a 3 tentativi: gli errori di un giro tornano nel prompt del successivo
-export async function leggiSchermate(schermate, nota = '', { gemini = geminiVero } = {}) {
+export async function leggiSchermate(schermate, nota = '', { gemini = geminiVero, errori: daCorreggere = [], bozza: daRivedere = null } = {}) {
   const immagini = schermate.map((b) => ({ mime: mimeDi(b), dati: b.toString('base64') }));
-  let errori = [];
+  let errori = daCorreggere, bozza = daRivedere;
   for (let t = 1; t <= 3; t++) {
     let s;
-    try { s = normalizzaScheda(await gemini(PROMPT_SCHEDA(schermate.length, nota, errori), { immagini }), schermate.length, nota); } catch (e) { errori = ['risposta non valida']; continue; }
+    try { const j = await gemini(PROMPT_SCHEDA(schermate.length, nota, errori, bozza), { immagini }); s = normalizzaScheda(j, schermate.length, nota); bozza = j; Object.defineProperty(s, 'grezza', { value: j }); } catch (e) { errori = ['risposta non valida']; continue; }
     errori = validaScheda(s);
     if (!errori.length) return s;
     log(`scheda: tentativo ${t}, errori ${errori.length}`);
   }
   throw new Error(`scheda prodotto non valida: ${errori.join('; ')}`);
+}
+
+// ── i fatti: i testi contro le schermate e le foto vere (Denis, 24/12: «senza USB-A», e la porta si vedeva nella foto) ──
+export const PROMPT_FATTI = (campi, n, m) => `Controlla i FATTI di una scheda prodotto. Le prime ${n} immagini sono le schermate del negozio, le ultime ${m} sono foto del prodotto vero. Non riscrivere: di' solo che cosa è smentito.
+TESTI:
+${campi.map((c) => `- ${c.dove}: ${c.testo}`).join('\n')}
+
+Rispondi solo JSON: {"smentite":[{"campo":"…","testo":"…","perche":"…"}]} (lista vuota se è tutto a posto).
+Una voce per ogni affermazione che:
+- una foto o una schermata contraddice: il testo nega una parte che si vede (porta, tasto, schermo, cavo), o dà un numero, un materiale o un colore diverso;
+- dice o fa capire che manca qualcosa, e nessuna schermata lo scrive;
+- estende a tutto un dato che vale solo per una parte (la potenza di una porta scritta per tutte);
+- è un elenco presentato come completo (porte, pezzi) ma nelle immagini se ne vedono altri. Prima di rispondere guarda OGNI porta, tasto e connettore delle foto e dagli un nome.
+Non segnalare lo stile, i giudizi, ciò che le schermate confermano, né ciò che le immagini non permettono di vedere.`;
+
+/** I testi smentiti → errori per chi scrive (vuoto = a posto). Una risposta illeggibile lancia: senza controllo non si esporta. */
+export async function verificaFatti(s, schermate, foto, { gemini = geminiVero, leggi = comeParte } = {}) {
+  const campi = [...campiShop(s), { dove: 'caption', testo: String(s.caption || '').replace(/#\S+/g, '') }].filter((c) => String(c.testo).trim());
+  const j = await gemini(PROMPT_FATTI(campi, schermate.length, foto.length), { immagini: [...schermate.map((b) => ({ mime: mimeDi(b), dati: b.toString('base64') })), ...foto.map((f) => leggi(f))] });
+  if (!Array.isArray(j?.smentite)) throw new Error('controllo dei fatti senza risposta');
+  return j.smentite.filter((x) => x?.testo || x?.perche).map((x) => `${campi.find((c) => c.dove === String(x.campo).trim())?.dove || 'testo'}: smentito dalle immagini: «${taglia(x.testo, 120)}»: ${taglia(x.perche, 200)}`);
+}
+
+export const GIRI_FATTI = 3;
+/** Scheda → scheda coi fatti confermati (`verificata`). Le smentite tornano a chi scrive; se dopo GIRI_FATTI ce n'è ancora una, si ferma. */
+export async function schedaVera(s, schermate, foto, { nota = '', gemini = geminiVero, leggi = comeParte } = {}) {
+  for (let t = 1; ; t++) {
+    const e = await verificaFatti(s, schermate, foto, { gemini, leggi });
+    log(`fatti: giro ${t}, ${e.length ? `${e.length} smentiti (${[...new Set(e.map((x) => x.split(':')[0]))].join(', ')})` : 'nessuna smentita'}`);
+    if (!e.length) return Object.assign(s, { verificata: true });
+    if (t >= GIRI_FATTI) throw new Error(`testi smentiti dalle foto o dalla scheda dopo ${GIRI_FATTI} giri: ${e.length}`);
+    s = await leggiSchermate(schermate, nota, { gemini, errori: e, bozza: s.grezza || null });
+  }
 }
 
 // ritaglio del prodotto da una schermata (box di Gemini 0–1000, con un po' di margine): filtro crop di ffmpeg
@@ -517,7 +555,8 @@ async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp, prova
   const girato = [...new Set([...(frame?.copertine || []), ...(frame?.dettagli || [])])];
   if (!girato.length) throw new SenzaVideo('niente copertina dai video di 05 · Archivio (serve la cartella video del prodotto)');
 
-  const s = await leggiSchermate(schermate.map((f) => fs.readFileSync(f)), String(nota || '').slice(0, 800));
+  const notaBreve = String(nota || '').slice(0, 800), letteSchermate = schermate.map((f) => fs.readFileSync(f));
+  let s = await leggiSchermate(letteSchermate, notaBreve);
   log(`scheda: dati ${s.dati.length}, pro ${s.pro.length}, contro ${s.contro.length}, prezzo ${s.prezzo ? 'sì' : 'no'}`);
 
   // ogni immagine passa gli stessi controlli, anche i fotogrammi del girato; le schermate intere non sono mai candidate
@@ -532,6 +571,9 @@ async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp, prova
   const diario = [];
   let posti;
   try { posti = assegnaFoto(pulite, diario); } finally { for (const r of diario) log(r); }
+  // prima le foto in pagina, poi le altre dove il prodotto si vede: più lati si guardano, più smentite si trovano
+  const viste = [...new Set([...Object.values(posti).map((p) => p.immagine), ...pulite.filter((f) => f.prodotto).map((f) => f.immagine)])].slice(0, 8);
+  s = await schedaVera(s, letteSchermate, viste, { nota: notaBreve });
   const slides = slideShop(s, posti); // 0 foto pulite: si ferma qui con «manca foto prodotto»
 
   fontDiDenis(path.join(tmp, 'font'));

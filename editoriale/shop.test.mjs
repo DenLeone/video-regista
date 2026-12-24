@@ -7,13 +7,13 @@ import path from 'node:path';
 import { idCartella, videoDaScaricare, leggiMetadati, tieniFrame, valutaFrame, scegliFrame, sceltaValida, sparsi, sparsiPerClip, frameShop, SOGLIE,
   tipoClip, quotaVoce, varianzaLaplaciano, nitidezzeGrezze, PROMPT_FRAME, LATO_GRIGIO } from './estrai-frame-shop.mjs';
 import { SHOP } from './design.ts';
-import { MANCA_FOTO, assegnaFoto, renderizzaShop, ZONA_SHOP, dentroShop, marchio, senzaMarcatori, normalizzaScheda, validaScheda, leggiSchermate, pulisciNome, metrico, cssShop, mimeDi, filtroRitaglio,
+import { MANCA_FOTO, assegnaFoto, renderizzaShop, ZONA_SHOP, dentroShop, marchio, senzaMarcatori, normalizzaScheda, validaScheda, leggiSchermate, schedaVera, verificaFatti, pulisciNome, metrico, cssShop, mimeDi, filtroRitaglio,
   slideShop, htmlShop, captionShop, nomeLibero, prefissoShop, inviaShop, provaVera, W, H } from './shop.mjs';
 
 const SCHEDA = {
   prodotto: 'Microfono Prova X1', nome_pulito: 'Microfono Prova X1 USB-C', categoria: 'Microfono USB', prezzo: '59,99 €', prezzo_barrato: '79,99 €', sconto: '-25%', stelle: '4,6', recensioni: 12873,
   gancio: 'Il microfono che non copre la tastiera', descrizione: 'Si collega in **USB-C** al computer.', dati: [{ etichetta: 'Collegamento', valore: 'USB-C e XLR' }, { etichetta: 'Campionamento', valore: '48 kHz' }, { etichetta: 'Uscita', valore: 'Cuffie' }],
-  pro: ['Voce calda'], contro: ['Braccio non incluso'], fonte_giudizi: ['recensioni'], per_chi: 'Per chi parte da zero.', prova_denis: '', verdetto: 'Conviene se parti da zero.', caption: 'Che cosa dice la scheda. #microfono',
+  assenze: [{ cosa: 'braccio', scritta: 'Braccio non incluso' }], pro: ['Voce calda'], contro: ['Braccio non incluso'], fonte_giudizi: ['recensioni'], per_chi: 'Per chi parte da zero.', prova_denis: '', verdetto: 'Conviene se parti da zero.', caption: 'Che cosa dice la scheda. #microfono',
   titoli: { prodotto: 'Un cavo solo e parla', scheda: 'I numeri del microfono', prezzo: 'Quanto costa la voce', pro_contro: 'Chi lo usa dice', per_chi: 'Se registri in camera', chiusura: 'Buono per iniziare' },
   foto_prodotto: { schermata: 0, box_2d: [100, 200, 600, 800] },
 };
@@ -422,7 +422,7 @@ test('render: PNG 1080×1920 con testi al massimo, tutto dentro le zone', { time
   });
   const s = normalizzaScheda({ ...SCHEDA, descrizione: 'parola '.repeat(40), pro: ['uno lungo '.repeat(4), 'due', 'tre'], contro: ['a '.repeat(20), 'b', 'c'], stelle: 4.8 }, 1);
   const sl = slideShop(s, assegnaFoto(uri.map((u) => ({ ...foto(u), analisi: { ...NATURALE, w: 1000, h: 1300 } }))));
-  const pagine = await renderizzaShop(sl, s, dir); // lancia se qualcosa esce dalle zone
+  const pagine = await renderizzaShop(sl, { ...s, verificata: true }, dir); // lancia se qualcosa esce dalle zone
   assert.equal(pagine.length, 6);
   for (const p of pagine) {
     const b = fs.readFileSync(path.join(dir, p));
@@ -437,4 +437,28 @@ test('Shop: colori del design, parole vietate', () => {
   assert.doesNotMatch(css, /PLAYFAIR|JETBRAINS|#7FA6C9/);
   assert.ok(SHOP.y0 >= ZONA_SHOP.y0 && SHOP.y1 <= ZONA_SHOP.y1 && SHOP.x1 <= ZONA_SHOP.x1 && SHOP.testa >= ZONA_SHOP.y0, 'la griglia sta nelle zone di TikTok');
   assert.ok(validaScheda(normalizzaScheda({ ...SCHEDA, gancio: 'Un prodotto incredibile' }, 1)).some((e) => e.includes('incredibile')));
+});
+
+test('24/12 · fatti: la foto smentisce il testo, si corregge e si ricontrolla; se resta sbagliato si ferma', async () => {
+  const s = () => { const x = normalizzaScheda(SCHEDA, 1); Object.defineProperty(x, 'grezza', { value: SCHEDA }); return x; };
+  const smentita = { smentite: [{ campo: 'contro 1', testo: 'senza porte USB-A', perche: 'nella foto si vede una USB-A' }] };
+  const opz = (risposte, prompt = []) => ({ leggi: (f) => f, gemini: async (p, { immagini }) => { prompt.push([p, immagini.length]); return risposte.shift(); } });
+  const prompt = [];
+  const buona = await schedaVera(s(), [Buffer.from([0xff])], ['foto'], opz([smentita, SCHEDA, { smentite: [] }], prompt));
+  assert.equal(buona.verificata, true);
+  assert.equal(prompt[0][1], 2, 'schermate e foto insieme');
+  assert.match(prompt[1][0], /contro 1: smentito dalle immagini: «senza porte USB-A»[\s\S]*LA RISPOSTA DA CORREGGERE/);
+  await assert.rejects(schedaVera(s(), [Buffer.from([0xff])], ['foto'], opz([smentita, SCHEDA, smentita, SCHEDA, smentita])), /smentiti .* dopo 3 giri/);
+  await assert.rejects(verificaFatti(s(), [Buffer.from([0xff])], ['foto'], opz([{}])), /senza risposta/);
+});
+
+test('24/12 · pagina 2: margine sotto il prodotto, la foto scende fino a 1100; in fondo mai due volte a chi conviene', () => {
+  const verticale = { ...NATURALE, w: 1080, h: 1920 };
+  const posto = (h) => assegnaFoto([{ ...foto('volto'), prodotto: [0.2, 0.25, 0.5, 0.2], analisi: verticale }, { ...foto('dettaglio'), prodotto: [0.1, 0.3, 0.7, h], analisi: verticale }]).prodotto;
+  assert.equal(posto(0.3).box.h, 1000);
+  const alto = posto(0.36); assert.ok(alto.box.h > 1000 && alto.box.h <= 1100, String(alto.box.h));
+  assert.ok((0.3 + 0.36 + 0.03 - alto.taglio.y) / alto.taglio.h <= 1, 'il margine sta dentro la foto');
+  assert.equal(posto(0.5), undefined);
+  const s = normalizzaScheda({ ...SCHEDA, per_chi: 'Serve a chi viaggia. Non serve a chi resta a casa.', verdetto: 'Conviene a chi lavora fuori. Non è adatto a chi pesa ogni grammo.' }, 1);
+  assert.equal(slideShop(s, { copertina: {}, prodotto: {} }).at(-1).perChi, '');
 });

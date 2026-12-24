@@ -20,7 +20,7 @@ import { LIMITI, PAROLE_VIETATE, captionCarosello, paroleVietate, pulisciHashtag
 import { FONT, LAYOUT_NEWS, SLIDE_NEWS, VOCI_ELENCO, layoutNews } from './design.ts';
 import { boxFoto, datoForte, renderizza, senzaNumero, taglioStimato } from './render.mjs';
 import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure } from './immagini.mjs';
-import { PROMPT_REVISORE, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura } from './scrittura.mjs';
+import { PROMPT_REVISORE, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
@@ -137,7 +137,7 @@ ${reel ? `REEL COLLEGATO (dà solo il taglio: non nominarlo mai e non scrivere �
 - Come lo spieghi a voce a un amico sveglio: soggetto, verbo, cosa concreta («Claude Code ha un marketplace di plugin: ne bastano 3»). Ogni frase dice un fatto o spiega il fatto prima.
 - Titoli: CHI fa CHE COSA, con un nome, una cifra o un comando, ${LIMITI.paroleTitolo} parole al massimo (meglio 6–9). Mai un concetto astratto in apertura: niente «La continuità narrativa premia la sintesi», «Il paradosso di…», «L'era di…», «Il potere di…».
 - MAI PIÙ LARGO DELLA FONTE: titolo e copertina dicono esattamente ciò che la fonte sostiene, con i suoi limiti (quale versione, quale uso, chi, che cosa succede invece). Se il blocco vale per un modello e per un tipo di richiesta, non scrivere che «vieta di creare AI». Una decisione dell'azienda non diventa di una persona sola.
-- TERMINI TECNICI: la prima volta si spiegano in 3–8 parole accanto («il pretraining, cioè il primo addestramento su enormi quantità di testo»). Vale per ogni parola che un lettore curioso ma non del mestiere non conosce. MAI nei titoli, copertina compresa: lì solo l'equivalente comune («il primo addestramento», non «il pretraining»).
+- TERMINI TECNICI: la prima volta si spiegano in 3–8 parole accanto («il pretraining, cioè il primo addestramento su enormi quantità di testo»). Vale per ogni parola che un lettore curioso ma non del mestiere non conosce. Nei titoli usa l'equivalente comune («il primo addestramento», non «il pretraining»). In copertina il termine va bene solo se il testo della slide 2 lo spiega con «…, cioè …».
 - DATE: quella di un fatto è il giorno del fatto, non quello dell'articolo (articolo di lunedì 21 che dice «venerdì»: è il 18). Se non è certa, non scriverla.
 - Il testo non ripete il titolo: comincia da ciò che il titolo non dice.
 - RITMO: la lunghezza la decide il contenuto. Un fatto secco sta in 6–15 parole, un perché ne chiede 25–${LIMITI.paroleTesto}. Mai allungare o tagliare una frase buona solo per variare.
@@ -156,7 +156,7 @@ ${reel ? `REEL COLLEGATO (dà solo il taglio: non nominarlo mai e non scrivere �
      · "testo": una spiegazione che non ha bisogno di foto; titolo e testo.
      · "dato": SOLO se c'è un numero forte che si capisce da solo. "numero" (una QUANTITÀ all'italiana: "150 $", "4 mln", "65.000"), titolo = che cosa conta, senza ripetere il numero, testo = da dove viene o che cosa comporta QUEL numero. Percentuale: "etichetta" = percentuale di che cosa. Il numero non compare in altre slide. Nessun numero forte = nessun "dato".
      · "elenco": da ${VOCI_ELENCO.min} a ${VOCI_ELENCO.max} voci vere, titolo e "elenco", senza testo. Una riga a voce, massimo ${LIMITI.caratteriVoceElenco} caratteri IN TUTTO, es. «Endgame · il punto di partenza», niente asterischi.
-  ultima. "chiusura": la risposta alla copertina. "titolo" = la conclusione detta come a un amico: un soggetto concreto che fa una cosa. "testo" = UNA frase, massimo 20 parole, su che cosa cambia o che cosa farne. Niente tono da comunicato stampa: mai «rappresenta», «si conferma», «rimane il centro», «sul territorio», «volto a», «nell'ottica di», né nomi astratti in fila («la solidarietà cittadina», «il rito collettivo»). Non è un riassunto delle slide prima e non ne ripete la tesi con altre parole: tira UNA conseguenza nuova, che nelle altre slide non c'è e che risponde alla copertina. La conseguenza è SCRITTA nella fonte: tienine una da parte per qui. Mai prevedere, consigliare o dedurre che cosa «dovrà» fare qualcuno se la fonte non lo dice. Niente saluti, niente «salva», «segui», «commenta», «condividi».
+  ultima. "chiusura": la risposta alla copertina. "titolo" = la conclusione detta come a un amico: un soggetto concreto che fa una cosa. "testo" = UNA frase, massimo 20 parole, su che cosa cambia o che cosa farne. Niente tono da comunicato stampa: mai «rappresenta», «si conferma», «rimane il centro», «sul territorio», «volto a», «nell'ottica di», né nomi astratti in fila («la solidarietà cittadina», «il rito collettivo»). Non è un riassunto delle slide prima e non ne ripete la tesi con altre parole: tira UNA conseguenza nuova, che nelle altre slide non c'è e che risponde alla copertina. La conseguenza deve essere SCRITTA nella fonte. Se la fonte non ne riporta una concreta, tira le somme sulla tensione emersa nel carosello: che cosa sostiene l'azienda davanti alle critiche, chi resta su quale posizione, con parole nuove e senza ricopiare la slide 2. MAI inventare scenari, requisiti, scadenze o mosse future («dovranno», «serviranno», «a gennaio»): se non è nella fonte non esiste. Niente saluti, niente «salva», «segui», «commenta», «condividi».
      "domanda" di regola NON c'è. Solo se il tema lascia davvero aperta una questione, una domanda precisa di almeno 5 parole. Mai «X o Y?».
 - PROMESSA MANTENUTA: se la copertina promette una guida, una selezione o «N titoli/punti», una slide di mezzo è un "elenco" con le voci vere.
 - NIENTE DOPPIONI: fatti, nomi propri, titoli di opere e cifre stanno in UNA sola slide.
@@ -324,6 +324,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   const chiedi = opz.gemini || gemini;
   if (!opz.gemini && !giriGemini(opz.env).length) throw new Error('manca GEMINI_API_KEY');
   let errori = [], bozza = null; // il giro dopo corregge la bozza: riscrivere da zero creava errori nuovi ogni volta (prova del 23/12)
+  const lette = new Map(); // slide già lette dal revisore, coi giudizi rimasti aperti
   const tentativi = []; // cosa è stato contestato a ogni giro: va in stato.json
   // il testo privato incollato da Denis non finisce nel log (repo pubblico): lì solo il tipo di rilievo
   const inLog = (e) => (opz.testo ? tipoRilievo(e) : String(e).replace(/\s+/g, ' '));
@@ -337,7 +338,12 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     for (const e of errori) log(`tentativo ${t}, regola: ${inLog(e)}`);
     // regole a posto: il secondo lettore controlla filo e promessa, che nessuna regola vede. Se non risponde valgono le sole regole
     if (!errori.length) {
-      const parere = await chiedi(PROMPT_REVISORE(s, opz.articolo || opz.testo ? opz.fonti : ''), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length)).catch(() => null);
+      const aperti = [], ignorati = [], chiavi = s.slide.map(chiaveSlide);
+      const gia = chiavi.flatMap((k, i) => (lette.has(k) && !lette.get(k).size ? [i + 1] : []));
+      const parere = await chiedi(PROMPT_REVISORE(s, opz.articolo || opz.testo ? opz.fonti : '', gia), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length, { slide: s.slide, lette, aperti, ignorati })).catch(() => null);
+      if (parere) chiavi.forEach((k, i) => lette.set(k, new Set(aperti.filter((x) => x.slide === i + 1).map((x) => x.tipo))));
+      if (ignorati.length) giro.ignorati = ignorati;
+      for (const e of ignorati) log(`tentativo ${t}, ignorato (slide già letta e identica): ${inLog(e)}`);
       s.revisore = parere ? 'ok' : 'saltato'; // va in stato.json: si vede subito se il filo l'hanno controllato solo le regole
       giro.revisore = parere ? (parere.length ? 'rilievi' : 'ok') : 'saltato';
       giro.rilievi = errori = parere || [];

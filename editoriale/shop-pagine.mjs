@@ -8,6 +8,7 @@ import { preparaImmagini } from './foto.mjs';
 import { apriBrowser } from './render.mjs';
 import { analizzaFoto, confiniSuperati, coppieSimili, motivoMisure } from './immagini.mjs';
 import { campiShop, controlloFoto, nuovoQa, qaPagina, qaTesti } from './qa.mjs';
+import { sovrapposizione } from './scrittura.mjs';
 
 export const MANCA_FOTO = 'manca foto prodotto';
 
@@ -23,6 +24,10 @@ const PIENA = { copertina: { x: 0, y: 0, w: SHOP.w, h: SHOP.foto.copertina }, pr
 const RIQUADRO = { copertina: { x: SHOP.x0, y: SHOP.y0, w: SHOP.x1 - SHOP.x0, h: SHOP.foto.copertina - SHOP.y0 }, prodotto: { x: SHOP.x0, y: SHOP.y0, w: SHOP.x1 - SHOP.x0, h: SHOP.foto.prodotto - SHOP.y0 }, perChi: { x: SHOP.x0, y: SHOP.foto.perChiY0, w: SHOP.x1 - SHOP.x0, h: SHOP.y1 - SHOP.foto.perChiY0 } };
 const HEADER = [{ x: SHOP.x0, y: SHOP.testa, w: 340, h: 32 }, { x: SHOP.x1 - 90, y: SHOP.testa, w: 90, h: 32 }];
 
+export const MARGINE_SOTTO = 0.03; // frazione dell'altezza della foto
+const conMargine = ([x, y, w, h]) => [x, y, w, Math.min(h + MARGINE_SOTTO, 1 - y)];
+const ALTEZZE_PRODOTTO = [SHOP.foto.prodotto, (SHOP.foto.prodotto + SHOP.foto.prodottoMax) / 2, SHOP.foto.prodottoMax];
+
 /** Il posto di una foto in un tipo di pagina, o null se lì taglierebbe un volto o il prodotto. */
 export function postoFoto(f, tipo) {
   const a = f.analisi;
@@ -35,6 +40,15 @@ export function postoFoto(f, tipo) {
   }
   // senza volto e senza il riquadro del prodotto non si sa che cosa non tagliare
   if (!a.volti.length && !f.prodotto) return null;
+  if (tipo === 'prodotto' && f.prodotto) {
+    // il riquadro di Gemini è spesso un po' corto: sotto si tiene un margine, e se non basta la foto scende fino a prodottoMax (prova del 23/12: angolo tagliato)
+    const tieni = [conMargine(f.prodotto)];
+    for (const h of ALTEZZE_PRODOTTO) {
+      const box = { ...PIENA.prodotto, h }, t = taglioInPagina(a, box, HEADER, { tieni, testa: 120, libera: 0 });
+      if (t) return { immagine: f.immagine, pulita: f.pulita === true, video: f.video === true, box, ...t };
+    }
+    return null;
+  }
   const t = taglioInPagina(a, PIENA[tipo], tipo === 'perChi' ? [] : HEADER, { tieni: f.prodotto ? [f.prodotto] : [], testa: tipo === 'perChi' ? 0 : 120, libera: tipo === 'copertina' ? SHOP.y0 : 0 });
   return t && { immagine: f.immagine, pulita: f.pulita === true, video: f.video === true, box: PIENA[tipo], ...t };
 }
@@ -45,7 +59,7 @@ const SCELTE = [
   { nome: 'prodotto senza volto', va: (f) => !f.analisi?.volti.length, foto: (f) => f },
   { nome: 'solo volto', va: (f) => f.analisi?.volti.length, foto: (f) => ({ ...f, prodotto: null }) },
 ];
-const perche = (f, tipo) => (f.analisi ? confiniSuperati(f.analisi, PIENA[tipo], { tieni: f.prodotto ? [f.prodotto] : [], libera: tipo === 'copertina' ? SHOP.y0 : PIENA[tipo].y }).join(', ') : 'foto non misurata');
+const perche = (f, tipo) => (f.analisi ? confiniSuperati(f.analisi, tipo === 'prodotto' ? { ...PIENA.prodotto, h: SHOP.foto.prodottoMax } : PIENA[tipo], { tieni: f.prodotto ? [tipo === 'prodotto' ? conMargine(f.prodotto) : f.prodotto] : [], libera: tipo === 'copertina' ? SHOP.y0 : PIENA[tipo].y }).join(', ') : 'foto non misurata');
 
 /**
  * Le foto pulite, in ordine di preferenza → { copertina, prodotto, perChi }. Ogni foto si usa una volta, e mai due simili.
@@ -86,6 +100,9 @@ export function assegnaFoto(foto, diario = []) {
 }
 
 // ── dati → pagine ────────────────────────────────────────────────────────────
+// «a chi conviene e a chi no» due volte: se verdetto e «per chi» dicono entrambi a chi sì e a chi no, o si somigliano, resta solo il verdetto
+const DOPPIO = /(?<![\p{L}])(?:a|per) chi(?![\p{L}])/iu;
+export const ripeteVerdetto = (s) => Boolean(s.perChi && s.verdetto) && ((DOPPIO.test(s.perChi) && DOPPIO.test(s.verdetto)) || sovrapposizione(s.perChi, s.verdetto, 3) >= 0.35);
 const haVoti = (s) => s.stelle !== null && s.stelle !== undefined;
 /** Le pagine da fare, in ordine: ognuna solo se ha dati veri (pura). `posti` da assegnaFoto. */
 export function slideShop(s, posti = {}) {
@@ -104,7 +121,7 @@ export function slideShop(s, posti = {}) {
   if (paginaPro) out.push({ tipo: 'proContro', prezzo: !paginaPrezzo && !paginaScheda ? s.prezzo || '' : '' });
   const paginaPerChi = Boolean(s.perChi && posti.perChi && out.length < SLIDE_SHOP.max - 1);
   if (paginaPerChi) out.push({ tipo: 'perChi', foto: posti.perChi });
-  out.push({ tipo: s.provaDenis ? 'verdetto' : 'inBreve', perChi: paginaPerChi ? '' : s.perChi || '' });
+  out.push({ tipo: s.provaDenis ? 'verdetto' : 'inBreve', perChi: paginaPerChi || ripeteVerdetto(s) ? '' : s.perChi || '' });
   if (out.length < SLIDE_SHOP.min) throw new Error(`dati insufficienti: solo ${out.length} pagine, ne servono almeno ${SLIDE_SHOP.min}`);
   return out;
 }
@@ -148,7 +165,7 @@ function corpoShop(slide, s) {
     case 'copertina':
       return sotto(SHOP.foto.copertina, `${titolo(s.gancio, T.copertina)}<div class="nome">${esc(pulito(s.nomePulito))}</div>${pill}`);
     case 'prodotto':
-      return sotto(SHOP.foto.prodotto, `${titolo(t.prodotto, T.interno, 2)}${par(s.descrizione, t.prodotto)}`);
+      return sotto(slide.foto.box.y + slide.foto.box.h, `${titolo(t.prodotto, T.interno, 2)}${par(s.descrizione, t.prodotto)}`);
     case 'scheda':
       return pieno(`${titolo(t.scheda, T.interno, 2)}${slide.conDescrizione ? par(s.descrizione, t.scheda) : ''}<div class="righe">${slide.dati.map((d) => riga(d.etichetta, d.valore)).join('')}</div>`);
     case 'prezzo': {
@@ -197,7 +214,8 @@ export async function qaFotoShop(slides, { analizza = analizzaFoto, simili = cop
 export async function renderizzaShop(slides, s, dir, { log = () => {}, analizza = analizzaFoto, simili = coppieSimili } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const qa = nuovoQa('shop', dir);
-  qa.blocca([...qaTesti(campiShop(s), `${s.prodotto || ''} ${s.nomePulito || ''}`), ...await qaFotoShop(slides, { analizza, simili })]);
+  qa.blocca([...qaTesti(campiShop(s), `${s.prodotto || ''} ${s.nomePulito || ''}`), ...await qaFotoShop(slides, { analizza, simili }),
+    ...(s.verificata ? [] : [{ controllo: 'fatti', dove: 'testi', errore: 'non confrontati con le foto e la scheda' }])]);
   const browser = await apriBrowser();
   const fatti = [];
   try {
