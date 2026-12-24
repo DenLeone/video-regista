@@ -11,6 +11,7 @@
 // Repo pubblico: nei log solo conteggi, mai il tema, i testi o la didascalia.
 // Variabili: GEMINI_API_KEY_GRATIS / GEMINI_API_KEY, RCLONE_REMOTE, NOTIFY_URL, NOTIFY_TOKEN, TEMA
 
+import { motivo429 } from './errore-gemini.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -346,7 +347,7 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
   for (const giro of pronti.length ? pronti : giri) {
     const [chiave, modello] = giro;
     const ferma = () => ferme.set(nome(giro), Date.now() + PAUSA_CHIAVE);
-    let conRicerca = ricerca;
+    let conRicerca = ricerca, spiegato = false;
     for (let t = 0; t <= attese.length; t++) {
       try {
         const body = conRicerca
@@ -358,6 +359,11 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
         });
         if (!r.ok) {
           log(`${modello}: ${r.status}`);
+          if (r.status === 429 && !spiegato) { // una volta per chiave e modello: quale contatore è scattato (il 24/12 non si sapeva)
+            spiegato = true;
+            const corpo = await Promise.resolve(r.text?.()).catch(() => '');
+            log(`${modello}, chiave ${chiave === env.GEMINI_API_KEY_GRATIS ? 'gratuita' : 'seconda'}, 429: ${motivo429(corpo, { segreti: [env.GEMINI_API_KEY_GRATIS, env.GEMINI_API_KEY], prompt: testo })}`);
+          }
           if (r.status === 400 && conRicerca) { conRicerca = false; t--; log(`${modello}: riprovo senza ricerca`); continue; }
           if ([429, 500, 503].includes(r.status) && t < attese.length) { await pausa(attese[t]); continue; }
           if ([429, 500, 503].includes(r.status)) ferma();
