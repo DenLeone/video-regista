@@ -500,10 +500,11 @@ test('24/12 · porte non nominate e ripetizioni: chieste una volta, non fermano 
   assert.match(fatto.prompt[1], /dati: si vede «1 porta USB-A»[\s\S]*verdetto: ripete pro 1/);
   assert.equal(fatto.s.dati.length, 4);
   assert.deepEqual(fatto.s.corretti.map((c) => [c.dove, c.rimedio]), [['dati', undefined], ['verdetto', undefined]]);
+  assert.ok(!fatto.s.corretti.some((c) => c.aperto));
   // ancora lì dopo la richiesta: esce e resta scritto
   const resta = await giro([ritocco, SCHEDA, ritocco]);
   assert.equal(resta.s.verificata, true); assert.equal(resta.prompt.length, 3);
-  assert.ok(resta.s.corretti.every((c) => /resta così/.test(c.rimedio)));
+  assert.ok(resta.s.corretti.every((c) => c.aperto && /resta così/.test(c.rimedio)));
   // la riscrittura introduce un errore o non arriva: torna la versione senza smentite
   const smentita = { smentite: [{ campo: 'contro 1', testo: 'x', perche: 'y' }] };
   const peggio = await giro([ritocco, { ...SCHEDA, gancio: 'Un microfono sbagliato' }, smentita, { ...SCHEDA, gancio: 'Un microfono sbagliato' }, smentita]);

@@ -47,20 +47,22 @@ export function segnaVideo(dir, esiti) {
   fs.writeFileSync(file, JSON.stringify(qa, null, 2));
 }
 
-/** Raccoglie gli esiti di un giro. `corretto` = problema già risolto da solo (foto tolta, pagina tipografica); `blocca` = scrive qa.json e lancia. */
+/** Raccoglie gli esiti di un giro. `corretto` = problema già risolto da solo (foto tolta, pagina tipografica); `aperto` = resta in pagina, non blocca ma l'esito non è un «ok» pieno; `blocca` = scrive qa.json e lancia. */
 export function nuovoQa(tipo, dir) {
   const voci = [];
-  const scrivi = (esito) => {
+  const scrivi = (finale) => {
+    const aperte = voci.filter((v) => v.livello === 'aperto'), esito = finale === 'ok' && aperte.length ? 'ok con riserva' : finale;
     fs.mkdirSync(dir, { recursive: true });
     const controlli = Object.entries(CONTROLLI).map(([k, cosa]) => {
       const sue = voci.filter((v) => v.controllo === k);
-      return { controllo: k, cosa, esito: ['interfaccia', 'fatti'].includes(k) && tipo === 'news' ? 'solo Shop' : ['contrasto', 'video'].includes(k) && tipo === 'shop' ? 'solo News' : k === 'video' && esito === 'ok' ? 'non eseguito' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
+      return { controllo: k, cosa, esito: ['interfaccia', 'fatti'].includes(k) && tipo === 'news' ? 'solo Shop' : ['contrasto', 'video'].includes(k) && tipo === 'shop' ? 'solo News' : k === 'video' && finale === 'ok' ? 'non eseguito' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.some((v) => v.livello === 'aperto') ? 'da guardare' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
     });
-    fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, logo: fontLogo(), accento: COLORI.accento, controlli }, null, 2));
+    fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, ...(aperte.length ? { da_guardare: aperte.map((v) => `${v.dove}: ${v.errore}`) } : {}), logo: fontLogo(), accento: COLORI.accento, controlli }, null, 2));
     return controlli;
   };
   return {
     corretto: (lista) => voci.push(...lista.map((v) => ({ ...v, livello: 'corretto' }))),
+    aperto: (lista) => voci.push(...lista.map((v) => ({ ...v, livello: 'aperto' }))),
     blocca(lista) {
       if (!lista.length) return;
       voci.push(...lista.map((v) => ({ ...v, livello: 'blocca' })));

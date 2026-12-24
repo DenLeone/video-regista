@@ -21,4 +21,4 @@ Il merge è vietato finché questa lista non è chiusa. `main` è in uso subito:
   - pagina del prezzo: la cifra non torna nel titolo; il verdetto non ripete i pro e contro; «senza portare cavi» solo dicendo per quale tipo di cavo;
   - didascalia: tempi di ricarica e prove di durata solo con la frase della scheda (`citazioni`), controllata sulle schermate.
 - [ ] **Shop, prova vera coi testi nuovi** (`prova` e `rifai:<ID>`): Gemini deve rispettare i quattro ritocchi entro i tentativi.
-- [ ] **Prove e «Pubblica ora»:** il bot mette i tasti anche sotto le prove, e chi li preme le pubblica davvero (successo il 24/12). Decidere se toglierli alle prove lanciate da un branch.
+- [x] **Prove e «Pubblica ora»:** le prove lanciate da un branch diverso da `main` arrivano senza tasti («Solo da guardare: non si pubblica»). Su `main` i tasti restano, e chi li preme pubblica davvero.

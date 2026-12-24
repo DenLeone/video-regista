@@ -250,7 +250,9 @@ export async function renderizzaShop(slides, s, dir, { log = () => {}, analizza 
   const qa = nuovoQa('shop', dir);
   qa.blocca([...qaTesti(campiShop(s), `${s.prodotto || ''} ${s.nomePulito || ''}`), ...await qaFotoShop(slides, { analizza, simili }),
     ...(s.verificata ? [] : [{ controllo: 'fatti', dove: 'testi', errore: 'non confrontati con le foto e la scheda' }])]);
-  qa.corretto((s.corretti || []).map((x) => ({ controllo: 'fatti', rimedio: 'testo riscritto e ricontrollato', ...x })));
+  const trovati = (s.corretti || []).map(({ aperto, ...x }) => ({ aperto, voce: { controllo: 'fatti', rimedio: 'testo riscritto e ricontrollato', ...x } }));
+  qa.corretto(trovati.filter((x) => !x.aperto).map((x) => x.voce));
+  qa.aperto(trovati.filter((x) => x.aperto).map((x) => x.voce)); // porte non nominate e ripetizioni rimaste: in qa.json l'esito è «ok con riserva»
   const browser = await apriBrowser();
   const fatti = [];
   try {

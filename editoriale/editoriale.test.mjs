@@ -390,6 +390,21 @@ test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il g
   }
 });
 
+test('anteprima: i tasti (la cartella) alle prove solo da main; il giro vero li ha sempre', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-tasti-'));
+  fs.mkdirSync(path.join(dir, 'jpg')); fs.writeFileSync(path.join(dir, 'jpg', '01.jpg'), 'x');
+  const cartella = async (ref, prova) => {
+    let vista;
+    const env = { NOTIFY_URL: 'https://bot.example/notify', ...(ref ? { GITHUB_REF_NAME: ref } : {}) };
+    assert.equal(await inviaAnteprima({ dir, data: '2026-12-24', cartella: 'c', caption: 'x', prova, env, fetchFn: async (u, o) => { vista = [o.body.get('cartella'), o.body.get('prova')]; return { ok: true }; } }), true);
+    return vista;
+  };
+  assert.deepEqual(await cartella('main', true), ['c', 'true']);
+  assert.deepEqual(await cartella('feat/x', true), [null, 'true']);
+  assert.deepEqual(await cartella('', true), [null, 'true'], 'fuori da GitHub: mai i tasti');
+  assert.deepEqual(await cartella('feat/x', false), ['c', null]);
+});
+
 test('blackden-v1: niente pagina di chiusura fissa, il verdetto chiude con la domanda a bivio', () => {
   const a = htmlSlide({ layout: 'chiusura', titolo: 'Vale i soldi', testo: 'Per chi gira **ogni giorno**.', domanda: 'Lo compreresti o è una *truffa*?' }, 5, 6);
   assert.doesNotMatch(a, /Grazie per aver letto|Seguimi per supportarmi/);

@@ -907,12 +907,14 @@ const leggiJson = (percorso) => { try { return JSON.parse(rclone('cat', percorso
 // anteprima alla Squadra (rotta /editoriale-anteprima; se non risponde, al bot Regista su /editoriale): le
 // pagine JPG come album (le pagine animate anche come video/NN.mp4, campo «video»: il bot li mette al posto
 // della foto), poi i tasti Pubblica ora / Salta. true solo se il bot l'ha mandata davvero su Telegram.
+/** Una prova si può pubblicare da Telegram solo se gira su `main`: da un altro branch (o fuori da GitHub) arriva senza tasti. Il 24/12 una prova tecnica è finita online. */
+export const provaConTasti = (env = process.env) => env.GITHUB_REF_NAME === 'main';
 export async function inviaAnteprima({ dir, data, cartella, caption, prova = false, ora = '', fetchFn = globalThis.fetch, env = process.env }) {
   const f = new FormData();
   f.set('data', data);
-  f.set('cartella', cartella);
+  if (!prova || provaConTasti(env)) f.set('cartella', cartella); // senza cartella il bot non mette tasti alle prove e scrive «Solo da guardare: non si pubblica»
   f.set('caption', caption);
-  if (prova) f.set('prova', 'true'); // il bot lo scrive sopra, ma mette comunque «Pubblica ora» e «Programma»: chi li preme la pubblica davvero
+  if (prova) f.set('prova', 'true');
   if (ora) f.set('ora', ora); // HH:MM = il bot lo pubblica a quell'ora; «-» = oggi niente orario, lo pubblica Denis
   for (const nome of fs.readdirSync(path.join(dir, 'jpg')).filter((x) => x.endsWith('.jpg')).sort())
     f.append('foto', new Blob([fs.readFileSync(path.join(dir, 'jpg', nome))], { type: 'image/jpeg' }), nome);
@@ -1085,9 +1087,9 @@ async function main() {
   log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video; foto vere: ${vere}/${scaletta.slide.length} pagine`);
 
   rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
-  if (PROVA) { // la prova non tocca il piano e il giro automatico non la pubblica; su Telegram però i tasti ci sono, e «Pubblica ora» la mette online
+  if (PROVA) { // la prova non tocca il piano e il giro automatico non la pubblica; su Telegram ha i tasti solo se gira su main (provaConTasti)
     const ok = await inviaAnteprima({ dir, data: oggi, cartella, caption, prova: true });
-    log(ok ? 'prova: anteprima inviata (attenzione: «Pubblica ora» la pubblica davvero)' : 'prova: anteprima non inviata');
+    log(!ok ? 'prova: anteprima non inviata' : provaConTasti() ? 'prova: anteprima inviata, «Pubblica ora» la pubblica davvero' : 'prova: anteprima inviata senza tasti, solo da guardare');
     if (ok) { // resta «stato: prova»: il giro automatico non la pubblica
       stato.anteprima_inviata = true;
       fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));

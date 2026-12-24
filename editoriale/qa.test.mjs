@@ -57,6 +57,15 @@ test('Shop: foto non filtrata, schermata, doppione e testi sbagliati fermano tut
   assert.match((await shop(due, {}, { analizza: async (f) => f.map(() => ({ ...buona, barraStato: true })) })).errore, /barra di stato/);
   assert.equal((await shop(due, {}, { simili: async () => [[0, 1]] })).esito.doppioni, 'bloccato');
   assert.match((await shop(due, { verdetto: 'Easy to use and ready for your trip.' })).errore, /verdetto da non esportare: inglese non tradotto/);
+  // porte non nominate e ripetizioni rimaste: si esporta, ma l'esito lo dice in cima e nel controllo «fatti»
+  const resto = { giro: 2, dove: 'dati', errore: 'si vede «1 porta USB-A» e nessun dato lo nomina: aggiungi una riga', rimedio: 'nessuno: chiesto una volta, resta così in pagina', aperto: true };
+  const riserva = await shop(due, { corretti: [{ giro: 1, dove: 'pro 1', errore: 'smentito' }, resto] });
+  assert.equal(riserva.errore, ''); assert.equal(riserva.png, ok.png);
+  assert.equal(riserva.qa.esito, 'ok con riserva'); assert.equal(riserva.esito.fatti, 'da guardare');
+  assert.deepEqual(riserva.qa.da_guardare, [`dati: ${resto.errore}`]);
+  assert.deepEqual(riserva.qa.controlli.find((c) => c.controllo === 'fatti').dettagli.map((d) => d.rimedio), ['testo riscritto e ricontrollato', resto.rimedio]);
+  const risolto = await shop(due, { corretti: [{ giro: 1, dove: 'pro 1', errore: 'smentito' }] });
+  assert.equal(risolto.qa.esito, 'ok'); assert.equal(risolto.esito.fatti, 'corretto'); assert.ok(!('da_guardare' in risolto.qa));
   const volto = await shop({ copertina: foto({ riquadri: [{ x: -40, y: 300, w: 300, h: 300 }] }) });
   assert.match(volto.errore, /volto o prodotto tagliato/); assert.equal(volto.esito.volti, 'bloccato');
 });

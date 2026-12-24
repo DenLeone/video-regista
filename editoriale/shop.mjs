@@ -362,7 +362,7 @@ export const GIRI_FATTI = 3;
 export async function schedaVera(s, schermate, foto, { nota = '', gemini = geminiVero, leggi = comeParte } = {}) {
   const corretti = []; // che cosa ha trovato il controllo: va in qa.json (Drive), mai nel log pubblico
   const voci = (t, l) => l.map((x) => ({ giro: t, dove: x.split(':')[0], errore: x.slice(x.indexOf(':') + 2) }));
-  const restano = (l) => l.map((x) => ({ ...x, rimedio: 'chiesto una volta, resta così: da guardare a occhio' }));
+  const restano = (l) => l.map((x) => ({ ...x, aperto: true, rimedio: 'nessuno: chiesto una volta, resta così in pagina' }));
   const dove = (l) => [...new Set(l.map((x) => x.split(':')[0]))].join(', ');
   const esce = (scheda, note) => Object.assign(scheda, { verificata: true, corretti: note });
   let chiesti = null, buona = null; // i ritocchi già chiesti; la versione senza smentite a cui tornare se riscriverla peggiora
