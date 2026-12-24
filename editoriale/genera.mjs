@@ -219,6 +219,9 @@ Rispondi SOLO con JSON: {"slug":"…","archetipo":"${archetipo || 'news'}","perc
 Campi facoltativi delle slide (non in copertina): "kicker"; per tutte: "marchio", "evidenzia":["…"], "data", "haFoto". Solo "copertina", "scena" e "testo": "disegno". Solo "copertinaDati": "grafico". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
+/** Se le voci cominciano quasi tutte in maiuscolo, anche quella rimasta minuscola («fotovoltaico/solare»). Nomi come «iPhone» e comandi restano com'erano. */
+export const vociPari = (voci) => (voci.filter((v) => /^\p{Lu}/u.test(v)).length > voci.length / 2 ? voci.map((v) => (/^\p{Ll}+(?![\p{L}\d.:@-])/u.test(v) ? v[0].toUpperCase() + v.slice(1) : v)) : voci);
+
 export function normalizzaScaletta(j, tema, { archetipo: scelto = '' } = {}) {
   const primo = (Array.isArray(j?.slide) ? j.slide : [])[0];
   // il tipo lo decide Denis, poi il modello; un grafico in copertina è sempre «dati»
@@ -237,7 +240,7 @@ export function normalizzaScaletta(j, tema, { archetipo: scelto = '' } = {}) {
     if (!cop && (s?.kicker || s?.data)) out.kicker = taglia(s.kicker || s.data, LIMITI.caratteriKicker);
     if (s?.passo) out.passo = taglia(s.passo, 120); // il ruolo della slide nel filo: non si vede in pagina
     if (!cop && s?.data) out.data = taglia(s.data, LIMITI.caratteriData);
-    if (out.layout === 'elenco') out.elenco = vociVere;
+    if (out.layout === 'elenco') out.elenco = vociPari(vociVere);
     else if (!cop && s?.testo) out.testo = String(s.testo).replace(/\s+/g, ' ').trim();
     if (out.layout === 'dato' && s?.numero) {
       out.numero = taglia(s.numero, LIMITI.caratteriNumero);

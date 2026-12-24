@@ -9,7 +9,8 @@ import { disegnoInterno } from './sfondi.mjs';
 import { oggettoNel } from './oggetti.mjs';
 import { cercaArticolo, copertura, paroleDaCercare } from './cerca-articolo.mjs';
 import { apriBrowser, renderizza } from './render.mjs';
-import { PROMPT } from './genera.mjs';
+import { PROMPT, vociPari } from './genera.mjs';
+import { daHtml } from './estrai-articolo.mjs';
 
 const QUARTO = 'L\'indagine registra che il **26%** rinuncia ai doni, ma smentisce un crollo: chi risparmia sale al 60% e chi è in difficoltà scende al 41%.';
 const conTitolo = (titolo, testo = QUARTO, altro = {}) => ({ slide: [{ layout: 'copertina', titolo: 'Più risparmi, meno regali' }, { titolo: 'I conti reggono', testo }, { layout: 'chiusura', titolo, testo: 'Una frase vera.' }], ...altro });
@@ -19,6 +20,18 @@ test('quota: il titolo che parla di tutti si confronta con tutto il carosello', 
   assert.match(erroriScrittura(conTitolo('Le famiglie rinunciano ai doni per proteggere i risparmi')).join(), /slide 3: il titolo parla di tutti, ma il dato è 26% \(slide 2\)/);
   assert.equal(quotaAltrove(conTitolo('Gli italiani tagliano i regali', 'Una frase.', { tesi: 'Il 26% degli italiani non comprerà regali.' }), 2).dove, 'didascalia');
   assert.equal(quotaAltrove(conTitolo('Gli italiani tagliano i regali', 'Un italiano su quattro non farà regali.'), 2).quota, 25);
+});
+
+test('quota: un titolo con due verbi si guarda un pezzo alla volta', () => {
+  const s = conTitolo('Le famiglie preferiscono viaggiare e tagliano i doni', 'Nonostante il **26%** dichiari di non fare regali, chi considera favorevole il momento sale al 29%. I viaggi salgono al 50,6% delle preferenze.');
+  assert.deepEqual([quotaAltrove(s, 2)?.quota, quotaAltrove(s, 2)?.dove], [26, 'slide 2']);
+  assert.equal(quotaAltrove(conTitolo('Le famiglie preferiscono viaggiare e risparmiare', 'I viaggi salgono al 50,6%. Le famiglie che riescono a risparmiare sono il 60%.'), 2), null, 'tutte e due sopra la metà');
+});
+
+test('voci: maiuscola pari, nomi e comandi intatti', () => {
+  assert.deepEqual(vociPari(['Auto usata · 10,2%', 'Infissi · 10,4%', 'fotovoltaico/solare · 6,9%']), ['Auto usata · 10,2%', 'Infissi · 10,4%', 'Fotovoltaico/solare · 6,9%']);
+  assert.deepEqual(vociPari(['Pixel 11 · 799 €', 'Galaxy S27 · 899 €', 'iPhone 18 · 979 €']), ['Pixel 11 · 799 €', 'Galaxy S27 · 899 €', 'iPhone 18 · 979 €']);
+  assert.deepEqual(vociPari(['npm install', 'npm test', 'Fatto']), ['npm install', 'npm test', 'Fatto']);
 });
 
 test('quota: niente falsi blocchi', () => {
@@ -85,4 +98,11 @@ test('col solo tema: se niente regge lo dice, senza inventare e senza insistere'
   const muto = await cercaArticolo(TEMA, { pausa, fetchFn: async () => ({ ok: false, status: 429, text: async () => '' }) });
   assert.deepEqual([muto.esito.ricerche, muto.esito.motivo, muto.esito.errori[0]], [3, 'ricerca non riuscita', 'HTTP 429'], 'tre rifiuti di fila e si smette');
   assert.equal((await cercaArticolo('Natale', { fetchFn: async () => { throw new Error('mai'); } })).esito.motivo, 'tema troppo generico');
+});
+
+test('articolo: niente avanzi di tag, e le voci corte con una percentuale restano', () => {
+  const p = 'Secondo l\'osservatorio le intenzioni di acquisto calano ancora, ma i viaggi tornano sopra la metà degli intervistati in questo mese.';
+  const html = `<html><head><title>Consumi</title></head><body><article><h1>Consumi</h1><p x-show="n => n > 2" data-url="https://y.it/a" class="relative gap-1">Condividi</p>${`<p x-on="a > b">${p}</p>`}${[1, 2, 3, 4, 5].map((n) => `<p>${n}. ${p}</p>`).join('')}<ul><li>Voce breve</li><li>smartphone al 28% (+3)</li></ul></article></body></html>`;
+  const { testo } = daHtml(html, 'https://y.it/a');
+  assert.doesNotMatch(testo, /data-url|class=|=>/); assert.ok(testo.split('\n').includes(p)); assert.match(testo, /smartphone al 28% \(\+3\)/); assert.doesNotMatch(testo, /Voce breve/);
 });

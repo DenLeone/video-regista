@@ -32,7 +32,8 @@ export function decodifica(s) {
     return ENTITA[e] ?? t;
   });
 }
-const pulito = (h) => decodifica(String(h || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+// prima i tag con un «>» dentro un attributo fra virgolette (AGI, 24/12: l'avanzo del tag finiva nel testo come se fosse una riga dell'articolo)
+const pulito = (h) => decodifica(String(h || '').replace(/<\/?[a-z](?:[^<>"']|"[^"<]*"|'[^'<]*')*>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 const attr = (tag, nome) => {
   const m = new RegExp(`[\\s<]${nome}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag);
   return decodifica(m ? (m[1] ?? m[2] ?? m[3]) : '').trim();
@@ -124,7 +125,7 @@ export function soloArticolo(righe, titolo = '') {
         if (RINVIO.test(t) && presi.length && !/[.!?»”"]$/.test(presi.at(-1).t)) presi.pop(); // il titolo di quell'anteprima
         a = i; break;
       }
-      if (link || t.length <= 30 || (corta && (FINE.test(t) || FORSE.test(t))) || RINVIO.test(t)) continue;
+      if (link || (t.length <= 30 && !/\d\s?%/.test(t)) || (corta && (FINE.test(t) || FORSE.test(t))) || RINVIO.test(t)) continue;
       presi.push({ t, capo }); if (prosa(t)) lunghezza += t.length;
     }
     while (presi.length && presi.at(-1).capo) presi.pop(); // il titoletto di ciò che è stato tagliato

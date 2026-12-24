@@ -238,7 +238,7 @@ export function avvisiScrittura(s) {
 
 // «il 21% degli italiani…» sotto il titolo «Chi compra aspetta solo le promozioni» (prova del 24/12): una parte non è tutti
 const GENTE = 'italian[ie]|famigli[ae]|person[ae]|consumator[ie]|utent[ie]|cittadin[ie]|intervistat[ie]|giovan[ie]|lavorator[ie]|client[ie]|acquirent[ie]|aziend[ae]|impres[ae]|genitor[ie]|student[ie]|viaggiator[ie]|pensionat[ie]|donn[ae]|uomini|popolazione';
-const QUOTA_DI = new RegExp(`(\\d{1,3}(?:,\\d+)?)\\s?%\\s+(?:(?:degli|delle|dei|di|della) (?:\\p{L}+ )?(?:${GENTE}|chi|coloro)(?![\\p{L}])|(?:ha|hanno|non|si|dice|dichiara|compra\\p{L}*|rinunc\\p{L}+|aspett\\p{L}+|pensa|preved\\p{L}+)(?![\\p{L}]))`, 'gu');
+const QUOTA_DI = new RegExp(`(\\d{1,3}(?:,\\d+)?)\\s?%\\s+(?:(?:degli|delle|dei|di|della) (?:\\p{L}+ )?(?:${GENTE}|chi|coloro)(?![\\p{L}])|(?:ha|hanno|non|si|dice|dichiar\\p{L}+|compra\\p{L}*|rinunc\\p{L}+|aspett\\p{L}+|pensa|preved\\p{L}+)(?![\\p{L}]))`, 'gu');
 const TUTTI = new RegExp(`^(?:chi (?!l'ha|ha deciso|paga|decide|vince|perde)\\p{L}+|(?:gli|le|i) (?:\\p{L}+ )?(?:${GENTE})|tutt[ie]|nessuno|ogni (?:\\p{L}+ )?(?:${GENTE}))(?![\\p{L}])`, 'u');
 const PARTE = /\d|(?<![\p{L}])(?:su (?:due|tre|quattro|cinque|sei|sette|otto|nove|dieci)|quasi|poch[ie]|alcun[ie]|qualche|parte|meta|terzo|quarto|quinto|minoranza|sempre (?:piu|meno)|molt[ie]|tant[ie]|piu|meno)(?![\p{L}])/u;
 /** Il titolo parla di tutti, il testo di una quota sotto la metà → la percentuale, o ''. */
@@ -261,12 +261,18 @@ const PEZZI = /[.;:!?]\s+|,\s+|\s+(?:ma|mentre|e)\s+/u;
 /**
  * Lo stesso controllo su tutto il carosello: il titolo di una pagina dice «Le famiglie rinunciano ai doni», ma la quota (26%) sta scritta altrove
  * (prova del 24/12). Si confronta col pezzo che parla della stessa cosa (almeno due parole in comune); se lì la quota è la metà o più, va bene.
+ * Un titolo con due verbi si guarda un pezzo alla volta: «preferiscono viaggiare e tagliano i doni» regge per i viaggi (50,6%), non per i doni (26%).
  * → { quota, dove } o null.
  */
 export function quotaAltrove(s, i) {
   const slide = s?.slide || [], t = piatto(pulito(slide[i]?.titolo)).trim();
   if (!TUTTI.test(t) || PARTE.test(t)) return null;
-  const mie = soggetti(t), pezzi = [];
+  const interi = t.split(PEZZI);
+  for (const p of interi.length > 1 ? [t, ...interi] : [t]) { const q = quotaDelPezzo(s, i, soggetti(p)); if (q) return q; }
+  return null;
+}
+function quotaDelPezzo(s, i, mie) {
+  const slide = s?.slide || [], pezzi = [];
   slide.forEach((x, k) => { if (k !== i) for (const p of [`${x.numero || ''} ${x.etichetta || ''}`, x.titolo, ...String(x.testo || '').split(PEZZI), ...(x.elenco || [])]) pezzi.push([p, `slide ${k + 1}`]); });
   for (const p of [s.tesi, s.fatti].flatMap((c) => String(c || '').split(PEZZI))) pezzi.push([p, 'didascalia']);
   const trovati = pezzi.flatMap(([p, dove]) => {
