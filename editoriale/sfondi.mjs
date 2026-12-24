@@ -4,7 +4,8 @@
 // anche quando WebGL non parte: curve e logo nella metà alta, dove non c'è testo.
 import { COLORI, NEWS, layoutNews } from './design.ts';
 import { marchioDi, tracciato } from './loghi.mjs';
-import { conQuota, disegnoHtml, disegnoPulito } from './oggetti.mjs';
+import { conQuota, disegnoHtml, disegnoPulito, oggettoNel } from './oggetti.mjs';
+import { quoteDi } from './scrittura.mjs';
 
 export const OPACITA = { logo: 0.12, segno: 0.15 }; // logo: tetto valido ovunque, anche dietro kicker, fonte e contatore (contrasto in qa.json)
 
@@ -19,9 +20,29 @@ export function curve(fase, seme) {
 }
 const griglia = () => { let p = ''; for (let x = 90; x < NEWS.w; x += 90) p += `M${x} 0V${NEWS.h}`; for (let y = 90; y < NEWS.h; y += 90) p += `M0 ${y}H${NEWS.w}`; return p; };
 
+/**
+ * Senza foto le pagine interne erano tutte titolo e testo (24/12). UNA prende un disegno nella metà alta, come una «scena»: la quota che scrive (10 persone, quelle di cui
+ * parla in Tiffany) o la cosa che nomina, mai la stessa della copertina. Solo se nessuna pagina interna ha una foto. → { pagina, disegno } o null.
+ */
+export function disegnoInterno(slides) {
+  if (slides.slice(1).some((s) => s.immagine)) return null;
+  const cop = slides[0]?.immagine ? null : disegnoPulito(slides[0]?.disegno), giaQuota = cop?.su ? (cop.parte / cop.su) * 100 : -99;
+  const idee = slides.flatMap((s, i) => {
+    if (i === 0 || i === slides.length - 1 || layoutNews(s) !== 'testo' || !s.testo || marchioDi(s, slides)) return [];
+    const quote = [...new Set(quoteDi(`${s.titolo}. ${s.testo}`))], tonda = Math.round((quote[0] || 0) / 10);
+    if (quote.length === 1 && Math.abs(quote[0] - tonda * 10) <= 3 && tonda > 0 && tonda < 10 && Math.abs(quote[0] - giaQuota) > 5) return [{ pagina: i, voto: 3, disegno: { oggetto: 'persona', parte: tonda, su: 10, vuoti: false } }];
+    // dal testo no: una parola di passaggio («macchina virtuale») non è ciò di cui parla la pagina
+    const nelTitolo = oggettoNel(s.titolo), oggetto = [nelTitolo, disegnoPulito(s.disegno)?.oggetto].find((o) => o && o !== cop?.oggetto);
+    return oggetto ? [{ pagina: i, voto: oggetto === nelTitolo ? 2 : 1, disegno: { oggetto } }] : [];
+  });
+  const { pagina, disegno } = idee.sort((a, b) => b.voto - a.voto || a.pagina - b.pagina)[0] || {};
+  return disegno ? { pagina, disegno } : null;
+}
+
 /** Che cosa va dietro la pagina: { logo, segno, seme }. null = niente (c'è una foto, o il controllo del contrasto l'ha tolto). */
 export function sfondoDi(slide, i = 0, slides = [slide], conFoto = Boolean(slide.immagine)) {
   if (conFoto || slide.senzaSfondo) return null;
+  if (slide.illustra) return { logo: null, segno: '', seme: 0, disegno: slide.illustra };
   const disegno = layoutNews(slide) === 'copertina' ? disegnoPulito(slide.disegno) : null;
   if (conQuota(disegno)) return { logo: null, segno: '', seme: 0, copertina: true, disegno }; // la quota è la notizia: vince anche sul logo
   const layout = layoutNews(slide), logo = layout === 'copertinaDati' ? null : marchioDi(slide, slides); // col grafico il logo sarebbe di troppo

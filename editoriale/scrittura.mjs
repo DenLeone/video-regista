@@ -2,6 +2,7 @@
 // Ogni errore è una frase che torna al modello: dice dove, che cosa non va e che cosa fare. Nei messaggi c'è al massimo il pezzo di frase sbagliato.
 import { domandaChiusa } from './tema.ts';
 import { ARCHETIPI, archetipoDi } from './design.ts';
+import { quoteNel } from './oggetti.mjs';
 
 const piatto = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`]/g, "'").toLowerCase();
 const pulito = (t) => String(t ?? '').replace(/\*+/g, '');
@@ -247,6 +248,35 @@ export function quotaPerTutti(x = {}) {
   const q = [...piatto(pulito(`${x.numero && /%/.test(x.numero) ? `${x.numero} ${x.etichetta || ''}. ` : ''}${x.testo || ''}`)).matchAll(QUOTA_DI)].map((m) => m[1]);
   return q.length && q.every((v) => Number(v.replace(',', '.')) < 50) ? q[0] : '';
 }
+/** Le quote di persone dette in un testo, in percentuale: «il 26% rinuncia», «un italiano su quattro» → [26, 25]. */
+export const quoteDi = (testo) => [...[...piatto(pulito(testo)).matchAll(QUOTA_DI)].map((m) => Number(m[1].replace(',', '.'))), ...quoteNel(pulito(testo)).map((q) => Math.round((q.parte / q.su) * 1000) / 10)];
+// le parole che dicono la stessa cosa: un dono è un regalo, tagliare e rinunciare sono un «no»
+const UGUALI = [[/^(?:don[oi]|regal|pacch)/, 'regalo'], [/^(?:rinun|tagli|smett|smess|cance|salta|elimi|nessu)/, 'no'], [/^(?:compr|acqui|spesa|spese|spend|shopp)/, 'spesa'], [/^(?:soldi|denar)/, 'soldi']];
+const FONDO = new RegExp(`^(?:${GENTE}|natal\\p{L}*|quot[ae]|percentuale|dato|anno)$`, 'u'); // di chi e quando: non dicono di che cosa si parla
+const soggetti = (t) => {
+  const p = piatto(pulito(t)).match(/\p{L}{3,}/gu) || [];
+  return new Set([...(p.includes('non') ? ['no'] : []), ...p.filter((w) => !FONDO.test(w)).flatMap((w) => { const u = UGUALI.find(([re]) => re.test(w))?.[1]; return u ? [u] : [...radici(w)]; })]);
+};
+const PEZZI = /[.;:!?]\s+|,\s+|\s+(?:ma|mentre|e)\s+/u;
+/**
+ * Lo stesso controllo su tutto il carosello: il titolo di una pagina dice «Le famiglie rinunciano ai doni», ma la quota (26%) sta scritta altrove
+ * (prova del 24/12). Si confronta col pezzo che parla della stessa cosa (almeno due parole in comune); se lì la quota è la metà o più, va bene.
+ * → { quota, dove } o null.
+ */
+export function quotaAltrove(s, i) {
+  const slide = s?.slide || [], t = piatto(pulito(slide[i]?.titolo)).trim();
+  if (!TUTTI.test(t) || PARTE.test(t)) return null;
+  const mie = soggetti(t), pezzi = [];
+  slide.forEach((x, k) => { if (k !== i) for (const p of [`${x.numero || ''} ${x.etichetta || ''}`, x.titolo, ...String(x.testo || '').split(PEZZI), ...(x.elenco || [])]) pezzi.push([p, `slide ${k + 1}`]); });
+  for (const p of [s.tesi, s.fatti].flatMap((c) => String(c || '').split(PEZZI))) pezzi.push([p, 'didascalia']);
+  const trovati = pezzi.flatMap(([p, dove]) => {
+    const q = quoteDi(p), perc = [...pulito(p).matchAll(/(\d{1,3}(?:,\d+)?)\s?%/g)].map((m) => Number(m[1].replace(',', '.')));
+    const comuni = [...soggetti(p)].filter((w) => mie.has(w)).length;
+    return comuni >= 2 && (q.length || perc.length) ? [{ quota: Math.max(...q, ...perc), gente: q.length > 0, comuni, dove }] : [];
+  });
+  const piu = Math.max(0, ...trovati.map((x) => x.comuni)), migliori = trovati.filter((x) => x.comuni === piu);
+  return migliori.length && migliori.every((x) => x.quota < 50) ? migliori.find((x) => x.gente) || null : null;
+}
 
 /** Errori di scrittura di una scaletta News (vuoto = va bene). */
 export function erroriScrittura(s) {
@@ -261,6 +291,8 @@ export function erroriScrittura(s) {
     if (x.disegno?.frase) e.push(...erroriLingua(`${k}, frase del disegno`, x.disegno.frase, tema));
     const quota = quotaPerTutti(x);
     if (quota) e.push(`${k}: il titolo parla di tutti, ma il testo dice ${quota}%: scrivi la quota nel titolo («Uno su cinque…»), o un titolo che resta vero per quel dato`);
+    const altrove = quota ? null : quotaAltrove(s, i);
+    if (altrove) e.push(`${k}: il titolo parla di tutti, ma il dato è ${String(altrove.quota).replace('.', ',')}% (${altrove.dove}): scrivi la quota nel titolo («Uno su quattro…»), o un titolo che resta vero per quel dato`);
     if (x.testo && radici(x.titolo).size >= 3 && [...radici(x.titolo)].every((p) => radici(x.testo).has(p))) e.push(`${k}: il testo ripete il titolo: parti da ciò che il titolo non dice`);
   });
 

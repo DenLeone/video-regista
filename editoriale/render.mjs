@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { misuraContrasto, sfondoDi, sfondoHtml } from './sfondi.mjs';
+import { disegnoInterno, misuraContrasto, sfondoDi, sfondoHtml } from './sfondi.mjs';
 import { COLORI, FONT, LAYOUT_NEWS, NEWS, VOCI_GRAFICO, distribuisciAccento, enfasiHtml, layoutNews, titoloOro } from './design.ts';
 import { GRANA, adatta, carica, comeDataUri, cssBase, documento, due, esc, fontFace, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
 import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
@@ -230,6 +230,8 @@ function corpo(slide, layout, fondo = null) {
       // foto stretta: l'occhiello sta accanto, allineato al piede della foto
       return `${base('scena', `${titolo(T.interno, 2)}${par()}`, ` data-alto="${NEWS.y1 - NEWS.scena.testoY0}"`)}${foto && box.x >= 300 && slide.kicker ? `<div class="fianco" style="width:${box.x - NEWS.x0 - 32}px">${esc(slide.kicker)}</div>` : ''}`;
     case 'testo':
+      // il disegno sta dove starebbe la foto, il testo sotto: stessa griglia della «scena»
+      if (slide.illustra) return base('scena', `${titolo(T.interno, 2)}${par()}`, ` data-alto="${NEWS.y1 - NEWS.scena.testoY0}"`);
       // sempre al centro ottico: l'impaginazione in basso lasciava un buco in alto, come una foto mancante (Denis, 24/12)
       return base('pieno ottica ampia', `${kicker}${titolo(breve(slide.testo) ? T.testoBreve : T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`);
     case 'dato': {
@@ -315,6 +317,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
   fs.mkdirSync(path.join(dir, 'jpg'), { recursive: true });
   const slides = scaletta.slide, n = slides.length;
   const qa = nuovoQa('news', dir), tema = scaletta.tema || '';
+  if (scaletta.senzaFonte) qa.aperto([{ controllo: 'fatti', dove: 'testi', errore: 'nessun articolo trovato: i fatti non sono stati confrontati con una fonte' }]);
   qa.blocca(slides.flatMap((s, i) => qaTesti(campiNews(s, i), tema)));
   if (n && scaletta.fonte && layoutNews(slides[n - 1]) === 'chiusura') slides[n - 1].fonte ||= scaletta.fonte;
   distribuisciAccento(slides);
@@ -376,6 +379,19 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
       await pagina.screenshot({ path: path.join(dir, nome), type: 'png' });
       await pagina.screenshot({ path: path.join(dir, 'jpg', `${due(i + 1)}.jpg`), type: 'jpeg', quality: 92 });
       fatti.push(nome);
+    }
+    // nessuna foto dentro: una pagina di testo prende un disegno. Se la pagina non regge resta com'era, già esportata
+    const idea = disegnoInterno(slides);
+    if (idea) {
+      const { pagina: k, disegno } = idea, nome = due(k + 1);
+      slides[k].illustra = disegno;
+      const { problemi } = await carica(pagina, htmlSlide(slides[k], k, n, slides));
+      if (problemi.length || (await misuraContrasto(pagina)).some((c) => c.contrasto < c.minimo)) { delete slides[k].illustra; log?.(`pagina ${nome}: disegno non messo, il testo non ci sta`); }
+      else {
+        await pagina.screenshot({ path: path.join(dir, `${nome}.png`), type: 'png' });
+        await pagina.screenshot({ path: path.join(dir, 'jpg', `${nome}.jpg`), type: 'jpeg', quality: 92 });
+        log?.(`pagina ${nome}: nessuna foto nel carosello, messo un disegno (${disegno.su ? 'quota' : 'oggetto'})`);
+      }
     }
   } finally {
     if (!dato) await browser.close();

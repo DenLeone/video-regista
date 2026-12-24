@@ -26,10 +26,11 @@ import { animaPagine } from './anima.mjs';
 import { ELENCO_MARCHI, marchioInQuery } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
+import { cercaArticolo } from './cerca-articolo.mjs';
 import { inputEvento } from './accoda.mjs';
 import { avvisa, allaSquadra } from './squadra.mjs';
 import { chiaveFoto, datiPratici, datiPraticiPersi, erroriQualita, senzaFotoUtile, togliDateRiempitive, togliFotoRipetute } from './qualita.mjs';
-import { ELENCO_OGGETTI, FRASE_MAX, conQuota, disegnoDi, erroriDisegno } from './oggetti.mjs';
+import { ELENCO_OGGETTI, FRASE_MAX, conQuota, disegnoDi, disegnoPulito, erroriDisegno } from './oggetti.mjs';
 import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, creditoFoto, esitiDaBatch, esitoControlloFoto, motivoScarto, promptControlloFoto, punteggioDiScelta, voltoEstraneo } from './filtro-foto.mjs';
 import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, ordineDiProva, conNomeIntero, conNomeProprio, eBandaPanoramica, nomiCompleti, nomiPropri, ordinaPanoramici, queryMirate, queryOpere } from './ricerca-foto.mjs';
 import { cercaTmdb } from './tmdb.mjs';
@@ -188,6 +189,7 @@ ${bloccoArchetipi(archetipo)}
   prima. "copertina": SOLO il titolo, da ${ARCHETIPI.news.parole[0]} a ${ARCHETIPI.news.parole[1]} parole (mai di più, massimo ${LIMITI.caratteriTitolo} caratteri), e "cerca". Niente kicker, niente testo. Mai un titolo di rubrica («Novità su…», «Guida a…», «Tutto su…»).
      "disegno": la cosa concreta di cui parla la notizia, che chi scorre riconosce in un attimo (si vede se manca una foto vera): {"oggetto":"…"}, UNO di questi: ${ELENCO_OGGETTI.join(', ')}. Se nessuno c'entra davvero, niente campo.
      Se il fatto centrale è una quota di persone o cose (26%, «uno su quattro»), il disegno la mostra: aggiungi "su" (da 2 a 10, il totale), "parte" (quanti sono quelli di cui parli), "vuoti" (true se rinunciano, perdono o restano senza) e "frase" (massimo ${FRASE_MAX} caratteri, la quota in cifre e che cosa succede: «1 italiano su 4 non ne farà nessuno»). Il dato esatto da cui viene la quota sta scritto in un'altra slide. La quota va nel disegno: il titolo dice il contrasto.
+     Anche le slide "scena" e "testo" possono avere "disegno": {"oggetto":"…"}, dallo stesso elenco: la cosa concreta di cui parla QUELLA pagina, diversa da quella di copertina. Se nessuno c'entra davvero, niente campo.
      Per l'archetipo "dati", "copertinaDati": titolo da testata di giornale, da ${ARCHETIPI.dati.parole[0]} a ${ARCHETIPI.dati.parole[1]} parole (massimo ${ARCHETIPI.dati.parole[2]}), che dice il risultato del confronto, e "grafico": {"unita":"%","nota":"che cosa misurano, su chi, in che anno","voci":[{"etichetta":"Italia","valore":15.2,"forte":true},{"etichetta":"Svezia","valore":6.3}]}. Da ${VOCI_GRAFICO.min} a ${VOCI_GRAFICO.max} voci, tutte nella stessa unità, valori COPIATI dalla fonte (mai calcolati o arrotondati), etichette brevi. "forte": solo la voce di cui parla il titolo.
   in mezzo. Il layout lo decide il contenuto. Nessuno è obbligatorio, mai più di due uguali di fila (tranne nella "lista"):
      · "scena": un momento, una persona, un oggetto o un luogo che una foto vera può mostrare ("cerca"); titolo e testo.
@@ -214,7 +216,7 @@ ${bloccoArchetipi(archetipo)}
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `${bozza ? `\nLA TUA BOZZA:\n${JSON.stringify(bozza)}\n` : ''}\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI SENZA CREARNE ALTRI:\n- ${errori.join('\n- ')}\n${bozza ? `Parti dalla bozza e cambia SOLO ciò che gli errori contestano: le altre slide, la promessa e la copertina restano parola per parola. Slide «fuori filo»: NON toglierla e basta, SOSTITUISCILA con un altro fatto della fonte che risponde alla promessa: il numero di slide non scende. «Non è nella fonte»: togli quel fatto, non sostituirlo con uno a memoria.\n` : ''}` : ''}
 Rispondi SOLO con JSON: {"slug":"…","archetipo":"${archetipo || 'news'}","perche_fermarsi":"…","impatto":"…","promessa":"…","slide":[{"layout":"${archetipo === 'dati' ? 'copertinaDati' : 'copertina'}","titolo":"…","evidenzia":["…"],"cerca":"…","disegno":{"oggetto":"…"}},{"layout":"scena","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","passo":"…","titolo":"…","testo":"…"},{"layout":"chiusura","titolo":"…","testo":"…"}],"tesi":"…","fatti":"…","metodo":"","fonte":"…","hashtag":["#…","#…"]}
-Campi facoltativi delle slide (non in copertina): "kicker"; per tutte: "marchio", "evidenzia":["…"], "data", "haFoto". Solo "copertina": "disegno". Solo "copertinaDati": "grafico". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
+Campi facoltativi delle slide (non in copertina): "kicker"; per tutte: "marchio", "evidenzia":["…"], "data", "haFoto". Solo "copertina", "scena" e "testo": "disegno". Solo "copertinaDati": "grafico". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 export function normalizzaScaletta(j, tema, { archetipo: scelto = '' } = {}) {
@@ -231,6 +233,7 @@ export function normalizzaScaletta(j, tema, { archetipo: scelto = '' } = {}) {
     const cop = eCopertina(out.layout); // in copertina solo il titolo (e il grafico): niente kicker, testo o data
     if (cop && s?.grafico && out.layout === 'copertinaDati') out.grafico = { unita: taglia(s.grafico.unita, 12), nota: taglia(s.grafico.nota, 160), voci: (Array.isArray(s.grafico.voci) ? s.grafico.voci : []).slice(0, 12).map((v) => ({ etichetta: taglia(String(v?.etichetta ?? '').replace(/\*+/g, ''), 60), valore: v?.valore, ...(v?.forte === true ? { forte: true } : {}) })) };
     if (out.layout === 'copertina') { const d = disegnoDi(titolo, s?.disegno, tema); if (d) out.disegno = d; } // oggetti.mjs: si vede se non c'è una foto, o quando il fatto è una quota
+    if (['scena', 'testo'].includes(out.layout)) { const d = disegnoPulito(s?.disegno); if (d) out.disegno = { oggetto: d.oggetto }; } // si vede su una pagina sola, se mancano le foto (sfondi.mjs)
     if (!cop && (s?.kicker || s?.data)) out.kicker = taglia(s.kicker || s.data, LIMITI.caratteriKicker);
     if (s?.passo) out.passo = taglia(s.passo, 120); // il ruolo della slide nel filo: non si vede in pagina
     if (!cop && s?.data) out.data = taglia(s.data, LIMITI.caratteriData);
@@ -1006,6 +1009,13 @@ function salvaProvaFallita(e) {
   } catch { log('stato.json della prova fallita non salvato'); }
 }
 
+/** Col solo tema: un articolo vero come fonte, o null (allora Wikipedia e ricerca Google, senza controllo frase per frase). Nel log solo i conteggi. */
+async function perTema(tema) {
+  const { articolo, esito } = await cercaArticolo(tema);
+  log(`articolo per il tema: ${articolo ? `trovato, ${articolo.lettura.parole} parole, via ${articolo.via}` : `no (${esito.motivo})`}; ${esito.ricerche} ricerche, ${esito.trovati} risultati, ${esito.letti} letti${esito.errori.length ? `, errori: ${[...new Set(esito.errori)].join(', ')}` : ''}`);
+  return articolo;
+}
+
 async function main() {
   await controllaOpenCV(); // senza, ci si ferma subito: mai un carosello senza foto per colpa dell'ambiente
   const oggi = oggiRoma();
@@ -1058,6 +1068,8 @@ async function main() {
     titolo = articolo.titolo || link.url;
     const note = [scelto.note, link.nota].filter(Boolean).join(' · ');
     scaletta = await chiediScaletta(titolo, note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
+  } else if ((articolo = await perTema(scelto.tema))) {
+    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
   } else {
     fonti = await fontiWikipedia(scelto.tema);
     log(`fonti: ${fonti.testo.length} caratteri, ${fonti.foto.length} foto libere`);
@@ -1068,6 +1080,7 @@ async function main() {
       await avvisa(`📰 Su «${String(scelto.tema).replace(/[<>&]/g, '')}» non ho trovato fonti (né Wikipedia né la ricerca Google): non scrivo a memoria. Mandami un link a un articolo o prova un tema col nome preciso.`);
       return;
     }
+    scaletta.senzaFonte = true; // qa.json: «ok con riserva», nessuno ha confrontato le frasi con un articolo
   }
   // la stessa fonte, con la data, in didascalia e sull'ultima pagina
   if (articolo) { scaletta.fonte = fonteArticolo(articolo) || scaletta.fonte; const fine = scaletta.slide.at(-1); if (fine.layout === 'chiusura') fine.fonte = scaletta.fonte; }
@@ -1090,7 +1103,7 @@ async function main() {
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, analisi, ...r }) => r), null, 2));
-  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, testo_fonte: articolo.testo } : {}), durata: durataGiro(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo };
+  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(link ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica_fatti: articolo || suo ? 'ogni frase confrontata con la fonte' : 'nessun articolo: frasi non confrontate con una fonte', durata: durataGiro(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo };
   // il primo orario libero di oggi: 13:30 col giro di pubblicazione, 17:30 / 20:30 li pubblica il bot
   // oltre 10 pagine l'API di Instagram non pubblica: si carica a mano dall'app, che ne accetta di più
   const troppe = pagine.length > MAX_AUTOMATICO;

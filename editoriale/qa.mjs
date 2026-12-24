@@ -14,7 +14,7 @@ export const CONTROLLI = {
   doppioni: 'stessa foto due volte',
   contrasto: 'testi leggibili sopra logo e linee (almeno 7, scritte piccole 4,5)',
   video: 'MP4 completi, nessun fotogramma nero o sfarfallio, Tiffany al fotogramma 0, movimento vero fra inizio, metà e fine',
-  fatti: 'testi non smentiti dalle foto e dalla scheda',
+  fatti: 'Shop: testi non smentiti dalle foto e dalla scheda. News: ogni frase confrontata con un articolo',
   interfaccia: 'commissioni ed elementi dell\'app',
 };
 
@@ -55,7 +55,7 @@ export function nuovoQa(tipo, dir) {
     fs.mkdirSync(dir, { recursive: true });
     const controlli = Object.entries(CONTROLLI).map(([k, cosa]) => {
       const sue = voci.filter((v) => v.controllo === k);
-      return { controllo: k, cosa, esito: ['interfaccia', 'fatti'].includes(k) && tipo === 'news' ? 'solo Shop' : ['contrasto', 'video'].includes(k) && tipo === 'shop' ? 'solo News' : k === 'video' && finale === 'ok' ? 'non eseguito' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.some((v) => v.livello === 'aperto') ? 'da guardare' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
+      return { controllo: k, cosa, esito: k === 'interfaccia' && tipo === 'news' ? 'solo Shop' : ['contrasto', 'video'].includes(k) && tipo === 'shop' ? 'solo News' : k === 'video' && finale === 'ok' ? 'non eseguito' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.some((v) => v.livello === 'aperto') ? 'da guardare' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
     });
     fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, ...(aperte.length ? { da_guardare: aperte.map((v) => `${v.dove}: ${v.errore}`) } : {}), logo: fontLogo(), accento: COLORI.accento, controlli }, null, 2));
     return controlli;

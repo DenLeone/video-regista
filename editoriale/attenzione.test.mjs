@@ -35,7 +35,7 @@ test('disegno: la quota è un fatto, quindi una pagina ne scrive il dato', () =>
   assert.match(erroriDisegno({ ...REGALI, frase: `1 italiano su 4 ${'x'.repeat(40)}` }, 'il 26%').join(), /massimo 44/);
   assert.deepEqual(erroriDisegno({ oggetto: 'casa' }, ''), []);
   const s = normalizzaScaletta({ archetipo: 'news', slide: [{ ...cop(), disegno: REGALI }, { layout: 'testo', titolo: 'A', testo: 'Il 26% non farà doni.', disegno: REGALI }] }, 'Regali');
-  assert.deepEqual([s.slide[0].disegno, s.slide[1].disegno], [REGALI, undefined], 'solo in copertina');
+  assert.deepEqual([s.slide[0].disegno, s.slide[1].disegno], [REGALI, { oggetto: 'regalo' }], 'la quota disegnata sta solo in copertina');
   assert.ok(affermazioni(s).some((f) => f.testo === REGALI.frase), 'la frase si prova come le altre');
 });
 

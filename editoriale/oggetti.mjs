@@ -11,7 +11,7 @@ export const FRASE_MAX = 44; // caratteri: una riga a 40 px
 
 // le parole che bastano a riconoscere un oggetto quando chi scrive non l'ha indicato. Solo parole che non si scambiano
 const PAROLE = {
-  regalo: 'regal[oi]|don[oi] di natale', casa: 'cas[ae](?! bianca)|affitt[oi]|mutu[oi]|immobiliar[ei]', auto: 'auto|automobil[ei]|macchin[ae]', aereo: 'aere[oi]|vol[oi] (?:aere[oi]|low cost)|compagni[ae] aere[ae]', valigia: 'viagg[io]+|vacanz[ae]|turist[ai]|turismo',
+  regalo: 'regal[oi]|don[oi] di natale', casa: 'cas[ae](?! bianca)|affitt[oi]|mutu[oi]|immobiliar[ei]', auto: 'auto|automobil[ei]|macchin[ae](?! (?:virtual|da |del |fotografic|per ))', aereo: 'aere[oi]|vol[oi] (?:aere[oi]|low cost)|compagni[ae] aere[ae]', valigia: 'viagg[io]+|vacanz[ae]|turist[ai]|turismo',
   salvadanaio: 'risparmi[oa]?|risparmiare', monete: 'inflazione|stipendi[o]?|salari[o]?|pension[ei]|euro', carta: 'cart[ae] di credito|pagament[oi]', carrello: 'spesa|supermercat[oi]|carrello', borsa: 'saldi|shopping|black friday', pacco: 'pacc(?:o|hi)|consegn[ae]|spedizion[ei]',
   telefono: 'smartphone|telefon[oi]|cellular[ei]|iphone', computer: 'computer|pc|portatil[ei]', tv: 'tv|television[ei]|televisor[ei]', controller: 'videogioc(?:o|hi)|videogame|console', cinema: 'film|cinema', biglietto: 'bigliett[oi]|concert[oi]', musica: 'musica|canzon[ei]|album',
   libro: 'libr[oi]|lettura|lettor[ei]', laurea: 'laure[ae]|laureat[oi]|universit[aà]', lavoro: 'lavor[oi]|lavorator[ei]|occupazione|disoccupat[oi]', neonato: 'nascite|neonat[oi]|natalit[aà]', cure: 'ospedal[ei]|sanit[aà]|pronto soccorso', pillola: 'farmac[oi]|medicinal[ei]', siringa: 'vaccin[oi]|vaccinazion[ei]',
