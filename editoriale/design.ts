@@ -63,7 +63,9 @@ export const ANIMATE = ['copertina', 'dato'] as const; // gli unici layout che d
 
 // titoli Shop vietati: vanno bene per qualsiasi prodotto, quindi non dicono niente di questo
 export const TITOLI_VIETATI = ['come funziona', 'prezzo e voti', 'per chi è', 'per chi e', 'il verdetto', 'verdetto', 'pro e contro', 'scheda tecnica', 'caratteristiche', 'in breve', 'perché sceglierlo', 'perche sceglierlo', 'cosa offre', 'i punti di forza', 'vantaggi e svantaggi'] as const;
-export const titoloGenerico = (t: string): boolean => (TITOLI_VIETATI as readonly string[]).includes(String(t || '').replace(/[*.!?:]/g, '').trim().toLowerCase());
+// titoli da modulo («Valutazione su dati e funzioni», «Costo con sconto attivo»): dicono che pagina è, non che cosa c'è di vero
+const DA_MODULO = /^(?:valutazione|specifiche|costo|prezzo|analisi|riepilogo|panoramica|dettagli|informazioni|dati|punti|considerazioni|giudizio)(?: \p{L}+)? (?:su|sul|sulla|sui|di|del|della|dei|con|e|per|tecnic\p{L}+|attual\p{L}+)(?![\p{L}])/iu;
+export const titoloGenerico = (t: string): boolean => { const x = String(t || '').replace(/[*.!?:]/g, '').trim(); return (TITOLI_VIETATI as readonly string[]).includes(x.toLowerCase()) || (DA_MODULO.test(x) && !/\d/.test(x)); };
 
 export const PILL_NON_PROVATO = 'Scheda tecnica, non ancora provato';
 export const RIGA_CARRELLO = 'Nel carrello TikTok Shop';
@@ -114,27 +116,25 @@ export const conAccento = (titolo: unknown, evidenzia: unknown = []): string[] =
   return titoloOro(titolo, scelte).includes('class="oro"') ? scelte : [parolaChiave(titolo)].filter(Boolean);
 };
 
-export const TITOLI_ACCENTO = 2; // titoli interni con la parola in accento, al massimo: gli altri restano chiari
-/**
- * L'accento sui titoli News (modifica le slide): copertina sempre; dentro al massimo 2, prima quelli scelti da chi scrive. Se nessuno è scelto
- * e nessuna pagina ha già una cifra gigante, lo prende la prima pagina interna. Le pagine «dato» hanno già il numero: il titolo resta chiaro.
- */
+/** L'accento sui titoli News (modifica le slide): UNA parola su ogni titolo (Denis, 24/12). Le pagine «dato» hanno già la cifra gigante: lì il titolo resta chiaro. */
 export function distribuisciAccento(slides: SlideNews[]): SlideNews[] {
-  const dentro = slides.slice(1).filter((s) => { if (layoutNews(s) !== 'dato') return true; delete s.evidenzia; return false; });
-  const scelte = dentro.filter((s) => titoloOro(s.titolo, s.evidenzia).includes('class="oro"'));
-  for (const s of dentro) if (!scelte.slice(0, TITOLI_ACCENTO).includes(s)) delete s.evidenzia;
-  if (slides[0]) slides[0].evidenzia = conAccento(slides[0].titolo, slides[0].evidenzia);
-  if (!scelte.length && dentro.length === slides.length - 1 && dentro[0]) dentro[0].evidenzia = conAccento(dentro[0].titolo);
+  for (const s of slides) if (layoutNews(s) === 'dato') delete s.evidenzia; else s.evidenzia = conAccento(s.titolo, s.evidenzia);
   return slides;
 }
 
+const NB = '\u00a0';
+/** Nome e versione non si dividono mai fra due righe: «Claude Opus 5.6», «iPhone 17». */
+export const nomiUniti = (t: string): string => t
+  .replace(/(?<![\p{L}\d])(\p{Lu}[\p{L}-]{1,9}) (\p{Lu}[\p{L}-]{1,9}) (\d+(?:\.\d+)+)(?![\p{L}\d])/gu, `$1${NB}$2${NB}$3`)
+  .replace(/(?<![\p{L}\d])(\p{L}*\p{Lu}[\p{L}-]{2,}) (\d{1,3}(?:\.\d+)*)(?![\p{L}\d.,])/gu, `$1${NB}$2`);
+
 // Al massimo UNA parola del titolo in accento, classe «oro» (la prima valida: almeno 3 caratteri, presente come parola intera)
 export function titoloOro(titolo: unknown, evidenzia: unknown = []): string {
-  const t = String(titolo ?? '').replace(/\*+/g, '');
+  const t = nomiUniti(String(titolo ?? '').replace(/\*+/g, ''));
   for (const e of ([] as unknown[]).concat(evidenzia ?? [])) {
     const p = String(e ?? '').trim().replace(PUNTI, '');
     if (p.length < 3 || p.length > NOWRAP_MAX) continue;
-    const m = new RegExp(`(^|[^\\p{L}\\p{N}])(${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![\\p{L}\\p{N}])`, 'iu').exec(t);
+    const m = new RegExp(`(^|[^\\p{L}\\p{N}])(${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')})(?![\\p{L}\\p{N}])`, 'iu').exec(t);
     if (!m) continue;
     const da = m.index + m[1].length;
     return `${escape(t.slice(0, da))}<span class="oro">${escape(m[2])}</span>${escape(t.slice(da + m[2].length))}`;

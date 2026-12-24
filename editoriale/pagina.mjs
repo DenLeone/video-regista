@@ -48,6 +48,7 @@ html,body{width:${G.w}px;height:${G.h}px;overflow:hidden;background:${c.fondo}}
 .logo,.contatore{position:absolute;top:${G.testa}px;z-index:20;line-height:32px;white-space:nowrap}
 .logo{left:${G.x0}px;font-family:${FONT.logo};font-weight:900;font-size:24px;letter-spacing:.02em}
 .contatore{right:${G.w - G.x1}px;font-size:24px;font-weight:500;color:${c.secondario};font-variant-numeric:tabular-nums}
+.contatore b{font-weight:600;color:${c.accento}}
 .contenuto{position:absolute;z-index:10;left:${G.x0}px;width:${G.x1 - G.x0}px;max-height:${G.y1 - G.y0}px;display:flex;flex-direction:column}
 .contenuto.alto{top:${G.y0}px}
 .contenuto.basso{bottom:${G.h - G.y1}px}
@@ -65,7 +66,7 @@ html,body{width:${G.w}px;height:${G.h}px;overflow:hidden;background:${c.fondo}}
 .blocco{background:${c.superficie};padding:32px 36px;border-radius:4px}`;
 }
 
-export const testataHtml = (i, n) => `<div class="logo">${esc(MARCHIO)}</div><div class="contatore">${due(i + 1)}/${due(n)}</div>`;
+export const testataHtml = (i, n) => `<div class="logo">${esc(MARCHIO)}</div><div class="contatore"><b>${due(i + 1)}</b>/${due(n)}</div>`; // la pagina in Tiffany: il segno fisso del marchio
 
 // la foto nel suo riquadro della pagina; `taglio` da calcolaTaglio (senza, centrata: solo anteprime e prove)
 export function fotoHtml(src, box, { taglio = null, riquadri = [], colore = '' } = {}) {
@@ -104,7 +105,7 @@ export const adattaJs = (G) => `<script>
     const s = getComputedStyle(el), maiuscolo = s.textTransform === 'uppercase';
     c.font = s.fontWeight + ' 100px ' + s.fontFamily;
     const t = maiuscolo ? el.textContent.toUpperCase() : el.textContent;
-    const pezzi = s.whiteSpace === 'nowrap' ? [t.trim()] : t.split(/\\s+/);
+    const pezzi = s.whiteSpace === 'nowrap' ? [t.trim()] : t.split(/[ \\n]+/) /* lo spazio fisso tiene unito: conta come una parola */;
     const maxLargo = Math.max(1, ...pezzi.map((p) => c.measureText(p).width));
     return Math.min(max, Math.floor(el.clientWidth / maxLargo * 100));
   };
@@ -166,7 +167,7 @@ export const adattaJs = (G) => `<script>
       for (let k = 0; k < d.length; k += 4) punti.push([d[k], d[k + 1], d[k + 2]]);
       punti.sort((a, b) => lum(...b) - lum(...a));
       const chiaro = punti[Math.floor(punti.length * 0.05)];
-      for (let a = 0; a <= 0.9; a += 0.02) if ((lum(244, 241, 234) + 0.05) / (lum(...chiaro.map((v, k) => v * (1 - a) + [20, 20, 22][k] * a)) + 0.05) >= 4.5) { serve = Math.max(serve, a); break; }
+      for (let a = 0; a <= 0.9; a += 0.02) if ((lum(129, 216, 208) + 0.05) / (lum(...chiaro.map((v, k) => v * (1 - a) + [20, 20, 22][k] * a)) + 0.05) >= 4.5) { serve = Math.max(serve, a); break; }
     }
     const fine = G.testa + 34, sfondo = (a) => 'rgba(20,20,22,' + a.toFixed(2) + ')';
     if (serve > SCRIM_ALTO * (1 - fine / G.scrimAlto)) {

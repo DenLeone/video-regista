@@ -127,6 +127,31 @@ export function titoloRipetuto(a, b) {
   const x = radici(a), y = radici(b), comuni = [...x].filter((p) => y.has(p)).length;
   return comuni >= 3 && comuni / Math.min(x.size, y.size) >= 0.6;
 }
+/** Due titoli di fila con la stessa espressione («primo addestramento» in copertina e a pagina 2). I nomi propri («Claude Opus») non contano. */
+export function espressioneRipetuta(a, b) {
+  const coppie = (t) => {
+    const p = (pulito(t).match(/[\p{L}\p{N}.-]+/gu) || []).filter((w) => /^\p{L}{4,}/u.test(w) && !VUOTE.has(piatto(w)));
+    return new Map(p.slice(1).map((w, i) => [p[i], w]).filter(([x, y]) => !(/^\p{Lu}/u.test(x) && /^\p{Lu}/u.test(y))).map(([x, y]) => [`${piatto(x).slice(0, 6)} ${piatto(y).slice(0, 6)}`, `${x} ${y}`]));
+  };
+  const x = coppie(a);
+  for (const [k, v] of coppie(b)) if (x.has(k)) return v;
+  return '';
+}
+const NOTE = new Set(['iphone', 'ipad', 'ios', 'macos', 'youtube', 'whatsapp', 'ebook', 'ecommerce']);
+/**
+ * Nomi di aziende e prodotti scritti a memoria: con un articolo valgono solo quelli che l'articolo riporta (prova del 24/12: «xAI», mai nominata).
+ * Si guardano i nomi scritti con la maiuscola in mezzo (xAI, OpenAI) e i marchi conosciuti: gli altri nomi, spesso tradotti, li controlla il revisore.
+ */
+export function nomiFuoriFonte(s, fonte) {
+  const f = piatto(fonte), e = [];
+  if (!f.trim()) return e;
+  (s?.slide || []).forEach((x, i) => {
+    const testo = pulito([x.kicker, x.titolo, x.testo, ...(x.elenco || [])].filter(Boolean).join('. '));
+    const nomi = new Set((testo.match(/(?<![\p{L}\p{N}])\p{L}*\p{Ll}\p{Lu}\p{L}*(?![\p{L}\p{N}])/gu) || []).filter((n) => !NOTE.has(n.toLowerCase())));
+    for (const n of nomi) if (!f.includes(piatto(n))) e.push(`slide ${i + 1}: «${n}» non è nella fonte: chiamalo come lo chiama la fonte, o toglilo`);
+  });
+  return e;
+}
 export const numeriDi = (t) => (pulito(t).match(/\d+(?:[.,]\d+)*/g) || []).map((x) => x.replace(/[.,]/g, ''));
 
 // ───────────────────────── 5. News: promessa, filo, chiusura ─────────────────────────
@@ -153,6 +178,8 @@ export function erroriScrittura(s) {
   });
 
   if (titoloRipetuto(slide[0]?.titolo, slide[1]?.titolo)) e.push('slide 2: il titolo ripete la copertina: dì il passo dopo (chi l\'ha deciso, quale uso, perché)');
+
+  slide.slice(1).forEach((x, i) => { const r = i || !titoloRipetuto(slide[0]?.titolo, x.titolo) ? espressioneRipetuta(slide[i].titolo, x.titolo) : ''; if (r) e.push(`slide ${i + 2}: il titolo riusa «${r}» del titolo prima: cambia parole`); });
 
   // un solo filo: la promessa della copertina, un passo diverso per ogni slide, la chiusura che risponde
   if ('promessa' in s) {
@@ -219,13 +246,14 @@ PROMESSA: ${s.promessa || ''}
 SLIDE:
 ${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte ? `\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}${lette.length ? `\n\nHAI GIÀ LETTO, IDENTICHE, le slide ${lette.join(', ')}: su queste controlla solo i fatti e la fonte. Il giudizio su filo, termini e ripetizioni l\'hai già dato: non cambiarlo.` : ''}
 
-Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}],"termini":[{"slide":n,"testo":"il termine","semplice":"l'equivalente comune"}],"chiusura_ripete":{"slide":n,"motivo":"…"}|null${fonte ? ',"senza_fonte":[{"slide":n,"testo":"…"}],"piu_largo":[{"slide":n,"testo":"…","motivo":"che cosa dice davvero la fonte"}],"limite_copertina":{"limite":"…","fonte":"frase identica della FONTE"}|null,"certezza":[{"slide":n,"testo":"…","fonte":"frase identica della FONTE"}],"conflitto":[{"slide":n,"chi":"…","interesse":"…","fonte":"frase identica della FONTE"}]' : ''}}
+Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}],"termini":[{"slide":n,"testo":"il termine","semplice":"l'equivalente comune"}],"titolo_oscuro":[{"slide":n,"testo":"…","motivo":"…"}],"chiusura_ripete":{"slide":n,"motivo":"…"}|null${fonte ? ',"senza_fonte":[{"slide":n,"testo":"…"}],"piu_largo":[{"slide":n,"testo":"…","motivo":"che cosa dice davvero la fonte"}],"limite_copertina":{"limite":"…","fonte":"frase identica della FONTE"}|null,"certezza":[{"slide":n,"testo":"…","fonte":"frase identica della FONTE"}],"conflitto":[{"slide":n,"chi":"…","interesse":"…","fonte":"frase identica della FONTE"}]' : ''}}
 - "promessa_mantenuta": chi legge solo la copertina e poi arriva in fondo ha avuto ciò che la copertina prometteva? Se promette un «perché», un «chi» o un «quanto», la risposta precisa (nome, causa, cifra) deve essere SCRITTA in una slide: se manca è false, e in "perche" di' che cosa manca.
 - "fuori_filo": le slide che si possono togliere senza perdere niente della promessa, o che parlano di un'altra notizia sullo stesso marchio. La chiusura che tira le somme su ciò che il carosello ha mostrato NON è fuori filo. Vuoto se non ce ne sono.
 - "non_italiano": frasi non italiane, tradotte male o senza senso. Nomi propri, titoli di opere, comandi e nomi ufficiali di prodotti e modelli vanno bene.
 - "numeri_vaghi": numeri di cui non si capisce che cosa contano o di chi sono. I numeri di versione di un prodotto vanno bene.
 - "termini": parole tecniche che un lettore curioso ma non del mestiere non capisce (es. pretraining, inferenza) e che né quella slide né una prima spiegano in poche parole. Nel titolo di copertina un termine è ammesso se la slide 2 lo spiega: in quel caso non segnalarlo. In "semplice" metti le parole comuni da usare al suo posto (es. «primo addestramento»). Nomi di prodotti e parole ormai comuni (AI, app, streaming, chatbot, open source) no.
-- "chiusura_ripete": la slide di mezzo di cui l'ultima ripete la tesi, copiandone la frase o quasi. null se l'ultima aggiunge una conseguenza, oppure mette a confronto le posizioni emerse (che cosa sostiene l'azienda davanti alle critiche). Rispondere alla copertina non è ripetere.${fonte ? '\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Una spiegazione o una conseguenza ovvia non è un fatto nuovo.\n- "piu_largo": titoli che promettono o affermano più di ciò che la FONTE sostiene: un limite tolto (solo un modello, solo un tipo di richiesta, «può» diventato «fa»), una scelta dell\'azienda attribuita a una persona sola. Una semplificazione che resta vera va bene.\n- "limite_copertina": se la FONTE dice che il fatto della copertina vale solo per un modello, una versione, un Paese o un gruppo, scrivi quel nome in "limite" (es. «Claude Opus 5.6») e copia la frase. null se il limite non c\'è o se la copertina lo scrive già.\n- "certezza": SOLO i salti evidenti: la FONTE dice could, may, might, risks e la slide lo dà per certo («porterà», «colpendo»). «Può», «potrebbe», «rischia di» vanno bene.\n- "conflitto": SOLO un interesse DICHIARATO NELLA FONTE (ha un\'azienda concorrente, ci ha investito) di una persona che la slide cita per il suo parere, se nessuna slide lo scrive. Mai dedurlo.\n- Una data ricavata dal giorno dell\'articolo («Friday» in un articolo di lunedì 21 = 18) è nella FONTE: è giusta.' : ''}`;
+- "titolo_oscuro": SOLO titoli che, letti da soli, non si capiscono: chi fa che cosa resta un mistero, o c'è un modo di dire senza senso («resta fuori dai comandi»). Un titolo semplice o che incuriosisce va bene.
+- "chiusura_ripete": la slide di mezzo di cui l'ultima ripete la tesi, copiandone la frase o quasi. null se l'ultima aggiunge una conseguenza, oppure mette a confronto le posizioni emerse (che cosa sostiene l'azienda davanti alle critiche). Rispondere alla copertina non è ripetere.${fonte ? '\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Anche un\'azienda chiamata per nome quando la FONTE non la nomina, e un ruolo che la FONTE non dà («i rivali» se concorrente è uno solo dei citati). Una spiegazione o una conseguenza ovvia non è un fatto nuovo.\n- "piu_largo": titoli che promettono o affermano più di ciò che la FONTE sostiene: un limite tolto (solo un modello, solo un tipo di richiesta, «può» diventato «fa»), una scelta dell\'azienda attribuita a una persona sola. Una semplificazione che resta vera va bene.\n- "limite_copertina": se la FONTE dice che il fatto della copertina vale solo per un modello, una versione, un Paese o un gruppo, scrivi quel nome in "limite" (es. «Claude Opus 5.6») e copia la frase. null se il limite non c\'è o se la copertina lo scrive già.\n- "certezza": SOLO i salti evidenti: la FONTE dice could, may, might, risks e la slide lo dà per certo, nel testo o nel TITOLO («porterà», «colpendo», «accetta di bloccare» per «some queries could trigger»). «Può», «potrebbe», «rischia di» vanno bene.\n- "conflitto": SOLO un interesse DICHIARATO NELLA FONTE (ha un\'azienda concorrente, ci ha investito) di una persona che la slide cita per il suo parere, se nessuna slide lo scrive. Mai dedurlo.\n- Una data ricavata dal giorno dell\'articolo («Friday» in un articolo di lunedì 21 = 18) è nella FONTE: è giusta.' : ''}`;
 
 /**
  * Il parere del revisore → errori per il modello. null = risposta non leggibile (il chiamante lo scrive nel log e valgono le sole regole).
@@ -259,13 +287,14 @@ export function erroriRevisore(j, n, { slide = [], lette = new Map(), aperti = [
     ...voci(j.senza_fonte).map((x) => `slide ${x.slide}: non è nella fonte: «${breve(x.testo)}»: toglilo o correggilo`),
     ...voci(j.piu_largo).map((x) => `slide ${x.slide}: più largo della fonte: «${breve(x.testo)}»: ${breve(x.motivo)}`),
     ...giudizio('termini', termini, (x) => `slide ${x.slide}: termine tecnico non spiegato: «${breve(x.testo)}»: ${Number(x.slide) === 1 ? `nel titolo SOSTITUISCILO con ${x.semplice ? `«${breve(x.semplice)}»` : 'l\'equivalente semplice'}, oppure spiegalo nel testo della slide 2 («…, cioè …»)` : `spiegalo in poche parole nel testo («…, cioè …») o usa ${x.semplice ? `«${breve(x.semplice)}»` : 'l\'equivalente comune'}`}`),
+    ...giudizio('titolo', voci(j.titolo_oscuro), (x) => `slide ${x.slide}: titolo che da solo non si capisce: «${breve(x.testo)}»: ${breve(x.motivo)}: scrivi chi fa che cosa`),
     ...giudizio('ripete', voci([j.chiusura_ripete]).filter((x) => Number(x.slide) > 1 && Number(x.slide) < n), (x) => `la chiusura ripete la slide ${x.slide}: ${breve(x.motivo)}: usa una conseguenza scritta nella fonte, o tira le somme fra le posizioni emerse con parole nuove; niente scenari inventati`,
       (x) => lette.has(chiaveSlide(slide[Number(x.slide) - 1]))),
   ];
 }
 
 /** Il tipo di rilievo senza testi: è l'unica cosa che può andare nel log pubblico. */
-export const tipoRilievo = (e) => (/^la promessa/.test(e) ? 'promessa non mantenuta' : /fuori filo/.test(e) ? `${e.split(':')[0]} fuori filo` : /italiano da rifare/.test(e) ? `${e.split(':')[0]} italiano` : /numero senza soggetto|non è nella fonte/.test(e) ? `${e.split(':')[0]} ${/numero/.test(e) ? 'numero vago' : 'senza fonte'}` : /più largo/.test(e) ? `${e.split(':')[0]} più largo della fonte` : /termine tecnico/.test(e) ? `${e.split(':')[0]} termine non spiegato` : /possibilità data/.test(e) ? `${e.split(':')[0]} possibilità data per certa` : /interesse taciuto/.test(e) ? `${e.split(':')[0]} interesse taciuto` : /la chiusura ripete/.test(e) ? 'chiusura che ripete' : 'altro');
+export const tipoRilievo = (e) => (/^la promessa/.test(e) ? 'promessa non mantenuta' : /fuori filo/.test(e) ? `${e.split(':')[0]} fuori filo` : /italiano da rifare/.test(e) ? `${e.split(':')[0]} italiano` : /numero senza soggetto|non è nella fonte/.test(e) ? `${e.split(':')[0]} ${/numero/.test(e) ? 'numero vago' : 'senza fonte'}` : /più largo/.test(e) ? `${e.split(':')[0]} più largo della fonte` : /termine tecnico/.test(e) ? `${e.split(':')[0]} termine non spiegato` : /possibilità data/.test(e) ? `${e.split(':')[0]} possibilità data per certa` : /titolo che da solo/.test(e) ? `${e.split(':')[0]} titolo oscuro` : /interesse taciuto/.test(e) ? `${e.split(':')[0]} interesse taciuto` : /la chiusura ripete/.test(e) ? 'chiusura che ripete' : 'altro');
 
 // ───────────────────────── 6. Shop: niente brochure, niente giudizi inventati, niente ripetizioni ─────────────────────────
 const FOTO = /(?<![\p{L}])(?:(?:nella|nelle|dalla|dalle) (?:foto|immagin\p{L}+|schermat\p{L}+)(?! (?:notturn|scattat|macro|di notte))|nell'immagine|(?:foto|immagin\p{L}+|schermat\p{L}+) (?:mostra|mostrano|raffigura)|si ved(?:e|ono)|come mostrato)/gu;
@@ -275,6 +304,9 @@ export const HA_LIMITE = /(?<![\p{L}])(?:non|se|solo|evita\p{L}*|meglio|invece|n
 
 // «non ha», «senza porte USB-A», «unicamente uscite USB-C»: dire che manca qualcosa vuole la frase della scheda che lo dice (prova del 23/12: la porta c'era)
 const ASSENZE = /(?<![\p{L}])(?:non (?:ha|hanno|c'e|ci sono|inclus\p{L}+|include|dispone|supporta|prevede|offre|integra|comprende)|manca(?:no)?|priv[oaie] di|sprovvist\p{L}+|assen(?:te|ti|za di)|unicamente|esclusivamente|(?:solo|soltanto) (?:port[ae]|uscit[ae]|ingress[oi]|connettor[ei]|pres[ae])|senza (?:\p{L}+ )?(?:port[ae]|pres[ae]|uscit[ae]|ingress[oi]|connettor[ei]|display|schermo|batteri[ae]|custodia|app|bluetooth|wi-?fi|wireless|caricator[ei]|garanzia|telecomando|adattator[ei]))(?![\p{L}])/gu;
+const COSE = /(?<![\p{L}])(?:porte(?= |$)|cav[oi]|batteri[ae]|display|schermo|peso|prezzo|potenza|capacit[aà]|gust[oi]|ingredienti|material[ei]|misure|taglie|autonomia|vot[oi]|recensioni|sconto)(?![\p{L}])/giu;
+const radice = (p) => [...radici(p)][0] || piatto(p);
+const QUALI = /usb-[ac]|wireless|magsafe|lightning/giu;
 export const assenzeDette = (t) => cerca(String(t || ''), ASSENZE);
 
 /** Errori di scrittura di una scheda Shop già normalizzata (vuoto = va bene). */
@@ -293,6 +325,21 @@ export function erroriScritturaShop(s) {
   const soloDati = s.fonteGiudizi.length && !s.fonteGiudizi.includes('recensioni') && !s.fonteGiudizi.includes('nota');
   if (soloDati) for (const [k, l] of [['pro', s.pro], ['contro', s.contro]]) l.forEach((v, i) => { const g = cerca(v, GIUDIZI); if (g.length && !/\d/.test(v)) e.push(`${k} ${i + 1}: giudizio senza fonte («${g[0]}»): nessuno l'ha provato, scrivi il dato che lo dimostra o toglilo`); });
   if (s.fonteGiudizi.includes('recensioni') && s.stelle === null && s.recensioni === null) e.push('fonte_giudizi dice "recensioni", ma nella scheda non si leggono voti né recensioni');
+
+  // il titolo di pagina 2 non è il nome del prodotto, già in copertina; e ogni titolo cita solo ciò che la sua pagina mostra (pagina 2 ha la foto: lì no)
+  if (s.titoli.prodotto && sovrapposizione(s.titoli.prodotto, s.nomePulito, 2) >= 0.7) e.push('titoli.prodotto: ripete il nome del prodotto, già in copertina: scrivi che cosa ci fai');
+  const pagine = { scheda: s.dati.map((d) => `${d.etichetta} ${d.valore}`).join('. '), prezzo: 'prezzo costo sconto voto voti recensioni euro', proContro: [...s.pro, ...s.contro].join('. '), perChi: s.perChi };
+  for (const [k, mostra] of Object.entries(pagine)) if (s.titoli[k] && mostra) for (const x of cerca(s.titoli[k], COSE)) if (!radici(mostra).has(radice(x))) e.push(`titoli.${k}: promette «${x}», ma la pagina non lo mostra: cambia titolo`);
+  // il limite scritto nella scheda («100W» solo USB-C) resta ovunque si ripeta quel numero
+  for (const [k, t] of campi) {
+    if (!t || k.startsWith('dato ')) continue;
+    for (const n of new Set(numeriDi(t).filter((v) => v.length >= 2))) {
+      const suoi = s.dati.map((d) => `${d.etichetta} ${d.valore}`).filter((d) => numeriDi(d).includes(n));
+      const limiti = suoi.map((d) => cerca(d, QUALI)[0]?.toLowerCase());
+      if (suoi.length && limiti.every(Boolean) && !limiti.some((l) => piatto(t).includes(l))) e.push(`${k}: «${n}» nella scheda vale solo per ${limiti[0].toUpperCase()}: scrivilo`);
+    }
+  }
+  for (const [i, v] of s.contro.entries()) if (/prezzo (?:impegnativ|alt|elevat|important|salat)|costos[oa]|car[oa](?![\p{L}])/iu.test(v) && !/\d/.test(v)) e.push(`contro ${i + 1}: giudizio sul prezzo senza la cifra: scrivila`);
 
   // la descrizione dice a che cosa serve; i numeri stanno nella scheda, una volta sola
   const cifre = new Set(s.dati.flatMap((d) => numeriDi(d.valore)).filter((n) => n.length >= 2));

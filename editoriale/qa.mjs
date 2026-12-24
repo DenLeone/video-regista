@@ -12,6 +12,8 @@ export const CONTROLLI = {
   volti: 'volti e prodotto interi e liberi dal testo',
   foto: 'foto bocciate (piccole, schermate, mappe, piene di scritte)',
   doppioni: 'stessa foto due volte',
+  contrasto: 'testi leggibili sopra logo e linee (almeno 7, scritte piccole 4,5)',
+  video: 'MP4 completi, nessun fotogramma nero, nessuno sfarfallio',
   fatti: 'testi non smentiti dalle foto e dalla scheda',
   interfaccia: 'commissioni ed elementi dell\'app',
 };
@@ -35,6 +37,16 @@ export const qaPagina = (problemi, pagina) => problemi.map((errore) => ({ contro
 /** Il controllo a cui appartiene il motivo di una foto scartata. */
 export const controlloFoto = (motivo) => (/uguale|confronto/.test(motivo) ? 'doppioni' : /volt|taglio/.test(motivo) ? 'volti' : /commission|dell'app|interfaccia|filtro/.test(motivo) ? 'interfaccia' : 'foto');
 
+/** I video nascono dopo le pagine: il loro esito si aggiunge al qa.json già scritto. */
+export function segnaVideo(dir, esiti) {
+  const file = path.join(dir, 'qa.json');
+  if (!esiti.length || !fs.existsSync(file)) return;
+  const qa = JSON.parse(fs.readFileSync(file, 'utf8')), v = qa.controlli?.find((c) => c.controllo === 'video');
+  if (!v) return;
+  Object.assign(v, { esito: esiti.some((e) => e.errore) ? 'corretto' : 'ok', dettagli: esiti });
+  fs.writeFileSync(file, JSON.stringify(qa, null, 2));
+}
+
 /** Raccoglie gli esiti di un giro. `corretto` = problema già risolto da solo (foto tolta, pagina tipografica); `blocca` = scrive qa.json e lancia. */
 export function nuovoQa(tipo, dir) {
   const voci = [];
@@ -42,7 +54,7 @@ export function nuovoQa(tipo, dir) {
     fs.mkdirSync(dir, { recursive: true });
     const controlli = Object.entries(CONTROLLI).map(([k, cosa]) => {
       const sue = voci.filter((v) => v.controllo === k);
-      return { controllo: k, cosa, esito: ['interfaccia', 'fatti'].includes(k) && tipo === 'news' ? 'solo Shop' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
+      return { controllo: k, cosa, esito: ['interfaccia', 'fatti'].includes(k) && tipo === 'news' ? 'solo Shop' : ['contrasto', 'video'].includes(k) && tipo === 'shop' ? 'solo News' : k === 'video' && esito === 'ok' ? 'non eseguito' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
     });
     fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, logo: fontLogo(), accento: COLORI.accento, controlli }, null, 2));
     return controlli;

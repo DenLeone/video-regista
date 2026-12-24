@@ -20,8 +20,9 @@ import { LIMITI, PAROLE_VIETATE, captionCarosello, paroleVietate, pulisciHashtag
 import { FONT, LAYOUT_NEWS, SLIDE_NEWS, VOCI_ELENCO, layoutNews } from './design.ts';
 import { boxFoto, datoForte, renderizza, senzaNumero, taglioStimato } from './render.mjs';
 import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure } from './immagini.mjs';
-import { PROMPT_REVISORE, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura } from './scrittura.mjs';
+import { PROMPT_REVISORE, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
+import { ELENCO_MARCHI } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
 import { inputEvento } from './accoda.mjs';
@@ -138,8 +139,11 @@ ${reel ? `REEL COLLEGATO (dà solo il taglio: non nominarlo mai e non scrivere �
 - Titoli: CHI fa CHE COSA, con un nome, una cifra o un comando, ${LIMITI.paroleTitolo} parole al massimo (meglio 6–9). Mai un concetto astratto in apertura: niente «La continuità narrativa premia la sintesi», «Il paradosso di…», «L'era di…», «Il potere di…».
 - MAI PIÙ LARGO DELLA FONTE: titolo e copertina dicono esattamente ciò che la fonte sostiene, con i suoi limiti (quale versione, quale uso, chi, che cosa succede invece). Se il blocco vale per un modello e per un tipo di richiesta, non scrivere che «vieta di creare AI». Una decisione dell'azienda non diventa di una persona sola. Se nella fonte il fatto vale per UN modello, UNA versione o UN Paese, il nome sta già in copertina (titolo o kicker): «Claude Opus 5.6 non aiuta ad addestrare altre AI», non «Anthropic blocca…».
 - «PUÒ» NON È «FA»: could, may, might, risks → «può», «potrebbe», «rischia di». Mai «porterà», «colpirà» se la fonte parla di possibilità.
+- VALE ANCHE PER I TITOLI: «alcune richieste innocue potrebbero essere bloccate» non diventa «accetta di bloccare», ma «rischia di bloccare».
+- NOMI E RUOLI SOLO DALLA FONTE: se la fonte dice «la sua azienda di AI», non scriverne il nome a memoria. «Rivale» e «concorrente» solo per chi la fonte chiama così: se vale per uno, mai il plurale che ne include altri.
 - INTERESSI IN GIOCO: se la fonte dice che chi critica o difende ha un interesse (un'azienda concorrente, un investimento), scrivilo accanto al suo nome.
-- IL TITOLO DELLA SLIDE 2 non ripete quello di copertina: dice il passo dopo (chi l'ha deciso, quale uso, perché).
+- IL TITOLO DELLA SLIDE 2 non ripete quello di copertina: dice il passo dopo (chi l'ha deciso, quale uso, perché). Due titoli di fila non riusano la stessa espressione.
+- OGNI TITOLO SI CAPISCE DA SOLO, senza leggere il testo: soggetto e verbo concreti. Mai modi di dire oscuri («resta fuori dai comandi»).
 - TERMINI TECNICI: la prima volta si spiegano in 3–8 parole accanto («il pretraining, cioè il primo addestramento su enormi quantità di testo»). Vale per ogni parola che un lettore curioso ma non del mestiere non conosce. Nei titoli usa l'equivalente comune («il primo addestramento», non «il pretraining»). In copertina il termine va bene solo se il testo della slide 2 lo spiega con «…, cioè …».
 - DATE: quella di un fatto è il giorno del fatto, non quello dell'articolo (articolo di lunedì 21 che dice «venerdì»: è il 18). Se non è certa, non scriverla.
 - Il testo non ripete il titolo: comincia da ciò che il titolo non dice.
@@ -163,7 +167,8 @@ ${reel ? `REEL COLLEGATO (dà solo il taglio: non nominarlo mai e non scrivere �
      "domanda" di regola NON c'è. Solo se il tema lascia davvero aperta una questione, una domanda precisa di almeno 5 parole. Mai «X o Y?».
 - PROMESSA MANTENUTA: se la copertina promette una guida, una selezione o «N titoli/punti», una slide di mezzo è un "elenco" con le voci vere.
 - NIENTE DOPPIONI: fatti, nomi propri, titoli di opere e cifre stanno in UNA sola slide.
-- Testo: massimo ${LIMITI.paroleTesto} parole. Grassetto facoltativo: al massimo UN nome o una cifra tra **doppi asterischi**, mai qualcosa che è già nel titolo. evidenzia: UNA parola chiave copiata identica dal titolo (andrà nel colore d'accento), mai di due lettere: in copertina SEMPRE, dentro solo su 1 o 2 titoli dove una parola porta il senso.
+- Testo: massimo ${LIMITI.paroleTesto} parole. Grassetto facoltativo: al massimo UN nome o una cifra tra **doppi asterischi**, mai qualcosa che è già nel titolo. evidenzia: UNA parola chiave copiata identica dal titolo (andrà nel colore d'accento), mai di due lettere: SEMPRE, su ogni titolo, la parola che porta il senso.
+- marchio: l'azienda di cui parla la pagina, solo se è una di queste: ${ELENCO_MARCHI.join(', ')}. Altrimenti niente campo.
 - "data" (compare sopra il titolo): SOLO un riferimento preciso e utile («13 novembre 2026», «1989»). MAI l'anno corrente da solo («${oggi.slice(0, 4)}»), MAI la stessa data su più slide. Lo stesso fatto ha UNA data in tutto il carosello; se non sei sicuro del mese, scrivi solo l'anno.
 - Massimi in caratteri: titolo ${LIMITI.caratteriTitolo}, kicker ${LIMITI.caratteriKicker}, numero ${LIMITI.caratteriNumero}, data ${LIMITI.caratteriData}.
 - cerca: in inglese, 2–5 parole per trovare una foto vera di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo).
@@ -177,7 +182,7 @@ ${reel ? `REEL COLLEGATO (dà solo il taglio: non nominarlo mai e non scrivere �
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `${bozza ? `\nLA TUA BOZZA:\n${JSON.stringify(bozza)}\n` : ''}\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI SENZA CREARNE ALTRI:\n- ${errori.join('\n- ')}\n${bozza ? `Parti dalla bozza e cambia SOLO ciò che gli errori contestano: le altre slide, la promessa e la copertina restano parola per parola. Slide «fuori filo»: toglila se ne restano almeno ${SLIDE_NEWS.min}, altrimenti mettici un fatto della fonte che risponde alla promessa. «Non è nella fonte»: togli quel fatto, non sostituirlo con uno a memoria.\n` : ''}` : ''}
 Rispondi SOLO con JSON: {"slug":"…","promessa":"…","slide":[{"layout":"copertina","titolo":"…","evidenzia":["…"],"cerca":"…"},{"layout":"scena","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","passo":"…","titolo":"…","testo":"…"},{"layout":"chiusura","titolo":"…","testo":"…"}],"tesi":"…","numero_chiave":"…","fonte":"…","hashtag":["#…","#…","#…","#…","#…"]}
-Campi facoltativi delle slide: "kicker", "evidenzia":["…"], "data", "haFoto". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
+Campi facoltativi delle slide: "kicker", "marchio", "evidenzia":["…"], "data", "haFoto". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 export function normalizzaScaletta(j, tema) {
@@ -202,6 +207,7 @@ export function normalizzaScaletta(j, tema) {
     if (s?.domanda && out.layout === 'chiusura') out.domanda = taglia(s.domanda, 120);
     // in oro solo parole che ci sono davvero nel titolo
     const ev = (Array.isArray(s?.evidenzia) ? s.evidenzia : [s?.evidenzia]).map((p) => String(p || '').trim()).filter((p) => p && out.titolo.toLowerCase().includes(p.toLowerCase()));
+    if (s?.marchio) out.marchio = taglia(s.marchio, 30); // il logo in filigrana: vale solo se è in elenco (loghi.mjs)
     if (ev.length) out.evidenzia = ev; // blackden-v1: una sola (validaScaletta lo controlla)
     return out;
   });
@@ -335,7 +341,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   for (let t = 1; t <= giri; t++) {
     const max = SLIDE_NEWS.max;
     const s = normalizzaScaletta({ ...(await chiedi(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel, bozza }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema);
-    errori = [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s)];
+    errori = [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s), ...(opz.articolo || opz.testo ? nomiFuoriFonte(s, `${opz.fonti} ${tema} ${note}`) : [])];
     const giro = { tentativo: t, regole: errori, revisore: 'non chiamato', rilievi: [], promessa: s.promessa || '', slide: s.slide.map(({ layout, kicker, numero, titolo, testo, elenco, domanda }) => ({ layout, kicker, numero, titolo, testo, elenco, domanda })) };
     tentativi.push(giro);
     for (const e of errori) log(`tentativo ${t}, regola: ${inLog(e)}`);

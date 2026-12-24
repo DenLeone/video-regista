@@ -203,7 +203,7 @@ test('render: HTML della pagina (oro, contatore, crediti, layout, niente HTML da
   assert.equal(esc('<b>&'), '&lt;b&gt;&amp;');
   const s = { layout: 'scena', kicker: 'K', titolo: 'Titolo <script>', testo: 'T', immagine: 'data:image/jpeg;base64,AA', credito: 'Mario · CC BY' };
   const h = htmlSlide(s, 2, 6);
-  assert.match(h, /class="contatore">03 *\/ *06</);
+  assert.match(h, /class="contatore"><b>03<\/b>\/06</);
   assert.match(h, /Foto: Mario · CC BY/);
   assert.match(h, /class="slide s-scena/);
   assert.doesNotMatch(h, /Titolo <script>/);

@@ -27,7 +27,7 @@ test('Shop: CSS con parole intere; indicatore di pagina uguale su tutte le slide
   assert.doesNotMatch(css, /word-break:break-word|overflow-wrap:(anywhere|break-word)/);
   const s = normalizzaScheda(SCHEDA, 1);
   const sl = slideShop(s, posti());
-  const con = sl.map((x, i) => /class="contatore">\d\d\/\d\d</.test(htmlShop(x, s, i, sl.length)));
+  const con = sl.map((x, i) => /class="contatore"><b>\d\d<\/b>\/\d\d</.test(htmlShop(x, s, i, sl.length)));
   assert.ok(con.every(Boolean), 'il contatore «NN / NN» c\'è su tutte le slide');
   assert.ok(!sl.some((x, i) => /class="rimando"/.test(htmlShop(x, s, i, sl.length))), 'nessun indicatore di scorrimento su alcune sole slide');
   assert.doesNotMatch(css, /201,162,39/, 'niente oro fuori palette');

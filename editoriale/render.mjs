@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { misuraContrasto, sfondoDi, sfondoHtml } from './sfondi.mjs';
 import { COLORI, LAYOUT_NEWS, NEWS, distribuisciAccento, enfasiHtml, layoutNews, titoloOro } from './design.ts';
 import { GRANA, adatta, carica, comeDataUri, cssBase, documento, due, esc, fontFace, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
 import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
@@ -144,7 +145,7 @@ export const corpoAmpio = (testo) => Math.round(Math.min(50, Math.max(38, 50 - (
 /** Una frase sola: il titolo può crescere e riempire la pagina. */
 const breve = (testo) => String(testo || '').replace(/\*+/g, '').trim().length <= 90;
 
-function corpo(slide, layout) {
+function corpo(slide, layout, fondo = null) {
   const T = NEWS.titolo;
   const titolo = (max, righe, testo = slide.titolo) => `<h1 class="titolo" ${adatta(max, T.min, righe)}>${titoloOro(testo, slide.evidenzia)}</h1>`;
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
@@ -152,7 +153,7 @@ function corpo(slide, layout) {
   const box = boxFoto(layout);
   const foto = box && slide.immagine ? fotoHtml(slide.immagine, box, { taglio: slide.taglio, riquadri: slide.riquadri }) : '';
   const scrim = foto && box === PIENA ? '<div class="scrim-alto"></div><div class="scrim-testo"></div>' : '';
-  const base = (classe, dentro, attr = '') => `${foto}${scrim}<div class="contenuto ${classe}"${/ampia/.test(classe) ? ` style="--ampio:${corpoAmpio(slide.testo)}px"` : ''}${attr}>${dentro}</div>`;
+  const base = (classe, dentro, attr = '') => `${foto || sfondoHtml(fondo)}${scrim}<div class="contenuto ${classe}"${/ampia/.test(classe) ? ` style="--ampio:${corpoAmpio(slide.testo)}px"` : ''}${attr}>${dentro}</div>`;
   switch (layout) {
     case 'copertina':
       return foto ? base('basso', `${kicker}${titolo(T.copertina, T.righeCopertina)}${par()}`)
@@ -183,11 +184,12 @@ function corpo(slide, layout) {
 }
 
 // i = indice della pagina (da 0), n = pagine totali
-export function htmlSlide(slide, i, n) {
+// slides = tutto il carosello: serve a capire di che marchio parla la pagina
+export function htmlSlide(slide, i, n, slides = [slide]) {
   const s = comeDataUri(slide.immagine) ? slide : { ...slide, immagine: '' };
   const layout = layoutNews(s);
   const crediti = s.credito && s.immagine && boxFoto(layout) ? `<div class="crediti">Foto: ${esc(s.credito)}</div>` : '';
-  return documento(NEWS, cssNews(), { classe: `s-${layout}${s.immagine && boxFoto(layout) === PIENA ? ' su-foto' : ''}`, html: `${testataHtml(i, n)}${corpo(s, layout)}${crediti}` });
+  return documento(NEWS, cssNews(), { classe: `s-${layout}${s.immagine && boxFoto(layout) === PIENA ? ' su-foto' : ''}`, html: `${testataHtml(i, n)}${corpo(s, layout, sfondoDi(s, i, slides, Boolean(s.immagine && boxFoto(layout))))}${crediti}` });
 }
 
 /** Toglie la foto da una slide: il layout diventa da solo quello tipografico. */
@@ -257,7 +259,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
     const trattate = await preparaFoto(scaletta, pagina);
     if (log && trattate.foto) log(`foto: ${trattate.foto}${trattate.grigio ? ', deck misto → tutte in bianco e nero' : ''}${trattate.recuperate.length ? `, recuperate le scure: pagine ${trattate.recuperate.map((k) => k + 1).join(', ')}` : ''}`);
     for (let i = 0; i < n; i++) {
-      const apri = () => carica(pagina, htmlSlide(slides[i], i, n));
+      const apri = () => carica(pagina, htmlSlide(slides[i], i, n, slides));
       const senzaFoto = (motivo) => { scarti.push({ pagina: i + 1, motivo }); log?.(`foto pagina ${i + 1} tolta: ${motivo}`); togliFoto(slides[i]); };
       let r;
       // guardia: la pagina si esporta solo pulita. Se il testo sfora, fino a due volte lo accorcia `compatta` (solo questa pagina)
@@ -286,6 +288,17 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
         log?.(`pagina ${due(i + 1)}: ${r.problemi.join('; ')} → testo accorciato ${tentativo + 1}/2`);
       }
       qa.blocca(qaPagina(r.problemi, due(i + 1)));
+      if (!slides[i].immagine) { // logo e linee non devono mai costare leggibilità: se il contrasto scende il fondo torna pulito
+        const debole = async () => (await misuraContrasto(pagina)).filter((c) => c.contrasto < c.minimo).map((c) => ({ controllo: 'contrasto', dove: `pagina ${due(i + 1)}`, errore: `${c.dove}: contrasto ${c.contrasto}, minimo ${c.minimo}` }));
+        const prima = await debole();
+        if (prima.length) {
+          slides[i].senzaSfondo = true;
+          await apri();
+          qa.blocca(await debole());
+          qa.corretto(prima.map((x) => ({ ...x, rimedio: 'logo e linee tolti' })));
+          log?.(`pagina ${due(i + 1)}: logo e linee tolti, contrasto basso`);
+        }
+      }
       const nome = `${due(i + 1)}.png`;
       await pagina.screenshot({ path: path.join(dir, nome), type: 'png' });
       await pagina.screenshot({ path: path.join(dir, 'jpg', `${due(i + 1)}.jpg`), type: 'jpeg', quality: 92 });

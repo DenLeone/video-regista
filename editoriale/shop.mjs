@@ -146,6 +146,8 @@ ADATTATI AL PRODOTTO ("tipo")
 - cibo: dati = gusto, peso, ingredienti, allergeni, conservazione, porzioni. Mai «come funziona», «prestazioni», «specifiche».
 - elettronica: dati = quelli che cambiano l'uso (autonomia, potenza, porte, compatibilità, che cosa c'è nella scatola).
 - casa: misure, materiale, capienza, montaggio, lavaggio. cura: formato, ingredienti principali, uso, durata. moda: materiale, taglie, vestibilità, lavaggio. altro: ciò che serve a decidere.
+- Il titolo "prodotto" non è il nome (è già in copertina): di' che cosa ci fai. Un titolo cita solo ciò che la sua pagina mostra: «porte» solo se le porte sono in "dati". Mai titoli da modulo («Valutazione su…», «Specifiche di…», «Costo con…»).
+- Un limite della scheda resta scritto ogni volta: «100W su una porta USB-C», mai «100W su singola porta». Un giudizio sul prezzo porta la cifra.
 - Titoli: una frase su QUESTO prodotto, che non andrebbe bene per un altro. Vietati «Come funziona», «Prezzo e voti», «Per chi è», «Il verdetto», «Pro e contro», «Caratteristiche», «Perché sceglierlo».
 - Pro e contro solo da una recensione leggibile, da un dato della scheda o da una nota di Denis ("fonte_giudizi"). Se mancano, liste vuote: la pagina non si fa, ed è giusto così.
 - Puoi mettere in **grassetto** UNA cosa importante per testo, o niente. Il marchio si scrive solo itsblackden.
@@ -345,11 +347,13 @@ export const MINUTI_SECONDO_LOTTO = 22; // il giro si ferma a 30: dopo restano G
 export const GIRI_FATTI = 3;
 /** Scheda → scheda coi fatti confermati (`verificata`). Le smentite tornano a chi scrive; se dopo GIRI_FATTI ce n'è ancora una, si ferma. */
 export async function schedaVera(s, schermate, foto, { nota = '', gemini = geminiVero, leggi = comeParte } = {}) {
+  const corretti = []; // che cosa ha trovato il controllo: va in qa.json (Drive), mai nel log pubblico
   for (let t = 1; ; t++) {
     const e = await verificaFatti(s, schermate, foto, { gemini, leggi });
     log(`fatti: giro ${t}, ${e.length ? `${e.length} smentiti (${[...new Set(e.map((x) => x.split(':')[0]))].join(', ')})` : 'nessuna smentita'}`);
-    if (!e.length) return Object.assign(s, { verificata: true });
+    if (!e.length) return Object.assign(s, { verificata: true, corretti });
     if (t >= GIRI_FATTI) throw new Error(`testi smentiti dalle foto o dalla scheda dopo ${GIRI_FATTI} giri: ${e.length}`);
+    corretti.push(...e.map((x) => ({ giro: t, dove: x.split(':')[0], errore: x.slice(x.indexOf(':') + 2) })));
     s = await leggiSchermate(schermate, nota, { gemini, errori: e, bozza: s.grezza || null });
   }
 }

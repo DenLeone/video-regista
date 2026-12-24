@@ -1,5 +1,5 @@
 // 📰 Editoriale, pagine in movimento: SOLO copertina e «dato» diventano un breve video (video/NN.mp4, 1080×1350, 6 s).
-// Copertina con foto: la foto si avvicina piano e il testo sale. Senza foto: il titolo si accende riga per riga, per ultima la parola Tiffany.
+// Copertina con foto: la foto si avvicina piano e il testo sale. Senza foto: titolo e parola Tiffany completi dal fotogramma 0, si muove solo il fondo.
 // Dato: il numero conta, con la sua barra se è una percentuale spiegata.
 // Il fotogramma 0 è già leggibile (miniatura del post). Se qualcosa va storto (browser, ffmpeg) quella pagina resta immagine.
 
@@ -7,8 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
-import { ANIMATE, COLORI, NEWS, layoutNews } from './design.ts';
+import { ANIMATE, NEWS, layoutNews } from './design.ts';
 import { due } from './pagina.mjs';
+import { segnaVideo } from './qa.mjs';
+import { curve } from './sfondi.mjs';
 import { htmlSlide, apriBrowser, numeroDaContare } from './render.mjs';
 
 export const DURATA = 6; // secondi
@@ -23,42 +25,24 @@ export { numeroDaContare, èData } from './render.mjs';
 // il movimento: legge window.SCENA ed espone window.__seek(t); tutto dipende solo da t (fotogrammi ripetibili) e a
 // t = DURATA la pagina è identica a quella ferma. Prima di __seek non tocca niente (la pagina misura il testo così com'è).
 const ANIMA = String.raw`(() => {
-const S = window.SCENA, T = S.durata;
+const S = window.SCENA, T = S.durata, curve = window.CURVE;
 const lim = (v) => Math.min(1, Math.max(0, v));
 const tratto = (t, da, per) => 1 - Math.pow(1 - lim((t - da) / per), 3); // parte svelta, arriva morbido
 const tutti = (q) => [...document.querySelectorAll(q)];
 const entrate = tutti('.contenuto .kicker, .contenuto .numero, .contenuto .titolo, .contenuto .testo, .contenuto .nota');
 // la foto parte un filo più grande, attorno al volto se c'è: nessun volto esce mai dal bordo
 const foto = tutti('.foto').map((f) => { const r = JSON.parse(f.dataset.riquadri || '[]')[0], b = f.getBoundingClientRect(); const o = r ? [(r.x + r.w / 2 - b.left), (r.y + r.h / 2 - b.top)] : [b.width / 2, b.height * 0.4]; return { img: f.querySelector('img'), o }; });
-// copertina senza foto: ogni parola del titolo in uno <span> in linea (non sposta niente), raggruppate per riga
-const soloTesto = !foto.length && !!document.querySelector('.s-copertina .titolo');
-const righe = [];
-let PASSO = 0.38, fineRighe = 0;
-const dividi = () => { // al primo fotogramma, coi testi già adattati: prima le righe sarebbero altre
-  const el = document.querySelector('.titolo'), nodi = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let n; (n = w.nextNode());) nodi.push(n);
-  const parole = [];
-  for (const n of nodi) {
-    const f = document.createDocumentFragment();
-    for (const p of n.data.split(/(\s+)/)) { if (!p) continue; if (/^\s+$/.test(p)) { f.append(p); continue; } const s = document.createElement('span'); s.textContent = p; s.style.position = 'relative'; f.append(s); parole.push(s); }
-    n.replaceWith(f);
-  }
-  const alta = parseFloat(getComputedStyle(el).lineHeight), cima = el.getBoundingClientRect().top;
-  for (const s of parole) { const k = Math.round((s.getBoundingClientRect().top - cima) / alta); (righe[k] ||= []).push(s); }
-  fineRighe = 0.25 + PASSO * Math.max(0, righe.length - 1) + 0.6; // la prima riga è accesa da subito: la miniatura si legge
-};
-const oro = soloTesto ? document.querySelector('.titolo .oro') : null;
+// senza foto i testi sono completi e fermi dal fotogramma 0 (è la miniatura nel feed): si muove solo il fondo, andata e ritorno
+const sfondo = document.querySelector('.sfondo'), segno = sfondo && sfondo.dataset.segno === 'curve' ? sfondo.querySelector('.segno') : null, filigrana = sfondo && sfondo.querySelector('.filigrana');
+const seme = sfondo ? +sfondo.dataset.seme : 0, curvaFerma = segno && segno.getAttribute('d');
 const num = document.querySelector('.numero'), testoNum = num ? num.textContent : '';
 const fmt = (v) => S.numero.prima + v.toLocaleString('it-IT', { minimumFractionDigits: S.numero.decimali, maximumFractionDigits: S.numero.decimali, useGrouping: S.numero.punti }) + S.numero.dopo;
 const quota = tutti('.barra .riempi');
 window.__seek = (t) => {
-  if (soloTesto) {
-    if (!righe.length) dividi();
-    righe.forEach((r, k) => { const e = k ? tratto(t, 0.25 + PASSO * (k - 1), 0.6) : 1; for (const s of r) { s.style.opacity = e >= 1 ? '' : (0.42 + 0.58 * e).toFixed(4); s.style.left = e >= 1 ? '0px' : (56 * (1 - e)).toFixed(2) + 'px'; } });
-    if (oro) { const c = tratto(t, fineRighe, 0.6); oro.style.color = c >= 1 ? '' : 'color-mix(in srgb, ' + S.accento + ' ' + (c * 100).toFixed(1) + '%, ' + S.testo + ')'; }
-    const z = (1 - Math.cos(Math.PI * lim(t / T))) / 2, box = document.querySelector('.contenuto'); // e tutto il blocco si avvicina piano, fino all'ultimo secondo
-    box.style.transformOrigin = '0 50%'; box.style.transform = z >= 1 ? '' : 'scale(' + (0.93 + 0.07 * z).toFixed(5) + ')';
-  } else entrate.forEach((el, k) => { const e = tratto(t, 0.12 + 0.14 * k, 0.7); el.style.transform = e >= 1 ? '' : 'translateY(' + (24 * (1 - e)).toFixed(2) + 'px)'; });
+  const onda = t <= 0 || t >= T ? 0 : Math.sin(2 * Math.PI * t / T); // a 0 e a T il fondo è quello della pagina ferma: il video gira senza salti
+  if (segno) segno.setAttribute('d', onda ? curve(0.9 * onda, seme) : curvaFerma);
+  if (filigrana) filigrana.style.transform = onda ? 'translate(' + (-26 * onda).toFixed(2) + 'px,' + (-14 * onda).toFixed(2) + 'px)' : '';
+  if (foto.length || num) entrate.forEach((el, k) => { const e = tratto(t, 0.12 + 0.14 * k, 0.7); el.style.transform = e >= 1 ? '' : 'translateY(' + (24 * (1 - e)).toFixed(2) + 'px)'; });
   const kb = (1 - Math.cos(Math.PI * lim(t / T))) / 2;
   for (const { img, o } of foto) {
     img.style.transformOrigin = (o[0] - img.offsetLeft) + 'px ' + (o[1] - img.offsetTop) + 'px';
@@ -72,11 +56,11 @@ window.__anima = true;
 })();`;
 
 // la pagina animata: quella ferma più il movimento, quindi ogni fotogramma è la pagina vera
-export function htmlAnimata(slide, i, n) {
-  const dati = { durata: DURATA, partenza: PARTENZA_CONTO, conto: CONTO, accento: COLORI.accento, testo: COLORI.testo, numero: layoutNews(slide) === 'dato' ? numeroDaContare(slide.numero) : null };
-  return htmlSlide(slide, i, n)
+export function htmlAnimata(slide, i, n, slides = [slide]) {
+  const dati = { durata: DURATA, partenza: PARTENZA_CONTO, conto: CONTO, numero: layoutNews(slide) === 'dato' ? numeroDaContare(slide.numero) : null };
+  return htmlSlide(slide, i, n, slides)
     .replace(/<div class="slide ([^"]*)">/, '<div class="slide $1 anima">')
-    .replace('</body>', () => `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message)});addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${JSON.stringify(dati).replace(/</g, '\\u003c')};</script><script>${ANIMA}</script></body>`);
+    .replace('</body>', () => `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message)});addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${JSON.stringify(dati).replace(/</g, '\\u003c')};window.CURVE=${curve};</script><script>${ANIMA}</script></body>`);
 }
 
 // server locale per le pagine
@@ -90,11 +74,14 @@ async function server(pagine) {
   return s;
 }
 
-const X264 = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'];
+// aq-mode 3 dà più bit alle zone scure: linee sottili e grana su #141416 senza gradini né sfarfallio
+const X264 = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '15', '-x264-params', 'aq-mode=3:aq-strength=0.9:deblock=-1,-1'];
+// grana ferma di pochi livelli e conversione precisa: senza, la sfumatura del logo sullo scuro esce a bande verdastre (visto il 24/12)
+const FILTRO = 'format=rgb24,noise=alls=5,scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+full_chroma_inp:sws_dither=ed';
 function codifica(uscita, codec = X264) {
   const ff = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
     '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-shortest', '-map', '0:v', '-map', '1:a',
-    ...codec, '-pix_fmt', 'yuv420p', '-r', String(FPS),
+    '-vf', FILTRO, ...codec, '-pix_fmt', 'yuv420p', '-r', String(FPS),
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
     '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', uscita], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
   let err = '';
@@ -106,6 +93,21 @@ function codifica(uscita, codec = X264) {
   fine.catch(() => {});
   ff.stdin.on('error', () => {});
   return { scrivi: (b) => Promise.race([fine.then(() => { throw new Error('ffmpeg chiuso'); }), new Promise((ok) => (ff.stdin.write(b) ? ok() : ff.stdin.once('drain', ok)))]), chiudi: () => { ff.stdin.end(); return fine; } };
+}
+
+/** Luminanza media e massima di ogni fotogramma del video già compresso. */
+export function misuraVideo(file) {
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-an', '-vf', 'signalstats,metadata=print:file=-', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const di = (k) => [...String(r.stdout || '').matchAll(new RegExp(`signalstats\\.${k}=([\\d.]+)`, 'g'))].map((m) => Number(m[1]));
+  return { media: di('YAVG'), massima: di('YMAX') };
+}
+/** '' se il video è a posto: tutti i fotogrammi, nessuno nero (il titolo chiaro c'è sempre), nessuno scatto di luce fra due fotogrammi (sfarfallio). */
+export function difettiVideo({ media, massima }, attesi) {
+  if (Math.abs(media.length - attesi) > 1) return `video incompleto: ${media.length} fotogrammi su ${attesi}`;
+  const nero = massima.findIndex((v) => v < 120);
+  if (nero >= 0) return `fotogramma nero (n. ${nero})`;
+  const scatto = media.findIndex((v, i) => i > 0 && Math.abs(v - media[i - 1]) > 2.5);
+  return scatto >= 0 ? `sfarfallio al fotogramma ${scatto}` : '';
 }
 
 // Fotogramma 0.0s: titolo presente, cifra mai vuota/«0»/trattino, pagina non nera (un JPG nero 1080×1350 pesa pochi KB)
@@ -130,10 +132,10 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
   if (!quali.length) return [];
   if (spawnSync('ffmpeg', ['-version']).status !== 0) { log('animazioni saltate: ffmpeg non c\'è'); return []; }
   fs.mkdirSync(path.join(dir, 'video'), { recursive: true });
-  const pagine = new Map(quali.map(({ s, i, pagina }) => [`/${due(pagina + 1)}.html`, htmlAnimata(s, pagina, n)]));
+  const pagine = new Map(quali.map(({ s, i, pagina }) => [`/${due(pagina + 1)}.html`, htmlAnimata(s, pagina, n, scaletta.slide)]));
   const srv = await server(pagine);
   const browser = dato || await apriBrowser();
-  const fatti = [];
+  const fatti = [], esiti = [];
   try {
     for (const { s, pagina } of quali) {
       const nome = due(pagina + 1);
@@ -150,25 +152,30 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
         const problemi = await p.evaluate(() => window.__problemi || []);
         if (problemi.length) throw new Error(`pagina da non esportare: ${[...new Set(problemi)].join('; ')}`);
         const enc = codifica(uscita, codec);
-        let ultimo, primo;
+        let ultimo, primo, meta;
         try {
           for (let f = 0; f < DURATA * FPS; f++) {
             await p.evaluate((t) => window.__seek(t), f / FPS);
-            ultimo = await p.screenshot({ type: 'jpeg', quality: 92 });
+            ultimo = await p.screenshot({ type: 'jpeg', quality: 96 });
             if (f === 0) primo = ultimo;
+            if (f === FPS) meta = ultimo;
             if (f === 0) await controllaPrimoFotogramma(p, ultimo); // la miniatura su Instagram: già leggibile e composta
             await enc.scrivi(ultimo);
           }
         } finally { await enc.chiudi(); }
-        if (primo.equals(ultimo)) throw new Error('non si muove niente');
+        if (primo.equals(meta)) throw new Error('non si muove niente');
+        const guasto = difettiVideo(misuraVideo(uscita), DURATA * FPS);
+        if (guasto) throw new Error(guasto);
         // a conto finito il testo è quello della slide, parola per parola (mai un valore arrotondato o formattato diverso)
         const fine = await p.evaluate(() => document.querySelector('.numero')?.textContent ?? null);
         if (layoutNews(s) === 'dato' && fine !== null && fine.trim() !== String(s.numero || '').trim()) throw new Error(`cifra finale «${fine}» diversa da «${s.numero}»`);
         fs.writeFileSync(path.join(dir, 'jpg', `${nome}.jpg`), ultimo);
         await p.screenshot({ path: path.join(dir, `${nome}.png`), type: 'png' });
         fatti.push(`${nome}.mp4`);
+        esiti.push({ dove: `${nome}.mp4`, esito: 'ok' });
       } catch (e) {
         fs.rmSync(uscita, { force: true });
+        esiti.push({ dove: `${nome}.mp4`, errore: String(e.message).split('\n')[0].slice(0, 160), rimedio: 'resta immagine' });
         log(`pagina ${nome}: resta immagine (${String(e.message).split('\n')[0].slice(0, 160)})`);
       } finally { await p.close(); }
     }
@@ -176,5 +183,6 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
     if (!dato) await browser.close();
     srv.close();
   }
+  segnaVideo(dir, esiti);
   return fatti;
 }

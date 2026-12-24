@@ -243,6 +243,7 @@ export async function renderizzaShop(slides, s, dir, { log = () => {}, analizza 
   const qa = nuovoQa('shop', dir);
   qa.blocca([...qaTesti(campiShop(s), `${s.prodotto || ''} ${s.nomePulito || ''}`), ...await qaFotoShop(slides, { analizza, simili }),
     ...(s.verificata ? [] : [{ controllo: 'fatti', dove: 'testi', errore: 'non confrontati con le foto e la scheda' }])]);
+  qa.corretto((s.corretti || []).map((x) => ({ controllo: 'fatti', ...x, rimedio: 'testo riscritto e ricontrollato' })));
   const browser = await apriBrowser();
   const fatti = [];
   try {

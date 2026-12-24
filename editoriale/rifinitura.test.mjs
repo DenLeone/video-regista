@@ -120,7 +120,7 @@ test('enfasi: al massimo un grassetto e una parola in oro, mai sfondi, punteggia
   assert.doesNotMatch(CSS, /(strong|\.oro)[^{]*\{[^}]*background/);
 });
 
-test('23/12 · Tiffany: in copertina sempre una parola, dentro al massimo due titoli', () => {
+test('23/12 · Tiffany: una parola su ogni titolo, le pagine «dato» hanno già la cifra', () => {
   assert.equal(parolaChiave('Claude Opus 5.6 non aiuta chi addestra nuove AI'), 'Opus 5.6');
   assert.equal(parolaChiave('Il Colosseo aprì con 100 giorni di giochi'), '100');
   assert.equal(parolaChiave('Anthropic vieta a Claude di spiegare'), 'Claude');
@@ -128,9 +128,9 @@ test('23/12 · Tiffany: in copertina sempre una parola, dentro al massimo due ti
   assert.match(titoloOro("Perché l'addestramento resta chiuso", parolaChiave("Perché l'addestramento resta chiuso")), /<span class="oro">addestramento/);
   const s = (layout, titolo, evidenzia) => ({ layout, titolo, ...(evidenzia ? { evidenzia: [evidenzia] } : {}) });
   const senza = distribuisciAccento([s('copertina', 'Il blocco di Claude'), s('testo', 'Le richieste cambiano strada'), s('testo', 'Altro titolo'), s('chiusura', 'Fine del discorso')]);
-  assert.deepEqual(senza.map((x) => Boolean(x.evidenzia)), [true, true, false, false]);
+  assert.deepEqual(senza.map((x) => Boolean(x.evidenzia)), [true, true, true, true]);
   const tante = distribuisciAccento([s('copertina', 'Il blocco di Claude', 'blocco'), s('testo', 'Uno strada', 'strada'), { ...s('dato', 'persone in fila', 'fila'), numero: '100' }, s('testo', 'Due strada', 'strada'), s('chiusura', 'Tre strada', 'strada')]);
-  assert.deepEqual(tante.map((x) => x.evidenzia?.[0]), ['blocco', 'strada', undefined, 'strada', undefined]);
+  assert.deepEqual(tante.map((x) => x.evidenzia?.[0]), ['blocco', 'strada', undefined, 'strada', 'strada']);
 });
 
 test('23/12 · copertina senza foto: il video si muove davvero; nei titoli niente riga con una parola corta sola', { timeout: 100_000 }, async (t) => {
@@ -142,11 +142,12 @@ test('23/12 · copertina senza foto: il video si muove davvero; nei titoli nient
     await p.waitForFunction(() => window.__pronto && window.__anima);
     const posto = () => p.evaluate(() => [...document.querySelectorAll('.titolo, .oro')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }).flat());
     const ferma = await posto();
-    const stato = (s) => p.evaluate((x) => { window.__seek(x); const b = document.querySelector('.contenuto').getBoundingClientRect(); return { w: b.width, spente: [...document.querySelectorAll('.titolo span[style*=opacity]')].filter((e) => +(e.style.opacity || 1) < 0.99).length, colore: getComputedStyle(document.querySelector('.oro')).color }; }, s);
-    const a = await stato(0), b = await stato(0.7), c = await stato(4), d = await stato(6);
-    assert.ok(a.spente > b.spente && b.spente > c.spente && c.spente === 0, JSON.stringify([a, b, c]));
-    assert.ok(a.w < c.w && c.w < d.w, 'si avvicina fino alla fine');
-    assert.notEqual(a.colore, d.colore, 'la parola diventa Tiffany');
+    const stato = (s) => p.evaluate((x) => { window.__seek(x); return { spente: [...document.querySelectorAll('.titolo, .titolo *')].filter((e) => +getComputedStyle(e).opacity < 1).length, colore: getComputedStyle(document.querySelector('.oro')).color, curva: document.querySelector('.segno').getAttribute('d'), logo: document.querySelector('.filigrana').style.transform }; }, s);
+    const a = await stato(0), b = await stato(1.5), d = await stato(6);
+    assert.equal(a.spente, 0, 'titolo completo al fotogramma 0');
+    assert.equal(a.colore, 'rgb(129, 216, 208)', 'Tiffany già al fotogramma 0');
+    assert.ok(a.curva !== b.curva && b.logo, 'si muove il fondo');
+    assert.deepEqual(a, d, 'il video ricomincia senza salti');
     assert.ok((await posto()).every((v, i) => Math.abs(v - ferma[i]) < 1), 'alla fine il testo sta dove sta nella pagina ferma');
     const { problemi } = await carica(p, htmlSlide({ layout: 'testo', titolo: "Sam McCandlish blocca le richieste sull'addestramento base", testo: 'Una frase di prova abbastanza lunga da stare su più righe, per avere una pagina normale e non breve.' }, 1, 4));
     assert.deepEqual(problemi, []);
