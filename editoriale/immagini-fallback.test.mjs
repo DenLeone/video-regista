@@ -215,7 +215,7 @@ test('cache verdetti: una foto scartata per logo/banner non si ricontrolla sulle
 });
 
 test('ordine: prima i candidati della slide (e le foto di Denis), poi quelli dell\'articolo', async () => {
-  const s = { tema: TEMA, slide: [{ layout: 'copertina', titolo: 'Avengers', cerca: 'Avengers Doomsday' }, { layout: 'chiusura', titolo: 'V' }] };
+  const s = { tema: 'film da vedere', slide: [{ layout: 'copertina', titolo: 'Un film', cerca: 'cinema seats' }, { layout: 'chiusura', titolo: 'V' }] };
   const { chiamate, valuta } = contaChiamate(() => ({ pertinenza: 1, riconoscibile: 1 }));
   await aggiungiImmagini(s, {
     articolo: [foto('art-a.jpg'), foto('art-b.jpg')],
@@ -427,4 +427,31 @@ test('banda panoramica: il primo piano stretto perde punti contro una scena d\'i
     valuta: async (imgs, _o, ctx) => imgs.map((i) => esitoControlloFoto(nomeDa(i).startsWith('primo') ? { primoPiano: true, pertinenza: 9, riconoscibile: 9 } : { scena: true, pertinenza: 8, riconoscibile: 8 }, { soglia: ctx.soglia, copertina: ctx.copertina })),
   });
   assert.match(s.slide[1].fotoFile, /^scena-ampia/, 'nella fascia della «scena» vince la scena d\'insieme, non il primo piano');
+});
+
+test('24/12 · Commons: un errore non è «0 risultati»: riprova, poi resta scritto; mai nomi propri negli archivi stock', async () => {
+  const { cercaCommons } = await import('./genera.mjs');
+  const { conNomeProprio, nomiPropri } = await import('./ricerca-foto.mjs');
+  const senzaAttese = globalThis.setTimeout; globalThis.setTimeout = (f) => senzaAttese(f, 0);
+  try {
+    let n = 0;
+    const r = await cercaCommons('x', async () => (++n < 2 ? new Response('', { status: 503 }) : Response.json({ query: { pages: [{ title: 'File:A.svg', imageinfo: [{ mime: 'image/svg+xml' }] }] } })));
+    assert.deepEqual([r.length, r.trovati], [0, 1], 'trovato da Commons, scartato dai nostri filtri');
+    n = 0;
+    await assert.rejects(cercaCommons('Elon Musk', async () => { n++; return new Response('', { status: 429 }); }), /HTTP 429/);
+    assert.equal(n, 4);
+    await assert.rejects(cercaCommons('x', async () => Response.json({ error: { code: 'ratelimited' } })), /errore API ratelimited/);
+    n = 0;
+    await assert.rejects(cercaCommons('y', async () => { n++; return new Response('', { status: 429 }); }), /HTTP 429/);
+    assert.equal(n, 1, 'dopo due ricerche fallite non si aspetta più');
+  } finally { globalThis.setTimeout = senzaAttese; }
+  const s = { tema: 'https://x.it/a', slide: [{ layout: 'copertina', titolo: 'Una prova per tutti quanti', cerca: 'padlock keyboard' }, { layout: 'scena', titolo: 'Il parere', testo: 'Il cofondatore Sam McCandlish spiega.', cerca: 'Sam McCandlish' }] };
+  const propri = nomiPropri(s);
+  assert.ok(conNomeProprio('mccandlish', propri)); assert.ok(conNomeProprio('Elon Musk', propri)); assert.equal(conNomeProprio('padlock keyboard', propri), '');
+  const stock = [], ricerche = [];
+  await aggiungiImmagini(s, { cerca: async () => { throw new Error('HTTP 429'); }, stock: async (q) => { stock.push(q); return []; }, tmdb: null, scarica: async () => null, scegli: async (v) => v.map(() => []), ricerche });
+  assert.ok(stock.length && stock.every((q) => !/candlish/i.test(q)), stock.join());
+  assert.ok(ricerche.some((r) => r.fonte === 'Commons' && r.risultati === null && r.errore === 'HTTP 429'));
+  assert.ok(ricerche.some((r) => r.fonte === 'Stock' && /nome proprio/.test(r.saltata)));
+  assert.equal(s.slide[1].layout, 'testo', '«scena» senza foto = pagina di testo');
 });

@@ -53,6 +53,19 @@ export function postoFoto(f, tipo) {
   return t && { immagine: f.immagine, pulita: f.pulita === true, video: f.video === true, box: PIENA[tipo], ...t };
 }
 
+// pagina 2 quando il prodotto è troppo alto per la tutta larghezza (Denis, 24/12): la foto, mai deformata, al centro di un pannello pieno fra y 340 e y 1060.
+// Le larghezze si provano dalla più grande; sotto i 540 px sarebbe un francobollo e la foto si scarta.
+const PANNELLO = { x: SHOP.x0, y: 340, w: SHOP.x1 - SHOP.x0, h: 720 };
+const LARGHEZZE_PANNELLO = [PANNELLO.w, 700, 620, 540];
+export function postoPannello(f) {
+  if (!f.analisi || !f.prodotto) return null;
+  for (const w of LARGHEZZE_PANNELLO) {
+    const box = { ...PANNELLO, x: PANNELLO.x + (PANNELLO.w - w) / 2, w }, t = taglioInPagina(f.analisi, box, [], { tieni: [conMargine(f.prodotto)] });
+    if (t) return { immagine: f.immagine, pulita: f.pulita === true, video: f.video === true, box, pannello: PANNELLO, ...t };
+  }
+  return null;
+}
+
 // La copertina, in ordine di scelta (Denis, 23/12). «solo volto» vuole il prodotto a pagina 2.
 const SCELTE = [
   { nome: 'volto e prodotto', va: (f) => f.analisi?.volti.length && f.prodotto, foto: (f) => f },
@@ -95,6 +108,18 @@ export function assegnaFoto(foto, diario = []) {
       scrivi(f, `pagina «${tipo}» no: ${!f.prodotto && f.analisi?.volti.length ? 'il prodotto non si vede intero' : perche(f, tipo)}`);
     }
   }
+  // nessuna regge la tutta larghezza: la prima che sta intera nel pannello (anche quella finita a «perChi»: il prodotto viene prima)
+  if (!posti.prodotto) {
+    for (const f of dentro) {
+      const mia = posti.perChi?.immagine === f.immagine;
+      if ((usate.includes(f) && !mia) || (!mia && !libera(f)) || (!f.prodotto && f.analisi?.volti.length)) continue;
+      const p = postoPannello(f);
+      if (!p) { scrivi(f, 'pannello di pagina 2 no: il prodotto non sta intero nemmeno a 540 px di larghezza'); continue; }
+      posti.prodotto = p; if (mia) delete posti.perChi; else usate.push(f);
+      scrivi(f, `a pagina «prodotto» nel pannello, larga ${p.box.w} px`);
+      break;
+    }
+  }
   if (posti.copertina.scelta === 'solo volto' && !posti.prodotto) throw new Error(`${MANCA_FOTO}: in copertina c'è solo il volto e non resta una foto valida per pagina 2`);
   return posti;
 }
@@ -131,6 +156,7 @@ export function cssShop() {
   const c = COLORI, G = SHOP;
   return `${cssBase(G)}
 .sotto-foto{top:var(--da)}
+.pannello{position:absolute;z-index:0;background:${c.superficie}}
 .contenuto.pieno.aperta{justify-content:space-between}
 .nome{font-size:34px;line-height:44px;font-weight:600;color:${c.corpo};margin-top:24px}
 .pill{align-self:flex-start;background:${c.superficie};color:${c.corpo};font-size:26px;line-height:32px;font-weight:500;padding:12px 20px;border-radius:26px;margin-top:28px}
@@ -189,7 +215,8 @@ function corpoShop(slide, s) {
 
 export function htmlShop(slide, s, i, n) {
   const f = slide.foto;
-  const foto = f ? fotoHtml(f.immagine, f.box, f) : '';
+  const pannello = f?.pannello ? `<div class="pannello" style="left:${f.pannello.x}px;top:${f.pannello.y}px;width:${f.pannello.w}px;height:${f.pannello.h}px"></div>` : '';
+  const foto = f ? pannello + fotoHtml(f.immagine, f.box, f) : '';
   const dietroHeader = foto && f.box.y < SHOP.testa;
   return documento(SHOP, cssShop(), { classe: `s-${slide.tipo}${dietroHeader ? ' su-foto' : ''}${f?.catalogo ? ' catalogo' : ''}`,
     html: `${foto}${dietroHeader ? '<div class="scrim-alto"></div>' : ''}${testataHtml(i, n)}${corpoShop(slide, s)}` });

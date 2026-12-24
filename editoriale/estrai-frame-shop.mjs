@@ -17,6 +17,8 @@ import { perFiltro } from '../scripts/colore.mjs';
 export const PASSO_S = 1;
 export const CANDIDATI_COPERTINA = 8;
 export const DETTAGLI = 6;
+export const DETTAGLI_BIS = 8; // dal secondo lotto
+export const SECONDO_LOTTO = 54;
 // in byte: una clip di B-roll, tutto il B-roll, tutto il giro (un video alla volta sul disco: il limite è il tempo, 30 minuti). altri = video oltre a B-roll e parlato
 export const LIMITI_VIDEO = { clip: 3e9, broll: 8e9, byte: 12e9, altri: 2, frameVideo: 90, candidati: 48 };
 // nitidezza: varianza del Laplaciano su grigio 320×320 (prova 8/12 su testsrc2 1080p: nitido 329, boxblur=2 173,
@@ -141,6 +143,24 @@ export function sparsiPerClip(lista, max) {
   return lista.filter((f) => out.includes(f));
 }
 
+/**
+ * Il secondo lotto: al massimo `max` fotogrammi mai visti, i più lontani nel tempo da quelli già visti (e fra loro), una parte per ogni clip.
+ * Nessun caso: la stessa cartella dà sempre lo stesso lotto.
+ */
+export function lontani(lista, visti, max) {
+  const clip = [...Map.groupBy(lista, (f) => f.clip).values()].sort((a, b) => a.length - b.length), presi = new Set();
+  clip.forEach((c, k) => {
+    const fermi = c.flatMap((f, i) => (visti.has(f.file) ? [i] : [])), quota = Math.floor((max - presi.size) / (clip.length - k));
+    for (let n = 0; n < quota; n++) {
+      let meglio = -1, dist = 0;
+      c.forEach((f, i) => { const d = fermi.length ? Math.min(...fermi.map((x) => Math.abs(x - i))) : c.length - Math.abs(i - (c.length - 1) / 2); if (d > dist) { dist = d; meglio = i; } });
+      if (meglio < 0) break;
+      fermi.push(meglio); presi.add(c[meglio].file);
+    }
+  });
+  return lista.filter((f) => presi.has(f.file));
+}
+
 // il piccolo (512 px) accanto al grande: quello che va a Gemini
 export const piccolo = (f) => f.replace(/\.jpg$/, '_p.jpg');
 
@@ -185,22 +205,28 @@ Scegli:
   ORDINE DI PREFERENZA: 1) volto e prodotto insieme, interi, il prodotto non copre il volto, bocca chiusa o quasi; 2) prodotto in mano o in uso SENZA volto; 3) solo volto intero. Includi se puoi almeno due candidati del tipo 2.
 - "frame_dettaglio": ${DETTAGLI} foto del prodotto dal B-roll, dalla migliore, di momenti e inquadrature diverse (mai due quasi uguali tra loro né a un candidato da copertina). Meno di ${DETTAGLI} solo se gli altri non rispettano le regole; [] se nessuna va bene.
   IL TAGLIO DI PAGINA 2: una finestra larga 1080 e alta 1000 pixel, con l'intestazione fino a y 300. Il prodotto deve stare INTERO fra y 300 e y 1000, cioè in una fascia di 1080×700.
-  In un fotogramma VERTICALE quella fascia è alta il 36% della sua altezza: il prodotto occupa al massimo un terzo dell'altezza, con aria attorno. In uno ORIZZONTALE occupa al massimo il 65% dell'altezza e metà della larghezza.
+  In un fotogramma VERTICALE quella fascia è alta il 36% della sua altezza: il prodotto occupa meglio un terzo dell'altezza e mai più di due terzi, con aria attorno. In uno ORIZZONTALE occupa al massimo il 65% dell'altezza e metà della larghezza.
   Preferisci le riprese larghe (prodotto sul tavolo, in mano, in uso) ai primi piani stretti: un prodotto che riempie il fotogramma verrebbe tagliato. A fuoco, senza riflessi che lo coprono, senza mani che lo nascondono, senza volti.
 Mai fotogrammi mossi, sfocati, bui o a metà di una transizione.
 Rispondi solo JSON: {"con_testo": [<numeri>], "frame_copertina": [<numeri, dal migliore>], "frame_dettaglio": [<numeri>], "motivo": "<breve>"}`;
 };
 
+export const PROMPT_DETTAGLI = (n) => `Sei il photo editor di itsblackden. Ti mando ${n} fotogrammi (numerati da 0 nell'ordine) del girato di un video su un prodotto. Mi serve la foto di pagina 2: il PRODOTTO, INTERO. Un primo gruppo di fotogrammi non ne aveva nessuna buona: era sempre tagliato o troppo grande.
+Scarta e metti in "con_testo" ogni fotogramma con sottotitoli, scritte sovrapposte, loghi o grafiche (anche piccoli).
+"frame_dettaglio": da 6 a ${DETTAGLI_BIS} fotogrammi, dal migliore, di inquadrature diverse. Per ognuno controlla i quattro bordi del prodotto: se uno esce dal fotogramma o è nascosto da una mano, non sceglierlo.
+Vince il prodotto con più aria attorno. In un fotogramma VERTICALE il prodotto occupa al massimo due terzi dell'altezza; in uno ORIZZONTALE tutta l'altezza meno un margine. A fuoco, senza riflessi che lo coprono, senza volti. Meno di 6 solo se gli altri non rispettano le regole; [] se nessuno va bene.
+Rispondi solo JSON: {"con_testo": [<numeri>], "frame_dettaglio": [<numeri, dal migliore>], "motivo": "<breve>"}`;
+
 // la risposta di Gemini → indici validi (pura): mai un fotogramma con testo; copertina = fino a 8 candidati in ordine, dal parlato o dal B-roll,
 // dettagli dal B-roll (dal parlato solo se di B-roll non ce n'è), al massimo 6, mai un candidato da copertina
-export function sceltaValida(r, tipi) {
+export function sceltaValida(r, tipi, max = DETTAGLI) {
   const ok = (n) => Number.isInteger(n) && n >= 0 && n < tipi.length;
   const testo = new Set((Array.isArray(r?.con_testo) ? r.con_testo : []).filter(ok));
   const pulito = (n) => ok(n) && !testo.has(n);
   const copertine = [...new Set([r?.frame_copertina].flat().filter(pulito))].slice(0, CANDIDATI_COPERTINA);
   const fonte = tipi.includes('broll') ? 'broll' : 'parlato';
   const dettagli = [...new Set((Array.isArray(r?.frame_dettaglio) ? r.frame_dettaglio : [])
-    .filter((n) => pulito(n) && !copertine.includes(n) && tipi[n] === fonte))].slice(0, DETTAGLI);
+    .filter((n) => pulito(n) && !copertine.includes(n) && tipi[n] === fonte))].slice(0, max);
   return { copertine, dettagli, conTesto: testo.size };
 }
 
@@ -212,7 +238,7 @@ export async function scegliFrame(candidati, { gemini, leggiFile = (f) => fs.rea
   const tipi = candidati.map((c) => c.tipo);
   let r = null;
   try {
-    r = await gemini(PROMPT_FRAME(tipi), { immagini: candidati.map((c) => ({ mime: 'image/jpeg', dati: leggiFile(c.file).toString('base64') })) });
+    r = await gemini(PROMPT_FRAME(tipi), { temperatura: 0, immagini: candidati.map((c) => ({ mime: 'image/jpeg', dati: leggiFile(c.file).toString('base64') })) });
   } catch { return vuoto; }
   const v = sceltaValida(r, tipi);
   return { copertine: v.copertine.map((n) => candidati[n].file), dettagli: v.dettagli.map((n) => candidati[n].file), conTesto: v.conTesto };
@@ -265,5 +291,20 @@ export async function frameShop({ cartella, tmp, rclone, exec = run, gemini, fil
   const r = await scegliFrame(candidati, { gemini });
   log(`fotogrammi visti da Gemini: ${candidati.length}, con scritte o sottotitoli: ${r.conTesto}`);
   log(`scelti: candidati copertina ${r.copertine.length}, dettagli ${r.dettagli.length}`);
+  // il secondo lotto parte solo se lo chiede generaShop: nessuna foto del primo regge pagina 2
+  r.secondoLotto = async ({ gemelle = async () => [] } = {}) => {
+    const visti = new Set(candidati.map((c) => c.file)), fonte = per.broll.length ? per.broll : per.parlato;
+    const lotto = lontani(fonte, visti, SECONDO_LOTTO), fila = [...candidati.filter((c) => c.tipo === fonte[0]?.tipo), ...lotto].map((c) => c.file);
+    const via = new Set();
+    for (const [a, b] of await gemelle(fila.map((f) => (fs.existsSync(piccolo(f)) ? piccolo(f) : f)))) if (!via.has(a) && !visti.has(fila[b])) via.add(b);
+    const nuovi = lotto.filter((c) => !via.has(fila.indexOf(c.file)));
+    log(`secondo lotto: ${nuovi.length} fotogrammi mai visti su ${fonte.length} (${via.size} quasi identici tolti)`);
+    if (!nuovi.length) return [];
+    let scelta = null;
+    try { scelta = await gemini(PROMPT_DETTAGLI(nuovi.length), { temperatura: 0, immagini: nuovi.map((c) => ({ mime: 'image/jpeg', dati: fs.readFileSync(fs.existsSync(piccolo(c.file)) ? piccolo(c.file) : c.file).toString('base64') })) }); } catch { log('secondo lotto: Gemini non risponde'); return []; }
+    const v = sceltaValida(scelta, nuovi.map((c) => c.tipo), DETTAGLI_BIS);
+    log(`secondo lotto: scelti ${v.dettagli.length}, con scritte ${v.conTesto}`);
+    return v.dettagli.map((n) => nuovi[n].file);
+  };
   return r;
 }

@@ -76,6 +76,7 @@ test('validazione: i doppioni tornano come errori da correggere', () => {
 test('date: «novembre 2026» sulla 2 e «dicembre 2026» sulla 5 per lo stesso fatto si contraddicono', () => {
   assert.deepEqual(dateDellaSlide({ data: 'Novembre 2026' }).map((d) => [d.mese, d.anno]), [[10, 2026]]);
   assert.deepEqual(dateDellaSlide({ kicker: '18 dicembre 2026' }).map((d) => [d.giorno, d.mese, d.anno]), [[18, 11, 2026]]);
+  assert.equal(dateDellaSlide({ kicker: '18 dicembre 2026' })[0].testo, '18 dicembre 2026', 'il giorno resta nel messaggio');
   const e = dateIncoerenti(scalettaMCUGrezza());
   assert.equal(e.length, 1);
   assert.match(e[0], /slide 2 e 5: date diverse \(novembre 2026 \/ dicembre 2026\)/);

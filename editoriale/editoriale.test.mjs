@@ -7,7 +7,7 @@ import { captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chi
 import { aggiungiImmagini } from './finte.fixture.mjs';
 import { decidi, scegliCartella, cartelleDelGiorno, pubblicaCarosello } from './pubblica-ig.mjs';
 import { scegliProdotto, prodottiInCoda, leggiNotaShop, cartellaArchivio, cartellaArchivioGemini, stessaMarca, fattiOggi } from './shop.mjs';
-import { capoversi, corpoAmpio, datoForte, esc, grafica, htmlSlide, senzaNumero, testoHtml, titoloHtml, variantePieno } from './render.mjs';
+import { capoversi, corpoAmpio, datoForte, esc, grafica, htmlSlide, senzaNumero, testoHtml, titoloHtml } from './render.mjs';
 import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs';
 
 const buona = () => ({
@@ -154,16 +154,17 @@ test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segna
   assert.deepEqual(trovate, [{ url: 'https://images.pexels.com/7.jpg', titolo: 'Pexels 7', descrizione: 'Padlock on a keyboard', anno: '', credito: 'Mia Rossi · Pexels', fonte: 'Pexels' }]);
 
   const s = normalizzaScaletta(buona(), 'Walkman');
+  s.slide[2].cerca = 'cassette headphones'; // generica: gli archivi stock non si interrogano coi nomi propri
   const commons = (t) => ({ url: `u:${t}`, titolo: t, descrizione: '', credito: `Autore ${t} · CC BY` });
   let voci;
-  const scegli = async (v) => { voci = v; return v.map((x) => (x.n === 1 ? 0 : x.n === 3 ? 1 : null)); };
+  const scegli = async (v) => { voci = v; return v.map((x) => (x.n === 1 ? 0 : x.n === 3 ? 0 : null)); };
   const righe = [];
   const n = await aggiungiImmagini(s, { cerca: async (q) => (q.includes('TPS-L2') ? [commons('TPS-L2.jpg')] : []), stock: async () => trovate, scegli, log: (r) => righe.push(r), scarica: async (u) => `data:image/jpeg;base64,${u}`, controlla: async () => ({ ok: true, motivo: '', punteggio: { pertinenza: 9, riconoscibile: 9 } }) }); // senza il controllo visivo una foto stock non entra (14/12)
   assert.equal(n, 2);
-  assert.match(PROMPT_FOTO(voci), /F1 \[Commons\]: TPS-L2\.jpg[\s\S]*F2 \[Pexels\]: Pexels 7 — Padlock on a keyboard/);
-  assert.deepEqual(voci.map((v) => v.n), [1, 3, 5]); // dato e verdetto senza «cerca» né foto della voce: niente candidati
+  assert.match(PROMPT_FOTO(voci), /F1 \[Commons\]: TPS-L2\.jpg[\s\S]*F1 \[Pexels\]: Pexels 7 — Padlock on a keyboard/);
+  assert.deepEqual(voci.map((v) => v.n), [1, 3]); // la 5 cerca «Walkman»: niente stock. Dato e verdetto senza «cerca» né foto della voce: niente candidati
   assert.deepEqual(s.slide.map((x) => x.fotoFonte), ['Commons', undefined, 'Pexels', undefined, undefined, undefined]);
-  assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 1 stock \+ 0 voce, foto messa$/);
+  assert.match(righe[0], /^foto pagina 1: 1 ricerca \+ 0 stock \+ 0 voce, foto messa$/);
   assert.doesNotMatch(captionFinale(s), /Foto:/);
 });
 
@@ -222,20 +223,19 @@ test('dato: il titolo non ripete la cifra gigante', () => {
   assert.match(h, /<h1 class="titolo"[^>]*>spettatori<\/h1>/);
 });
 
-test('ritaglio senza foto: pagina piena, grassetti, due capoversi, impaginazione alternata', () => {
+test('ritaglio senza foto: pagina piena, grassetti, due capoversi, mai un buco in alto', () => {
   assert.equal(testoHtml('Il **Colosseo** <b> e ** spaiati'), 'Il <strong>Colosseo</strong> &lt;b&gt; e  spaiati');
   assert.deepEqual(capoversi('Una frase breve. Poi un\'altra frase un po\' più lunga. E la terza.'), ['Una frase breve.', 'Poi un\'altra frase un po\' più lunga. E la terza.']);
   assert.deepEqual(capoversi('Una sola frase'), ['Una sola frase']);
   const r = { layout: 'scena', kicker: 'Anfiteatro Flavio', titolo: 'Cento giorni di giochi', testo: 'Tito lo inaugura nell\'80 d.C. con cento giorni di giochi. Muoiono **9.000 animali**.' };
-  const a = htmlSlide(r, 2, 6, 0), b = htmlSlide(r, 4, 6, 1);
+  const a = htmlSlide(r, 2, 6), b = htmlSlide(r, 4, 6);
   assert.match(a, /class="slide s-testo"/, 'una «scena» senza foto è una pagina di testo');
   assert.match(a, /class="contenuto pieno ottica ampia"/);
-  assert.match(b, /class="contenuto basso ampia"/);
-  assert.match(htmlSlide({ ...r, testo: 'Una frase breve.' }, 4, 6, 1), /class="contenuto pieno ottica ampia"/, 'frase breve: mai tutta in basso');
+  assert.match(b, /class="contenuto pieno ottica ampia"/, 'anche la seconda pagina di testo');
+  assert.match(htmlSlide({ ...r, testo: 'Una frase breve.' }, 4, 6), /class="contenuto pieno ottica ampia"/, 'frase breve: mai tutta in basso');
   assert.equal((a.match(/<p class="testo">/g) || []).length, 2);
   assert.match(a, /<strong>9\.000 animali<\/strong>/);
   assert.equal((a.match(/>itsblackden</gi) || []).length, 1); // il marchio solo in alto a sinistra
-  assert.deepEqual([1, 2].map((i) => variantePieno([{ layout: 'copertina' }, r, r], i)), [0, 1]);
 });
 
 test('render: 6 pagine PNG 1080×1350 e i JPG per Instagram', { timeout: 120_000 }, async (t) => {

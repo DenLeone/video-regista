@@ -24,6 +24,7 @@ const scaletta = () => ({
 // ───────── 1. foto ─────────
 test('foto: lo stesso file non finisce su due slide, anche se l\'indirizzo cambia a ogni ricerca (Pixabay 1568556 su 2 e 5)', async () => {
   const s = scaletta();
+  ['cassette tape', 'price tag', 'blue headphones', 'cassette pile', 'people walking'].forEach((q, i) => { s.slide[i].cerca = q; }); // archivi stock: solo soggetti generici
   let k = 0;
   // Pixabay: stesso id, URL diverso a ogni chiamata (l'hash cambia); le altre foto sono tutte diverse
   const stock = async (q) => [

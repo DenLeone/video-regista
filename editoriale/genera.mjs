@@ -28,7 +28,7 @@ import { inputEvento } from './accoda.mjs';
 import { avvisa, allaSquadra } from './squadra.mjs';
 import { chiaveFoto, datiPratici, datiPraticiPersi, erroriQualita, senzaFotoUtile, togliDateRiempitive, togliFotoRipetute } from './qualita.mjs';
 import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, creditoFoto, esitiDaBatch, esitoControlloFoto, motivoScarto, promptControlloFoto, punteggioDiScelta } from './filtro-foto.mjs';
-import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, ordineDiProva, eBandaPanoramica, eVerticale, ordinaPanoramici, queryMirate, queryOpere } from './ricerca-foto.mjs';
+import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, ordineDiProva, conNomeProprio, eBandaPanoramica, eVerticale, nomiPropri, ordinaPanoramici, queryMirate, queryOpere } from './ricerca-foto.mjs';
 import { cercaTmdb } from './tmdb.mjs';
 import { ritagliaCentrale } from './ritaglio-copertina.mjs';
 export { avvisa };
@@ -136,7 +136,10 @@ ${reel ? `REEL COLLEGATO (dà solo il taglio: non nominarlo mai e non scrivere �
 2. COME SI SCRIVE
 - Come lo spieghi a voce a un amico sveglio: soggetto, verbo, cosa concreta («Claude Code ha un marketplace di plugin: ne bastano 3»). Ogni frase dice un fatto o spiega il fatto prima.
 - Titoli: CHI fa CHE COSA, con un nome, una cifra o un comando, ${LIMITI.paroleTitolo} parole al massimo (meglio 6–9). Mai un concetto astratto in apertura: niente «La continuità narrativa premia la sintesi», «Il paradosso di…», «L'era di…», «Il potere di…».
-- MAI PIÙ LARGO DELLA FONTE: titolo e copertina dicono esattamente ciò che la fonte sostiene, con i suoi limiti (quale versione, quale uso, chi, che cosa succede invece). Se il blocco vale per un modello e per un tipo di richiesta, non scrivere che «vieta di creare AI». Una decisione dell'azienda non diventa di una persona sola.
+- MAI PIÙ LARGO DELLA FONTE: titolo e copertina dicono esattamente ciò che la fonte sostiene, con i suoi limiti (quale versione, quale uso, chi, che cosa succede invece). Se il blocco vale per un modello e per un tipo di richiesta, non scrivere che «vieta di creare AI». Una decisione dell'azienda non diventa di una persona sola. Se nella fonte il fatto vale per UN modello, UNA versione o UN Paese, il nome sta già in copertina (titolo o kicker): «Claude Opus 5.6 non aiuta ad addestrare altre AI», non «Anthropic blocca…».
+- «PUÒ» NON È «FA»: could, may, might, risks → «può», «potrebbe», «rischia di». Mai «porterà», «colpirà» se la fonte parla di possibilità.
+- INTERESSI IN GIOCO: se la fonte dice che chi critica o difende ha un interesse (un'azienda concorrente, un investimento), scrivilo accanto al suo nome.
+- IL TITOLO DELLA SLIDE 2 non ripete quello di copertina: dice il passo dopo (chi l'ha deciso, quale uso, perché).
 - TERMINI TECNICI: la prima volta si spiegano in 3–8 parole accanto («il pretraining, cioè il primo addestramento su enormi quantità di testo»). Vale per ogni parola che un lettore curioso ma non del mestiere non conosce. Nei titoli usa l'equivalente comune («il primo addestramento», non «il pretraining»). In copertina il termine va bene solo se il testo della slide 2 lo spiega con «…, cioè …».
 - DATE: quella di un fatto è il giorno del fatto, non quello dell'articolo (articolo di lunedì 21 che dice «venerdì»: è il 18). Se non è certa, non scriverla.
 - Il testo non ripete il titolo: comincia da ciò che il titolo non dice.
@@ -279,7 +282,7 @@ export function jsonDaTesto(t) {
 // ricerca: true = Gemini cerca su Google prima di rispondere (7/12: senza, scriveva di Claude 2 nel 2026). Se un
 // modello di riserva non ha lo strumento (400) si riprova lo stesso modello senza. info.ricerca = la risposta usa la ricerca.
 // `immagini` (Editoriale Shop, 8/12): [{ mime, dati (base64) }] dopo il testo, per leggere schermate e fotogrammi
-export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000], ricerca = false, info = {}, immagini = [] } = {}) {
+export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000], ricerca = false, info = {}, immagini = [], temperatura = 0.7 } = {}) {
   const parti = [{ text: testo }, ...immagini.map((i) => ({ inline_data: { mime_type: i.mime, data: i.dati } }))];
   if (!inPausa.has(fetch)) inPausa.set(fetch, new Map());
   const ferme = inPausa.get(fetch), giri = giriGemini(env), nome = (g) => g.join(' ');
@@ -291,8 +294,8 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
     for (let t = 0; t <= attese.length; t++) {
       try {
         const body = conRicerca
-          ? { contents: [{ role: 'user', parts: parti }], tools: [{ googleSearch: {} }], generationConfig: { temperature: 0.7 } }
-          : { contents: [{ role: 'user', parts: parti }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json' } };
+          ? { contents: [{ role: 'user', parts: parti }], tools: [{ googleSearch: {} }], generationConfig: { temperature: temperatura } }
+          : { contents: [{ role: 'user', parts: parti }], generationConfig: { temperature: temperatura, responseMimeType: 'application/json' } };
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modello}:generateContent`, {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chiave }, signal: AbortSignal.timeout(120_000),
           body: JSON.stringify(body),
@@ -340,7 +343,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     if (!errori.length) {
       const aperti = [], ignorati = [], chiavi = s.slide.map(chiaveSlide);
       const gia = chiavi.flatMap((k, i) => (lette.has(k) && !lette.get(k).size ? [i + 1] : []));
-      const parere = await chiedi(PROMPT_REVISORE(s, opz.articolo || opz.testo ? opz.fonti : '', gia), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length, { slide: s.slide, lette, aperti, ignorati })).catch(() => null);
+      const parere = await chiedi(PROMPT_REVISORE(s, opz.articolo || opz.testo ? opz.fonti : '', gia), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length, { slide: s.slide, lette, aperti, ignorati, fonte: opz.fonti || '' })).catch(() => null);
       if (parere) chiavi.forEach((k, i) => lette.set(k, new Set(aperti.filter((x) => x.slide === i + 1).map((x) => x.tipo))));
       if (ignorati.length) giro.ignorati = ignorati;
       for (const e of ignorati) log(`tentativo ${t}, ignorato (slide già letta e identica): ${inLog(e)}`);
@@ -398,7 +401,8 @@ ${JSON.stringify(campi)}`;
 }
 
 // ── 3. immagini ──────────────────────────────────────────────────────────────────────────────────────
-const UA = 'blackden-editoriale/1.0 (caroselli Instagram)';
+// Wikimedia chiede nello user-agent un contatto (sito o email) e senza applica limiti più stretti: si mette solo se Denis lo dà (WIKIMEDIA_CONTATTO)
+const UA = `blackden-editoriale/1.0 (${process.env.WIKIMEDIA_CONTATTO || 'caroselli Instagram'})`;
 export const FONTI_MINIME = 800; // caratteri di Wikipedia sotto cui, se nemmeno la ricerca Google ha funzionato, il carosello non si fa
 async function scaricaDataUri(url, fetchFn = globalThis.fetch) {
   const r = await fetchFn(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(60_000) });
@@ -412,13 +416,28 @@ async function scaricaDataUri(url, fetchFn = globalThis.fetch) {
 // le schermate dei giochi sono file «non liberi» caricati in locale: si tengono solo quelli di Commons («shared»).
 const LIBERA = /public domain|^pd\b|pd-|cc0|cc[- ]by(?:-sa)?(?:[- ]\d|$)/i;
 const semplice = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+export const ATTESE_WIKI = [2_000, 6_000, 15_000];
+let arresi = 0; // dopo 2 ricerche fallite di fila non si aspetta più: il giro ha 25 minuti
 async function api(base, params, fetchFn = globalThis.fetch) {
   const u = new URL(`${base}/w/api.php`);
   Object.entries({ format: 'json', formatversion: '2', ...params }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const r = await fetchFn(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30_000) });
-  return r.ok ? r.json() : null;
+  // una risposta d'errore non è «nessun risultato» (24/12: Commons dava 0 anche per «Elon Musk»): si riprova rispettando Retry-After, poi si lancia col codice
+  for (let t = 0; ; t++) {
+    let guasto, attesa = 0;
+    try {
+      const r = await fetchFn(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30_000) });
+      if (r.ok) {
+        const j = await r.json();
+        if (!j?.error) { arresi = 0; return j; }
+        guasto = `errore API ${String(j.error.code || 'sconosciuto').slice(0, 40)}`;
+      } else guasto = `HTTP ${r.status}`;
+      attesa = Number(r.headers?.get?.('retry-after')) * 1000 || 0;
+    } catch (e) { guasto = e?.name === 'TimeoutError' ? 'nessuna risposta in 30 s' : 'rete non raggiungibile'; }
+    if (t >= ATTESE_WIKI.length || arresi >= 2 || /HTTP 4(?!29)/.test(guasto)) { arresi++; throw new Error(guasto); }
+    await pausa(Math.min(30_000, Math.max(attesa, ATTESE_WIKI[t])));
+  }
 }
-const PARAM_IMG = { prop: 'imageinfo', iiprop: 'url|extmetadata|size|mime', iiurlwidth: '1600' };
+const PARAM_IMG = { prop: 'imageinfo', iiprop: 'url|extmetadata|size|mime', iiurlwidth: '1920' };
 // suCommons: su Commons stesso ogni file è «local»; il filtro serve solo sulle Wikipedia (7/12: scartava tutto)
 export function fotoLibere(pagine = [], { suCommons = false } = {}) {
   const fuori = [];
@@ -441,7 +460,7 @@ export async function cercaPexels(q, fetchFn = globalThis.fetch, chiave = proces
   const u = new URL('https://api.pexels.com/v1/search');
   Object.entries({ query: q, per_page: '6', orientation: 'portrait' }).forEach(([k, v]) => u.searchParams.set(k, v));
   const r = await fetchFn(u, { headers: { authorization: chiave }, signal: AbortSignal.timeout(30_000) });
-  if (!r.ok) return [];
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return ((await r.json())?.photos || []).filter((f) => f?.src?.large2x).map((f) => ({
     url: f.src.large2x, titolo: `Pexels ${f.id}`, descrizione: String(f.alt || '').slice(0, 220), anno: '',
     credito: `${String(f.photographer || 'Pexels').slice(0, 60)} · Pexels`, fonte: 'Pexels',
@@ -454,7 +473,7 @@ export async function cercaPixabay(q, fetchFn = globalThis.fetch, chiave = proce
   const u = new URL('https://pixabay.com/api/');
   Object.entries({ key: chiave, q: String(q).slice(0, 100), image_type: 'photo', orientation: 'vertical', safesearch: 'true', per_page: '6' }).forEach(([k, v]) => u.searchParams.set(k, v));
   const r = await fetchFn(u, { signal: AbortSignal.timeout(30_000) });
-  if (!r.ok) return [];
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return ((await r.json())?.hits || []).filter((f) => f?.largeImageURL).map((f) => ({
     url: f.largeImageURL, titolo: `Pixabay ${f.id}`, descrizione: String(f.tags || '').slice(0, 220), anno: '',
     credito: `${String(f.user || 'Pixabay').slice(0, 60)} · Pixabay`, fonte: 'Pixabay',
@@ -464,7 +483,9 @@ export async function cercaPixabay(q, fetchFn = globalThis.fetch, chiave = proce
 export const cercaStock = (q, fetchFn) => (process.env.PIXABAY_API_KEY ? cercaPixabay(q, fetchFn) : cercaPexels(q, fetchFn));
 export async function cercaCommons(q, fetchFn) {
   const j = await api('https://commons.wikimedia.org', { action: 'query', generator: 'search', gsrsearch: `${q} filetype:bitmap -logo -wordmark -poster -banner -icon`, gsrnamespace: '6', gsrlimit: '8', ...PARAM_IMG }, fetchFn);
-  return fotoLibere((j?.query?.pages || []).sort((a, b) => (a.index || 0) - (b.index || 0)), { suCommons: true });
+  const pagine = (j?.query?.pages || []).sort((a, b) => (a.index || 0) - (b.index || 0));
+  // `trovati` = file prima dei nostri filtri (licenza, formato, 700 px): in stato.json si distingue «Commons non ha nulla» da «li abbiamo scartati noi»
+  return Object.assign(fotoLibere(pagine, { suCommons: true }), { trovati: pagine.length });
 }
 
 // la voce giusta tra i primi risultati: quella il cui titolo (senza la parte tra parentesi) sta tutto nel tema,
@@ -500,7 +521,7 @@ export async function fontiWikipedia(tema, fetchFn) {
       if (pag?.extract) testo += `\n[Wikipedia ${lingua}]\n${pag.extract.replace(/\n{2,}/g, '\n').slice(0, max)}\n`;
       const img = await api(base, { action: 'query', generator: 'images', titles: titolo, gimlimit: '40', ...PARAM_IMG }, fetchFn);
       foto.push(...fotoLibere(img?.query?.pages || []));
-    } catch { /* senza fonti: scrive lo stesso */ }
+    } catch (e) { log(`Wikipedia ${lingua}: ${String(e.message).slice(0, 80)}`); }
   }
   return { testo: testo.trim(), foto };
 }
@@ -586,6 +607,19 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   Object.assign(riepilogo, { chiamate: 0, immagini: 0, dallaCache: 0, tmdb: false, ...riepilogo });
   const usaTmdb = typeof tmdb === 'function' && eTemaCinema(scaletta); // senza chiave o fuori dal cinema/TV: nessuna chiamata, nessun errore
   riepilogo.tmdb = usaTmdb;
+  // una ricerca = una riga in stato.json: un errore (429, rete) resta scritto come errore, mai come 0 risultati. La stessa query si fa una volta sola.
+  const cache = new Map(), guasti = {}, propri = nomiPropri(scaletta);
+  const interroga = async (v, fase, fonte, q) => {
+    const nome = fonte === 'Stock' && conNomeProprio(q, propri); // archivi stock: solo soggetti generici, mai persone, marchi o luoghi col loro nome
+    if (nome) { ricerche.push({ slide: v.n, fase, fonte, query: q, risultati: 0, saltata: `nome proprio: ${nome}` }); return []; }
+    const k = `${fonte} ${q}`;
+    if (!cache.has(k)) cache.set(k, await (fonte === 'Stock' ? stock : cerca)(q).then((r) => ({ r: r || [] }), (e) => ({ r: [], errore: String(e?.message || e).slice(0, 80) })));
+    const { r, errore } = cache.get(k);
+    const lista = fonte === 'Stock' ? r.slice(0, 4) : r;
+    ricerche.push({ slide: v.n, fase, fonte, query: q, risultati: errore ? null : lista.length, ...(errore ? { errore } : {}), ...(Number.isInteger(r.trovati) ? { trovati: r.trovati } : {}) });
+    if (errore) { guasti[`${fonte}: ${errore}`] = (guasti[`${fonte}: ${errore}`] || 0) + 1; if (fonte === 'Commons') cache.delete(k); }
+    return lista;
+  };
   const cacheTmdb = new Map(); // query → candidati: un'opera si cerca una volta sola
   const daTmdb = async (v, fase) => {
     const fuori = [];
@@ -605,16 +639,10 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     const p = String(v.slide.cerca || '').split(/\s+/).filter(Boolean);
     const query = p.length ? [p.join(' '), ...(p.length > 2 ? [p.slice(0, 2).join(' ')] : [])] : [];
     for (const q of query) {
-      const r = (await cerca(q).catch(() => null)) || [];
-      ricerche.push({ slide: v.n, fase: 'candidati', fonte: 'Commons', query: q, risultati: r.length });
-      nuovi(r, comm);
+      nuovi(await interroga(v, 'candidati', 'Commons', q), comm);
     }
     // stock: solo la ricerca intera, al massimo 4 (Pexels: 200 richieste l'ora col piano gratuito)
-    if (query.length) {
-      const r = ((await stock(query[0]).catch(() => null)) || []).slice(0, 4);
-      ricerche.push({ slide: v.n, fase: 'candidati', fonte: 'Stock', query: query[0], risultati: r.length });
-      nuovi(r, stk);
-    }
+    if (query.length) nuovi(await interroga(v, 'candidati', 'Stock', query[0]), stk);
     nuovi(pool, wiki);
     nuovi(articolo, art);
     // ORDINE (12/12): prima i candidati della slide, poi quelli dell'articolo (spesso locandine e header di testata)
@@ -633,7 +661,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   let trovate = mia;
   const budget = { ...BUDGET_CHIAMATE };
   const sceltePerNome = new Set(conCandidati.flatMap((v, k) => daScelta(scelte[k]).map((i) => `${v.n} ${v.candidati[i]?.url}`)));
-  const conteggi = { scartate: 0, fuoriTema: 0, mirate: 0, misure: 0, doppie: 0 };
+  const conteggi = { scartate: 0, fuoriTema: 0, mirate: 0, misure: 0, doppie: 0, nonScaricate: 0 };
   const messe = scaletta.slide.map((s) => s.immagine).filter(Boolean); // le foto già in pagina (anche quelle di Denis): le altre si confrontano con queste
   const soglia = (v) => (v.slide.layout === 'copertina' ? SOGLIE_FOTO.copertina : SOGLIE_FOTO.interna);
 
@@ -652,6 +680,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
           if (scartiIntrinseci.has(c.url)) { riepilogo.dallaCache++; continue; } // già scartata su un'altra slide: non si ricontrolla
           if (!immagini.has(c.url)) immagini.set(c.url, await scarica(c.url).catch(() => null));
           if (immagini.get(c.url)) gruppo.push({ c, img: immagini.get(c.url) });
+          else { conteggi.nonScaricate++; rapporto.push({ slide: v.n, layout: v.slide.layout, file: c.titolo, fonte: c.fonte || 'Commons', origine, fase, punteggio: null, scelta: false, motivo: 'immagine non scaricata (rifiutata dal sito o rete)' }); }
         }
         // prima le misure (gratis): dimensione, scritte fitte, barra del telefono; poi se la foto regge il taglio di QUESTA pagina coi volti interi
         const misure = await analizza(gruppo.map((g) => g.img));
@@ -659,7 +688,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
           const fermo = motivoMisure(misure[i]);
           const taglio = fermo ? null : stima(v.slide, misure[i]);
           const box = boxFoto(layoutNews(v.slide, true));
-          const motivo = fermo || (taglio ? '' : `non regge il taglio di «${v.slide.layout}» senza tagliare o coprire un volto${box && misure[i]?.w ? ` (foto ${misure[i].w}×${misure[i].h}: ${confiniSuperati(misure[i], box).join(', ')})` : ''}`);
+          const motivo = fermo || (taglio ? '' : `non regge il taglio di «${v.slide.layout}» senza tagliare o coprire un volto${box && misure[i]?.w ? ` (foto ${misure[i].w}×${misure[i].h}: ${confiniSuperati(misure[i], box, { giaTagliata: layoutNews(v.slide, true) === 'scena' }).join(', ')})` : ''}`);
           if (!motivo) { lotto.push({ ...g, taglio }); return; }
           if (fermo) scartiIntrinseci.set(g.c.url, fermo);
           conteggi.misure++;
@@ -712,12 +741,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     return true;
   };
   // candidati nuovi da una query: TMDB (cinema), Commons e stock; le query usate vanno nel rapporto
-  const daQuery = async (v, q, fase) => {
-    const comm = (await cerca(q).catch(() => null)) || [];
-    const stk = ((await stock(q).catch(() => null)) || []).slice(0, 4);
-    ricerche.push({ slide: v.n, fase, fonte: 'Commons', query: q, risultati: comm.length }, { slide: v.n, fase, fonte: 'Stock', query: q, risultati: stk.length });
-    return [...comm, ...stk];
-  };
+  const daQuery = async (v, q, fase) => [...await interroga(v, fase, 'Commons', q), ...await interroga(v, fase, 'Stock', q)];
 
   // 1. i candidati della pagina, in ordine di prova
   for (const v of voci) {
@@ -737,9 +761,12 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
       if (await prova(v, await daQuery(v, q, 'mirata'), 'mirata', 'mirata')) { conteggi.mirate++; break; }
     }
   }
-  // nessuna quota di foto: le pagine rimaste senza diventano tipografiche (layoutNews: «scena» → «testo»)
   const doppie = togliFotoRipetute(scaletta); // rete di sicurezza: lo stesso file mai su due pagine
   if (doppie.length) { trovate -= doppie.length; log(`foto: stesso file su più pagine, tolto dalle pagine ${doppie.join(', ')}`); }
+  // nessuna quota di foto: una «scena» rimasta senza è una pagina di testo a tutti gli effetti, anche in scaletta.json (Denis, 24/12)
+  for (const s of scaletta.slide) if (s.layout === 'scena' && !s.immagine) s.layout = 'testo';
+  for (const [g, n] of Object.entries(guasti)) log(`ricerca foto, errore ${g} (${n} volte)`);
+  if (conteggi.nonScaricate) log(`foto non scaricate: ${conteggi.nonScaricate}`);
   log(`foto: ${trovate - mia} messe su ${voci.length} pagine, ${conteggi.misure} scartate dalle misure, ${conteggi.scartate} dal controllo visivo (${conteggi.fuoriTema} fuori tema), ${conteggi.doppie} quasi uguali, ${conteggi.mirate} da ricerca mirata, ${riepilogo.chiamate} richieste Gemini per ${riepilogo.immagini} immagini (${riepilogo.dallaCache} dalla cache)${usaTmdb ? ', TMDB attivo' : ''}`);
   return trovate;
 }
@@ -748,8 +775,9 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
 // nasce da un articolo la riga «Fonte:» è la sua testata con la data. I crediti delle foto sono scritti in basso
 // su ogni pagina: in didascalia non ci stanno più (blackden-v1, 10/12).
 const dataLunga = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`)) : '');
+export const fonteArticolo = (a) => [a.testata, dataLunga(a.data)].filter(Boolean).join(', ');
 export function captionFinale(scaletta, articolo = null) {
-  const fonte = articolo ? [articolo.testata, dataLunga(articolo.data)].filter(Boolean).join(', ') : scaletta.fonte;
+  const fonte = articolo ? fonteArticolo(articolo) : scaletta.fonte;
   const pezzi = { tesi: scaletta.tesi, numero: scaletta.numero_chiave, fonte, hashtag: scaletta.hashtag };
   let c = captionCarosello(pezzi);
   // troppo lunga: si accorcia la tesi, mai fonte e hashtag
@@ -913,6 +941,8 @@ async function main() {
       return;
     }
   }
+  // la stessa fonte, con la data, in didascalia e sull'ultima pagina
+  if (articolo) { scaletta.fonte = fonteArticolo(articolo) || scaletta.fonte; const fine = scaletta.slide.at(-1); if (fine.layout === 'chiusura') fine.fonte = scaletta.fonte; }
   fontDiDenis(path.join(ROOT, 'work', 'editoriale-font'));
   const mie = fotoDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'));
   log(`foto di Denis: ${mie.length}`);
@@ -944,6 +974,11 @@ async function main() {
   if (PROVA) { // la prova non tocca il piano e arriva su Telegram senza tasti: «Pubblica ora» pubblicherebbe il carosello vero di oggi
     const ok = await inviaAnteprima({ dir, data: oggi, cartella, caption, prova: true });
     log(ok ? 'prova: anteprima inviata (senza tasti)' : 'prova: anteprima non inviata');
+    if (ok) { // resta «stato: prova»: il giro automatico non la pubblica
+      stato.anteprima_inviata = true;
+      fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
+      rclone('copyto', path.join(dir, 'stato.json'), remote(DIR_PUBBLICARE, cartella, 'stato.json'));
+    }
     if (!ok) await avvisa(`📰 Prova pronta in <b>${DIR_PUBBLICARE}</b> (cartella «Prova editoriale»): non si pubblica.`);
     return;
   }

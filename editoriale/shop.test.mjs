@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { idCartella, videoDaScaricare, leggiMetadati, tieniFrame, valutaFrame, scegliFrame, sceltaValida, sparsi, sparsiPerClip, frameShop, SOGLIE,
+import { idCartella, videoDaScaricare, leggiMetadati, tieniFrame, valutaFrame, lontani, scegliFrame, sceltaValida, sparsi, sparsiPerClip, frameShop, SOGLIE,
   tipoClip, quotaVoce, varianzaLaplaciano, nitidezzeGrezze, PROMPT_FRAME, LATO_GRIGIO } from './estrai-frame-shop.mjs';
 import { SHOP } from './design.ts';
 import { MANCA_FOTO, assegnaFoto, renderizzaShop, ZONA_SHOP, dentroShop, marchio, senzaMarcatori, normalizzaScheda, validaScheda, leggiSchermate, schedaVera, verificaFatti, pulisciNome, metrico, cssShop, mimeDi, filtroRitaglio,
@@ -308,7 +308,7 @@ test('copertina: volto e prodotto, poi prodotto senza volto, poi solo volto col 
   const faccia = girato('faccia', VOLTO, null);
   const scelta = (l) => { const p = assegnaFoto(l); return [p.copertina.immagine, p.copertina.scelta, p.prodotto?.immagine]; };
   assert.deepEqual(scelta([faccia, petto, mano, insieme]), ['insieme', 'volto e prodotto', 'mano']);
-  assert.deepEqual(scelta([faccia, petto, mano]), ['mano', 'prodotto senza volto', undefined]);
+  assert.deepEqual(scelta([faccia, petto, mano]), ['mano', 'prodotto senza volto', 'petto']);
   // solo volto: il prodotto a pagina 2 è obbligatorio, e può venire dal ritaglio della schermata
   const ritaglio = { ...foto('ritaglio'), video: false };
   assert.deepEqual(scelta([petto, ritaglio]), ['petto', 'solo volto', 'ritaglio']);
@@ -458,7 +458,26 @@ test('24/12 · pagina 2: margine sotto il prodotto, la foto scende fino a 1100; 
   assert.equal(posto(0.3).box.h, 1000);
   const alto = posto(0.36); assert.ok(alto.box.h > 1000 && alto.box.h <= 1100, String(alto.box.h));
   assert.ok((0.3 + 0.36 + 0.03 - alto.taglio.y) / alto.taglio.h <= 1, 'il margine sta dentro la foto');
-  assert.equal(posto(0.5), undefined);
+  assert.equal(posto(0.5).box.w, 700, 'oltre, nel pannello');
   const s = normalizzaScheda({ ...SCHEDA, per_chi: 'Serve a chi viaggia. Non serve a chi resta a casa.', verdetto: 'Conviene a chi lavora fuori. Non è adatto a chi pesa ogni grammo.' }, 1);
   assert.equal(slideShop(s, { copertina: {}, prodotto: {} }).at(-1).perChi, '');
+});
+
+test('24/12 · pagina 2: prodotto troppo alto → pannello centrato fra 340 e 1060, mai sotto i 540 px', () => {
+  const verticale = { ...NATURALE, w: 1080, h: 1920 };
+  const posti = (h, diario = []) => assegnaFoto([{ ...foto('volto'), prodotto: [0.2, 0.25, 0.5, 0.2], analisi: verticale }, { ...foto('alto'), prodotto: [0.2, 0.05, 0.6, h], analisi: verticale }], diario);
+  const largo = posti(0.42).prodotto; assert.equal(largo.box.w, 816); assert.equal(largo.box.y + largo.box.h, 1060);
+  const stretto = posti(0.66).prodotto; assert.equal(stretto.box.w, 540); assert.equal(stretto.box.x + 270, 492);
+  const k = stretto.box.w / (stretto.taglio.w * 1080), kh = stretto.box.h / (stretto.taglio.h * 1920); assert.ok(Math.abs(k - kh) < 0.002, 'mai deformata');
+  const diario = []; assert.equal(posti(0.8, diario).prodotto, undefined); assert.match(diario.join('\n'), /nemmeno a 540 px/);
+  assert.match(htmlShop({ tipo: 'prodotto', foto: { ...stretto, immagine: 'data:image/png;base64,AA' } }, normalizzaScheda(SCHEDA, 1), 1, 5), /class="pannello"/);
+});
+
+test('24/12 · secondo lotto: mai visti, distribuiti fra le clip, sempre uguali', () => {
+  const lista = [0, 1, 2].flatMap((clip) => Array.from({ length: [10, 60, 90][clip] }, (_, i) => ({ clip, file: `v${clip}_${i}` })));
+  const visti = new Set(['v1_0', 'v1_30', 'v2_0', 'v2_45']), r = lontani(lista, visti, 54);
+  assert.ok(r.length >= 48 && r.length <= 54, String(r.length));
+  assert.ok(r.every((f) => !visti.has(f.file))); assert.equal(new Set(r.map((f) => f.file)).size, r.length);
+  assert.ok([0, 1, 2].every((c) => r.filter((f) => f.clip === c).length >= 8));
+  assert.deepEqual(lontani(lista, visti, 54), r);
 });

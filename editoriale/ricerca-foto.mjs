@@ -17,6 +17,17 @@ export const soggettoDelTema = (tema) => String(tema || '').replace(/^(guida|sto
 const corta = (t, max = 5) => String(t || '').replace(/[«»"“”*:;]/g, ' ').split(/\s+/).filter(Boolean).slice(0, max).join(' ');
 const parolePiene = (t) => String(t || '').split(/[^\p{L}\p{N}]+/u).filter((p) => p.length >= 4 && !SERVIZIO.has(senzaAccenti(p)));
 
+/** Le parole dei nomi propri del carosello (persone, marchi, prodotti, luoghi), senza accenti: si riconoscono dalle maiuscole nei testi. */
+export function nomiPropri(scaletta) {
+  const testi = [scaletta?.tema, ...(scaletta?.slide || []).flatMap((s) => [s.titolo, s.testo, ...(s.elenco || [])])].filter((t) => t && !/^https?:/.test(t));
+  return new Set(testi.flatMap((t) => entitaTesto(t)).flatMap((e) => senzaAccenti(e).split(/[^\p{L}]+/u)).filter((p) => p.length >= 4 && !SERVIZIO.has(p)));
+}
+/** Il primo nome proprio dentro la query, o '': vale anche «nome cognome» con le maiuscole che nei testi non c'è. */
+export function conNomeProprio(query, propri = new Set()) {
+  const q = String(query || ''), coppia = /(?<![\p{L}])\p{Lu}[\p{Ll}'’]+ \p{Lu}[\p{L}'’]+/u.exec(q);
+  return q.split(/[^\p{L}]+/u).find((p) => propri.has(senzaAccenti(p))) || coppia?.[0] || '';
+}
+
 /**
  * Le query per cercare una foto della slide, dalla più specifica alla più larga, al massimo 3, ognuna di 1–5 parole:
  * - copertina: prima il SOGGETTO DEL TEMA (deve evocare subito titolo e tema), poi il «cerca» del modello, poi le entità della slide;

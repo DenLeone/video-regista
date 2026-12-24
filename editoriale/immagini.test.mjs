@@ -177,3 +177,13 @@ test('OpenCV: doppioni ritagliati o in grigio riconosciuti, foto diverse no; la 
     assert.equal(rotta, null, 'file illeggibile = non misurabile');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('24/12 · «scena»: i capelli già tagliati nella foto originale non bocciano, la fronte sì', () => {
+  const box = { larghezza: 1080, altezza: 610 }, foto = (y) => a({ w: 1920, h: 1080, volti: [[0.2, y, 0.17, 0.42], [0.62, y, 0.17, 0.42]] });
+  assert.equal(calcolaTaglio(foto(0.15), box), null);
+  const t = calcolaTaglio(foto(0.15), { ...box, giaTagliata: true });
+  assert.ok(t);
+  assert.ok(riquadriInPagina(foto(0.15), t, { x: 0, y: 150, w: 1080, h: 610 }, [], true).every((r) => r.y >= 149 && r.y + r.h <= 761));
+  assert.equal(calcolaTaglio(foto(-0.03), { ...box, giaTagliata: true }), null, 'fronte fuori dalla foto');
+  assert.equal(calcolaTaglio(foto(0.6), { ...box, giaTagliata: true }), null, 'mento fuori');
+});

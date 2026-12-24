@@ -128,7 +128,7 @@ export const boxFoto = (layout) => (layout === 'scena' ? BOX_SCENA : ['copertina
 export function taglioStimato(slide, analisi) {
   const layout = layoutNews(slide, true), box = boxFoto(layout);
   if (!box || !analisi) return null;
-  if (box === BOX_SCENA) return taglioInPagina(analisi, box)?.taglio || null;
+  if (box === BOX_SCENA) return taglioInPagina(analisi, box, [], { giaTagliata: true })?.taglio || null;
   const righe = (t, perRiga) => Math.ceil(String(t || '').replace(/\*+/g, '').length / perRiga);
   const testo = righe(slide.testo, 48) * 53;
   const alto = layout === 'copertina' ? Math.min(4, righe(slide.titolo, 15)) * 135 + (slide.kicker ? 56 : 0) + testo
@@ -144,7 +144,7 @@ export const corpoAmpio = (testo) => Math.round(Math.min(50, Math.max(38, 50 - (
 /** Una frase sola: il titolo può crescere e riempire la pagina. */
 const breve = (testo) => String(testo || '').replace(/\*+/g, '').trim().length <= 90;
 
-function corpo(slide, layout, variante) {
+function corpo(slide, layout) {
   const T = NEWS.titolo;
   const titolo = (max, righe, testo = slide.titolo) => `<h1 class="titolo" ${adatta(max, T.min, righe)}>${titoloOro(testo, slide.evidenzia)}</h1>`;
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
@@ -160,8 +160,8 @@ function corpo(slide, layout, variante) {
     case 'scena':
       return base('scena', `${titolo(T.interno, 2)}${par()}`, ` data-alto="${NEWS.y1 - NEWS.scena.testoY0}"`);
     case 'testo':
-      return variante % 2 && !(breve(slide.testo) && capoversi(slide.testo).length < 2) ? base('basso ampia', `${kicker}${titolo(T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`)
-        : base('pieno ottica ampia', `${kicker}${titolo(breve(slide.testo) ? T.testoBreve : T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`);
+      // sempre al centro ottico: l'impaginazione in basso lasciava un buco in alto, come una foto mancante (Denis, 24/12)
+      return base('pieno ottica ampia', `${kicker}${titolo(breve(slide.testo) ? T.testoBreve : T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`);
     case 'dato': {
       const g = grafica(slide), t = senzaNumero(slide.titolo, slide.numero);
       const barra = g.tipo === 'percento' ? `<div class="barra"><i class="riempi" data-p="${g.p.toFixed(4)}" style="--p:${g.p.toFixed(4)}"></i></div><div class="nota">${esc(slide.etichetta)}</div>` : '';
@@ -182,20 +182,18 @@ function corpo(slide, layout, variante) {
   }
 }
 
-// quante pagine di solo testo vengono prima di questa: serve ad alternarne l'impaginazione
-export const variantePieno = (slide, i) => slide.slice(0, i).filter((s) => layoutNews(s) === 'testo').length;
-
 // i = indice della pagina (da 0), n = pagine totali
-export function htmlSlide(slide, i, n, variante = 0) {
+export function htmlSlide(slide, i, n) {
   const s = comeDataUri(slide.immagine) ? slide : { ...slide, immagine: '' };
   const layout = layoutNews(s);
   const crediti = s.credito && s.immagine && boxFoto(layout) ? `<div class="crediti">Foto: ${esc(s.credito)}</div>` : '';
-  return documento(NEWS, cssNews(), { classe: `s-${layout}${s.immagine && boxFoto(layout) === PIENA ? ' su-foto' : ''}`, html: `${testataHtml(i, n)}${corpo(s, layout, variante)}${crediti}` });
+  return documento(NEWS, cssNews(), { classe: `s-${layout}${s.immagine && boxFoto(layout) === PIENA ? ' su-foto' : ''}`, html: `${testataHtml(i, n)}${corpo(s, layout)}${crediti}` });
 }
 
 /** Toglie la foto da una slide: il layout diventa da solo quello tipografico. */
 export function togliFoto(slide) {
   for (const k of ['immagine', 'credito', 'fotoFile', 'fotoFonte', 'taglio', 'riquadri', 'analisi']) delete slide[k];
+  if (slide.layout === 'scena') slide.layout = 'testo';
   return slide;
 }
 
@@ -259,7 +257,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
     const trattate = await preparaFoto(scaletta, pagina);
     if (log && trattate.foto) log(`foto: ${trattate.foto}${trattate.grigio ? ', deck misto → tutte in bianco e nero' : ''}${trattate.recuperate.length ? `, recuperate le scure: pagine ${trattate.recuperate.map((k) => k + 1).join(', ')}` : ''}`);
     for (let i = 0; i < n; i++) {
-      const apri = () => carica(pagina, htmlSlide(slides[i], i, n, variantePieno(slides, i)));
+      const apri = () => carica(pagina, htmlSlide(slides[i], i, n));
       const senzaFoto = (motivo) => { scarti.push({ pagina: i + 1, motivo }); log?.(`foto pagina ${i + 1} tolta: ${motivo}`); togliFoto(slides[i]); };
       let r;
       // guardia: la pagina si esporta solo pulita. Se il testo sfora, fino a due volte lo accorcia `compatta` (solo questa pagina)
@@ -267,7 +265,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
         r = await apri();
         if (slides[i].immagine) {
           // il taglio si calcola con i testi già misurati: volti interi, mai sotto titolo, numero o header
-          const t = taglioInPagina(slides[i].analisi, boxFoto(layoutNews(slides[i])), r.misure.ostacoli, { tieni: slides[i].tieni || [], cima: r.misure.cima, testa: 110 });
+          const t = taglioInPagina(slides[i].analisi, boxFoto(layoutNews(slides[i])), r.misure.ostacoli, { tieni: slides[i].tieni || [], cima: r.misure.cima, testa: 110, giaTagliata: boxFoto(layoutNews(slides[i])) === BOX_SCENA });
           if (t) Object.assign(slides[i], t); else senzaFoto('la foto non regge questo taglio (volti tagliati, coperti o foto sgranata)');
           r = await apri();
           if (slides[i].immagine && r.problemi.some((p) => /volto/.test(p))) { senzaFoto('volto tagliato o coperto dal testo'); r = await apri(); }

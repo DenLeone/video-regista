@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PROMPT, chiediScaletta, durataGiro, normalizzaScaletta, validaScaletta } from './genera.mjs';
-import { PROMPT_REVISORE, assenzeDette, chiaveSlide, spiegato, avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, numeriInLettere, sovrapposizione, tempiCheScadono, tipoRilievo } from './scrittura.mjs';
+import { PROMPT_REVISORE, assenzeDette, chiaveSlide, spiegato, titoloRipetuto, avvisiScrittura, erroriRevisore, erroriScrittura, erroriScritturaShop, frasiFatte, inglese, numeriInLettere, sovrapposizione, tempiCheScadono, tipoRilievo } from './scrittura.mjs';
 import { PROMPT_SCHEDA, normalizzaScheda, validaScheda } from './shop.mjs';
 
 const tutto = (t) => [...inglese(t), ...tempiCheScadono(t), ...frasiFatte(t).map((x) => x.frase)];
@@ -205,4 +205,18 @@ test('Shop: dire che manca qualcosa vuole la frase della scheda', () => {
   for (const t of ['Carica il computer senza portare cavi', 'Non è adatto a chi viaggia leggero', 'Pesa 600 g']) assert.deepEqual(assenzeDette(t), [], t);
   assert.match(shop({ contro: ['Pesa 600 g e non ha lo schermo'], assenze: [] }), /contro 1: dice che manca qualcosa/);
   assert.doesNotMatch(shop({ contro: ['Pesa 600 g e non ha lo schermo'], assenze: [{ cosa: 'schermo', scritta: 'Senza display' }] }), /dice che manca/);
+});
+
+test('24/12 · titolo 02 diverso dalla copertina; limite, possibilità e interessi solo con la frase della fonte', () => {
+  assert.ok(titoloRipetuto("Anthropic blocca l'aiuto per addestrare altre AI", "Anthropic blocca l'aiuto al primo addestramento"));
+  assert.ok(!titoloRipetuto("Claude Opus 5.6 non aiuta ad addestrare altre AI", 'Sam McCandlish spiega il divieto'));
+  const fonte = 'The protections against advanced AI research and development apply only to Opus 5.6. Some harmless queries could trigger the safeguards. Musk, whose AI company competes with Anthropic, wrote in a post.';
+  const slide = [{ layout: 'copertina', titolo: "Anthropic blocca l'aiuto" }, { layout: 'testo', titolo: 'b', testo: 'Porterà a bloccare richieste innocue.' }, { layout: 'testo', titolo: 'c', testo: 'Elon Musk critica.' }, { layout: 'chiusura', titolo: 'd' }];
+  const j = { promessa_mantenuta: true, limite_copertina: { limite: 'Claude Opus 5.6', fonte: 'apply only to Opus 5.6' }, certezza: [{ slide: 2, testo: 'porterà', fonte: 'Some harmless queries could trigger the safeguards' }],
+    conflitto: [{ slide: 3, chi: 'Elon Musk', interesse: 'ha un\'azienda AI concorrente', fonte: 'whose AI company competes with Anthropic' }] };
+  assert.deepEqual(erroriRevisore(j, 4, { slide, fonte }).map(tipoRilievo), ['slide 1 più largo della fonte', 'slide 2 possibilità data per certa', 'slide 3 interesse taciuto']);
+  // il limite già scritto in copertina, una frase che nella fonte non c'è o che non parla di possibilità: niente rilievo
+  assert.deepEqual(erroriRevisore({ ...j, certezza: [{ slide: 2, testo: 'x', fonte: 'apply only to Opus 5.6' }], conflitto: [{ slide: 3, chi: 'Musk', fonte: 'Musk invested in a rival startup' }] }, 4, { slide: [{ titolo: 'Claude Opus 5.6 non aiuta' }, ...slide.slice(1)], fonte }), []);
+  // slide già letta e identica: nessun ripensamento
+  assert.equal(erroriRevisore({ ...j, limite_copertina: null }, 4, { slide, fonte, lette: new Map(slide.map((x) => [chiaveSlide(x), new Set()])) }).length, 0);
 });

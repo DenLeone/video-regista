@@ -56,6 +56,12 @@ export async function coppieSimili(foto) {
   return r.filter(([, , distanza, comuni, quota]) => quasiUguali({ distanza, comuni, quota })).map(([i, j]) => [i, j]);
 }
 
+/** Coppie [i, j] di fotogrammi quasi identici, dalla sola impronta (veloce: serve su decine di fotogrammi dello stesso video). */
+export async function coppieGemelle(foto, bit = 6) {
+  if (foto.length < 2) return [];
+  return (await conFile(foto, (f) => lancia(['--impronte', ...f]))).filter(([, , d]) => d <= bit).map(([i, j]) => [i, j]);
+}
+
 export const SIMILI = { distanza: 8, comuni: 40, quota: 0.1 };
 /** Stessa foto? Impronta quasi identica (≤ 8 bit su 64) oppure almeno 40 punti in comune, pari al 10% dei dettagli. */
 export const quasiUguali = ({ distanza, comuni = 0, quota = 0 }, s = SIMILI) => distanza <= s.distanza || (comuni >= s.comuni && quota >= s.quota);
@@ -96,6 +102,8 @@ const fuori = (r, W, H) => r.x + r.w <= 0 || r.y + r.h <= 0 || r.x >= W || r.y >
 
 /** Il riquadro del volto di YuNet va dalla fronte al mento: si allarga a testa intera (capelli sopra, mento sotto, orecchie ai lati). */
 export const testaIntera = ([x, y, w, h]) => ({ x: x - w * 0.15, y: y - h * 0.4, w: w * 1.3, h: h * 1.55 });
+/** giaTagliata (News, «scena»): i capelli stimati oltre il bordo alto della foto non esistono nell'originale e non contano; dalla fronte al mento il volto sta sempre intero. */
+const testaVera = (v, giaTagliata) => { const t = testaIntera(v); return giaTagliata && t.y < 0 && v[1] >= 0 ? { ...t, y: 0, h: t.y + t.h, alBordo: true } : t; };
 
 /**
  * Il ritaglio della foto per un riquadro `larghezza`×`altezza` della pagina.
@@ -104,10 +112,10 @@ export const testaIntera = ([x, y, w, h]) => ({ x: x - w * 0.15, y: y - h * 0.4,
  * libera = la y del riquadro sopra cui volti importanti (fronte-mento) e prodotto non possono stare: sopra restano solo i capelli, mai tagliati.
  * Restituisce { x, y, w, h } in frazioni della foto (più `scala`), o null: la foto non regge questo layout e non si forza.
  */
-export function calcolaTaglio(a, { larghezza, altezza, ostacoli = [], tieni = [], zona = null, zoomMax = 1.4, ingrandimentoMax = 2, libera = 0 } = {}) {
+export function calcolaTaglio(a, { larghezza, altezza, ostacoli = [], tieni = [], zona = null, zoomMax = 1.4, ingrandimentoMax = 2, libera = 0, giaTagliata = false } = {}) {
   const base = Math.max(larghezza / a.w, altezza / a.h);
   if (base > ingrandimentoMax) return null; // sgranata
-  const tutti = (a.volti || []).map((v) => ({ b: testaIntera(v), area: v[2] * v[3], alto: v[3] }));
+  const tutti = (a.volti || []).map((v) => ({ b: testaVera(v, giaTagliata), area: v[2] * v[3], alto: v[3] }));
   const massimo = Math.max(0, ...tutti.map((v) => v.area));
   const sottoHeader = [...(a.volti || []).filter((v) => v[2] * v[3] >= massimo * 0.25), ...tieni];
   const principali = [...tutti.filter((v) => v.area >= massimo * 0.25).map((v) => v.b), ...tieni.map(([x, y, w, h]) => ({ x, y, w, h }))];
@@ -127,7 +135,7 @@ export function calcolaTaglio(a, { larghezza, altezza, ostacoli = [], tieni = []
       const ox = (sx * i) / PASSI, oy = (sy * j) / PASSI;
       const inPagina = (b) => ({ x: b.x * fw - ox, y: b.y * fh - oy, w: b.w * fw, h: b.h * fh });
       const m = Math.min(larghezza, altezza) * 0.015;
-      if (!principali.every((p) => { const r = inPagina(p); return dentro(r, larghezza, altezza, m) && !ostacoli.some((o) => tocca(r, o)); })) continue;
+      if (!principali.every((p) => { const r = inPagina(p); if (p.alBordo && Math.abs(r.y) < 1) { r.y += m; r.h -= m; } return dentro(r, larghezza, altezza, m) && !ostacoli.some((o) => tocca(r, o)); })) continue;
       if (libera && sottoHeader.some((b) => b[1] * fh - oy < libera)) continue;
       if (!minori.every((v) => { if (v.alto * fh < 70) return true; const r = inPagina(v.b); return fuori(r, larghezza, altezza) || (dentro(r, larghezza, altezza, 0) && !ostacoli.some((o) => tocca(r, o))); })) continue;
       const c = { x: centro.x * fw - ox, y: centro.y * fh - oy };
@@ -144,12 +152,12 @@ export function calcolaTaglio(a, { larghezza, altezza, ostacoli = [], tieni = []
  * Perché una foto non regge il riquadro, col confine superato in pixel della pagina (per il log): si misura al taglio più largo possibile,
  * col soggetto messo il più in alto possibile nella zona libera. `box` = il riquadro in pagina, `libera` = y della pagina.
  */
-export function confiniSuperati(a, box, { tieni = [], libera = box.y, ingrandimentoMax = 2 } = {}) {
+export function confiniSuperati(a, box, { tieni = [], libera = box.y, ingrandimentoMax = 2, giaTagliata = false } = {}) {
   const k = Math.max(box.w / a.w, box.h / a.h), fw = a.w * k, fh = a.h * k, basso = box.y + box.h, destra = box.x + box.w;
   if (k > ingrandimentoMax) return [`foto troppo piccola (andrebbe ingrandita ${k.toFixed(1)} volte)`];
   const massimo = Math.max(0, ...(a.volti || []).map((v) => v[2] * v[3]));
   const r = [];
-  for (const v of (a.volti || []).filter((x) => x[2] * x[3] >= massimo * 0.25)) { const t = testaIntera(v); r.push({ nome: 'volto', x: t.x, w: t.w, cima: v[1], testa: t.y, fondo: t.y + t.h }); }
+  for (const v of (a.volti || []).filter((x) => x[2] * x[3] >= massimo * 0.25)) { const t = testaVera(v, giaTagliata); r.push({ nome: 'volto', x: t.x, w: t.w, cima: v[1], testa: t.y, fondo: t.y + t.h }); }
   for (const [x, y, w, h] of tieni) r.push({ nome: 'prodotto', x, w, cima: y, testa: y, fondo: y + h });
   if (!r.length) return ['nessun volto e nessun prodotto riconosciuto'];
   const limita = (n, max) => Math.min(Math.max(0, max), Math.max(0, n));
@@ -172,9 +180,9 @@ export function confiniSuperati(a, box, { tieni = [], libera = box.y, ingrandime
 export const stileTaglio = (t) => `left:${(-t.x / t.w * 100).toFixed(3)}%;top:${(-t.y / t.h * 100).toFixed(3)}%;width:${(100 / t.w).toFixed(3)}%;height:${(100 / t.h).toFixed(3)}%`;
 
 /** I riquadri (volti interi e prodotto) in pixel della pagina, dentro la foto messa in `box`: li ricontrolla la guardia prima dell'export. */
-export function riquadriInPagina(a, taglio, box, tieni = []) {
+export function riquadriInPagina(a, taglio, box, tieni = [], giaTagliata = false) {
   const massimo = Math.max(0, ...(a?.volti || []).map((v) => v[2] * v[3]));
-  const lista = [...(a?.volti || []).filter((v) => v[2] * v[3] >= massimo * 0.25).map(testaIntera), ...tieni.map(([x, y, w, h]) => ({ x, y, w, h }))];
+  const lista = [...(a?.volti || []).filter((v) => v[2] * v[3] >= massimo * 0.25).map((v) => testaVera(v, giaTagliata)), ...tieni.map(([x, y, w, h]) => ({ x, y, w, h }))];
   return lista.map((r) => ({ x: Math.round(box.x + ((r.x - taglio.x) / taglio.w) * box.w), y: Math.round(box.y + ((r.y - taglio.y) / taglio.h) * box.h), w: Math.round((r.w / taglio.w) * box.w), h: Math.round((r.h / taglio.h) * box.h) }));
 }
 
@@ -232,7 +240,7 @@ export async function fotoPulite(candidate, { gemini, analizza = analizzaFoto, s
   let vive = candidate.map((c, i) => ({ c, analisi: analisi[i] })).filter(({ c, analisi: a }) => { const m = motivoMisure(a, { shop: true }); if (m) via(c, m); return !m; });
   if (!vive.length) return [];
   let risposta = null;
-  try { risposta = await gemini(PROMPT_PULITA(vive.length), { immagini: vive.map(({ c }) => leggi(c.immagine)) }); } catch { /* nessuna risposta = tutte bocciate */ }
+  try { risposta = await gemini(PROMPT_PULITA(vive.length), { temperatura: 0, immagini: vive.map(({ c }) => leggi(c.immagine)) }); } catch { /* nessuna risposta = tutte bocciate */ }
   const esiti = esitiPulita(risposta, vive.length);
   vive = vive.map((v, i) => ({ ...v, e: esiti[i] }))
     .map((v) => (v.e.senzaProdotto && v.c.video && v.analisi.volti?.length ? { ...v, e: { ok: true, motivo: '', confezione: false, prodotto: null } } : v))

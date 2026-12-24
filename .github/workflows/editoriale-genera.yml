@@ -90,6 +90,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          # contatto pubblico (sito o email) che Wikimedia chiede nello user-agent: senza, limiti più stretti. Vuoto = non si manda
+          WIKIMEDIA_CONTATTO: ${{ vars.WIKIMEDIA_CONTATTO }}
           # TMDB (12/12): still e backdrop di film e serie per i caroselli di cinema/TV. Vale la API Key (v3) o l'API Read Access Token (v4, «eyJ…»); senza, si salta
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}

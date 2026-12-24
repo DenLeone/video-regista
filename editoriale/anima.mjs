@@ -9,7 +9,7 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { ANIMATE, COLORI, NEWS, layoutNews } from './design.ts';
 import { due } from './pagina.mjs';
-import { htmlSlide, apriBrowser, variantePieno, numeroDaContare } from './render.mjs';
+import { htmlSlide, apriBrowser, numeroDaContare } from './render.mjs';
 
 export const DURATA = 6; // secondi
 export const FPS = 30;
@@ -72,9 +72,9 @@ window.__anima = true;
 })();`;
 
 // la pagina animata: quella ferma più il movimento, quindi ogni fotogramma è la pagina vera
-export function htmlAnimata(slide, i, n, variante = 0) {
+export function htmlAnimata(slide, i, n) {
   const dati = { durata: DURATA, partenza: PARTENZA_CONTO, conto: CONTO, accento: COLORI.accento, testo: COLORI.testo, numero: layoutNews(slide) === 'dato' ? numeroDaContare(slide.numero) : null };
-  return htmlSlide(slide, i, n, variante)
+  return htmlSlide(slide, i, n)
     .replace(/<div class="slide ([^"]*)">/, '<div class="slide $1 anima">')
     .replace('</body>', () => `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message)});addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${JSON.stringify(dati).replace(/</g, '\\u003c')};</script><script>${ANIMA}</script></body>`);
 }
@@ -130,7 +130,7 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
   if (!quali.length) return [];
   if (spawnSync('ffmpeg', ['-version']).status !== 0) { log('animazioni saltate: ffmpeg non c\'è'); return []; }
   fs.mkdirSync(path.join(dir, 'video'), { recursive: true });
-  const pagine = new Map(quali.map(({ s, i, pagina }) => [`/${due(pagina + 1)}.html`, htmlAnimata(s, pagina, n, variantePieno(scaletta.slide, i))]));
+  const pagine = new Map(quali.map(({ s, i, pagina }) => [`/${due(pagina + 1)}.html`, htmlAnimata(s, pagina, n)]));
   const srv = await server(pagine);
   const browser = dato || await apriBrowser();
   const fatti = [];

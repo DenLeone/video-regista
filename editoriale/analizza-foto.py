@@ -118,7 +118,7 @@ def analizza(f):
 
 
 # la stessa foto anche se specchiata, ritagliata, ridimensionata o con altri colori: punti ORB in comune dentro un'unica trasformazione
-def simili(file):
+def simili(file, solo_impronte=False):
     orb = cv2.ORB_create(800)
     dati = []
     for f in file:
@@ -134,7 +134,7 @@ def simili(file):
             if not a or not b:
                 continue
             comuni = 0
-            if a[2] is not None and b[2] is not None and len(a[1]) >= 20 and len(b[1]) >= 20:
+            if not solo_impronte and a[2] is not None and b[2] is not None and len(a[1]) >= 20 and len(b[1]) >= 20:
                 coppie = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(a[2], b[2], k=2)
                 buone = [m[0] for m in coppie if len(m) == 2 and m[0].distance < 0.75 * m[1].distance]
                 if len(buone) >= 12:
@@ -160,4 +160,4 @@ if __name__ == '__main__':
     if arg[:1] == ['--chi']:  # quale Python risponde: sul PC può essere diverso da quello del terminale
         print(json.dumps({'python': sys.executable, 'versione': sys.version.split()[0], 'opencv': cv2.__version__}))
         sys.exit(0)
-    print(json.dumps(simili(arg[1:]) if arg[:1] == ['--simili'] else [prova(f) for f in arg]))
+    print(json.dumps(simili(arg[1:], arg[0] == '--impronte') if arg[:1] in (['--simili'], ['--impronte']) else [prova(f) for f in arg]))

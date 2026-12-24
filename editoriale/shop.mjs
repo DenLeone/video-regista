@@ -21,7 +21,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { paroleVietate } from './tema.ts';
 import { DATI_SCHEDA_MIN, FONT, RIGA_CARRELLO, titoloGenerico } from './design.ts';
-import { controllaOpenCV, boxProdotto, comeParte, fotoPulite } from './immagini.mjs';
+import { controllaOpenCV, boxProdotto, comeParte, coppieGemelle, coppieSimili, fotoPulite } from './immagini.mjs';
 import { erroriScritturaShop } from './scrittura.mjs';
 import { campiShop } from './qa.mjs';
 import { MANCA_FOTO, assegnaFoto, marchio, renderizzaShop, slideShop } from './shop-pagine.mjs';
@@ -336,11 +336,12 @@ Non segnalare lo stile, i giudizi, ciò che le schermate confermano, né ciò ch
 /** I testi smentiti → errori per chi scrive (vuoto = a posto). Una risposta illeggibile lancia: senza controllo non si esporta. */
 export async function verificaFatti(s, schermate, foto, { gemini = geminiVero, leggi = comeParte } = {}) {
   const campi = [...campiShop(s), { dove: 'caption', testo: String(s.caption || '').replace(/#\S+/g, '') }].filter((c) => String(c.testo).trim());
-  const j = await gemini(PROMPT_FATTI(campi, schermate.length, foto.length), { immagini: [...schermate.map((b) => ({ mime: mimeDi(b), dati: b.toString('base64') })), ...foto.map((f) => leggi(f))] });
+  const j = await gemini(PROMPT_FATTI(campi, schermate.length, foto.length), { temperatura: 0, immagini: [...schermate.map((b) => ({ mime: mimeDi(b), dati: b.toString('base64') })), ...foto.map((f) => leggi(f))] });
   if (!Array.isArray(j?.smentite)) throw new Error('controllo dei fatti senza risposta');
   return j.smentite.filter((x) => x?.testo || x?.perche).map((x) => `${campi.find((c) => c.dove === String(x.campo).trim())?.dove || 'testo'}: smentito dalle immagini: «${taglia(x.testo, 120)}»: ${taglia(x.perche, 200)}`);
 }
 
+export const MINUTI_SECONDO_LOTTO = 22; // il giro si ferma a 30: dopo restano Gemini sui testi, il confronto e il render
 export const GIRI_FATTI = 3;
 /** Scheda → scheda coi fatti confermati (`verificata`). Le smentite tornano a chi scrive; se dopo GIRI_FATTI ce n'è ancora una, si ferma. */
 export async function schedaVera(s, schermate, foto, { nota = '', gemini = geminiVero, leggi = comeParte } = {}) {
@@ -569,8 +570,28 @@ async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp, prova
   for (const x of scarti) log(`${candidate[x.n - 1].nome}: scartato, ${x.motivo}`);
   log(`foto pulite: ${pulite.length} su ${candidate.length}`);
   const diario = [];
-  let posti;
-  try { posti = assegnaFoto(pulite, diario); } finally { for (const r of diario) log(r); }
+  let posti = null, guasto = null;
+  try { posti = assegnaFoto(pulite, diario); } catch (e) { guasto = e; }
+  for (const r of diario) log(r);
+  // nessuna foto per pagina 2: un secondo lotto mirato, una volta sola e solo se c'è ancora tempo
+  const minuti = process.uptime() / 60;
+  if (!posti?.prodotto && frame.secondoLotto && minuti < MINUTI_SECONDO_LOTTO) {
+    log(`pagina 2 senza foto valida: secondo lotto (minuto ${Math.round(minuti)})`);
+    const nuove = (await frame.secondoLotto({ gemelle: coppieGemelle })).map((immagine) => ({ immagine, video: true, nome: `fotogramma ${path.basename(immagine).replace(/\.\w+$/, '')}` }));
+    const scartiBis = [], bis = nuove.length ? await fotoPulite(nuove, { gemini: geminiVero, scarti: scartiBis, tieniSimili: true }) : [];
+    for (const x of scartiBis) log(`${nuove[x.n - 1].nome}: scartato, ${x.motivo}`);
+    log(`foto pulite dal secondo lotto: ${bis.length} su ${nuove.length}`);
+    if (bis.length) {
+      const prime = new Set(pulite.map((f) => f.immagine));
+      pulite.push(...bis);
+      const coppie = await coppieSimili(pulite.map((f) => f.immagine));
+      for (const [a, b] of coppie) if (prime.has(pulite[a].immagine) !== prime.has(pulite[b].immagine)) { (pulite[a].simili ||= []).push(pulite[b].immagine); (pulite[b].simili ||= []).push(pulite[a].immagine); }
+      const secondo = [];
+      try { posti = assegnaFoto(pulite, secondo); guasto = null; } catch (e) { guasto = e; }
+      for (const r of secondo) log(r);
+    }
+  }
+  if (guasto) throw guasto;
   // prima le foto in pagina, poi le altre dove il prodotto si vede: più lati si guardano, più smentite si trovano
   const viste = [...new Set([...Object.values(posti).map((p) => p.immagine), ...pulite.filter((f) => f.prodotto).map((f) => f.immagine)])].slice(0, 8);
   s = await schedaVera(s, letteSchermate, viste, { nota: notaBreve });

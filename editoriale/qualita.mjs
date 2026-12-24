@@ -136,7 +136,7 @@ export function dateDellaSlide(s) {
   const fuori = [];
   for (const campo of [s.data, s.kicker]) {
     const m = DATA_MESE.exec(senzaAccenti(campo || ''));
-    if (m) fuori.push({ giorno: m[1] ? Number(m[1]) : 0, mese: MESI.indexOf(m[2]), anno: Number(m[3]), testo: `${m[2]} ${m[3]}` });
+    if (m) fuori.push({ giorno: m[1] ? Number(m[1]) : 0, mese: MESI.indexOf(m[2]), anno: Number(m[3]), testo: `${m[1] ? `${Number(m[1])} ` : ''}${m[2]} ${m[3]}` });
   }
   return fuori;
 }
