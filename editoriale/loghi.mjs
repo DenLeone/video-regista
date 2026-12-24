@@ -36,6 +36,7 @@ export function marchioDi(slide, slides = [slide]) {
   const tutto = slides.map(testoDi).join(' . '), detto = String(slide?.marchio || '').toLowerCase().replace(/[^a-z]/g, '');
   const titolo = marchiIn(String(slide?.titolo || '').replace(/\*+/g, ''), tutto), pagina = marchiIn(testoDi(slide), tutto);
   if (titolo.length) return titolo.length === 1 ? titolo[0] : titolo.includes(detto) ? detto : null;
+  if (pagina.length > 1) return null; // ne nomina due: nel dubbio nessuno (24/12: SpaceX dietro a una pagina su Musk contro Anthropic)
   if (ELENCO_MARCHI.includes(detto) && (pagina.includes(detto) || (!pagina.length && marchiIn(tutto).includes(detto)))) return detto;
-  return pagina.length === 1 ? pagina[0] : null;
+  return pagina[0] || null;
 }

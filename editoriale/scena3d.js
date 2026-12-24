@@ -98,7 +98,7 @@ if (C.tipo === 'foto') {
   if (C.logo && C.posto) { marchio = logo(C.logo, C.posto.lato); marchio.position.z = 60; davanti.add(marchio); }
 } else {
   terra = rilievo(C.tipo === 'dati' ? 0.24 : 1); sfondo.add(terra);
-  if (C.tipo === 'scena' && C.logo) { marchio = logo(C.logo, 1.3); sfondo.add(marchio); }
+  if (C.tipo === 'scena' && C.logo) { marchio = logo(C.logo, 1.3); davanti.add(marchio); }
 }
 
 window.__tre = (t) => {
@@ -126,6 +126,7 @@ window.__tre = (t) => {
     marchio.material.uniforms.luce.value.set(-0.85 + 1.5 * p, 0.4, 0.7); marchio.material.uniforms.vista.value = 1;
   }
   R.render(sfondo, vista);
+  if (marchio) { R.clearDepth(); R.render(davanti, vista); } // il logo sempre davanti: una collina non lo taglia mai
 };
 window.__tre(0);
 const errore = gl.getError(), rotti = R.info.programs.filter((x) => x.diagnostics && !x.diagnostics.runnable);

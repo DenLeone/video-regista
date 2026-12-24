@@ -92,7 +92,7 @@ export function scena3d(slide, i, slides = [slide]) {
   const seme = [...String(slide.titolo || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7) / 100; // rilievo diverso per ogni titolo, sempre lo stesso per quello
   const base = { durata: DURATA, seme, colori: { fondo: COLORI.fondo, testo: COLORI.testo, accento: COLORI.accento } };
   if (layout === 'copertinaDati') return { ...base, tipo: 'dati', box: { x: 0, y: 0, w: NEWS.w, h: NEWS.h } };
-  const box = { x: 0, y: 0, w: NEWS.w, h: NEWS.copertina.fotoY1 };
+  const box = boxFoto('copertina', conFoto ? slide.fotoLarga : undefined);
   if (!conFoto) return { ...base, tipo: 'scena', box, logo: l };
   const r = slide.riquadri || [], v = r[0], centro = v ? { x: v.x + v.w / 2, y: v.y + v.h / 2 } : { x: box.w / 2, y: box.h * 0.45 };
   return { ...base, tipo: 'foto', box, logo: l, posto: l ? angoloLibero(r, box, l.b) : null, foto: { src: slide.immagine, taglio: slide.taglio, centro: [centro.x - box.x, centro.y - box.y], raggio: v ? Math.max(130, Math.max(v.w, v.h) * 0.75) : 260, zoom: zoomSicuro(r, centro, box) } };

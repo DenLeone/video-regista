@@ -120,9 +120,10 @@ export function cssNews() {
   cssCache = `${cssBase(G)}
 .crediti{position:absolute;z-index:10;left:${G.x0}px;width:${G.x1 - G.x0}px;top:1272px;font-size:20px;line-height:28px;color:${c.secondario};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .contenuto.scena{top:${G.scena.testoY0}px}
+.fianco{position:absolute;z-index:5;left:${G.x0}px;bottom:${G.h - G.scena.fotoY1}px;font-size:28px;line-height:36px;font-weight:600;color:${c.secondario}}
 .s-copertina .titolo{line-height:.9}
 /* copertina: foto o scena sopra, blocco piatto col solo titolo sotto */
-.cop-blocco{position:absolute;left:0;right:0;top:${G.copertina.fotoY1}px;bottom:0;z-index:4;background:${c.fondo}}
+.cop-blocco{position:absolute;left:0;right:0;top:${G.copertina.fotoY1}px;bottom:-40px;z-index:4;background:${c.fondo}}
 .contenuto.cop{top:${G.copertina.testoY0}px;height:${G.copertina.testoY1 - G.copertina.testoY0}px;justify-content:center}
 /* copertina coi dati: barre vere da zero, una sola in Tiffany; nomi e valori nei colori del testo */
 .s-copertinaDati .titolo{line-height:.94}
@@ -158,8 +159,22 @@ export function cssNews() {
 const PIENA = { x: 0, y: 0, w: NEWS.w, h: NEWS.h };
 const BOX_COPERTINA = { x: 0, y: 0, w: NEWS.w, h: NEWS.copertina.fotoY1 };
 const BOX_SCENA = { x: 0, y: NEWS.scena.fotoY0, w: NEWS.w, h: NEWS.scena.fotoY1 - NEWS.scena.fotoY0 };
-/** Il riquadro della foto per il layout (null = layout senza foto). */
-export const boxFoto = (layout) => (layout === 'copertina' ? BOX_COPERTINA : layout === 'scena' ? BOX_SCENA : ['dato', 'chiusura'].includes(layout) ? PIENA : null);
+// Un ritratto verticale a tutta larghezza taglierebbe il volto: allora la foto si stringe, a filo del bordo destro, finché il volto ci sta intero
+// (24/12: sette ritratti buoni persi in un giro solo). In copertina 740 lascia il marchio sul fondo piatto, non a cavallo della foto.
+const LARGHE = { copertina: [NEWS.w, 740], scena: [NEWS.w, 740, 620] };
+const accosta = (b, w) => (w >= b.w ? b : { ...b, x: b.x + b.w - w, w });
+/** Il riquadro della foto per il layout (null = layout senza foto). `larga` = larghezza scelta da taglioFoto. */
+export const boxFoto = (layout, larga = NEWS.w) => (layout === 'copertina' ? accosta(BOX_COPERTINA, larga) : layout === 'scena' ? accosta(BOX_SCENA, larga) : ['dato', 'chiusura'].includes(layout) ? PIENA : null);
+/** Il riquadro più stretto ammesso: è il confine da spiegare quando una foto non passa nemmeno lì. */
+export const boxStretto = (layout) => boxFoto(layout, LARGHE[layout]?.at(-1));
+/** Il taglio nella larghezza maggiore che regge: { taglio, riquadri, fotoLarga } o null. */
+export function taglioFoto(layout, analisi, ostacoli = [], opz = {}) {
+  for (const larga of LARGHE[layout] || [NEWS.w]) {
+    const t = taglioInPagina(analisi, boxFoto(layout, larga), ostacoli, opz);
+    if (t) return { ...t, fotoLarga: larga };
+  }
+  return null;
+}
 const SOTTO_HEADER = [{ x: NEWS.x0, y: NEWS.testa, w: 226, h: 32 }, { x: NEWS.x1 - 76, y: NEWS.testa, w: 76, h: 32 }];
 /** I capelli già tagliati nella foto originale si accettano dove la foto finisce comunque in alto (Denis, 24/12). */
 const giaTagliata = (layout) => ['copertina', 'scena'].includes(layout);
@@ -168,8 +183,8 @@ const giaTagliata = (layout) => ['copertina', 'scena'].includes(layout);
 export function taglioStimato(slide, analisi) {
   const layout = layoutNews(slide, true), box = boxFoto(layout);
   if (!box || !analisi) return null;
-  if (box === BOX_SCENA) return taglioInPagina(analisi, box, [], { giaTagliata: true })?.taglio || null;
-  if (box === BOX_COPERTINA) return taglioInPagina(analisi, box, SOTTO_HEADER, { testa: 110, giaTagliata: true })?.taglio || null;
+  if (layout === 'scena') return taglioFoto(layout, analisi, [], { giaTagliata: true })?.taglio || null;
+  if (layout === 'copertina') return taglioFoto(layout, analisi, SOTTO_HEADER, { testa: 110, giaTagliata: true })?.taglio || null;
   const righe = (t, perRiga) => Math.ceil(String(t || '').replace(/\*+/g, '').length / perRiga);
   const testo = righe(slide.testo, 48) * 53;
   const alto = layout === 'dato' ? 290 + Math.min(3, righe(slide.titolo, 24)) * 90 + testo + 90 + (slide.kicker ? 56 : 0)
@@ -189,9 +204,9 @@ function corpo(slide, layout, fondo = null) {
   const titolo = (max, righe, testo = slide.titolo) => `<h1 class="titolo" ${adatta(max, T.min, righe)}>${titoloOro(testo, slide.evidenzia)}</h1>`;
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
   const par = (t = slide.testo) => (t ? `<p class="testo">${enfasiHtml(t, slide.titolo)}</p>` : '');
-  const box = boxFoto(layout);
+  const box = boxFoto(layout, slide.fotoLarga);
   const foto = box && slide.immagine ? fotoHtml(slide.immagine, box, { taglio: slide.taglio, riquadri: slide.riquadri }) : '';
-  const scrim = foto && box !== BOX_SCENA ? `<div class="scrim-alto"></div>${box === PIENA ? '<div class="scrim-testo"></div>' : ''}` : '';
+  const scrim = foto && layout !== 'scena' ? `<div class="scrim-alto"></div>${box === PIENA ? '<div class="scrim-testo"></div>' : ''}` : '';
   const base = (classe, dentro, attr = '') => `${foto || sfondoHtml(fondo)}${scrim}<div class="contenuto ${classe}"${/ampia/.test(classe) ? ` style="--ampio:${corpoAmpio(slide.testo)}px"` : ''}${attr}>${dentro}</div>`;
   switch (layout) {
     case 'copertina':
@@ -200,7 +215,8 @@ function corpo(slide, layout, fondo = null) {
     case 'copertinaDati':
       return base('pieno', `<h1 class="titolo" ${adatta(T.dati, T.datiMin, T.righeDati)}>${titoloOro(slide.titolo, slide.evidenzia)}</h1>${graficoHtml(slide.grafico)}`);
     case 'scena':
-      return base('scena', `${titolo(T.interno, 2)}${par()}`, ` data-alto="${NEWS.y1 - NEWS.scena.testoY0}"`);
+      // foto stretta: l'occhiello sta accanto, allineato al piede della foto
+      return `${base('scena', `${titolo(T.interno, 2)}${par()}`, ` data-alto="${NEWS.y1 - NEWS.scena.testoY0}"`)}${foto && box.x >= 300 && slide.kicker ? `<div class="fianco" style="width:${box.x - NEWS.x0 - 32}px">${esc(slide.kicker)}</div>` : ''}`;
     case 'testo':
       // sempre al centro ottico: l'impaginazione in basso lasciava un buco in alto, come una foto mancante (Denis, 24/12)
       return base('pieno ottica ampia', `${kicker}${titolo(breve(slide.testo) ? T.testoBreve : T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`);
@@ -230,12 +246,12 @@ export function htmlSlide(slide, i, n, slides = [slide]) {
   const s = comeDataUri(slide.immagine) ? slide : { ...slide, immagine: '' };
   const layout = layoutNews(s);
   const crediti = s.credito && s.immagine && boxFoto(layout) ? `<div class="crediti">Foto: ${esc(s.credito)}</div>` : '';
-  return documento(NEWS, cssNews(), { classe: `s-${layout}${s.immagine && [PIENA, BOX_COPERTINA].includes(boxFoto(layout)) ? ' su-foto' : ''}`, html: `${testataHtml(i, n)}${corpo(s, layout, sfondoDi(s, i, slides, Boolean(s.immagine && boxFoto(layout))))}${crediti}` });
+  return documento(NEWS, cssNews(), { classe: `s-${layout}${s.immagine && layout !== 'scena' && boxFoto(layout) ? ' su-foto' : ''}`, html: `${testataHtml(i, n)}${corpo(s, layout, sfondoDi(s, i, slides, Boolean(s.immagine && boxFoto(layout))))}${crediti}` });
 }
 
 /** Toglie la foto da una slide: il layout diventa da solo quello tipografico. */
 export function togliFoto(slide) {
-  for (const k of ['immagine', 'credito', 'fotoFile', 'fotoFonte', 'taglio', 'riquadri', 'analisi']) delete slide[k];
+  for (const k of ['immagine', 'credito', 'fotoFile', 'fotoFonte', 'fotoLarga', 'taglio', 'riquadri', 'analisi']) delete slide[k];
   if (slide.layout === 'scena') slide.layout = 'testo';
   return slide;
 }
@@ -308,7 +324,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
         r = await apri();
         if (slides[i].immagine) {
           // il taglio si calcola con i testi già misurati: volti interi, mai sotto titolo, numero o header
-          const t = taglioInPagina(slides[i].analisi, boxFoto(layoutNews(slides[i])), r.misure.ostacoli, { tieni: slides[i].tieni || [], cima: r.misure.cima, testa: 110, giaTagliata: giaTagliata(layoutNews(slides[i])) });
+          const t = taglioFoto(layoutNews(slides[i]), slides[i].analisi, r.misure.ostacoli, { tieni: slides[i].tieni || [], cima: r.misure.cima, testa: 110, giaTagliata: giaTagliata(layoutNews(slides[i])) });
           if (t) Object.assign(slides[i], t); else senzaFoto('la foto non regge questo taglio (volti tagliati, coperti o foto sgranata)');
           r = await apri();
           if (slides[i].immagine && r.problemi.some((p) => /volto/.test(p))) { senzaFoto('volto tagliato o coperto dal testo'); r = await apri(); }

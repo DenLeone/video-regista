@@ -7,14 +7,14 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { ARCHETIPI, COLORI, LAYOUT_NEWS, NEWS, archetipoDi } from './design.ts';
 import { angoloLibero, animaPagine, difettiMoto, difettiVideo, htmlAnimata, misuraMoto, misuraVideo, scena3d, zoomSicuro } from './anima.mjs';
-import { apriBrowser, graficoPulito, htmlSlide } from './render.mjs';
+import { apriBrowser, boxFoto, graficoPulito, htmlSlide, taglioFoto, taglioStimato, togliFoto } from './render.mjs';
 import { carica, parolaUnita } from './pagina.mjs';
 import { misuraContrasto } from './sfondi.mjs';
-import { ELENCO_MARCHI } from './loghi.mjs';
+import { ELENCO_MARCHI, marchioDi } from './loghi.mjs';
 import { decidiTrattamento, statistiche } from './foto.mjs';
 import { esitoControlloFoto, promptControlloFoto } from './filtro-foto.mjs';
 import { PROMPT, aggiungiImmagini, captionRovesciata, cartellaProva, normalizzaScaletta, validaScaletta } from './genera.mjs';
-import { avvisiScrittura, datiFuoriFonte, erroriRevisore, erroriScrittura, tipoRilievo } from './scrittura.mjs';
+import { PROMPT_REVISORE, avvisiScrittura, datiFuoriFonte, erroriRevisore, erroriScrittura, tipoRilievo } from './scrittura.mjs';
 
 const GRAFICO = { unita: '%', nota: 'Giovani di 15–29 anni che non studiano e non lavorano, 2025', voci: [{ etichetta: 'Romania', valore: 19.4 }, { etichetta: 'Italia', valore: 13.3, forte: true }, { etichetta: 'Svezia', valore: 6.3 }] };
 const dati = (x = {}) => normalizzaScaletta({
@@ -177,4 +177,33 @@ intera('Three.js fuori tempo: video SVG, segnato degradato nel log e nel resocon
   assert.deepEqual(await animaPagine(COP, dir, { log: (m) => log.push(m), resoconto, tempo3d: 1 }), ['01.mp4'], log.join(' | '));
   assert.equal(resoconto[0].esito, 'degradato'); assert.match(resoconto[0].errore, /Three\.js non riuscito/);
   assert.match(log.join(), /ATTENZIONE 01\.mp4 DEGRADATO/);
+});
+
+test('ritratto verticale: la foto si stringe a destra e il volto resta intero, invece di sparire', () => {
+  const verticale = { w: 760, h: 1100, volti: [[0.3015, 0.1734, 0.377, 0.3291, 0.95]], testo: { righe: 0, area: 0 }, fuoco: [0.5, 0.4] };
+  const larga = { w: 1920, h: 1080, volti: [[0.42, 0.2, 0.13, 0.3, 0.95]], testo: { righe: 0, area: 0 }, fuoco: [0.5, 0.4] };
+  for (const layout of ['scena', 'copertina']) {
+    const t = taglioFoto(layout, verticale, [], { giaTagliata: true });
+    assert.ok(t.fotoLarga < NEWS.w, layout);
+    const b = boxFoto(layout, t.fotoLarga); assert.equal(b.x + b.w, NEWS.w); // a filo del bordo destro
+    assert.ok(taglioStimato({ layout, titolo: 'Prova' }, verticale), `${layout}: la scelta delle foto non la scarta più`);
+    assert.equal(taglioFoto(layout, larga, [], { giaTagliata: true }).fotoLarga, NEWS.w, 'se regge, resta a tutta larghezza');
+  }
+  assert.equal(taglioFoto('scena', { ...verticale, volti: [[0.02, 0.02, 0.96, 0.96, 0.95]] }, [], { giaTagliata: true }), null, 'un volto che non ci sta nemmeno così resta fuori');
+  const s = { layout: 'scena', kicker: 'Accanto', titolo: 'Prova', testo: 'Testo.', immagine: 'data:image/png;base64,iVBORw0KGgo=', fotoLarga: 620 };
+  assert.match(htmlSlide(s, 1, 3), /class="fianco"[^>]*>Accanto/);
+  assert.doesNotMatch(htmlSlide({ ...s, fotoLarga: NEWS.w }, 1, 3), /class="fianco"/);
+  assert.equal(togliFoto({ ...s }).fotoLarga, undefined);
+});
+
+test('logo: se la pagina nomina due marchi non se ne mette nessuno', () => {
+  assert.equal(marchioDi({ titolo: 'Elon Musk contesta le tutele', testo: 'Il capo di SpaceX critica Anthropic.', marchio: 'spacex' }), null);
+});
+
+test('revisore: legge anche la didascalia, solo sui fatti', () => {
+  const s = { tema: 'x', slide: [{ layout: 'copertina', titolo: 'A' }], tesi: 'Danneggia tutto il settore.', fatti: 'Lo dice la fonte.' };
+  assert.match(PROMPT_REVISORE(s, 'could have a negative effect'), /DIDASCALIA: Danneggia tutto il settore/);
+  assert.doesNotMatch(PROMPT_REVISORE(s), /DIDASCALIA:/);
+  const [e] = erroriRevisore({ promessa_mantenuta: true, didascalia: [{ testo: 'Danneggia tutto', motivo: 'la fonte dice «could»' }] }, 1);
+  assert.match(e, /^didascalia: non torna con la fonte/); assert.equal(tipoRilievo(e), 'didascalia senza fonte');
 });

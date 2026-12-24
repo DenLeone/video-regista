@@ -18,7 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LIMITI, PAROLE_VIETATE, paroleVietate, pulisciHashtag, senzaMarkdown } from './tema.ts';
 import { ARCHETIPI, FONT, LAYOUT_NEWS, MAX_AUTOMATICO, SLIDE_NEWS, VOCI_ELENCO, VOCI_GRAFICO, archetipoDi, eCopertina, layoutNews } from './design.ts';
-import { boxFoto, datoForte, graficoPulito, renderizza, senzaNumero, taglioStimato } from './render.mjs';
+import { boxStretto, datoForte, graficoPulito, renderizza, senzaNumero, taglioStimato } from './render.mjs';
 import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure } from './immagini.mjs';
 import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
@@ -762,7 +762,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
         gruppo.forEach((g, i) => {
           const fermo = motivoMisure(misure[i]);
           const taglio = fermo ? null : stima(v.slide, misure[i]);
-          const box = boxFoto(layoutNews(v.slide, true));
+          const box = boxStretto(layoutNews(v.slide, true));
           const motivo = fermo || (taglio ? '' : `non regge il taglio di «${v.slide.layout}» senza tagliare o coprire un volto${box && misure[i]?.w ? ` (foto ${misure[i].w}×${misure[i].h}: ${confiniSuperati(misure[i], box, { giaTagliata: ['scena', 'copertina'].includes(layoutNews(v.slide, true)) }).join(', ')})` : ''}`);
           if (!motivo) { lotto.push({ ...g, taglio }); return; }
           if (fermo) scartiIntrinseci.set(g.c.url, fermo);
