@@ -20,6 +20,10 @@ on:
         description: 'Fabbrica: numero del giro del giorno, «ordina» per smistare solo gli screenshot sfusi, «rifai:<ID cartella>» per rifare un prodotto (vuoto con la chiave)'
         required: false
         default: ''
+      prova:
+        description: 'Solo prova, con auto = rifai:<ID cartella>: cartella «Prova editoriale Shop», non tocca registro e schermate sfuse, non passa al prodotto dopo'
+        type: boolean
+        default: false
       risposta:
         description: 'Indirizzo della Squadra (lo mette il bot)'
         required: false
@@ -69,6 +73,10 @@ jobs:
       # solo la libreria: Chrome c'è già sulla macchina di GitHub
       - name: Playwright
         run: npm i --no-save --no-audit --no-fund playwright-core
+
+      # misure delle foto (editoriale/analizza-foto.py): volti, scritte, doppioni. Senza, nessuna foto va in pagina
+      - name: OpenCV
+        run: python3 -m pip install --quiet --break-system-packages numpy opencv-python-headless
 
       - name: Genera
         env:

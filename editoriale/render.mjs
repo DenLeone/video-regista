@@ -1,37 +1,25 @@
-// 📰 Editoriale (7/12): dalla scaletta alle pagine. Ogni slide diventa una pagina HTML autonoma (font e
-// immagini dentro come data: URI, nessuna rete) e Playwright la fotografa a 1080×1350: NN.png per Drive e
-// jpg/NN.jpg per Instagram (il Graph API vuole JPEG).
+// 📰 Editoriale News: dalla scaletta alle pagine 1080×1350 (design.ts per misure e colori). Ogni slide è una pagina HTML autonoma
+// (font e immagini come data: URI, nessuna rete) e Playwright la fotografa: NN.png per Drive e jpg/NN.jpg per Instagram (il Graph API vuole JPEG).
+// Foto: prima si misura il testo, poi si calcola il taglio che tiene volti interi e liberi dai testi. Se non esiste, la pagina diventa tipografica.
 // Browser: quello di Playwright se c'è (sandbox), sennò Chrome/Chromium di sistema (runner di GitHub).
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { TEMA, AREA_SICURA, markdownHtml } from './tema.ts';
+import { misuraContrasto, sfondoDi, sfondoHtml } from './sfondi.mjs';
+import { COLORI, FONT, LAYOUT_NEWS, NEWS, VOCI_GRAFICO, distribuisciAccento, enfasiHtml, layoutNews, titoloOro } from './design.ts';
+import { GRANA, adatta, carica, comeDataUri, cssBase, documento, due, esc, fontFace, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
+import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
 import { preparaFoto } from './foto.mjs';
+import { campiNews, controlloFoto, nuovoQa, qaPagina, qaTesti } from './qa.mjs';
+export { GRANA, comeDataUri, esc, fontFace };
 
-const QUI = path.dirname(new URL(import.meta.url).pathname);
-const ROOT = path.resolve(QUI, '..');
 const CANDIDATI = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
-const due = (n) => String(n).padStart(2, '0');
-
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
-// titolo con le parole chiave in oro (confronto senza maiuscole; il maiuscolo lo fa il CSS)
-export function titoloHtml(titolo, evidenzia = []) {
-  // la punteggiatura ai bordi di una parola in oro resta fuori: «casa.» evidenzia «casa», mai il punto
-  const parole = [...new Set((evidenzia || []).map((p) => String(p).trim().replace(/^[«“„"'(\[\s]+|[.,;:!?»”"…)\]\s]+$/gu, '')).filter(Boolean))].sort((a, b) => b.length - a.length);
-  if (!parole.length) return esc(titolo);
-  const re = new RegExp(`(${parole.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'giu');
-  const pezzi = String(titolo).split(re);
-  // la punteggiatura subito dopo la parola in oro («scelta,»): classe `pt` = niente padding a destra, nessuno spazio prima della virgola
-  return pezzi.map((pezzo, k) => (k % 2 ? `<span class="oro${/^[.,;:!?»”…)\]]/u.test(pezzi[k + 1] || '') ? ' pt' : ''}">${esc(pezzo)}</span>` : esc(pezzo))).join('');
-}
 
 const escRe = (p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-// blackden-v1: testo con **parole chiave** in grassetto e *corsivo*, mai asterischi letterali (helper unico in tema.ts)
-export const testoHtml = (testo) => markdownHtml(testo);
+export const titoloHtml = (titolo, evidenzia = []) => titoloOro(titolo, evidenzia);
+export const testoHtml = (testo, titolo = '') => enfasiHtml(testo, titolo);
 
 // pagina «dato»: la cifra è già gigante sopra, il titolo non la ripete («65.000 spettatori» → «spettatori»)
 export function senzaNumero(titolo, numero) {
@@ -43,151 +31,6 @@ export function senzaNumero(titolo, numero) {
   out = out.replace(/\s{2,}/g, ' ').replace(/^[\s,.:;–—-]+/, '').trim();
   return out || t;
 }
-
-// l'elenco concreto di una guida o selezione (12/12): 3–4 voci, UNA riga ciascuna; «Titolo · nota» mette il titolo in evidenza
-export function elencoHtml(voci) {
-  const righe = (voci || []).map((v) => String(v ?? '').replace(/\*+/g, '').trim()).filter(Boolean).map((v) => {
-    const m = /^(.+?)\s+(?:·|—|–|-|:)\s+(.+)$/.exec(v);
-    return m ? `<li><b>${esc(m[1])}</b><span>${esc(m[2])}</span></li>` : `<li><b>${esc(v)}</b></li>`;
-  });
-  return righe.length ? `<ul class="elenco">${righe.join('')}</ul>` : '';
-}
-
-// la chiusura compatta dell'ultima pagina (12/12): riempie il terzo basso, mai sopra il testo (il contenuto finisce prima: CSS .verdetto .contenuto)
-export const CHIUSURA = { sinistra: 'Salva per dopo', destra: 'Rispondi nei commenti' };
-const chiusuraHtml = () => `<div class="chiusura"><span class="filo"></span><span class="cta">${esc(CHIUSURA.sinistra)}</span><span class="cta destra">${esc(CHIUSURA.destra)} <i>↓</i></span></div>`;
-
-// due capoversi: il taglio cade alla fine della frase più vicina a metà testo
-export function capoversi(testo) {
-  const frasi = String(testo || '').split(/(?<=[.!?…])\s+/).filter(Boolean);
-  if (frasi.length < 2) return frasi;
-  const conta = (a) => a.join(' ').split(/\s+/).length, tot = conta(frasi);
-  let k = 1;
-  for (let j = 1; j < frasi.length; j++) if (Math.abs(conta(frasi.slice(0, j)) - tot / 2) < Math.abs(conta(frasi.slice(0, k)) - tot / 2)) k = j;
-  return [frasi.slice(0, k).join(' '), frasi.slice(k).join(' ')];
-}
-
-const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.otf': 'font/otf', '.ttf': 'font/ttf' };
-const FORMATO = { '.woff2': 'woff2', '.otf': 'opentype', '.ttf': 'truetype' };
-export function comeDataUri(src) {
-  if (!src) return '';
-  if (/^data:/.test(src)) return src;
-  const file = path.isAbsolute(src) ? src : path.join(ROOT, src);
-  if (!fs.existsSync(file)) return '';
-  return `data:${MIME[path.extname(file).toLowerCase()] || 'application/octet-stream'};base64,${fs.readFileSync(file).toString('base64')}`;
-}
-
-// le @font-face di tutti i font (repo + Drive), come data: URI; anche per l'Editoriale Shop
-export function fontFace() {
-  const dirDrive = process.env.EDITORIALE_FONT_DIR || '';
-  const drive = dirDrive ? TEMA.fontDrive.map((f) => ({ ...f, file: path.join(dirDrive, f.file) })).filter((f) => fs.existsSync(f.file)) : [];
-  return [...TEMA.fileFont, ...drive].map((f) => `@font-face{font-family:'${f.famiglia}';src:url(${comeDataUri(f.file)}) format('${FORMATO[path.extname(f.file).toLowerCase()] || 'woff2'}');font-weight:${f.peso};font-style:${f.stile};font-display:block}`).join('\n');
-}
-
-let cssCache = null;
-function css() {
-  if (cssCache) return cssCache;
-  // i font del Drive di Denis solo se genera.mjs li ha scaricati (EDITORIALE_FONT_DIR); sennò restano i ripieghi
-  const font = fontFace();
-  const c = TEMA.colori;
-  const variabili = `:root{--fondo:${c.fondo};--testo:${c.testo};--oro:${c.oro};--ardesia:${c.ardesia};--f-titolo:${TEMA.font.titolo};--f-kicker:${TEMA.font.kicker};--f-corpo:${TEMA.font.corpo};--f-mono:${TEMA.font.mono};--f-marchio:${TEMA.fontMarchio};--grana:${TEMA.grana};--margine:${TEMA.margine}px}`;
-  cssCache = `${font}\n${variabili}\n${fs.readFileSync(path.join(QUI, 'stile.css'), 'utf8')}`;
-  return cssCache;
-}
-
-// grana analogica: rumore SVG, sopra a tutto in «overlay»
-export const GRANA = `<svg class="grana" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>`;
-
-// Funzioni della guardia, in JavaScript per la pagina: le usano le pagine dell'Editoriale (ADATTA) e quelle dello Shop (shop.mjs).
-// spezzate(el) = le parole il cui testo occupa più righe (a capo a metà parola); largo(el) = testo più largo del suo blocco;
-// riquadro(el) = il riquadro del solo testo (non del blocco, che può essere più largo del testo che sborda).
-export const FUNZIONI_GUARDIA = `const spezzate = (el) => {
-    const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (let nodo; (nodo = w.nextNode());) {
-      const re = /\\S+/g;
-      for (let m; (m = re.exec(nodo.data));) {
-        const r = document.createRange(); r.setStart(nodo, m.index); r.setEnd(nodo, m.index + m[0].length);
-        const q = [...r.getClientRects()];
-        if (q.some((x) => Math.abs(x.top - q[0].top) > x.height * 0.5)) out.push(m[0]);
-      }
-    }
-    return out;
-  };
-  const largo = (el) => el.scrollWidth > el.clientWidth + 1;
-  const riquadro = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };`;
-
-// Il titolo si rimpicciolisce a passi finché non entra e nessuna parola va a capo a metà (mai «L'INTRATTENIMENT» / «O»);
-// poi la guardia controlla la pagina: parole spezzate, testo fuori dall'area sicura, overflow verticale → window.__problemi.
-const ADATTA = `<script>
-(async () => {
-  await document.fonts.ready;
-  await Promise.all([...document.images].map((im) => im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })));
-  const SICURA = ${JSON.stringify(AREA_SICURA)};
-  const COMPATTA = Number(document.documentElement.dataset.compatta || 0); // 1 = secondo giro dopo uno sforamento: soglie minime un filo più basse (ancora leggibili)
-  // misura i riquadri dei figli (scrollHeight conta anche i glifi oltre l'interlinea .9 e sbaglia)
-  const entra = (box) => {
-    const b = box.getBoundingClientRect();
-    return [...box.children].every((c) => { const r = c.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
-  };
-  ${FUNZIONI_GUARDIA}
-  const largoVoce = (li) => largo(li) || [...li.children].some(largo); // il testo della voce sta in uno span che taglia (overflow:hidden): il li da solo non se ne accorge
-  // come si chiama l'elemento nel messaggio d'errore: la classe, se manca (le voci <li>) il genitore + tag + posizione («.elenco li n.3»)
-  const nomeEl = (el) => {
-    const classe = (e) => (e.getAttribute('class') || '').trim().split(/\s+/)[0];
-    if (classe(el)) return '.' + classe(el);
-    const pa = el.parentElement;
-    return (pa ? (classe(pa) ? '.' + classe(pa) : pa.tagName.toLowerCase()) + ' ' : '') + el.tagName.toLowerCase() + ' n.' + (pa ? [...pa.children].indexOf(el) + 1 : 1);
-  };
-  // di quanto il testo esce dall'area sicura, per lato («destra +12px»)
-  const sbordo = (r) => [['sinistra', SICURA.x0 - r.left], ['destra', r.right - SICURA.x1], ['alto', SICURA.y0 - r.top], ['basso', r.bottom - SICURA.y1]].filter(([, d]) => d > 2).map(([l, d]) => l + ' +' + Math.round(d) + 'px').join(', ');
-  const fuoriX = (el) => { const r = riquadro(el); return r.width > 0 && (r.left < SICURA.x0 - 2 || r.right > SICURA.x1 + 2); };
-  for (const box of document.querySelectorAll('.contenuto')) {
-    for (const el of box.querySelectorAll('.titolo, .numero')) {
-      const v = el.classList.contains('numero') ? '--fn' : '--fs';
-      let fs = parseFloat(getComputedStyle(el).fontSize);
-      while (fs > 44 - 4 * COMPATTA && (largo(el) || spezzate(el).length || !entra(box))) { fs *= 0.95; el.style.setProperty(v, fs + 'px'); }
-    }
-  }
-  for (const el of document.querySelectorAll('.elenco li')) { // una riga per voce: il corpo scende finché entra
-    let fs = parseFloat(getComputedStyle(el).fontSize);
-    while (fs > 22 - 2 * COMPATTA && largoVoce(el)) { fs *= 0.95; el.style.fontSize = fs + 'px'; }
-  }
-  for (const el of document.querySelectorAll('.barra .data')) { // la data sulla barra del tempo: mai fuori dai margini
-    let fs = parseFloat(getComputedStyle(el).fontSize);
-    while (fs > 20 && fuoriX(el)) { fs *= 0.95; el.style.fontSize = fs + 'px'; }
-  }
-  // ritaglio con fondo bianco (mappe, documenti): bordi quasi tutti bianchi → un filo più scura, si stacca dalla cornice
-  for (const im of document.querySelectorAll('.ritaglio .carta img')) {
-    try {
-      const c = document.createElement('canvas'); c.width = c.height = 32;
-      const g = c.getContext('2d'); g.drawImage(im, 0, 0, 32, 32);
-      const d = g.getImageData(0, 0, 32, 32).data;
-      let bordo = 0, bianchi = 0;
-      for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
-        if (x > 1 && x < 30 && y > 1 && y < 30) continue;
-        const k = (y * 32 + x) * 4; bordo++;
-        if (Math.min(d[k], d[k + 1], d[k + 2]) > 235) bianchi++;
-      }
-      if (bianchi / bordo > .6) im.classList.add('chiara');
-    } catch {}
-  }
-  // guardia: dopo il fit niente deve essere rotto (la parola decorativa di sfondo e le righe fisse sono escluse)
-  const problemi = [];
-  for (const el of document.querySelectorAll('.contenuto .titolo, .contenuto .kicker, .contenuto .testo, .contenuto .domanda, .contenuto .numero, .contenuto .data, .contenuto .elenco li')) {
-    const nome = nomeEl(el);
-    for (const w of spezzate(el)) problemi.push('parola spezzata in ' + nome + ': ' + w);
-    if (!el.classList.contains('data') && (el.tagName === 'LI' ? largoVoce(el) : largo(el))) problemi.push('overflow orizzontale in ' + nome);
-    const r = riquadro(el);
-    if (r.width > 0 && sbordo(r)) problemi.push('testo fuori area sicura in ' + nome + ' (' + sbordo(r) + ')');
-  }
-  for (const box of document.querySelectorAll('.contenuto')) if (!entra(box)) problemi.push('overflow verticale in .contenuto');
-  window.__problemi = problemi;
-  window.__pronto = true;
-})();
-</script>`;
-
-const xBarra = (i, n) => (n > 1 ? 14 + (72 * i) / (n - 1) : 50); // il punto avanza lungo la barra slide dopo slide
-const barraHtml = (etichetta, i, n) => `<div class="barra" style="--x:${xBarra(i, n).toFixed(1)}%"><div class="linea"></div><div class="punto"></div><div class="data">${esc(etichetta)}</div></div>`;
 
 // Le date non sono quantità: «16 dicembre», «dicembre 2024», «lunedì 3», «12/10/2024», «1979», «80 d.C.» non contano mai
 const MESI = 'gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre|gen|feb|mar|apr|mag|giu|lug|ago|set|sett|ott|nov|dic';
@@ -211,94 +54,222 @@ export function numeroDaContare(testo) {
   return { prima: m[1], valore: intero + (decimali ? Number(`0.${m[3]}`) : 0), decimali, punti: m[2].includes('.'), dopo: m[4], testo: String(testo).trim() };
 }
 
-// la grafica della pagina «dato» (PR #41 anti-slop: ogni grafica dimostra qualcosa dai numeri veri):
-//   · percentuale (0–100%) → barra piena fino a quella quota;
-//   · «confronto» con la stessa unità → due barre in proporzione vera;
-//   · solo la data → linea del tempo (barraHtml); altrimenti filetto d'oro.
+// «45%» si disegna solo se la slide dice di CHE COSA è la percentuale (campo `etichetta`)
 export function grafica(slide) {
   const a = numeroDaContare(slide.numero);
-  if (a && /^\s*%/.test(a.dopo) && a.valore > 0 && a.valore <= 100) return { tipo: 'percento', p: a.valore / 100 };
-  const c = slide.confronto, b = numeroDaContare(c?.numero);
-  const unita = (x) => `${x.prima.trim()}|${x.dopo.trim().toLowerCase()}`;
-  if (a && b && c?.etichetta && a.valore > 0 && b.valore > 0 && unita(a) === unita(b)) {
-    const max = Math.max(a.valore, b.valore);
-    return { tipo: 'confronto', voci: [{ numero: slide.numero, etichetta: slide.kicker || slide.data || '', p: a.valore / max, questa: true }, { numero: c.numero, etichetta: c.etichetta, p: b.valore / max }] };
-  }
-  if (slide.data) return { tipo: 'tempo' };
-  return { tipo: 'filo' };
-}
-function graficaHtml(g) {
-  if (g.tipo === 'percento') return `<div class="viz percento"><div class="traccia"><div class="riempi" data-p="${g.p.toFixed(4)}" style="--p:${g.p.toFixed(4)}"></div></div><div class="scala"><span>0</span><span>100%</span></div></div>`;
-  if (g.tipo === 'confronto') {
-    return `<div class="viz confronto">${g.voci.map((v) => `<div class="voce${v.questa ? ' questa' : ''}"><div class="traccia"><div class="riempi" data-p="${v.p.toFixed(4)}" style="--p:${v.p.toFixed(4)}"></div></div><div class="cifra"><b>${esc(v.numero)}</b>${v.etichetta ? ` <span>${esc(v.etichetta)}</span>` : ''}</div></div>`).join('')}</div>`;
-  }
-  if (g.tipo === 'filo') return '<div class="viz"><div class="filo"></div></div>';
-  return '';
+  return a && /^\s*%\s*$/.test(a.dopo) && a.valore > 0 && a.valore <= 100 && String(slide.etichetta || '').trim() ? { tipo: 'percento', p: a.valore / 100 } : { tipo: 'niente' };
 }
 
-// dato e verdetto con foto (anti-slop: mai il numero o il titolo sopra un volto): fascia foto in bicromia in alto, testo sotto su fondo pulito
-const bandaFoto = (img) => `<div class="banda"><img class="foto" src="${img}" alt=""><div class="tono"></div></div>`;
+/**
+ * Il grafico della copertina coi dati, ripulito: { unita, voci: [{ etichetta, valore, testo, forte }], nota } o null se non sta in piedi
+ * (da 2 a 6 voci, valori numerici non negativi scritti all'italiana). La voce forte è una sola: quella indicata, o la più alta.
+ */
+export function graficoPulito(g) {
+  const numero = (v) => (typeof v === 'number' ? v : /^\d{1,3}(?:\.\d{3})+(?:,\d+)?$|^\d+(?:,\d+)?$/.test(String(v ?? '').replace(/\s|%/g, '')) ? Number(String(v).replace(/\s|%/g, '').replace(/\./g, '').replace(',', '.')) : NaN);
+  const voci = (Array.isArray(g?.voci) ? g.voci : []).map((v) => ({ etichetta: String(v?.etichetta || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim(), valore: numero(v?.valore), forte: v?.forte === true }));
+  if (voci.length < VOCI_GRAFICO.min || voci.length > VOCI_GRAFICO.max || voci.some((v) => !v.etichetta || !Number.isFinite(v.valore) || v.valore < 0) || !voci.some((v) => v.valore > 0)) return null;
+  const alta = voci.findIndex((v) => v.forte), k = alta >= 0 ? alta : voci.reduce((m, v, i) => (v.valore > voci[m].valore ? i : m), 0);
+  const unita = String(g.unita || '').trim();
+  const scritto = (v) => { const [i, d] = String(v).split('.'); return i.replace(/\B(?=(\d{3})+$)/g, '.') + (d ? `,${d}` : ''); };
+  return { unita, nota: String(g.nota || '').replace(/\s+/g, ' ').trim(), voci: voci.map((v, i) => ({ ...v, forte: i === k, testo: `${scritto(v.valore)}${unita === '%' ? '%' : unita ? `\u00a0${unita}` : ''}` })) };
+}
+export const BARRA = { spenta: '#66666D', spessore: 22, partenza: 0.72 }; // spenta: 3:1 sul fondo. Nel video partono tutte dal 72%: le proporzioni restano vere
+function graficoHtml(dato) {
+  const g = graficoPulito(dato);
+  if (!g) return '';
+  const max = Math.max(...g.voci.map((v) => v.valore)), largo = NEWS.x1 - NEWS.x0;
+  const righe = g.voci.map((v) => { const w = Math.max(3, (v.valore / max) * largo); return `<div class="riga-g${v.forte ? ' forte' : ''}"><span>${esc(v.etichetta)}</span><b>${esc(v.testo)}</b><svg width="${largo}" height="${BARRA.spessore}" viewBox="0 0 ${largo} ${BARRA.spessore}"><path class="sbarra" data-w="${w.toFixed(1)}" d="${barra(w)}" fill="${v.forte ? COLORI.accento : BARRA.spenta}"/></svg></div>`; }).join('');
+  return `<div class="grafico" style="--passo:${g.voci.length > 4 ? 22 : 40}px">${righe}</div>${g.nota ? `<div class="nota">${esc(g.nota)}</div>` : ''}`;
+}
+/** Una barra lunga w: dritta sullo zero, arrotondata in punta. Gira uguale anche nella pagina animata. */
+export function barra(w, h = 22) { const r = Math.min(4, w / 2); return `M0 0H${(w - r).toFixed(1)}Q${w.toFixed(1)} 0 ${w.toFixed(1)} ${r}V${h - r}Q${w.toFixed(1)} ${h} ${(w - r).toFixed(1)} ${h}H0Z`; }
 
-// Il deck visto tutto insieme: serve a regole che una slide da sola non può sapere (la linea del tempo solo con ≥2 date vere).
-export const contestoDeck = (slide) => ({ date: (slide || []).filter((s) => String(s?.data || '').trim()).length });
-const DECK_LIBERO = { date: 2 }; // htmlSlide da solo (test, anteprime): niente regole di deck
+/** Un numero regge una slide «dato» solo se è una quantità scritta all'italiana e il titolo o l'etichetta dice che cosa conta. */
+export function datoForte(slide) {
+  const n = String(slide?.numero || '').trim();
+  if (!n || !numeroDaContare(n) || /^\p{L}/u.test(n) || /\d\.\d{1,2}(?!\d)/.test(n)) return false; // niente date, niente «N64», niente «5.5x»
+  const soggetto = `${senzaNumero(slide.titolo, n)} ${slide.etichetta || ''}`.split(/\s+/).filter((w) => /\p{L}{3,}/u.test(w));
+  return soggetto.length >= 2 && String(slide.testo || '').trim().length > 0;
+}
 
-function corpo(slide, i, n, variante = 0, deck = DECK_LIBERO) {
+// voce «Titolo · nota» → due livelli; senza nota resta solo il titolo
+export function elencoHtml(voci) {
+  const righe = (voci || []).map((v) => String(v ?? '').replace(/\*+/g, '').trim()).filter(Boolean).map((v) => {
+    const m = /^(.+?)\s+(?:·|—|–|-)\s+(.+)$/.exec(v) || /^(.{2,40}?):\s+(.+)$/.exec(v);
+    return `<li class="voce"><b>${esc(m ? m[1] : v)}</b>${m ? `<span>${esc(m[2])}</span>` : ''}</li>`;
+  });
+  return righe.length ? `<ul class="lista">${righe.join('')}</ul>` : '';
+}
+
+// due capoversi: il taglio cade alla fine della frase più vicina a metà testo
+export function capoversi(testo) {
+  const frasi = String(testo || '').split(/(?<=[.!?…])\s+/).filter(Boolean);
+  if (frasi.length < 2) return frasi;
+  const conta = (a) => a.join(' ').split(/\s+/).length, tot = conta(frasi);
+  let k = 1;
+  for (let j = 1; j < frasi.length; j++) if (Math.abs(conta(frasi.slice(0, j)) - tot / 2) < Math.abs(conta(frasi.slice(0, k)) - tot / 2)) k = j;
+  return [frasi.slice(0, k).join(' '), frasi.slice(k).join(' ')];
+}
+
+let cssCache = null;
+let cssFontDir = null;
+export function cssNews() {
+  if (cssCache && cssFontDir === (process.env.EDITORIALE_FONT_DIR || '')) return cssCache;
+  cssFontDir = process.env.EDITORIALE_FONT_DIR || '';
+  const c = COLORI, G = NEWS;
+  cssCache = `${cssBase(G)}
+.crediti{position:absolute;z-index:10;left:${G.x0}px;width:${G.x1 - G.x0}px;top:1272px;font-size:20px;line-height:28px;color:${c.secondario};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.contenuto.scena{top:${G.scena.testoY0}px}
+.fianco{position:absolute;z-index:5;left:${G.x0}px;bottom:${G.h - G.scena.fotoY1}px;font-size:28px;line-height:36px;font-weight:600;color:${c.secondario}}
+.s-copertina .titolo{line-height:.9}
+/* copertina: foto o scena sopra, blocco piatto col solo titolo sotto */
+.cop-blocco{position:absolute;left:0;right:0;top:${G.copertina.fotoY1}px;bottom:-40px;z-index:4;background:${c.fondo}}
+.contenuto.cop{top:${G.copertina.testoY0}px;height:${G.copertina.testoY1 - G.copertina.testoY0}px;justify-content:center}
+/* copertina coi dati: barre vere da zero, una sola in Tiffany; nomi e valori nei colori del testo */
+.s-copertinaDati .titolo{line-height:.94}
+.grafico{flex:1;display:flex;flex-direction:column;justify-content:center;gap:var(--passo,30px);margin-top:44px}
+.riga-g{display:grid;grid-template-columns:1fr auto;align-items:end;column-gap:24px;row-gap:12px}
+.riga-g span{font-size:34px;line-height:42px;color:${c.corpo}}
+.riga-g b{font-family:${FONT.titolo};font-weight:800;font-size:64px;line-height:52px;color:${c.testo};font-variant-numeric:lining-nums tabular-nums;white-space:nowrap}
+.riga-g.forte span{font-weight:700;color:${c.testo}}
+.riga-g svg{grid-column:1/-1;display:block;overflow:visible}
+.s-copertinaDati .nota{margin-top:32px;font-size:26px;line-height:36px;color:${c.secondario}}
+/* pagina senza foto: titolo più grande; il corpo dipende da quanto è lungo il testo (corpoAmpio) */
+.ampia .testo{font-size:var(--corpo,var(--ampio,42px));line-height:1.42}
+.ampia .blocco,.ampia .blocco.nota{font-size:42px;line-height:58px}
+.contenuto.pieno.aperta{justify-content:space-between}
+/* pagine tipografiche: un blocco solo, al centro ottico (un po' sopra la metà). Mai un buco tra titolo e testo, mai tutto il vuoto sotto */
+.contenuto.pieno.ottica::before{content:'';flex:2 0 0}
+.contenuto.pieno.ottica::after{content:'';flex:3 0 0}
+.ottica .titolo + .testo{margin-top:44px}
+.s-dato .numero + .titolo{margin-top:28px}
+.s-dato .numero.scende + .titolo{margin-top:72px}
+.barra{height:14px;background:${c.superficie};margin:28px 0 12px}
+.barra i{display:block;height:100%;width:calc(var(--p)*100%);background:${c.accento};transform-origin:left center}
+.s-dato .nota{font-size:28px;line-height:38px;color:${c.secondario};margin-bottom:28px}
+.lista{list-style:none;flex:1;display:flex;flex-direction:column;margin-top:44px}
+.voce{flex:1;max-height:280px;display:flex;flex-direction:column;justify-content:center;gap:6px;border-top:2px solid ${c.superficie}}
+.voce b{font-size:44px;line-height:52px;font-weight:700;letter-spacing:-.01em;color:${c.testo}}
+.voce span{font-size:32px;line-height:42px;color:${c.corpo}}
+.s-chiusura .blocco{margin-top:44px;font-size:36px;line-height:50px;font-weight:600;color:${c.testo}}
+.fonte{margin-top:36px;font-size:26px;line-height:36px;color:${c.secondario}}`;
+  return cssCache;
+}
+
+const PIENA = { x: 0, y: 0, w: NEWS.w, h: NEWS.h };
+const BOX_COPERTINA = { x: 0, y: 0, w: NEWS.w, h: NEWS.copertina.fotoY1 };
+const BOX_SCENA = { x: 0, y: NEWS.scena.fotoY0, w: NEWS.w, h: NEWS.scena.fotoY1 - NEWS.scena.fotoY0 };
+// Un ritratto verticale a tutta larghezza taglierebbe il volto: allora la foto si stringe, a filo del bordo destro, finché il volto ci sta intero
+// (24/12: sette ritratti buoni persi in un giro solo). In copertina 740 lascia il marchio sul fondo piatto, non a cavallo della foto.
+const LARGHE = { copertina: [NEWS.w, 740], scena: [NEWS.w, 740, 620] };
+const accosta = (b, w) => (w >= b.w ? b : { ...b, x: b.x + b.w - w, w });
+/** Il riquadro della foto per il layout (null = layout senza foto). `larga` = larghezza scelta da taglioFoto. */
+export const boxFoto = (layout, larga = NEWS.w) => (layout === 'copertina' ? accosta(BOX_COPERTINA, larga) : layout === 'scena' ? accosta(BOX_SCENA, larga) : ['dato', 'chiusura'].includes(layout) ? PIENA : null);
+/** Il riquadro più stretto ammesso: è il confine da spiegare quando una foto non passa nemmeno lì. */
+export const boxStretto = (layout) => boxFoto(layout, LARGHE[layout]?.at(-1));
+/** Il taglio nella larghezza maggiore che regge: { taglio, riquadri, fotoLarga } o null. */
+export function taglioFoto(layout, analisi, ostacoli = [], opz = {}) {
+  for (const larga of LARGHE[layout] || [NEWS.w]) {
+    const t = taglioInPagina(analisi, boxFoto(layout, larga), ostacoli, opz);
+    if (t) return { ...t, fotoLarga: larga };
+  }
+  return null;
+}
+const SOTTO_HEADER = [{ x: NEWS.x0, y: NEWS.testa, w: 226, h: 32 }, { x: NEWS.x1 - 76, y: NEWS.testa, w: 76, h: 32 }];
+/** I capelli già tagliati nella foto originale si accettano dove la foto finisce comunque in alto (Denis, 24/12). */
+const giaTagliata = (layout) => ['copertina', 'scena'].includes(layout);
+
+/** Il taglio probabile prima del render, per scegliere le foto: l'altezza del testo si stima dalle lettere (quello vero si calcola a pagina misurata). */
+export function taglioStimato(slide, analisi) {
+  const layout = layoutNews(slide, true), box = boxFoto(layout);
+  if (!box || !analisi) return null;
+  if (layout === 'scena') return taglioFoto(layout, analisi, [], { giaTagliata: true })?.taglio || null;
+  if (layout === 'copertina') return taglioFoto(layout, analisi, SOTTO_HEADER, { testa: 110, giaTagliata: true })?.taglio || null;
+  const righe = (t, perRiga) => Math.ceil(String(t || '').replace(/\*+/g, '').length / perRiga);
+  const testo = righe(slide.testo, 48) * 53;
+  const alto = layout === 'dato' ? 290 + Math.min(3, righe(slide.titolo, 24)) * 90 + testo + 90 + (slide.kicker ? 56 : 0)
+      : Math.min(3, righe(slide.titolo, 24)) * 90 + testo + (slide.domanda ? righe(slide.domanda, 42) * 50 + 110 : 0) + 100;
+  const cima = NEWS.y1 - alto;
+  return taglioInPagina(analisi, box, [...SOTTO_HEADER, { x: 0, y: cima, w: NEWS.w, h: alto }], { cima, testa: 110 })?.taglio || null;
+}
+
+/** Il corpo delle pagine senza foto: 50 px solo per una frase breve, poi scende con la lunghezza fino a 38 px (paragrafo pieno, ~40 parole). */
+export const corpoAmpio = (testo) => Math.round(Math.min(50, Math.max(38, 50 - (String(testo || '').replace(/\*+/g, '').trim().length - 70) * 0.08)));
+
+/** Una frase sola: il titolo può crescere e riempire la pagina. */
+const breve = (testo) => String(testo || '').replace(/\*+/g, '').trim().length <= 90;
+
+function corpo(slide, layout, fondo = null) {
+  const T = NEWS.titolo;
+  const titolo = (max, righe, testo = slide.titolo) => `<h1 class="titolo" ${adatta(max, T.min, righe)}>${titoloOro(testo, slide.evidenzia)}</h1>`;
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
-  const titoloVero = slide.layout === 'dato' ? senzaNumero(slide.titolo, slide.numero) : slide.titolo;
-  const titolo = `<h1 class="titolo">${titoloHtml(titoloVero, slide.evidenzia)}</h1>`;
-  const elenco = elencoHtml(slide.elenco);
-  const testo = elenco || (slide.testo ? `<p class="testo">${testoHtml(slide.testo)}</p>` : ''); // l'elenco prende il posto del testo
-  const img = comeDataUri(slide.immagine);
-  const etichetta = slide.layout === 'copertina' && slide.numero && slide.etichetta ? `<div class="numero-et">${esc(slide.etichetta)}</div>` : '';
-  const numero = slide.numero ? `<div class="numero">${esc(slide.numero)}</div>${etichetta}` : '';
-  switch (slide.layout) {
+  const par = (t = slide.testo) => (t ? `<p class="testo">${enfasiHtml(t, slide.titolo)}</p>` : '');
+  const box = boxFoto(layout, slide.fotoLarga);
+  const foto = box && slide.immagine ? fotoHtml(slide.immagine, box, { taglio: slide.taglio, riquadri: slide.riquadri }) : '';
+  const scrim = foto && layout !== 'scena' ? `<div class="scrim-alto"></div>${box === PIENA ? '<div class="scrim-testo"></div>' : ''}` : '';
+  const base = (classe, dentro, attr = '') => `${foto || sfondoHtml(fondo)}${scrim}<div class="contenuto ${classe}"${/ampia/.test(classe) ? ` style="--ampio:${corpoAmpio(slide.testo)}px"` : ''}${attr}>${dentro}</div>`;
+  switch (layout) {
     case 'copertina':
-      return {
-        classe: img ? 'copertina' : 'copertina senza-foto',
-        html: `${img ? `<img class="foto" src="${img}" alt="">` : ''}<div class="sfumatura"></div><div class="contenuto">${kicker}<div class="filetto"></div>${numero}${titolo}${testo}</div>`,
-      };
+      // solo il titolo: niente kicker, paragrafo o fonte (Denis, 24/12)
+      return `${base('cop', titolo(T.copertina, T.righeCopertina), ` data-alto="${NEWS.copertina.testoY1 - NEWS.copertina.testoY0}"`)}<div class="cop-blocco"></div>`;
+    case 'copertinaDati':
+      return base('pieno', `<h1 class="titolo" ${adatta(T.dati, T.datiMin, T.righeDati)}>${titoloOro(slide.titolo, slide.evidenzia)}</h1>${graficoHtml(slide.grafico)}`);
+    case 'scena':
+      // foto stretta: l'occhiello sta accanto, allineato al piede della foto
+      return `${base('scena', `${titolo(T.interno, 2)}${par()}`, ` data-alto="${NEWS.y1 - NEWS.scena.testoY0}"`)}${foto && box.x >= 300 && slide.kicker ? `<div class="fianco" style="width:${box.x - NEWS.x0 - 32}px">${esc(slide.kicker)}</div>` : ''}`;
+    case 'testo':
+      // sempre al centro ottico: l'impaginazione in basso lasciava un buco in alto, come una foto mancante (Denis, 24/12)
+      return base('pieno ottica ampia', `${kicker}${titolo(breve(slide.testo) ? T.testoBreve : T.testo, T.righeTesto)}${capoversi(slide.testo).map(par).join('')}`);
     case 'dato': {
-      const g = grafica(slide);
-      // con la foto lo spazio è metà: la data va accanto al kicker, la linea del tempo resta alle pagine senza foto
-      const barra = slide.data && !img && deck.date >= 2 ? barraHtml(slide.data, i, n) : ''; // mai un pallino isolato
-      const sopra = img && slide.data ? `<div class="kicker"><span class="quando">${esc(slide.data)}</span>${slide.kicker ? ` · ${esc(slide.kicker)}` : ''}</div>` : kicker;
-      return { classe: `dato${img ? ' con-foto' : ''}`, html: `${img ? bandaFoto(img) : ''}<div class="contenuto">${barra}${sopra}${numero}${graficaHtml(g)}${titolo}${testo}</div>` };
+      const g = grafica(slide), t = senzaNumero(slide.titolo, slide.numero);
+      const barra = g.tipo === 'percento' ? `<div class="barra"><i class="riempi" data-p="${g.p.toFixed(4)}" style="--p:${g.p.toFixed(4)}"></i></div><div class="nota">${esc(slide.etichetta)}</div>` : '';
+      const numero = `<div class="numero${/[gjpqy]/.test(slide.numero) ? ' scende' : ''}" ${adatta(foto ? NEWS.numero.max : NEWS.numero.maxTipo, NEWS.numero.min, 1)}>${esc(slide.numero)}</div>`;
+      return foto ? base('basso', `${kicker}${numero}${barra}${titolo(T.interno, T.righe, t)}${par()}`)
+        : base('pieno ottica ampia', `${kicker}${numero}${barra}${titolo(breve(slide.testo) ? 120 : T.interno, T.righe, t)}${par()}`);
     }
-    case 'ritaglio': {
-      if (!img) { // nessuna foto vera: pagina di articolo piena, impaginazione alternata (A/B) tra una e l'altra
-        const sopra = slide.data && deck.date >= 2 ? barraHtml(slide.data, i, n) : '';
-        const occhiello = kicker;
-        const par = elenco || capoversi(slide.testo).map((p) => `<p class="testo">${testoHtml(p)}</p>`).join('');
-        return { classe: `ritaglio pieno ${variante % 2 ? 'pieno-b' : 'pieno-a'}`, html: `<div class="contenuto">${sopra}${occhiello}${titolo}<div class="paragrafi">${par}</div></div>` };
-      }
-      // foto dritta editoriale + etichetta da rivista (filetto d'oro, soggetto, fonte in avorio)
-      const fonte = slide.credito ? `<span class="fonte">${esc(slide.credito)}</span>` : '';
-      const etichetta = slide.kicker || fonte ? `<figcaption class="etichetta"><span class="filo"></span>${slide.kicker ? `<span class="voce">${esc(slide.kicker)}</span>` : ''}${fonte}</figcaption>` : '';
-      return { classe: 'ritaglio', html: `<div class="contenuto"><figure class="carta"><div class="scatto"><img src="${img}" alt=""></div>${etichetta}</figure>${titolo}${testo}</div>` };
+    case 'elenco':
+      return base('pieno', `${kicker}${titolo(T.interno, 2)}${elencoHtml(slide.elenco)}`);
+    case 'chiusura': {
+      const domanda = slide.domanda ? `<div class="blocco nota">${esc(String(slide.domanda).replace(/\*+/g, ''))}</div>` : '';
+      const fonte = slide.fonte ? `<div class="fonte nota">Fonte: ${esc(String(slide.fonte).replace(/^fonte:\s*/i, ''))}</div>` : '';
+      return foto ? base('basso', `${titolo(T.interno, T.righe)}${par()}${domanda}${fonte}`)
+        : base('pieno aperta ampia', `<div>${titolo(T.testo, T.righeTesto)}${par()}</div><div>${domanda}${fonte}</div>`);
     }
-    case 'verdetto':
-      return { classe: `verdetto${img ? ' con-foto' : ''}`, html: `${img ? bandaFoto(img) : ''}<div class="contenuto">${kicker}<div class="riga"></div>${titolo}${testo}${slide.domanda ? `<p class="domanda">${testoHtml(slide.domanda)}</p>` : ''}</div>${chiusuraHtml()}` };
     default:
-      throw new Error(`layout sconosciuto: ${slide.layout}`);
+      throw new Error(`layout sconosciuto: ${slide.layout} (${LAYOUT_NEWS.join(', ')})`);
   }
 }
 
-// quante pagine «ritaglio senza foto» vengono prima di questa: serve ad alternare la loro impaginazione
-export const variantePieno = (slide, i) => slide.slice(0, i).filter((s) => s.layout === 'ritaglio' && !comeDataUri(s.immagine)).length;
+// i = indice della pagina (da 0), n = pagine totali
+// slides = tutto il carosello: serve a capire di che marchio parla la pagina
+export function htmlSlide(slide, i, n, slides = [slide]) {
+  const s = comeDataUri(slide.immagine) ? slide : { ...slide, immagine: '' };
+  const layout = layoutNews(s);
+  const crediti = s.credito && s.immagine && boxFoto(layout) ? `<div class="crediti">Foto: ${esc(s.credito)}</div>` : '';
+  return documento(NEWS, cssNews(), { classe: `s-${layout}${s.immagine && layout !== 'scena' && boxFoto(layout) ? ' su-foto' : ''}`, html: `${testataHtml(i, n)}${corpo(s, layout, sfondoDi(s, i, slides, Boolean(s.immagine && boxFoto(layout))))}${crediti}` });
+}
 
-// i = indice della pagina (da 0), n = pagine totali: una slide = una pagina 1080×1350
-export function htmlSlide(slide, i, n, variante = 0, deck = DECK_LIBERO, compatta = slide.compatta || 0) { // slide.compatta: la pagina è stata compattata (vale anche per l'animazione)
-  const { classe, html } = corpo(slide, i, n, variante, deck);
-  const crediti = slide.credito && !(slide.layout === 'ritaglio' && comeDataUri(slide.immagine)) ? `<div class="crediti">FOTO · ${esc(slide.credito)}</div>` : '';
-  const marchio = `<div class="marchio">${esc(TEMA.marchio)}</div>`;
-  // indicatore di scorrimento: su tutte le slide tranne l'ultima, mai su una sola
-  const rimando = i < n - 1 ? '<div class="rimando"><span class="riga"></span><span class="freccia">→</span></div>' : '';
-  const righe = `${marchio}<div class="contatore"><b>${due(i + 1)}</b>/${due(n)}</div>${rimando}`;
-  return `<!doctype html><html lang="it" data-stile="${TEMA.nome}" data-compatta="${compatta}"><head><meta charset="utf-8"><style>${css()}</style></head><body>
-<div class="slide ${classe}"><div class="carta-fondo"></div>${html}
-${righe}${crediti}
-<div class="vignetta"></div>${GRANA}</div>${ADATTA}</body></html>`;
+/** Toglie la foto da una slide: il layout diventa da solo quello tipografico. */
+export function togliFoto(slide) {
+  for (const k of ['immagine', 'credito', 'fotoFile', 'fotoFonte', 'fotoLarga', 'taglio', 'riquadri', 'analisi']) delete slide[k];
+  if (slide.layout === 'scena') slide.layout = 'testo';
+  return slide;
+}
+
+/**
+ * Il controllo finale di TUTTE le foto del deck, da qualunque parte arrivino (ricerca, articolo, foto di Denis, scaletta fatta a mano):
+ * misure, doppioni quasi uguali (vince la prima), layout che la foto non mostra. Quelle bocciate si tolgono; `scarti` riceve { pagina, motivo }.
+ */
+export async function verificaFoto(slides, { analizza = analizzaFoto, simili = coppieSimili, scarti = [] } = {}) {
+  const via = (s, motivo) => { scarti.push({ pagina: slides.indexOf(s) + 1, motivo }); togliFoto(s); };
+  for (const s of slides) if (s.immagine && !boxFoto(layoutNews(s))) togliFoto(s);
+  let con = slides.filter((s) => s.immagine);
+  const analisi = await analizza(con.map((s) => comeDataUri(s.immagine)));
+  con.forEach((s, i) => { const m = motivoMisure(analisi[i]); if (m) via(s, m); else s.analisi = analisi[i]; });
+  con = con.filter((s) => s.immagine);
+  const coppie = await simili(con.map((s) => comeDataUri(s.immagine)));
+  con.forEach((s, j) => { if (coppie ? coppie.some(([a, b]) => b === j && con[a].immagine) : j > 0) via(s, coppie ? 'foto uguale o quasi a un\'altra' : 'confronto tra foto non riuscito'); });
+  return scarti;
 }
 
 export function chromeDiSistema() {
@@ -327,53 +298,84 @@ export async function apriBrowser({ args = [] } = {}) {
 }
 
 // scrive dir/01.png … e dir/jpg/01.jpg …; restituisce i nomi dei PNG
-// compatta(slide, problemi) → slide con il testo accorciato (o null): lo dà genera.mjs; senza, il secondo tentativo salta
-export async function renderizza(scaletta, dir, { log = null, compatta = null } = {}) {
+// compatta(slide, problemi) → slide col testo accorciato (o null): lo dà genera.mjs. `scarti` riceve le foto tolte e perché.
+export async function renderizza(scaletta, dir, { log = null, compatta = null, analizza, simili, scarti = [], browser: dato = null } = {}) {
   fs.mkdirSync(path.join(dir, 'jpg'), { recursive: true });
-  const browser = await apriBrowser();
+  const slides = scaletta.slide, n = slides.length;
+  const qa = nuovoQa('news', dir), tema = scaletta.tema || '';
+  qa.blocca(slides.flatMap((s, i) => qaTesti(campiNews(s, i), tema)));
+  if (n && scaletta.fonte && layoutNews(slides[n - 1]) === 'chiusura') slides[n - 1].fonte ||= scaletta.fonte;
+  distribuisciAccento(slides);
+  await verificaFoto(slides, { ...(analizza ? { analizza } : {}), ...(simili ? { simili } : {}), scarti });
+  for (const s of scarti) log?.(`foto pagina ${s.pagina} tolta: ${s.motivo}`);
+  const browser = dato || await apriBrowser(); // il PC di Denis passa il suo Chrome con la scheda video
   const fatti = [];
   try {
-    const W = TEMA.larghezza, H = TEMA.altezza;
-    const pagina = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
-    const n = scaletta.slide.length;
-    // foto: stesso trattamento su tutto il deck e recupero delle scure (slide.immagine viene riscritta: vale anche per le animazioni)
+    const pagina = await browser.newPage({ viewport: { width: NEWS.w, height: NEWS.h }, deviceScaleFactor: 1 });
+    // stesso trattamento su tutto il deck e recupero delle scure (slide.immagine viene riscritta: vale anche per le animazioni)
     const trattate = await preparaFoto(scaletta, pagina);
-    if (log && trattate.foto) log(`foto: ${trattate.foto}${trattate.grigio ? ', deck misto → tutte in bianco e nero' : ''}${trattate.recuperate.length ? `, recuperate le scure: pagine ${trattate.recuperate.map((k) => k + 1).join(', ')}` : ''}`);
-    const deck = contestoDeck(scaletta.slide);
+    if (log && trattate.foto) log(`foto: ${trattate.foto}${trattate.grigio ? ', colori misti o che stonano → tutte in bianco e nero' : ''}${trattate.recuperate.length ? `, recuperate le scure: pagine ${trattate.recuperate.map((k) => k + 1).join(', ')}` : ''}`);
     for (let i = 0; i < n; i++) {
-      // guardrail pre-export: dopo il fit automatico la pagina non deve avere parole spezzate, testo fuori area o overflow.
-      // Se sfora, prima di fermare il carosello due tentativi SOLO su questa pagina: 1) soglie minime un filo più basse,
-      // 2) il testo accorciato da `compatta` (LLM, se c'è); poi si rimisura. Dopo il secondo la pagina non si esporta.
-      let problemi = [];
+      const apri = () => carica(pagina, htmlSlide(slides[i], i, n, slides));
+      const senzaFoto = (motivo) => { scarti.push({ pagina: i + 1, motivo }); log?.(`foto pagina ${i + 1} tolta: ${motivo}`); togliFoto(slides[i]); };
+      let r;
+      // guardia: la pagina si esporta solo pulita. Se il testo sfora, fino a due volte lo accorcia `compatta` (solo questa pagina)
       for (let tentativo = 0; ; tentativo++) {
-        await pagina.setContent(htmlSlide(scaletta.slide[i], i, n, variantePieno(scaletta.slide, i), deck), { waitUntil: 'load' });
-        await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
-        problemi = [...new Set(await pagina.evaluate(() => window.__problemi || []))];
-        if (!problemi.length || tentativo >= 2) break;
-        if (tentativo === 0) scaletta.slide[i] = { ...scaletta.slide[i], compatta: 1 };
-        else {
-          let nuova = null;
-          try { nuova = compatta ? await compatta(scaletta.slide[i], problemi) : null; } catch (e) { log?.(`pagina ${due(i + 1)}: compattazione non riuscita (${String(e.message).split('\n')[0].slice(0, 120)})`); }
-          if (!nuova) break;
-          scaletta.slide[i] = { ...nuova, compatta: 1 };
+        r = await apri();
+        if (slides[i].immagine) {
+          // il taglio si calcola con i testi già misurati: volti interi, mai sotto titolo, numero o header
+          const t = taglioFoto(layoutNews(slides[i]), slides[i].analisi, r.misure.ostacoli, { tieni: slides[i].tieni || [], cima: r.misure.cima, testa: 110, giaTagliata: giaTagliata(layoutNews(slides[i])) });
+          if (t) Object.assign(slides[i], t); else senzaFoto('la foto non regge questo taglio (volti tagliati, coperti o foto sgranata)');
+          r = await apri();
+          if (slides[i].immagine && r.problemi.some((p) => /volto/.test(p))) { senzaFoto('volto tagliato o coperto dal testo'); r = await apri(); }
         }
-        log?.(`pagina ${due(i + 1)}: ${problemi.join('; ')} → tentativo ${tentativo + 1}/2 di compattazione`);
+        // un numero che sotto i 160 px non entra non è da slide «dato»: diventa una pagina di testo
+        if (layoutNews(slides[i]) === 'dato' && r.problemi.some((p) => p.startsWith('.numero'))) {
+          const { numero, etichetta, ...resto } = slides[i];
+          slides[i] = togliFoto({ ...resto, layout: 'testo', titolo: `${numero} ${senzaNumero(resto.titolo, numero)}` });
+          log?.(`pagina ${due(i + 1)}: numero troppo lungo per «dato», diventa testo`);
+          r = await apri();
+        }
+        if (!r.problemi.length || tentativo >= 2 || !compatta) break;
+        let nuova = null;
+        try { nuova = await compatta(slides[i], r.problemi); } catch (e) { log?.(`pagina ${due(i + 1)}: compattazione non riuscita (${String(e.message).split('\n')[0].slice(0, 120)})`); }
+        if (!nuova) break;
+        if (qaTesti(campiNews(nuova, i), tema).length) { log?.(`pagina ${due(i + 1)}: testo accorciato male (lingua), resta quello di prima`); break; }
+        slides[i] = nuova;
+        log?.(`pagina ${due(i + 1)}: ${r.problemi.join('; ')} → testo accorciato ${tentativo + 1}/2`);
       }
-      if (problemi.length) throw new Error(`pagina ${due(i + 1)} da non esportare: ${problemi.join('; ')}`);
+      const debole = async (opz) => (await misuraContrasto(pagina, opz)).filter((c) => c.contrasto < c.minimo).map((c) => ({ controllo: 'contrasto', dove: `pagina ${due(i + 1)}`, errore: `${c.dove}: contrasto ${c.contrasto}, minimo ${c.minimo}` }));
+      if (!r.problemi.length && slides[i].immagine) { // la foto non deve costare leggibilità a titolo, header o crediti
+        const prima = await debole({ punta: 0.95 });
+        if (prima.length) { qa.corretto(prima.map((x) => ({ ...x, rimedio: 'foto tolta' }))); senzaFoto(`scritte poco leggibili sulla foto (${prima[0].errore})`); r = await apri(); }
+      }
+      qa.blocca(qaPagina(r.problemi, due(i + 1)));
+      if (!slides[i].immagine) { // logo e linee non devono mai costare leggibilità: se il contrasto scende il fondo torna pulito
+        const prima = await debole();
+        if (prima.length) {
+          slides[i].senzaSfondo = true;
+          await apri();
+          qa.blocca(await debole());
+          qa.corretto(prima.map((x) => ({ ...x, rimedio: 'logo e linee tolti' })));
+          log?.(`pagina ${due(i + 1)}: logo e linee tolti, contrasto basso`);
+        }
+      }
       const nome = `${due(i + 1)}.png`;
       await pagina.screenshot({ path: path.join(dir, nome), type: 'png' });
       await pagina.screenshot({ path: path.join(dir, 'jpg', `${due(i + 1)}.jpg`), type: 'jpeg', quality: 92 });
       fatti.push(nome);
     }
   } finally {
-    await browser.close();
+    if (!dato) await browser.close();
   }
+  qa.corretto(scarti.map((x) => ({ controllo: controlloFoto(x.motivo), dove: `pagina ${x.pagina}`, errore: x.motivo, rimedio: 'foto tolta, pagina tipografica' })));
+  qa.fine();
   return fatti;
 }
 
 // prova a mano: node --experimental-strip-types editoriale/render.mjs scaletta.json cartella
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const [file, dir = 'work/editoriale'] = process.argv.slice(2);
-  const scaletta = JSON.parse(fs.readFileSync(file, 'utf8'));
-  renderizza(scaletta, dir).then((f) => console.log(`[editoriale] ${f.length} pagine`)).catch((e) => { console.error(e); process.exit(1); });
+  const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+  renderizza(Array.isArray(j) ? { slide: j } : j, dir, { log: (m) => console.log('[editoriale]', m) }).then((f) => console.log(`[editoriale] ${f.length} pagine`)).catch((e) => { console.error(e); process.exit(1); });
 }

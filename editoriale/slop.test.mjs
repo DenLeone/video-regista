@@ -3,9 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LIMITI, captionCarosello } from './tema.ts';
-import { PROMPT, aggiungiImmagini, normalizzaScaletta, validaScaletta } from './genera.mjs';
+import { PROMPT, normalizzaScaletta, validaScaletta } from './genera.mjs';
 import { chiaveFoto, datiPratici, datiPraticiPersi, senzaFotoUtile, titoliAstratti, togliDateRiempitive, togliFotoRipetute } from './qualita.mjs';
-import { interneConFoto, quotaNecessaria } from './ricerca-foto.mjs';
+import { aggiungiImmagini } from './finte.fixture.mjs';
 import { apriBrowser, htmlSlide } from './render.mjs';
 
 const scarica = async (u) => `data:image/jpeg;base64,${Buffer.from(String(u)).toString('base64')}`;
@@ -14,16 +14,17 @@ const scaletta = () => ({
   tema: 'Walkman', slide: [
     { layout: 'copertina', titolo: 'Il Walkman esce di casa', cerca: 'sony walkman' },
     { layout: 'dato', numero: '150 $', titolo: 'Il prezzo del primo Walkman', testo: 'Costava **150 dollari**.', cerca: 'walkman price' },
-    { layout: 'ritaglio', kicker: 'Il TPS-L2', titolo: 'Blu e argento, due cuffie', testo: 'Due prese per ascoltare **in due**.', cerca: 'walkman headphones' },
+    { layout: 'scena', kicker: 'Il TPS-L2', titolo: 'Blu e argento, due cuffie', testo: 'Due prese per ascoltare **in due**.', cerca: 'walkman headphones' },
     { layout: 'dato', numero: '400 mln', titolo: 'Walkman venduti nel mondo', testo: 'Fino al **2010**.', cerca: 'walkman sales' },
-    { layout: 'ritaglio', kicker: 'Pubblicità', titolo: 'Ascoltare camminando', testo: 'Lo slogan di **Sony**.', cerca: 'walkman advert' },
-    { layout: 'verdetto', titolo: 'Cerca un TPS-L2 usato', testo: 'Prendi il TPS-L2 usato, non oltre 150 dollari.', domanda: 'Walkman o smartphone?' },
+    { layout: 'scena', kicker: 'Pubblicità', titolo: 'Ascoltare camminando', testo: 'Lo slogan di **Sony**.', cerca: 'walkman advert' },
+    { layout: 'chiusura', titolo: 'Cerca un TPS-L2 usato', testo: 'Prendi il TPS-L2 usato, non oltre 150 dollari.', domanda: 'Walkman o smartphone?' },
   ],
 });
 
 // ───────── 1. foto ─────────
 test('foto: lo stesso file non finisce su due slide, anche se l\'indirizzo cambia a ogni ricerca (Pixabay 1568556 su 2 e 5)', async () => {
   const s = scaletta();
+  ['cassette tape', 'price tag', 'blue headphones', 'cassette pile', 'people walking'].forEach((q, i) => { s.slide[i].cerca = q; }); // archivi stock: solo soggetti generici
   let k = 0;
   // Pixabay: stesso id, URL diverso a ogni chiamata (l'hash cambia); le altre foto sono tutte diverse
   const stock = async (q) => [
@@ -48,7 +49,7 @@ test('foto: la rete di sicurezza toglie il doppione (la prima pagina, la coperti
   assert.notEqual(chiaveFoto({ fonte: 'Pixabay', titolo: 'Pixabay 1' }), chiaveFoto({ fonte: 'Pexels', titolo: 'Pixabay 1' }));
 });
 
-test('foto: senza controllo visivo una foto stock non entra; con TMDB, Commons e articolo non cambia nulla', async () => {
+test('foto: senza controllo visivo nessuna foto entra: meglio la pagina tipografica', async () => {
   const s = scaletta();
   const stock = async () => [{ url: 'https://s/1.jpg', titolo: 'Pexels 1', fonte: 'Pexels', credito: 'A · Pexels' }];
   const senza = async () => ({ ok: true, motivo: '', punteggio: null, senzaControllo: true });
@@ -56,14 +57,14 @@ test('foto: senza controllo visivo una foto stock non entra; con TMDB, Commons e
   assert.equal(s.slide.filter((x) => x.immagine).length, 0, 'nessuna foto stock alla cieca');
   const t = scaletta();
   await aggiungiImmagini(t, { cerca: async () => [{ url: 'https://c/1.jpg', titolo: 'Walkman.jpg', credito: 'A · CC BY' }], stock: async () => [], scarica, scegli: async (v) => v.map(() => [0]), controlla: senza });
-  assert.ok(t.slide.some((x) => x.immagine), 'Commons passa anche senza controllo (era così e resta)');
+  assert.ok(!t.slide.some((x) => x.immagine), 'nemmeno da Commons: nessuno ha verificato soggetto e contesto');
 });
 
-test('foto: repo, comandi e `haFoto: false` → pagina senza foto, niente ricerca, fuori dalla quota minima', async () => {
+test('foto: repo, comandi e `haFoto: false` → pagina senza foto, niente ricerca', async () => {
   const s = scaletta();
   s.slide[1] = { layout: 'dato', numero: '3', titolo: 'Tre plugin da installare', testo: 'Parti da `obra/superpowers`.', cerca: 'keyboard code' };
-  s.slide[3] = { layout: 'ritaglio', titolo: 'Come si installa', elenco: ['/plugin install superpowers@obra', 'npm i -g foo-bar', 'git clone obra/superpowers'], cerca: 'terminal' };
-  s.slide[4] = { layout: 'ritaglio', titolo: 'Un modello che ragiona', testo: 'Nessuna foto vera esiste.', haFoto: false, cerca: 'ai brain' };
+  s.slide[3] = { layout: 'elenco', titolo: 'Come si installa', elenco: ['/plugin install superpowers@obra', 'npm i -g foo-bar', 'git clone obra/superpowers'], cerca: 'terminal' };
+  s.slide[4] = { layout: 'scena', titolo: 'Un modello che ragiona', testo: 'Nessuna foto vera esiste.', haFoto: false, cerca: 'ai brain' };
   assert.deepEqual(s.slide.map((x) => senzaFotoUtile(x)), [false, true, false, true, true, false]);
   const interrogate = [];
   const voci = [];
@@ -72,9 +73,6 @@ test('foto: repo, comandi e `haFoto: false` → pagina senza foto, niente ricerc
   assert.ok(!voci.includes(2) && !voci.includes(4) && !voci.includes(5), `pagine senza foto utile nei candidati: ${voci}`);
   assert.ok(!interrogate.some((q) => /keyboard|terminal|brain/.test(q)), 'nessuna ricerca per le pagine senza foto');
   assert.ok([1, 3, 4].every((i) => !s.slide[i].immagine));
-  // la quota minima conta solo le pagine che possono averla
-  assert.equal(quotaNecessaria(s), 2); // ritaglio 3 e verdetto: le altre sono senza foto utile
-  assert.ok(interneConFoto(s) <= 2);
 });
 
 test('foto: la copertina cerca sempre la foto, anche se parla di software', () => {
@@ -91,16 +89,16 @@ test('render: dato, ritaglio, verdetto e copertina senza foto sono pulite: nient
   const casi = [
     { layout: 'copertina', kicker: 'Claude Code', titolo: 'Tre plugin gratis da installare oggi', evidenzia: ['gratis'] },
     { layout: 'dato', data: '13 novembre 2026', numero: '3', titolo: 'plugin da provare', testo: 'Parti da **obra/superpowers**.' },
-    { layout: 'ritaglio', kicker: 'Come si installa', titolo: 'Tre comandi, nessun account', elenco: ['/plugin install superpowers@obra', 'npm i -g foo-bar', 'git clone obra/superpowers'] },
-    { layout: 'ritaglio', kicker: 'Il repo', titolo: 'Dove sta il codice', testo: 'Il progetto è su **obra/superpowers**.' },
-    { layout: 'verdetto', titolo: 'Parti da superpowers', testo: 'Installa **obra/superpowers** e salta il resto.', domanda: 'Superpowers o niente?' },
+    { layout: 'elenco', kicker: 'Come si installa', titolo: 'Tre comandi, nessun account', elenco: ['/plugin install superpowers@obra', 'npm i -g foo-bar', 'git clone obra/superpowers'] },
+    { layout: 'scena', kicker: 'Il repo', titolo: 'Dove sta il codice', testo: 'Il progetto è su **obra/superpowers**.' },
+    { layout: 'chiusura', titolo: 'Parti da superpowers', testo: 'Installa **obra/superpowers** e salta il resto.', domanda: 'Superpowers o niente?' },
   ];
   try {
     for (const [i, s] of casi.entries()) {
       assert.doesNotMatch(htmlSlide(s, i, 6), /<img/, `${s.layout}: nessuna immagine nel codice`);
       await pagina.setContent(htmlSlide(s, i, 6), { waitUntil: 'load' });
       await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
-      const r = await pagina.evaluate(() => ({ problemi: window.__problemi, immagini: document.querySelectorAll('img').length, fasce: document.querySelectorAll('.banda, .foto').length }));
+      const r = await pagina.evaluate(() => ({ problemi: window.__problemi, immagini: document.querySelectorAll('img').length, fasce: document.querySelectorAll('.foto').length }));
       assert.deepEqual(r.problemi, [], `${s.layout}: ${r.problemi}`);
       assert.deepEqual([r.immagini, r.fasce], [0, 0], `${s.layout}: buco vuoto al posto della foto`);
     }
@@ -132,6 +130,8 @@ test('dati pratici: repo, comandi e codice della fonte restano esatti nelle slid
   const fonte = 'Superpowers è un plugin. Installalo con `/plugin install superpowers@obra`. Repo: obra/superpowers e anthropics/claude-code. Dal 12/10/2024 costa 24/7 meno, and/or no. Vedi https://github.com/obra/superpowers';
   assert.deepEqual(datiPratici(fonte), ['/plugin install superpowers@obra', 'obra/superpowers', 'anthropics/claude-code']);
   assert.deepEqual(datiPratici('Un articolo senza comandi, 12/10/2024 e 24/7.'), []);
+  assert.deepEqual(datiPratici('Claude Opus 5.6 is a better collaborator than its predecessor.\nClaude Sonnet 5.6 is the new default model. Companies go to market faster and are apt to change.'), [], 'frasi inglesi, non comandi');
+  assert.deepEqual(datiPratici('Lancia claude mcp add foo\nPoi go install bar'), ['claude mcp add foo', 'go install bar']);
   const generica = buona();
   generica.slide[1].testo = 'Un **comando** semplice per installare un tool **open source**.';
   const e = datiPraticiPersi(fonte, generica);
@@ -150,16 +150,16 @@ test('dati pratici: repo, comandi e codice della fonte restano esatti nelle slid
 
 test('verdetto: serve il testo pratico (cosa fare o scegliere), non solo la domanda', () => {
   const t = buona();
-  assert.deepEqual(validaScaletta(t).filter((x) => /verdetto vuole "testo"/.test(x)), []);
+  assert.deepEqual(validaScaletta(t).filter((x) => /manca il testo/.test(x)), []);
   delete t.slide[5].testo;
-  assert.ok(validaScaletta(t).some((x) => /slide 6: il verdetto vuole "testo": cosa fare o quale scegliere/.test(x)));
+  assert.ok(validaScaletta(t).some((x) => /slide 6: manca il testo/.test(x)));
 });
 
 test('prompt: titoli parlati, valore pratico, verdetto salvabile, data solo se precisa, haFoto, didascalia da creator', () => {
   const p = PROMPT('Superpowers', '', [], '', 6, { oggi: '2026-12-14' });
-  for (const re of [/La continuità narrativa premia la sintesi/, /Il paradosso di/, /12 parole al massimo/, /SCRITTI ESATTI/, /CONCLUSIONE PRATICA DA SALVARE/, /mai «Tu cosa ne pensi\?»/, /MAI l'anno corrente da solo \(«2026»\)/, /haFoto: false/, /Ieri il reel, oggi le prove/, /hashtag" \(esattamente 5 hashtag SPECIFICI/])
+  for (const re of [/La continuità narrativa premia la sintesi/, /Il paradosso di/, /12 parole al massimo/, /SCRITTI ESATTI/, /di regola NON c'è/, /MAI l'anno corrente da solo \(«2026»\)/, /haFoto: false/, /Ieri il reel, oggi le prove/, /"hashtag": al massimo 3, SPECIFICI/])
     assert.match(p, re);
-  assert.match(p, /vietati gli attacchi fatti tipo «Ieri il reel, oggi le prove»/);
+  assert.match(p, /mai attacchi fatti \(«Ieri il reel, oggi le prove»/);
 });
 
 test('caption: parte dalla tesi detta da creator, senza attacco fisso', () => {
@@ -170,7 +170,7 @@ test('caption: parte dalla tesi detta da creator, senza attacco fisso', () => {
 
 // ───────── 3. date ─────────
 test('date: «2026» da solo e la stessa data su più slide sono riempitivi, le date precise restano', () => {
-  const t = { slide: [{ layout: 'copertina' }, { layout: 'dato', data: '2026', numero: '1' }, { layout: 'ritaglio', data: '2026' }, { layout: 'dato', data: '13 novembre 2026', numero: '2' }, { layout: 'ritaglio', data: 'Estate 2026' }, { layout: 'dato', data: '13 novembre 2026', numero: '3' }, { layout: 'dato', data: '1989', numero: '4' }, { layout: 'ritaglio', data: '1989' }] };
+  const t = { slide: [{ layout: 'copertina' }, { layout: 'dato', data: '2026', numero: '1' }, { layout: 'scena', data: '2026' }, { layout: 'dato', data: '13 novembre 2026', numero: '2' }, { layout: 'scena', data: 'Estate 2026' }, { layout: 'dato', data: '13 novembre 2026', numero: '3' }, { layout: 'dato', data: '1989', numero: '4' }, { layout: 'scena', data: '1989' }] };
   assert.equal(togliDateRiempitive(t, 2026), 4);
   assert.deepEqual(t.slide.map((s) => s.data ?? null), [null, null, null, '13 novembre 2026', 'Estate 2026', null, '1989', null]);
 });

@@ -6,10 +6,9 @@ import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, esitiDaBatch, esitoControlloFoto, p
 import { cercaTmdb, eTokenBearer, nomeCorto } from './tmdb.mjs';
 import { FILTRO_4_5, ritagliaCentrale } from './ritaglio-copertina.mjs';
 import { execFileSync } from 'node:child_process';
-import { eBandaPanoramica, eVerticale, ordinaPanoramici, BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, QUOTA_INTERNE, eTemaCinema, queryOpere, interneConFoto, ordineDiProva, pagineInterne, queryMirate, quotaNecessaria } from './ricerca-foto.mjs';
-import { PROMPT_FOTO, aggiungiImmagini } from './genera.mjs';
-import { htmlSlide, titoloHtml } from './render.mjs';
-import { markdownHtml } from './tema.ts';
+import { eBandaPanoramica, eVerticale, ordinaPanoramici, BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, eTemaCinema, queryOpere, ordineDiProva, queryMirate } from './ricerca-foto.mjs';
+import { PROMPT_FOTO } from './genera.mjs';
+import { aggiungiImmagini } from './finte.fixture.mjs';
 
 const TEMA = 'Avengers: Doomsday';
 const scaletta = () => ({
@@ -17,10 +16,10 @@ const scaletta = () => ({
   slide: [
     { layout: 'copertina', kicker: 'Prima del debutto', titolo: 'I film essenziali prima di Doomsday', cerca: 'Avengers Doomsday cast' },
     { layout: 'dato', numero: '7 anni', data: 'Dicembre 2026', titolo: 'dal salto temporale', testo: 'Sono passati **7 anni** da **Endgame**.', cerca: 'Avengers Endgame' },
-    { layout: 'ritaglio', kicker: 'I titoli', titolo: 'La guida in quattro voci', elenco: ['Endgame · uno', 'VisionQuest · due', 'Il film · tre'], cerca: 'VisionQuest' },
+    { layout: 'elenco', kicker: 'I titoli', titolo: 'La guida in quattro voci', elenco: ['Endgame · uno', 'VisionQuest · due', 'Il film · tre'], cerca: 'VisionQuest' },
     { layout: 'dato', numero: '3 mesi', titolo: 'per recuperare', testo: 'Tre mesi con **VisionQuest** e **Thunderbolts**.', cerca: 'Thunderbolts' },
-    { layout: 'ritaglio', kicker: 'La regola', titolo: 'Un titolo per ruolo', testo: 'Uno che chiude, uno che prepara: **Russo** e **Marvel**.', cerca: '' },
-    { layout: 'verdetto', titolo: 'Una scelta, non una maratona', domanda: 'Maratona o guida minima?' },
+    { layout: 'scena', kicker: 'La regola', titolo: 'Un titolo per ruolo', testo: 'Uno che chiude, uno che prepara: **Russo** e **Marvel**.', cerca: '' },
+    { layout: 'chiusura', titolo: 'Una scelta, non una maratona', domanda: 'Maratona o guida minima?' },
   ],
 });
 const foto = (nome, extra = {}) => ({ url: `u:${nome}`, titolo: nome, descrizione: '', credito: `Autore ${nome}`, fonte: 'Articolo', ...extra });
@@ -54,25 +53,21 @@ test('ordine di prova: prima le scelte del modello, poi tutti gli altri', () => 
   assert.deepEqual(ordineDiProva(3, [7, -1, 1, 1]), [1, 0, 2]);
 });
 
-test('quota: le pagine interne escludono la copertina e le slide con «elenco»', () => {
-  const s = scaletta();
-  assert.deepEqual(pagineInterne(s).map((x) => x.i), [1, 3, 4, 5]);
-  assert.equal(quotaNecessaria(s), QUOTA_INTERNE);
-  assert.equal(QUOTA_INTERNE, 3);
-  const poche = { slide: s.slide.slice(0, 3) };
-  assert.equal(quotaNecessaria(poche), 1, 'mai più delle pagine che possono averla');
-  s.slide[1].immagine = 'x';
-  assert.equal(interneConFoto(s), 1);
-});
-
 test('soglie: la copertina è più severa; fuori tema e non riconoscibile hanno il loro motivo', () => {
   assert.ok(SOGLIE_FOTO.copertina.pertinenza >= 7 && SOGLIE_FOTO.copertina.riconoscibile >= 7);
   const pascal = { pertinenza: 6, riconoscibile: 5, scena: true };
   assert.equal(esitoControlloFoto(pascal, { soglia: SOGLIE_FOTO.copertina }).ok, false);
-  assert.equal(esitoControlloFoto(pascal, { soglia: SOGLIE_FOTO.interna }).ok, true);
+  assert.equal(esitoControlloFoto({ ...pascal, pertinenza: 7 }, { soglia: SOGLIE_FOTO.interna }).ok, true);
+  assert.equal(esitoControlloFoto(pascal, { soglia: SOGLIE_FOTO.interna }).ok, false, 'dal 23/12 nemmeno 6/10: era la piazza d\'estate per una notizia di Natale');
+  // la piazza giusta senza l'albero, o nella stagione sbagliata: fuori anche col punteggio pieno
+  assert.match(esitoControlloFoto({ soggetto: false, contesto: true, pertinenza: 9, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.interna }).motivo, /non mostra il soggetto/);
+  assert.match(esitoControlloFoto({ soggetto: true, contesto: false, pertinenza: 9, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.copertina }).motivo, /stagione, epoca o luogo/);
+  assert.match(promptControlloFoto({ tema: 'AI', slide: { titolo: 'X' } }), /robot, cervelli e volti digitali[\s\S]*"contesto"/);
   assert.equal(esitoControlloFoto({ pertinenza: 5, riconoscibile: 5, scena: true }, { soglia: SOGLIE_FOTO.interna }).ok, false, 'dal 14/12 una foto appena pertinente (5/10) non basta');
-  assert.deepEqual(SOGLIE_FOTO.quota, SOGLIE_FOTO.interna, 'la quota minima non allenta più la soglia');
-  assert.match(esitoControlloFoto({ pertinenza: 3, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.interna }).motivo, /fuori tema \(pertinenza 3\/10, serve almeno 6\)/);
+  assert.ok(SOGLIE_FOTO.stock.pertinenza >= 8 && SOGLIE_FOTO.stock.riconoscibile >= 6, 'lo stock è più severo');
+  assert.equal(esitoControlloFoto({ mappaFitta: true, pertinenza: 10, riconoscibile: 10 }, { soglia: SOGLIE_FOTO.interna }).intrinseco, true, 'una mappa fitta è fuori ovunque');
+  assert.equal(esitoControlloFoto({ generica: true, pertinenza: 10, riconoscibile: 10 }, { soglia: SOGLIE_FOTO.interna }).ok, false, 'foto da archivio');
+  assert.match(esitoControlloFoto({ pertinenza: 3, riconoscibile: 9 }, { soglia: SOGLIE_FOTO.interna }).motivo, /fuori tema \(pertinenza 3\/10, serve almeno 7\)/);
   assert.match(esitoControlloFoto({ pertinenza: 9, riconoscibile: 2 }, { soglia: SOGLIE_FOTO.interna }).motivo, /non riconoscibile a colpo d'occhio \(2\/10/);
   assert.deepEqual(esitoControlloFoto({ pertinenza: '8', riconoscibile: 7 }, { soglia: SOGLIE_FOTO.copertina }).punteggio, { pertinenza: 8, riconoscibile: 7 });
   assert.equal(esitoControlloFoto({ scena: true }, { soglia: SOGLIE_FOTO.copertina }).ok, true, 'senza punteggi non scarta');
@@ -106,13 +101,13 @@ test('copertina: il primo piano generico dall\'articolo è bocciato per pertinen
   assert.deepEqual(scelta.punteggio, { pertinenza: 9, riconoscibile: 9 });
   // lo stesso primo piano su una pagina interna (soglia più bassa) invece va bene
   const t = scaletta();
-  await aggiungiImmagini(t, { articolo: [foto('pascal-tuta-spaziale.jpg')], cerca: async () => [], stock: async () => [], scarica, scegli: async (v) => v.map(() => [0]), controlla: punteggi({ 'pascal-tuta-spaziale.jpg': { pertinenza: 6, riconoscibile: 5 } }) });
+  await aggiungiImmagini(t, { articolo: [foto('pascal-tuta-spaziale.jpg')], cerca: async () => [], stock: async () => [], scarica, scegli: async (v) => v.map(() => [0]), controlla: punteggi({ 'pascal-tuta-spaziale.jpg': { pertinenza: 7, riconoscibile: 5 } }) });
   assert.ok(!t.slide[0].immagine, 'cover: bocciato');
   assert.ok(t.slide.slice(1).some((x) => x.fotoFile === 'pascal-tuta-spaziale.jpg'), 'interna: accettato');
 });
 
 test('foto bocciata → candidato successivo (scelta del modello, alternative, poi gli altri) prima di arrendersi', async () => {
-  const s = { tema: TEMA, slide: [{ layout: 'copertina', titolo: 'T', cerca: 'x' }, { layout: 'verdetto', titolo: 'V' }] };
+  const s = { tema: TEMA, slide: [{ layout: 'copertina', titolo: 'T', cerca: 'x' }, { layout: 'chiusura', titolo: 'V' }] };
   const ordine = [];
   const cands = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'].map((n) => foto(n));
   const n = await aggiungiImmagini(s, {
@@ -139,10 +134,9 @@ test('mai il nero senza provare: foto dell\'articolo tutte scartate → ricerca 
   assert.ok(rapporto.some((r) => r.origine === 'mirata' && r.scelta), 'foto arrivate dalla ricerca mirata');
   assert.ok(query.includes('Avengers Doomsday'), 'la ricerca mirata della copertina parte dal soggetto del tema');
   assert.ok(!rapporto.some((r) => r.scelta && /wordmark|banner/.test(r.file)));
-  assert.ok(interneConFoto(s) >= quotaNecessaria(s));
 });
 
-test('quota minima: non allenta la soglia, una foto debole (4/3) non entra mai: meglio la pagina pulita', async () => {
+test('nessuna quota: una foto debole (4/3) non entra mai: meglio la pagina pulita', async () => {
   const s = scaletta();
   const rapporto = [];
   let k = 0;
@@ -151,7 +145,7 @@ test('quota minima: non allenta la soglia, una foto debole (4/3) non entra mai: 
     cerca: async (q) => [foto(`c${++k}-${q.replace(/\s+/g, '-')}.jpg`, { fonte: 'Commons' })], stock: async () => [], scarica, scegli: async (voci) => voci.map(() => [0]),
     controlla: punteggi({}, { pertinenza: 4, riconoscibile: 3 }), // la soglia della quota era 4/3: ora è quella delle pagine normali (6/5)
   });
-  assert.equal(interneConFoto(s), 0, `pagine interne con foto: ${interneConFoto(s)}`);
+  assert.equal(s.slide.slice(1).filter((x) => x.immagine).length, 0);
   assert.ok(!rapporto.some((r) => r.scelta && r.layout !== 'copertina'));
 });
 
@@ -183,7 +177,7 @@ test('batch: una richiesta per gruppo di al massimo 6 immagini, con tetto di ric
   });
   assert.ok(chiamate.every((c) => c.nomi.length <= MAX_IMMAGINI_CHIAMATA && c.nomi.length >= 1), 'mai più di 6 immagini per richiesta');
   assert.ok(chiamate.some((c) => c.nomi.length === MAX_IMMAGINI_CHIAMATA), 'si raggruppa davvero');
-  assert.ok(chiamate.length <= BUDGET_CHIAMATE.candidati + BUDGET_CHIAMATE.mirata + BUDGET_CHIAMATE.quota, `${chiamate.length} richieste`);
+  assert.ok(chiamate.length <= BUDGET_CHIAMATE.candidati + BUDGET_CHIAMATE.mirata, `${chiamate.length} richieste`);
   assert.equal(riepilogo.chiamate, chiamate.length);
   assert.equal(riepilogo.immagini, chiamate.reduce((t, c) => t + c.nomi.length, 0));
   // per slide e per fase al massimo MAX_CHIAMATE_VOCE richieste: la copertina nella fase candidati ne fa 2
@@ -217,11 +211,11 @@ test('cache verdetti: una foto scartata per logo/banner non si ricontrolla sulle
   assert.equal(viste.filter((n) => n === 'zz-uno.jpg').length, 1, 'il logo è stato mandato a Gemini una volta sola');
   assert.equal(viste.filter((n) => n === 'zz-due.jpg').length, 1);
   assert.ok(riepilogo.dallaCache >= 1, 'le richieste evitate sono contate');
-  assert.ok(interneConFoto(s) >= 1);
+  assert.ok(s.slide.slice(1).some((x) => x.immagine));
 });
 
 test('ordine: prima i candidati della slide (e le foto di Denis), poi quelli dell\'articolo', async () => {
-  const s = { tema: TEMA, slide: [{ layout: 'copertina', titolo: 'Avengers', cerca: 'Avengers Doomsday' }, { layout: 'verdetto', titolo: 'V' }] };
+  const s = { tema: 'film da vedere', slide: [{ layout: 'copertina', titolo: 'Un film', cerca: 'cinema seats' }, { layout: 'chiusura', titolo: 'V' }] };
   const { chiamate, valuta } = contaChiamate(() => ({ pertinenza: 1, riconoscibile: 1 }));
   await aggiungiImmagini(s, {
     articolo: [foto('art-a.jpg'), foto('art-b.jpg')],
@@ -232,26 +226,10 @@ test('ordine: prima i candidati della slide (e le foto di Denis), poi quelli del
   assert.deepEqual(primo.slice(0, 3), ['tmdb-z.jpg', 'commons-x.jpg', 'stock-y.jpg'], 'TMDB, Commons, stock');
   assert.ok(primo.indexOf('art-a.jpg') > primo.indexOf('stock-y.jpg'), 'l\'articolo dopo');
   // una foto manuale in «Editoriale foto» va in pagina senza controlli
-  const t = { tema: 'T', slide: [{ layout: 'copertina', titolo: 'C' }, { layout: 'verdetto', titolo: 'V' }] };
+  const t = { tema: 'T', slide: [{ layout: 'copertina', titolo: 'C' }, { layout: 'chiusura', titolo: 'V' }] };
   const c2 = contaChiamate();
   await aggiungiImmagini(t, { mie: [{ immagine: 'data:image/jpeg;base64,AAA', nome: 'mia.jpg' }], cerca: async () => [], stock: async () => [], scarica, scegli: async () => [], valuta: c2.valuta, ritaglia: null });
   assert.equal(t.slide[0].fotoFile, 'mia.jpg');
-});
-
-test('budget per fase: la quota minima non resta mai a secco, anche se candidati e ricerca mirata hanno finito i loro', async () => {
-  const s = scaletta();
-  const rapporto = [], ricerche = [];
-  let k = 0;
-  const { chiamate, valuta } = contaChiamate((nome, ctx) => (ctx.soglia === SOGLIE_FOTO.quota ? { pertinenza: 6, riconoscibile: 5 } : { pertinenza: 2, riconoscibile: 2 }));
-  await aggiungiImmagini(s, {
-    articolo: Array.from({ length: 8 }, (_, i) => foto(`art${i}.jpg`)), rapporto, ricerche,
-    cerca: async () => Array.from({ length: 6 }, () => foto(`n${++k}.jpg`, { fonte: 'Commons' })), stock: async () => [], scarica, scegli: async (v) => v.map(() => []), valuta, ritaglia: null,
-  });
-  assert.ok(chiamate.filter((c) => c.ctx.soglia === SOGLIE_FOTO.quota).length >= 1, 'la fase quota ha le sue richieste');
-  assert.ok(chiamate.filter((c) => c.ctx.soglia === SOGLIE_FOTO.quota).length <= BUDGET_CHIAMATE.quota);
-  assert.ok(rapporto.some((r) => r.fase === 'quota' && r.scelta));
-  assert.ok(interneConFoto(s) >= 1);
-  assert.ok(chiamate.length <= BUDGET_CHIAMATE.candidati + BUDGET_CHIAMATE.mirata + BUDGET_CHIAMATE.quota);
 });
 
 test('stato.json: le query di ricerca effettivamente usate, per slide e fase, con quanti risultati', async () => {
@@ -262,7 +240,7 @@ test('stato.json: le query di ricerca effettivamente usate, per slide e fase, co
     scegli: async (v) => v.map(() => []), valuta: contaChiamate(() => ({ pertinenza: 1, riconoscibile: 1 })).valuta, ricerche, ritaglia: null,
   });
   assert.ok(ricerche.length > 0);
-  assert.ok(ricerche.every((r) => Number.isInteger(r.slide) && ['candidati', 'mirata', 'quota'].includes(r.fase) && r.fonte && typeof r.query === 'string' && Number.isInteger(r.risultati)));
+  assert.ok(ricerche.every((r) => Number.isInteger(r.slide) && ['candidati', 'mirata'].includes(r.fase) && r.fonte && typeof r.query === 'string' && Number.isInteger(r.risultati)));
   assert.ok(ricerche.some((r) => r.fase === 'candidati' && r.fonte === 'Commons' && r.slide === 1 && r.query === 'Avengers Doomsday cast'));
   assert.ok(ricerche.some((r) => r.fase === 'mirata' && r.fonte === 'Commons'), 'anche le query della ricerca mirata');
   assert.ok(ricerche.some((r) => r.fonte === 'TMDB'), 'e TMDB, quando è attivo');
@@ -322,7 +300,7 @@ test('TMDB nella pipeline: attivo solo per i temi di cinema/TV; per l\'iPhone no
   assert.ok(chiamate.length > 0 && riepilogo.tmdb === true);
   assert.equal(new Set(chiamate).size, chiamate.length, 'la stessa opera si cerca una volta sola');
   assert.ok(cinema.slide.some((x) => x.fotoFonte === 'TMDB' && /· TMDB$/.test(x.credito)), 'foto di scena TMDB in pagina, con il suo credito');
-  const iphone = { tema: 'iPhone 17 autonomia batteria', slide: [{ layout: 'copertina', titolo: 'Batteria', cerca: 'iphone batteria' }, { layout: 'dato', numero: '3', titolo: 'giorni', testo: 'Dura **3 giorni**.', cerca: 'iphone' }, { layout: 'verdetto', titolo: 'V' }] };
+  const iphone = { tema: 'iPhone 17 autonomia batteria', slide: [{ layout: 'copertina', titolo: 'Batteria', cerca: 'iphone batteria' }, { layout: 'dato', numero: '3', titolo: 'giorni', testo: 'Dura **3 giorni**.', cerca: 'iphone' }, { layout: 'chiusura', titolo: 'V' }] };
   assert.equal(eTemaCinema(iphone), false);
   const c2 = [];
   const r2 = {};
@@ -332,7 +310,7 @@ test('TMDB nella pipeline: attivo solo per i temi di cinema/TV; per l\'iPhone no
 });
 
 // ───────── copertina: ciò che si vede davvero ─────────
-test('copertina: Gemini riceve il ritaglio 4:5, non la foto intera; le pagine interne la foto intera', async () => {
+test('copertina: Gemini riceve il ritaglio vero, non la foto intera; le pagine interne la foto intera', async () => {
   const s = scaletta();
   const viste = [];
   const ritaglia = (img) => `${img}#ritaglio`;
@@ -342,7 +320,7 @@ test('copertina: Gemini riceve il ritaglio 4:5, non la foto intera; le pagine in
   assert.equal(cop.ritagliate, true);
   assert.ok(cop.imgs.every((i) => i.endsWith('#ritaglio')), 'la copertina è giudicata sul ritaglio');
   assert.ok(viste.filter((v) => !v.cop).every((v) => v.ritagliate === false && v.imgs.every((i) => !i.includes('#ritaglio'))));
-  assert.match(promptControlloFoto({ tema: TEMA, slide: { layout: 'copertina', titolo: 'T' }, copertina: true, ritagliate: true, n: 2 }), /GIÀ il ritaglio verticale 4:5/);
+  assert.match(promptControlloFoto({ tema: TEMA, slide: { layout: 'copertina', titolo: 'T' }, copertina: true, ritagliate: true, n: 2 }), /GIÀ il ritaglio orizzontale \(circa 7:5\)/);
   assert.match(promptControlloFoto({ tema: TEMA, slide: { layout: 'copertina', titolo: 'T' }, copertina: true, ritagliate: false }), /solo la fascia centrale/);
 });
 
@@ -405,39 +383,21 @@ test('credito TMDB: il nome dell\'opera oltre 30 caratteri si accorcia prima di 
   assert.match(r[0].credito, /^Doctor Strange in the.*… · TMDB$/);
 });
 
-test('eyebrow lungo + credito lungo (browser): l\'eyebrow non si tronca mai, il credito cede con i puntini', async (t) => {
-  const { apriBrowser } = await import('./render.mjs');
-  let browser;
-  try { browser = await apriBrowser(); } catch { t.skip('niente browser qui'); return; }
-  try {
-    const pagina = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 1 });
-    for (const [kicker, credito] of [['La selezione giusta', 'Doctor Strange in the Multiverse of Madness · TMDB'], ['La selezione giusta per iniziare', 'Doctor Strange in the Multiverse… · TMDB'], ['La selezione', 'Loki · TMDB']]) {
-      await pagina.setContent(htmlSlide({ layout: 'ritaglio', kicker, titolo: 'Chi dirige', testo: 'Testo.', immagine: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', credito }, 2, 6), { waitUntil: 'load' });
-      await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
-      const m = await pagina.evaluate(() => { const v = document.querySelector('.etichetta .voce'), f = document.querySelector('.etichetta .fonte'), e = document.querySelector('.etichetta'); return { vScroll: v.scrollWidth, vClient: v.clientWidth, fScroll: f.scrollWidth, fClient: f.clientWidth, fine: f.getBoundingClientRect().right, riga: e.getBoundingClientRect().right, ell: getComputedStyle(f).textOverflow }; });
-      assert.equal(m.vScroll, m.vClient, `«${kicker}» non è troncato`);
-      assert.ok(m.fine <= m.riga + 1, 'il credito resta nella riga');
-      assert.equal(m.ell, 'ellipsis');
-      if (/Multiverse of Madness/.test(credito)) assert.ok(m.fScroll > m.fClient, 'il credito lungo è quello che si accorcia');
-    }
-  } finally { await browser.close(); }
-});
-
 // ───────── bande panoramiche (02/06, 05/06) ─────────
-test('banda panoramica: solo dato e verdetto; verticali fuori, i più orizzontali prima', () => {
-  assert.equal(eBandaPanoramica({ layout: 'dato' }), true);
-  assert.equal(eBandaPanoramica({ layout: 'verdetto' }), true);
-  assert.equal(eBandaPanoramica({ layout: 'ritaglio' }), false);
+test('banda panoramica: solo scena; prima i più orizzontali, i verticali in fondo', () => {
+  assert.equal(eBandaPanoramica({ layout: 'dato' }), false);
+  assert.equal(eBandaPanoramica({ layout: 'chiusura' }), false);
+  assert.equal(eBandaPanoramica({ layout: 'scena' }), true);
   assert.equal(eBandaPanoramica({ layout: 'copertina' }), false);
   assert.equal(eVerticale({ w: 800, h: 1200 }), true);
   assert.equal(eVerticale({ w: 1920, h: 1080 }), false);
   assert.equal(eVerticale({}), false, 'misure ignote: non si scarta');
   const lista = [{ url: 'a', w: 3000, h: 4000 }, { url: 'b', w: 1200, h: 1000 }, { url: 'c', w: 1920, h: 1080 }, { url: 'd' }, { url: 'e', w: 2400, h: 1200 }];
-  assert.deepEqual(ordinaPanoramici(lista).map((c) => c.url), ['c', 'e', 'd', 'b']);
+  assert.deepEqual(ordinaPanoramici(lista).map((c) => c.url), ['c', 'e', 'd', 'b', 'a'], 'la verticale si prova per ultima: se il volto ci sta lo dicono le misure');
 });
 
-test('banda panoramica: ritratto verticale di Commons scartato, TMDB 16:9 provato per primo anche se il modello sceglie Commons', async () => {
-  const s = { tema: TEMA, slide: [{ layout: 'copertina', titolo: 'Avengers', cerca: 'Avengers' }, { layout: 'dato', numero: '4', titolo: 'Fantastic Four', testo: 'Con **Pedro Pascal**.', cerca: 'Pedro Pascal' }, { layout: 'verdetto', titolo: 'V' }] };
+test('banda panoramica: ritratto verticale di Commons in fondo, TMDB 16:9 provato per primo anche se il modello sceglie Commons', async () => {
+  const s = { tema: TEMA, slide: [{ layout: 'copertina', titolo: 'Avengers', cerca: 'Avengers' }, { layout: 'scena', titolo: 'Fantastic Four', testo: 'Con **Pedro Pascal**.', cerca: 'Pedro Pascal' }, { layout: 'chiusura', titolo: 'V' }] };
   const { chiamate, valuta } = contaChiamate();
   await aggiungiImmagini(s, {
     articolo: [], tmdb: async (q) => [foto(`tmdb-${q}.jpg`, { fonte: 'TMDB', w: 1920, h: 1080, credito: `${q} · TMDB` })], stock: async () => [],
@@ -446,7 +406,6 @@ test('banda panoramica: ritratto verticale di Commons scartato, TMDB 16:9 provat
   });
   const perBanda = chiamate.filter((c) => !c.ctx.copertina);
   assert.ok(perBanda.length > 0);
-  assert.ok(perBanda.every((c) => c.nomi.every((n) => !/^ritratto/.test(n))), 'nessun ritratto verticale va a Gemini per una banda');
   assert.ok(perBanda[0].nomi[0].startsWith('tmdb-'), 'prima i backdrop TMDB');
   assert.ok(s.slide[1].fotoFonte === 'TMDB' && /· TMDB$/.test(s.slide[1].credito));
   assert.ok(chiamate.some((c) => c.ctx.copertina && c.nomi.some((n) => /^ritratto/.test(n))), 'in copertina il ritratto verticale non è escluso per orientamento');
@@ -459,40 +418,40 @@ test('banda panoramica: il primo piano stretto perde punti contro una scena d\'i
   assert.ok(punteggioDiScelta(scena, { panoramica: true }) > punteggioDiScelta(primo, { panoramica: true }));
   assert.ok(punteggioDiScelta(primo) > punteggioDiScelta(scena), 'nelle altre pagine il primo piano non si penalizza');
   assert.match(promptControlloFoto({ tema: TEMA, slide: { layout: 'dato', titolo: 'x' }, panoramica: true }), /BANDA PANORAMICA/);
-  assert.doesNotMatch(promptControlloFoto({ tema: TEMA, slide: { layout: 'ritaglio', titolo: 'x' } }), /BANDA PANORAMICA/);
+  assert.doesNotMatch(promptControlloFoto({ tema: TEMA, slide: { layout: 'dato', titolo: 'x' } }), /BANDA PANORAMICA/);
   const s = scaletta();
+  s.slide[1].layout = 'scena';
   await aggiungiImmagini(s, {
     articolo: [foto('primo-piano-stretto.jpg', { w: 1600, h: 900 }), foto('scena-ampia.jpg', { w: 1600, h: 900 }), foto('scena-ampia-2.jpg', { w: 1600, h: 900 })], cerca: async () => [], stock: async () => [], scarica, scegli: async (v) => v.map(() => [0]), ritaglia: null,
     valuta: async (imgs, _o, ctx) => imgs.map((i) => esitoControlloFoto(nomeDa(i).startsWith('primo') ? { primoPiano: true, pertinenza: 9, riconoscibile: 9 } : { scena: true, pertinenza: 8, riconoscibile: 8 }, { soglia: ctx.soglia, copertina: ctx.copertina })),
   });
-  assert.match(s.slide[1].fotoFile, /^scena-ampia/, 'nella banda del «dato» vince la scena d\'insieme, non il primo piano');
+  assert.match(s.slide[1].fotoFile, /^scena-ampia/, 'nella fascia della «scena» vince la scena d\'insieme, non il primo piano');
 });
 
-// ───────── punteggiatura dopo l'evidenziato ─────────
-test('punteggiatura: niente spazio prima della virgola dopo un evidenziato (classe pt)', () => {
-  assert.equal(markdownHtml('Diretto da **Anthony e Joe Russo**, già autori di Endgame.'), 'Diretto da <strong class="pt">Anthony e Joe Russo</strong>, già autori di Endgame.');
-  assert.equal(markdownHtml('Il **Colosseo.** Poi'), 'Il <strong class="pt">Colosseo</strong>. Poi');
-  assert.equal(markdownHtml('un **dato** e basta'), 'un <strong>dato</strong> e basta', 'con uno spazio dopo il padding resta');
-  assert.equal(titoloHtml('Una scelta, non una maratona', ['scelta']), 'Una <span class="oro pt">scelta</span>, non una maratona');
-  assert.equal(titoloHtml('Una scelta non una maratona', ['scelta']), 'Una <span class="oro">scelta</span> non una maratona');
-});
-
-test('punteggiatura (browser): la virgola sta attaccata all\'evidenziato, non a un padding di distanza', async (t) => {
-  const { apriBrowser } = await import('./render.mjs');
-  let browser;
-  try { browser = await apriBrowser(); } catch { t.skip('niente browser qui'); return; }
+test('24/12 · Commons: un errore non è «0 risultati»: riprova, poi resta scritto; mai nomi propri negli archivi stock', async () => {
+  const { cercaCommons, ATTESE_WIKI } = await import('./genera.mjs');
+  const { conNomeProprio, nomiPropri } = await import('./ricerca-foto.mjs');
+  const senzaAttese = globalThis.setTimeout; globalThis.setTimeout = (f) => senzaAttese(f, 0);
   try {
-    const pagina = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 1 });
-    await pagina.setContent(htmlSlide({ layout: 'ritaglio', kicker: 'Registi', titolo: 'Chi dirige', testo: 'Diretto da **Anthony e Joe Russo**, già autori di Endgame.' }, 2, 6), { waitUntil: 'load' });
-    await pagina.waitForFunction(() => window.__pronto === true, null, { timeout: 30000 });
-    const spazio = await pagina.evaluate(() => {
-      const st = document.querySelector('.testo strong');
-      const dopo = st.nextSibling; // «, già autori…»
-      const r = document.createRange(); r.setStart(dopo, 0); r.setEnd(dopo, 1);
-      return { classe: st.className, vuoto: r.getBoundingClientRect().left - st.getBoundingClientRect().right, padding: getComputedStyle(st).paddingRight };
-    });
-    assert.equal(spazio.classe, 'pt');
-    assert.equal(spazio.padding, '0px');
-    assert.ok(spazio.vuoto <= 1.5, `la virgola dista ${spazio.vuoto.toFixed(1)} px dall'evidenziato`);
-  } finally { await browser.close(); }
+    let n = 0;
+    const r = await cercaCommons('x', async () => (++n < 2 ? new Response('', { status: 503 }) : Response.json({ query: { pages: [{ title: 'File:A.svg', imageinfo: [{ mime: 'image/svg+xml' }] }] } })));
+    assert.deepEqual([r.length, r.trovati], [0, 1], 'trovato da Commons, scartato dai nostri filtri');
+    n = 0;
+    await assert.rejects(cercaCommons('Elon Musk', async () => { n++; return new Response('', { status: 429 }); }), /HTTP 429/);
+    assert.equal(n, ATTESE_WIKI.length + 1);
+    assert.ok(ATTESE_WIKI.reduce((a, b) => a + b, 0) > 90_000, 'il sovraccarico della ricerca dura più di 47 s');
+    await assert.rejects(cercaCommons('x', async () => Response.json({ error: { code: 'ratelimited' } })), /errore API ratelimited/);
+    n = 0;
+    await assert.rejects(cercaCommons('y', async () => { n++; return new Response('', { status: 429, headers: { 'retry-after': '100' } }); }), /HTTP 429/);
+    assert.ok(n <= 3, 'finiti i 5 minuti di attesa non si riprova più');
+  } finally { globalThis.setTimeout = senzaAttese; }
+  const s = { tema: 'https://x.it/a', slide: [{ layout: 'copertina', titolo: 'Una prova per tutti quanti', cerca: 'padlock keyboard' }, { layout: 'scena', titolo: 'Il parere', testo: 'Il cofondatore Sam McCandlish spiega.', cerca: 'Sam McCandlish' }] };
+  const propri = nomiPropri(s);
+  assert.ok(conNomeProprio('mccandlish', propri)); assert.ok(conNomeProprio('Elon Musk', propri)); assert.equal(conNomeProprio('padlock keyboard', propri), '');
+  const stock = [], ricerche = [];
+  await aggiungiImmagini(s, { cerca: async () => { throw new Error('HTTP 429'); }, stock: async (q) => { stock.push(q); return []; }, tmdb: null, scarica: async () => null, scegli: async (v) => v.map(() => []), ricerche });
+  assert.ok(stock.length && stock.every((q) => !/candlish/i.test(q)), stock.join());
+  assert.ok(ricerche.some((r) => r.fonte === 'Commons' && r.risultati === null && r.errore === 'HTTP 429'));
+  assert.ok(ricerche.some((r) => r.fonte === 'Stock' && /nome proprio/.test(r.saltata)));
+  assert.equal(s.slide[1].layout, 'testo', '«scena» senza foto = pagina di testo');
 });

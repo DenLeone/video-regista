@@ -16,6 +16,11 @@ on:
         description: 'Titolo o link del reel uscito ieri (la Parte 1): obbligatorio, tranne nelle prove'
         required: false
         default: ''
+      archetipo:
+        description: 'Tipo di carosello: auto = lo sceglie chi scrive. dati = numeri e grafico in copertina'
+        type: choice
+        options: [auto, news, dati, lista]
+        default: auto
       prova:
         description: 'Solo prova: cartella «Prova editoriale», niente anteprima e niente pubblicazione'
         type: boolean
@@ -45,6 +50,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      # per scrivere la durata del giro rispetto a timeout-minutes (tenerli uguali)
+      - name: Inizio
+        run: printf 'GIRO_INIZIO=%s\nGIRO_LIMITE_MIN=25\n' "$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v5
 
       - name: Drive (rclone)
@@ -75,6 +84,10 @@ jobs:
       - name: Playwright
         run: npm i --no-save --no-audit --no-fund playwright-core
 
+      # misure delle foto (editoriale/analizza-foto.py): volti, scritte, doppioni. Senza, nessuna foto va in pagina
+      - name: OpenCV
+        run: python3 -m pip install --quiet --break-system-packages numpy opencv-python-headless
+
       - name: Genera
         env:
           PROVA: ${{ inputs.prova }}
@@ -82,6 +95,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          # contatto pubblico (sito o email) che Wikimedia chiede nello user-agent: senza, limiti più stretti. Vuoto = non si manda
+          WIKIMEDIA_CONTATTO: ${{ vars.WIKIMEDIA_CONTATTO }}
           # TMDB (12/12): still e backdrop di film e serie per i caroselli di cinema/TV. Vale la API Key (v3) o l'API Read Access Token (v4, «eyJ…»); senza, si salta
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}

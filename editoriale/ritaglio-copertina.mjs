@@ -10,8 +10,11 @@ export const ASPETTO_COPERTINA = { w: 4, h: 5 };
 /** Il filtro ffmpeg del ritaglio centrato 4:5 (se la foto è già più stretta si taglia in altezza). */
 export const FILTRO_4_5 = "crop='if(gt(iw/ih,4/5),ih*4/5,iw)':'if(gt(iw/ih,4/5),ih,iw*5/4)'";
 
-/** data URI → data URI del ritaglio centrato 4:5; null se non si riesce (ffmpeg assente o immagine illeggibile). */
-export function ritagliaCentrale(dataUri, { ffmpeg = 'ffmpeg' } = {}) {
+/** Il filtro ffmpeg di un taglio di immagini.mjs ({ x, y, w, h } in frazioni della foto). */
+export const filtroTaglio = (t) => { const f = (v) => Math.max(0, Math.min(1, v)).toFixed(4); return `crop=iw*${f(t.w)}:ih*${f(t.h)}:iw*${f(t.x)}:ih*${f(t.y)}`; };
+
+/** data URI → data URI del ritaglio che andrà in pagina (`taglio`), o di quello centrato 4:5; null se non si riesce (ffmpeg assente o immagine illeggibile). */
+export function ritagliaCentrale(dataUri, { ffmpeg = 'ffmpeg', taglio = null } = {}) {
   const m = /^data:(image\/(jpeg|png|webp));base64,(.+)$/.exec(String(dataUri || ''));
   if (!m) return null;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cop-'));
@@ -19,7 +22,7 @@ export function ritagliaCentrale(dataUri, { ffmpeg = 'ffmpeg' } = {}) {
     const ingresso = path.join(dir, `in.${m[2] === 'jpeg' ? 'jpg' : m[2]}`);
     const uscita = path.join(dir, 'out.jpg');
     fs.writeFileSync(ingresso, Buffer.from(m[3], 'base64'));
-    execFileSync(ffmpeg, ['-y', '-v', 'error', '-i', ingresso, '-vf', FILTRO_4_5, '-frames:v', '1', '-q:v', '3', uscita], { stdio: ['ignore', 'ignore', 'pipe'] });
+    execFileSync(ffmpeg, ['-y', '-v', 'error', '-i', ingresso, '-vf', taglio ? filtroTaglio(taglio) : FILTRO_4_5, '-frames:v', '1', '-q:v', '3', uscita], { stdio: ['ignore', 'ignore', 'pipe'] });
     return `data:image/jpeg;base64,${fs.readFileSync(uscita).toString('base64')}`;
   } catch { return null; } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
