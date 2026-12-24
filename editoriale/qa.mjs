@@ -14,7 +14,7 @@ export const CONTROLLI = {
   doppioni: 'stessa foto due volte',
   contrasto: 'testi leggibili sopra logo e linee (almeno 7, scritte piccole 4,5)',
   video: 'MP4 completi, nessun fotogramma nero o sfarfallio, Tiffany al fotogramma 0, movimento vero fra inizio, metà e fine',
-  fatti: 'Shop: testi non smentiti dalle foto e dalla scheda. News: ogni frase confrontata con un articolo',
+  fatti: 'Shop: testi non smentiti dalle foto e dalla scheda. News: frasi, numeri, nomi e fonti citate con un riscontro nell\'articolo letto (dettagli in «verifica»)',
   interfaccia: 'commissioni ed elementi dell\'app',
 };
 
@@ -47,6 +47,15 @@ export function segnaVideo(dir, esiti) {
   fs.writeFileSync(file, JSON.stringify(qa, null, 2));
 }
 
+/** Anche la verifica dei fatti arriva dopo le pagine: guarda i testi definitivi. È ciò che pubblica-ig.mjs legge prima di pubblicare. */
+export function segnaVerifica(dir, verifica) {
+  const file = path.join(dir, 'qa.json'), qa = JSON.parse(fs.readFileSync(file, 'utf8')), si = verifica.esito === 'verificato', f = qa.controlli?.find((c) => c.controllo === 'fatti');
+  if (f) Object.assign(f, { esito: si ? 'ok' : verifica.esito, dettagli: verifica.motivi });
+  if (!si) Object.assign(qa, { esito: verifica.esito, da_guardare: [...(qa.da_guardare || []), ...verifica.motivi.map((m) => `${m.dove}: ${m.testo ? `«${m.testo}»: ` : ''}${m.perche}`)] });
+  qa.verifica = verifica;
+  fs.writeFileSync(file, JSON.stringify(qa, null, 2));
+}
+
 /** Raccoglie gli esiti di un giro. `corretto` = problema già risolto da solo (foto tolta, pagina tipografica); `aperto` = resta in pagina, non blocca ma l'esito non è un «ok» pieno; `blocca` = scrive qa.json e lancia. */
 export function nuovoQa(tipo, dir) {
   const voci = [];
@@ -55,7 +64,7 @@ export function nuovoQa(tipo, dir) {
     fs.mkdirSync(dir, { recursive: true });
     const controlli = Object.entries(CONTROLLI).map(([k, cosa]) => {
       const sue = voci.filter((v) => v.controllo === k);
-      return { controllo: k, cosa, esito: k === 'interfaccia' && tipo === 'news' ? 'solo Shop' : ['contrasto', 'video'].includes(k) && tipo === 'shop' ? 'solo News' : k === 'video' && finale === 'ok' ? 'non eseguito' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.some((v) => v.livello === 'aperto') ? 'da guardare' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
+      return { controllo: k, cosa, esito: k === 'interfaccia' && tipo === 'news' ? 'solo Shop' : ['contrasto', 'video'].includes(k) && tipo === 'shop' ? 'solo News' : (k === 'video' || (k === 'fatti' && tipo === 'news')) && finale === 'ok' ? 'non eseguito' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.some((v) => v.livello === 'aperto') ? 'da guardare' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
     });
     fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, ...(aperte.length ? { da_guardare: aperte.map((v) => `${v.dove}: ${v.errore}`) } : {}), logo: fontLogo(), accento: COLORI.accento, controlli }, null, 2));
     return controlli;

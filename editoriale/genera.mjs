@@ -23,6 +23,8 @@ import { boxStretto, datoForte, graficoPulito, renderizza, scritteSottoTesto, se
 import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure, voltoMaggiore } from './immagini.mjs';
 import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, affermazioni, ritocchi, senzaProva } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
+import { segnaVerifica } from './qa.mjs';
+import { VERIFICATO, NON_VERIFICATO, avvisoNonVerificato, verificaFatti } from './verifica.mjs';
 import { ELENCO_MARCHI, marchioInQuery } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
@@ -211,7 +213,7 @@ ${bloccoArchetipi(archetipo)}
 - "tesi": è la PRIMA RIGA, quella che si legge prima di «altro»: la tensione della copertina detta in una frase intera, massimo 140 caratteri, con un nome o un fatto che nel titolo non c'è. Mai il titolo ricopiato, mai attacchi fatti («Ieri il reel, oggi le prove», «Ecco», «Scopri», «Sapevi che»).
 - "fatti": una o due frasi, massimo 220 caratteri, coi fatti che la reggono: nomi, cifre, date. Non ripete espressioni della "tesi".
 - "metodo": solo se ci sono dati o sondaggi: chi ha misurato, che cosa, su chi, quando. Una frase, massimo 140 caratteri. Altrimenti "".
-- "fonte": UNA fonte autorevole: testata o ente, con la data se c'è${articolo ? '; qui è la testata dell\'articolo' : ''}.
+- "fonte": UNA fonte autorevole: testata o ente, con la data se c'è${articolo ? '; qui è la testata dell\'articolo. Nei testi non attribuire niente a enti o testate che l\'articolo non nomina («secondo X», «dati di X»)' : ''}.
 - "hashtag": al massimo ${HASHTAG_NEWS}, SPECIFICI (il prodotto, il tool, la persona, la serie); mai generici come #viral #fyp #tech #ai #novita, mai la stessa parola in più forme.
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `${bozza ? `\nLA TUA BOZZA:\n${JSON.stringify(bozza)}\n` : ''}\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI SENZA CREARNE ALTRI:\n- ${errori.join('\n- ')}\n${bozza ? `Parti dalla bozza e cambia SOLO ciò che gli errori contestano: le altre slide, la promessa e la copertina restano parola per parola. Slide «fuori filo»: NON toglierla e basta, SOSTITUISCILA con un altro fatto della fonte che risponde alla promessa: il numero di slide non scende. «Non è nella fonte»: togli quel fatto, non sostituirlo con uno a memoria.\n` : ''}` : ''}
@@ -398,7 +400,6 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
 
 // fino a 3 tentativi (`opz.tentativi`: 7 con un articolo o un testo, dove il revisore confronta anche la fonte): a ogni giro gli errori del precedente tornano nel prompt; all'ultimo con errori lancia, mai una scaletta non valida.
 // opz.gemini = un altro modello al posto di Gemini (sul PC di Denis: Ollama)
-export const TENTATIVI_TEMA = 5; // senza articolo; erano 3: non bastano più se una slide bocciata va sostituita e non tolta
 export const TENTATIVI_FONTE = 7; // il 24/12 il quinto è caduto su una parola sola («farà» per «potrebbe fare»): un tentativo dura circa 50 secondi
 export async function chiediScaletta(tema, note = '', opz = {}) {
   const chiedi = opz.gemini || gemini;
@@ -415,7 +416,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   for (let t = 1; t <= giri; t++) {
     const max = SLIDE_NEWS.max;
     const s = normalizzaScaletta({ ...(await chiedi(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel, bozza, archetipo: opz.archetipo || '' }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema, { archetipo: opz.archetipo });
-    errori = [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s), ...(opz.articolo || opz.testo ? [...nomiFuoriFonte(s, `${opz.fonti} ${tema} ${note}`), ...datiFuoriFonte(s, opz.fonti)] : [])];
+    errori = [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s), ...(opz.articolo || opz.testo ? [...nomiFuoriFonte(s, opz.fonti), ...datiFuoriFonte(s, opz.fonti)] : [])];
     const giro = { tentativo: t, regole: errori, revisore: 'non chiamato', rilievi: [], archetipo: s.archetipo, perche_fermarsi: s.perche_fermarsi, promessa: s.promessa || '', tesi: s.tesi, fatti: s.fatti, slide: s.slide.map(({ layout, kicker, numero, titolo, testo, elenco, domanda, grafico, disegno }) => ({ layout, kicker, numero, titolo, testo, elenco, domanda, grafico, disegno })) };
     tentativi.push(giro);
     for (const e of errori) log(`tentativo ${t}, regola: ${inLog(e)}`);
@@ -436,6 +437,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
         }
         return erroriRevisore(j, s.slide.length, { slide: s.slide, lette, aperti, ignorati, visti, riaperti, frasi, prove, fonte: opz.fonti || '' });
       }).catch(() => null);
+      s.prove = prove.elenco || []; // le frasi già provate: a pagine fatte la verifica riparte da qui
       if (parere && conFonte) {
         giro.prove = { affermazioni: prove.elenco, ...(prove.dubbie.length ? { dubbie: prove.dubbie } : {}), ...(mancano.length ? { mancano: mancano.map((f) => `${f.id}. ${f.testo}`) } : {}) };
         log(`tentativo ${t}, frasi di supporto: ${prove.elenco.filter((x) => x.regge).length} su ${prove.elenco.length} reggono${prove.dubbie.length ? `, ${prove.dubbie.length} con una citazione che nella fonte non si trova` : ''}${mancano.length ? `, ATTENZIONE senza risposta: ${mancano.map((f) => f.id).join(', ')}` : ''}`);
@@ -505,7 +507,7 @@ ${JSON.stringify(campi)}`;
 // ── 3. immagini ──────────────────────────────────────────────────────────────────────────────────────
 // Wikimedia chiede nello user-agent un contatto (sito o email) e senza applica limiti più stretti: si mette solo se Denis lo dà (WIKIMEDIA_CONTATTO)
 const UA = `blackden-editoriale/1.0 (${process.env.WIKIMEDIA_CONTATTO || 'caroselli Instagram'})`;
-export const FONTI_MINIME = 800; // caratteri di Wikipedia sotto cui, se nemmeno la ricerca Google ha funzionato, il carosello non si fa
+export const FONTI_MINIME = 800; // caratteri di Wikipedia sotto cui il motore del PC non scrive (qui senza articolo ci si ferma prima)
 async function scaricaDataUri(url, fetchFn = globalThis.fetch) {
   let r;
   for (let t = 0; ; t++) {
@@ -928,15 +930,15 @@ const leggiJson = (percorso) => { try { return JSON.parse(rclone('cat', percorso
 // anteprima alla Squadra (rotta /editoriale-anteprima; se non risponde, al bot Regista su /editoriale): le
 // pagine JPG come album (le pagine animate anche come video/NN.mp4, campo «video»: il bot li mette al posto
 // della foto), poi i tasti Pubblica ora / Salta. true solo se il bot l'ha mandata davvero su Telegram.
-/** Una prova si può pubblicare da Telegram solo se gira su `main`: da un altro branch (o fuori da GitHub) arriva senza tasti. Il 24/12 una prova tecnica è finita online. */
+/** Un carosello non verificato arriva sempre senza tasti e senza orario, come una prova da guardare. Una prova verificata si può pubblicare da Telegram solo se gira su `main`: da un altro branch (o fuori da GitHub) arriva senza tasti. Il 24/12 una prova tecnica è finita online. */
 export const provaConTasti = (env = process.env) => env.GITHUB_REF_NAME === 'main';
-export async function inviaAnteprima({ dir, data, cartella, caption, prova = false, ora = '', fetchFn = globalThis.fetch, env = process.env }) {
+export async function inviaAnteprima({ dir, data, cartella, caption, verificato = false, prova = false, ora = '', fetchFn = globalThis.fetch, env = process.env }) {
   const f = new FormData();
   f.set('data', data);
-  if (!prova || provaConTasti(env)) f.set('cartella', cartella); // senza cartella il bot non mette tasti alle prove e scrive «Solo da guardare: non si pubblica»
-  f.set('caption', caption);
-  if (prova) f.set('prova', 'true');
-  if (ora) f.set('ora', ora); // HH:MM = il bot lo pubblica a quell'ora; «-» = oggi niente orario, lo pubblica Denis
+  if (verificato && (!prova || provaConTasti(env))) f.set('cartella', cartella); // senza cartella il bot non mette tasti alle prove e scrive «Solo da guardare: non si pubblica»
+  f.set('caption', verificato ? caption : `⛔ NON VERIFICATO: non si pubblica. I motivi sono nel messaggio qui sotto.\n\n${caption}`);
+  if (prova || !verificato) f.set('prova', 'true');
+  if (ora && verificato) f.set('ora', ora); // HH:MM = il bot lo pubblica a quell'ora; «-» = oggi niente orario, lo pubblica Denis
   for (const nome of fs.readdirSync(path.join(dir, 'jpg')).filter((x) => x.endsWith('.jpg')).sort())
     f.append('foto', new Blob([fs.readFileSync(path.join(dir, 'jpg', nome))], { type: 'image/jpeg' }), nome);
   const vdir = path.join(dir, 'video');
@@ -1002,20 +1004,23 @@ const logDurata = () => { const d = durataGiro(); log(`durata: ${String(d.minuti
 
 // una prova fermata dai testi lascia su Drive solo stato.json, coi testi e i rilievi di tutti i tentativi; il giro vero non lascia cartelle a metà
 function salvaProvaFallita(e) {
-  if (!PROVA || !e.tentativi) return;
+  if (!PROVA || !(e.tentativi || e.fermo)) return;
   try {
     const dir = path.join(ROOT, 'work', 'editoriale-fallita');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify({ stato: 'fallita', data: oggiRoma(), errore: e.message, durata: durataGiro(), tentativi: e.tentativi, ...e.fonte }, null, 2));
-    rclone('copyto', path.join(dir, 'stato.json'), remote(DIR_PUBBLICARE, cartellaProva(oggiRoma(), oraRoma(), 'fallita'), 'stato.json'));
+    fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify({ stato: e.fermo?.stato || 'fallita', ...e.fermo, data: oggiRoma(), errore: e.message, durata: durataGiro(), tentativi: e.tentativi, ...e.fonte }, null, 2));
+    rclone('copyto', path.join(dir, 'stato.json'), remote(DIR_PUBBLICARE, cartellaProva(oggiRoma(), oraRoma(), e.fermo?.stato || 'fallita'), 'stato.json'));
     log('stato.json della prova fallita salvato su Drive');
   } catch { log('stato.json della prova fallita non salvato'); }
 }
 
-/** Col solo tema: un articolo vero come fonte, o null (allora Wikipedia e ricerca Google, senza controllo frase per frase). Nel log solo i conteggi. */
-async function perTema(tema) {
-  const { articolo, esito } = await cercaArticolo(tema);
+/** Senza una fonte letta per intero ci si ferma PRIMA di scrivere le slide (Denis, 24/12): `fermo.stato` va in stato.json, il messaggio su Telegram. */
+export const senzaFonte = (perche, altro = {}) => Object.assign(new Error(`stato «senza fonte»: ${perche}. Non ho scritto nessuna slide. Rilancia col link di un articolo`), { fermo: { stato: 'senza fonte', perche, ...altro } });
+/** Col solo tema: un articolo vero come fonte, altrimenti ci si ferma. Nel log solo i conteggi. */
+export async function perTema(tema, cerca = cercaArticolo) {
+  const { articolo, esito } = await cerca(tema);
   log(`articolo per il tema: ${articolo ? `trovato, ${articolo.lettura.parole} parole, via ${articolo.via}` : `no (${esito.motivo})`}; ${esito.ricerche} ricerche, ${esito.trovati} risultati, ${esito.letti} letti${esito.errori.length ? `, errori: ${[...new Set(esito.errori)].join(', ')}` : ''}`);
+  if (!articolo) throw senzaFonte(`${esito.motivo}${esito.errori.length ? ` (${[...new Set(esito.errori)].join(', ')})` : ''}`, { ricerca: esito });
   return articolo;
 }
 
@@ -1051,10 +1056,9 @@ async function main() {
     return;
   }
 
-  // un link (mandato da Denis su Telegram) = l'articolo è la fonte unica; senza link Wikipedia + ricerca Google
+  // un link (mandato da Denis su Telegram) = l'articolo è la fonte unica; senza link se ne cerca uno sul tema. Nessun articolo = ci si ferma qui
   const link = suo ? null : trovaLink(scelto.tema);
-  let articolo = null, fonti = { testo: '', foto: [] }, titolo = scelto.tema;
-  const info = {};
+  let articolo = null, titolo = scelto.tema;
   let scaletta;
   if (suo) {
     log(`testo di Denis: ${suo.length} caratteri`);
@@ -1062,38 +1066,31 @@ async function main() {
   } else if (link) {
     articolo = await estraiArticolo(link.url);
     if (!articolo) {
-      throw new Error('articolo non leggibile (blocco anti-bot, pagina chiusa o vuota): non scrivo a memoria. Prova un altro link o incolla il testo');
+      throw senzaFonte('articolo non leggibile (blocco anti-bot, pagina chiusa o vuota)');
     }
     const l = articolo.lettura;
     log(`articolo: ${articolo.testo.length} caratteri, ${articolo.immagini.length} foto, via ${articolo.via}`);
     log(`lettura: ${l.completa ? 'completa' : `INCOMPLETA (${l.motivo})`}, ${l.paragrafi} paragrafi, ${l.parole} parole${l.dichiarate ? ` su ${l.dichiarate} dichiarate dalla pagina` : ', lunghezza non dichiarata dalla pagina'}${l.tagliata ? ', testo tagliato al nostro limite' : ''}${l.tolte ? `, tolte ${l.tolte} righe di menu e altri articoli` : ''}`);
-    if (!l.completa) throw new Error(`articolo letto solo in parte (${l.motivo}): mi fermo, non riempio i buchi a memoria`);
+    if (!l.completa) throw senzaFonte(`articolo letto solo in parte (${l.motivo})`, { lettura: l });
     titolo = articolo.titolo || link.url;
     const note = [scelto.note, link.nota].filter(Boolean).join(' · ');
     scaletta = await chiediScaletta(titolo, note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
-  } else if ((articolo = await perTema(scelto.tema))) {
-    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
   } else {
-    fonti = await fontiWikipedia(scelto.tema);
-    log(`fonti: ${fonti.testo.length} caratteri, ${fonti.foto.length} foto libere`);
-    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: fonti.testo, oggi, archetipo, ricerca: true, info, tentativi: TENTATIVI_TEMA });
-    // senza fonti il modello scrive a memoria: dati vecchi o inventati (7/12, Claude: prezzi del 2024). Meglio fermarsi.
-    if (fonti.testo.length < FONTI_MINIME && !info.ricerca) {
-      log('fonti troppo corte e ricerca non usata: niente carosello');
-      await avvisa(`📰 Su «${String(scelto.tema).replace(/[<>&]/g, '')}» non ho trovato fonti (né Wikipedia né la ricerca Google): non scrivo a memoria. Mandami un link a un articolo o prova un tema col nome preciso.`);
-      return;
-    }
-    scaletta.senzaFonte = true; // qa.json: «ok con riserva», nessuno ha confrontato le frasi con un articolo
+    articolo = await perTema(scelto.tema);
+    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
   }
   // la stessa fonte, con la data, in didascalia e sull'ultima pagina
-  if (articolo) { scaletta.fonte = fonteArticolo(articolo) || scaletta.fonte; const fine = scaletta.slide.at(-1); if (fine.layout === 'chiusura') fine.fonte = scaletta.fonte; }
+  // la sola fonte che si può citare è quella letta: col testo incollato non se ne scrive nessuna
+  scaletta.fonte = articolo ? fonteArticolo(articolo) : '';
+  for (const x of scaletta.slide) delete x.fonte;
+  if (scaletta.fonte && scaletta.slide.at(-1).layout === 'chiusura') scaletta.slide.at(-1).fonte = scaletta.fonte;
   fontDiDenis(path.join(ROOT, 'work', 'editoriale-font'));
   const mie = fotoDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'));
   log(`foto di Denis: ${mie.length}`);
   const rapporto = [], ricerche = [], riepilogo = {}; // foto valutate (motivo e punteggio), query usate e conteggi: vanno in stato.json su Drive, nel log solo i conteggi
-  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, articolo: articolo?.immagini || [], fonte: articolo?.testo || '', log, rapporto, ricerche, riepilogo });
+  const trovate = await aggiungiImmagini(scaletta, { mie, articolo: articolo?.immagini || [], fonte: articolo?.testo || '', log, rapporto, ricerche, riepilogo });
   // ogni prova ha la sua cartella, con l'ora: due giri sullo stesso tema non si sovrascrivono (24/12)
-  const cartella = PROVA ? cartellaProva(oggi, oraRoma(), scaletta.slug) : `${prefissoCartella(oggi)}${scaletta.slug}`;
+  let cartella = PROVA ? cartellaProva(oggi, oraRoma(), scaletta.slug) : `${prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
   fs.rmSync(dir, { recursive: true, force: true });
   const fotoTolte = [];
@@ -1104,9 +1101,16 @@ async function main() {
   try { video = await animaPagine(scaletta, dir, { log, resoconto: render3d }); } catch (e) { const errore = String(e.message).split('\n')[0].slice(0, 160); render3d.push({ esito: 'saltate', errore }); log(`ATTENZIONE animazioni saltate: ${errore}`); }
   const caption = captionFinale(scaletta, articolo);
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
+  // 🔒 i testi definitivi contro la fonte: senza «verificato» niente tasto, niente orario e pubblica-ig.mjs lo rifiuta
+  const verifica = await verificaFatti({ scaletta, caption, fonti: articolo ? fontiArticolo(articolo) : suo, fonteLetta: articolo ? fonteArticolo(articolo) : '', indirizzo: articolo?.url || '', completa: articolo ? articolo.lettura.completa : true, chiedi: (p) => gemini(p, { temperatura: 0 }) });
+  segnaVerifica(dir, verifica);
+  const verificato = verifica.esito === VERIFICATO;
+  log(`verifica dei fatti: ${verifica.esito}, ${verifica.frasi.provate} frasi su ${verifica.frasi.totale} con riscontro, ${verifica.motivi.length} motivi${verifica.motivi.length ? ` (${Object.entries(Object.groupBy(verifica.motivi, (m) => m.tipo)).map(([k, v]) => `${k} ${v.length}`).join(', ')})` : ''}`);
+  // fra le prove: così il giro delle 13:30 non la guarda nemmeno e non conta come carosello della settimana
+  if (!verificato && !PROVA) cartella = cartellaProva(oggi, oraRoma(), `${scaletta.slug} - ${NON_VERIFICATO}`);
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, analisi, ...r }) => r), null, 2));
-  const stato = { stato: PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(link ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica_fatti: articolo || suo ? 'ogni frase confrontata con la fonte' : 'nessun articolo: frasi non confrontate con una fonte', durata: durataGiro(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo };
+  const stato = { stato: !verificato ? NON_VERIFICATO : PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(link ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica, durata: durataGiro(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo };
   // il primo orario libero di oggi: 13:30 col giro di pubblicazione, 17:30 / 20:30 li pubblica il bot
   // oltre 10 pagine l'API di Instagram non pubblica: si carica a mano dall'app, che ne accetta di più
   const troppe = pagine.length > MAX_AUTOMATICO;
@@ -1118,8 +1122,16 @@ async function main() {
   log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video; foto vere: ${vere}/${scaletta.slide.length} pagine`);
 
   rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
+  if (!verificato) { // si vede e si capisce perché, ma non si pubblica; il piano resta com'è, così col link giusto si rifà
+    stato.anteprima_inviata = await inviaAnteprima({ dir, data: oggi, cartella, caption, prova: true });
+    log(`carosello non verificato: anteprima ${stato.anteprima_inviata ? 'inviata senza tasti' : 'non inviata'}`);
+    fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
+    rclone('copyto', path.join(dir, 'stato.json'), remote(DIR_PUBBLICARE, cartella, 'stato.json'));
+    await avvisa(avvisoNonVerificato(verifica, cartella));
+    return;
+  }
   if (PROVA) { // la prova non tocca il piano e il giro automatico non la pubblica; su Telegram ha i tasti solo se gira su main (provaConTasti)
-    const ok = await inviaAnteprima({ dir, data: oggi, cartella, caption, prova: true });
+    const ok = await inviaAnteprima({ dir, data: oggi, cartella, caption, verificato, prova: true });
     log(!ok ? 'prova: anteprima non inviata' : provaConTasti() ? 'prova: anteprima inviata, «Pubblica ora» la pubblica davvero' : 'prova: anteprima inviata senza tasti, solo da guardare');
     if (ok) { // resta «stato: prova»: il giro automatico non la pubblica
       stato.anteprima_inviata = true;
@@ -1136,7 +1148,7 @@ async function main() {
     rclone('copyto', f, remote(DIR_PREPARAZIONE, USATI));
   }
   // senza anteprima su Telegram niente pubblicazione automatica: Denis deve poter dire «Salta»
-  if (await inviaAnteprima({ dir, data: oggi, cartella, caption, ora: ora === ORARI[0] ? '' : ora || '-' })) {
+  if (await inviaAnteprima({ dir, data: oggi, cartella, caption, verificato, ora: ora === ORARI[0] ? '' : ora || '-' })) {
     stato.anteprima_inviata = true;
     fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
     rclone('copyto', path.join(dir, 'stato.json'), remote(DIR_PUBBLICARE, cartella, 'stato.json'));

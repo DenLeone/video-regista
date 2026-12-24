@@ -349,20 +349,21 @@ test('dato: la barra solo per una percentuale che dice di che cosa; numero forte
   for (const x of [{ numero: '1979' }, { numero: 'N64' }, { numero: '' }, { testo: '' }, { titolo: '150 $' }]) assert.equal(datoForte({ ...d, ...x }), false, JSON.stringify(x));
 });
 
+const QA_OK = { esito: 'ok', verifica: { esito: 'verificato', fonte: { letta: 'ANSA, 24 dicembre 2026' }, motivi: [] } };
 test('decidi: alle 13:30 solo «pronto» con anteprima arrivata; il tasto non chiede l\'anteprima', () => {
-  assert.equal(decidi({ stato: 'pronto', anteprima_inviata: true }, { manuale: false }).fai, true);
-  assert.match(decidi({ stato: 'pronto', anteprima_inviata: false }, { manuale: false }).perche, /anteprima/);
-  assert.equal(decidi({ stato: 'pronto', anteprima_inviata: false }, { manuale: true }).fai, true);
-  assert.match(decidi({ stato: 'saltato' }, { manuale: true }).perche, /saltato/);
-  assert.match(decidi({ stato: 'pubblicato' }, { manuale: true }).perche, /già/);
-  assert.equal(decidi(null, { manuale: false }).fai, false);
+  assert.equal(decidi({ stato: 'pronto', anteprima_inviata: true }, { manuale: false, qa: QA_OK }).fai, true);
+  assert.match(decidi({ stato: 'pronto', anteprima_inviata: false }, { manuale: false, qa: QA_OK }).perche, /anteprima/);
+  assert.equal(decidi({ stato: 'pronto', anteprima_inviata: false }, { manuale: true, qa: QA_OK }).fai, true);
+  assert.match(decidi({ stato: 'saltato' }, { manuale: true, qa: QA_OK }).perche, /saltato/);
+  assert.match(decidi({ stato: 'pubblicato' }, { manuale: true, qa: QA_OK }).perche, /già/);
+  assert.equal(decidi(null, { manuale: false, qa: QA_OK }).fai, false);
 });
 
 test('decidi: la prova si pubblica solo col tasto; «programmato» ferma il giro delle 13:30 ma non il bot', () => {
-  assert.equal(decidi({ stato: 'prova' }, { manuale: true }).fai, true);
-  assert.equal(decidi({ stato: 'prova' }, { manuale: false }).fai, false);
-  assert.match(decidi({ stato: 'pronto', anteprima_inviata: true, programmato: '18:30' }, { manuale: false }).perche, /18:30/);
-  assert.equal(decidi({ stato: 'pronto', anteprima_inviata: true, programmato: '18:30' }, { manuale: true }).fai, true);
+  assert.equal(decidi({ stato: 'prova' }, { manuale: true, qa: QA_OK }).fai, true);
+  assert.equal(decidi({ stato: 'prova' }, { manuale: false, qa: QA_OK }).fai, false);
+  assert.match(decidi({ stato: 'pronto', anteprima_inviata: true, programmato: '18:30' }, { manuale: false, qa: QA_OK }).perche, /18:30/);
+  assert.equal(decidi({ stato: 'pronto', anteprima_inviata: true, programmato: '18:30' }, { manuale: true, qa: QA_OK }).fai, true);
 });
 
 test('scegliCartella: nome esatto (anche una prova) o la prima della data', () => {
@@ -382,8 +383,8 @@ test('anteprima: la prova manda il campo «prova» (il bot toglie i tasti), il g
   try {
     const visti = [];
     const fetchFn = async (u, o) => { visti.push({ u, prova: o.body.get('prova') }); return { ok: true }; };
-    assert.equal(await inviaAnteprima({ dir, data: '2026-12-07', cartella: 'c', caption: 'x', prova: true, fetchFn }), true);
-    await inviaAnteprima({ dir, data: '2026-12-07', cartella: 'c', caption: 'x', fetchFn });
+    assert.equal(await inviaAnteprima({ dir, data: '2026-12-07', cartella: 'c', caption: 'x', verificato: true, prova: true, fetchFn }), true);
+    await inviaAnteprima({ dir, data: '2026-12-07', cartella: 'c', caption: 'x', verificato: true, fetchFn });
     assert.deepEqual(visti, [{ u: 'https://bot.example/editoriale', prova: 'true' }, { u: 'https://bot.example/editoriale', prova: null }]);
   } finally {
     if (vecchio === undefined) delete process.env.NOTIFY_URL; else process.env.NOTIFY_URL = vecchio;
@@ -396,7 +397,7 @@ test('anteprima: i tasti (la cartella) alle prove solo da main; il giro vero li 
   const cartella = async (ref, prova) => {
     let vista;
     const env = { NOTIFY_URL: 'https://bot.example/notify', ...(ref ? { GITHUB_REF_NAME: ref } : {}) };
-    assert.equal(await inviaAnteprima({ dir, data: '2026-12-24', cartella: 'c', caption: 'x', prova, env, fetchFn: async (u, o) => { vista = [o.body.get('cartella'), o.body.get('prova')]; return { ok: true }; } }), true);
+    assert.equal(await inviaAnteprima({ dir, data: '2026-12-24', cartella: 'c', caption: 'x', verificato: true, prova, env, fetchFn: async (u, o) => { vista = [o.body.get('cartella'), o.body.get('prova')]; return { ok: true }; } }), true);
     return vista;
   };
   assert.deepEqual(await cartella('main', true), ['c', 'true']);
@@ -501,9 +502,9 @@ test('nota di Denis: direttiva editoriale prioritaria nel prompt (copertina, svi
 
 test('decidi: la prova del PC (prova: true, senza campo stato) si pubblica solo a mano', () => {
   const pc = { data: '2026-12-08', prova: true, motore: 'pc-rtx-ollama' };
-  assert.equal(decidi(pc, { manuale: true }).fai, true);
-  assert.equal(decidi(pc, { manuale: false }).fai, false);
-  assert.equal(decidi({ ...pc, stato: 'pubblicato' }, { manuale: true }).fai, false, 'mai due volte');
+  assert.equal(decidi(pc, { manuale: true, qa: QA_OK }).fai, true);
+  assert.equal(decidi(pc, { manuale: false, qa: QA_OK }).fai, false);
+  assert.equal(decidi({ ...pc, stato: 'pubblicato' }, { manuale: true, qa: QA_OK }).fai, false, 'mai due volte');
 });
 
 test('blackden-v1: niente più file dei link della Fabbrica, il piano basta', () => {

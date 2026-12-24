@@ -4,6 +4,7 @@
 // e l'anteprima è arrivata su Telegram (Denis ha potuto premere «Salta»). «Pubblica ora» dal bot passa di qui.
 // Carosello con le Graph API: un figlio per pagina (is_carousel_item), il contenitore CAROUSEL, media_publish.
 // Le pagine animate vanno come video (video/NN.mp4), le altre come JPG; tutte rese pubbliche su Drive solo per il tempo della pubblicazione.
+// 🔒 Prima di tutto qa.json: senza «verifica: verificato» non pubblica niente, né col tasto né a orario né alle 13:30 (verifica.mjs).
 // Dopo: stato.json con il link, cartella in 05 · Archivio/_Editoriale, avviso su Telegram.
 
 import fs from 'node:fs';
@@ -13,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { oggiRoma, prefissoCartella, avvisa } from './genera.mjs';
+import { elencoMotivi, motivoBlocco } from './verifica.mjs';
 
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
 const DIR_ARCHIVIO = process.env.DIR_ARCHIVIO || '05 · Archivio';
@@ -65,10 +67,12 @@ export async function pubblicaCarosello({ base, io, token, urls, caption, fetch 
 }
 
 // cosa fare con la cartella di oggi: 'pubblica' | 'aspetta' (motivo) — l'orario automatico è più prudente del tasto
-export function decidi(stato, { manuale }) {
+export function decidi(stato, { manuale, qa = null }) {
   if (!stato) return { fai: false, perche: 'stato.json mancante' };
   if (stato.stato === 'pubblicato') return { fai: false, perche: 'già pubblicato' };
   if (stato.stato === 'saltato') return { fai: false, perche: 'saltato da Denis' };
+  const blocco = motivoBlocco(qa); // vale per tutti: anche se il tasto c'è, anche se il workflow parte a mano da GitHub
+  if (blocco) return { fai: false, perche: blocco, nonVerificato: true };
   // una prova si pubblica solo col tasto (o all'orario scelto da Denis): mai dal giro delle 13:30
   // il generatore del PC (Ollama) scrive «prova: true» senza il campo stato
   if ((stato.stato === 'prova' || (!stato.stato && stato.prova === true)) && manuale) return { fai: true };
@@ -78,6 +82,8 @@ export function decidi(stato, { manuale }) {
   if (!manuale && stato.programmato) return { fai: false, perche: `programmato alle ${stato.programmato}` };
   return { fai: true };
 }
+
+const rifiuto = (cartella, perche, qa) => { const m = elencoMotivi(qa?.verifica); return `⛔ <b>Non pubblico «${cartella.replace(/[<>&]/g, '')}»</b>: ${perche}.${m ? `\n${m}` : ''}\nRifallo col link di un articolo.`; };
 
 // la cartella in 03 · Da pubblicare: per nome esatto (tasti del bot, anche le prove) o la prima della data
 export function scegliCartella(cartelle, { data, cartella = '' }) {
@@ -101,15 +107,15 @@ async function main() {
   let cartelle = [];
   try { cartelle = JSON.parse(rclone('lsjson', remote(DIR_PUBBLICARE), '--dirs-only')).map((d) => d.Name); } catch { /* vuota */ }
   const candidate = cartelleDelGiorno(cartelle, { data, cartella: nome });
-  const leggiStato = (c) => { try { return JSON.parse(rclone('cat', `${remote(DIR_PUBBLICARE, c)}/stato.json`)); } catch { return null; } };
+  const leggi = (c, file) => { try { return JSON.parse(rclone('cat', `${remote(DIR_PUBBLICARE, c)}/${file}`)); } catch { return null; } };
   let cartella = candidate[0] || null;
-  let stato = cartella ? leggiStato(cartella) : null;
+  let stato = cartella ? leggi(cartella, 'stato.json') : null, qa = cartella ? leggi(cartella, 'qa.json') : null;
   // più caroselli nello stesso giorno (Fabbrica, 8/12): si pubblica il primo che si può, gli altri hanno il loro orario
   if (azione === 'pubblica' && !nome) {
     for (const c of candidate.slice(1)) {
-      if (decidi(stato, { manuale }).fai) break;
-      const s = leggiStato(c);
-      if (decidi(s, { manuale }).fai) { cartella = c; stato = s; }
+      if (decidi(stato, { manuale, qa }).fai) break;
+      const s = leggi(c, 'stato.json'), q = leggi(c, 'qa.json');
+      if (decidi(s, { manuale, qa: q }).fai) { cartella = c; stato = s; qa = q; }
     }
   }
   if (!cartella) {
@@ -124,6 +130,7 @@ async function main() {
 
   if (azione === 'programma') { // il bot lo pubblica a quell'ora; qui solo il segno, così le 13:30 non lo anticipano
     if (!stato || stato.stato === 'pubblicato') { log('niente da programmare'); return; }
+    if (ora && motivoBlocco(qa)) { log(`non programmo: ${motivoBlocco(qa)}`); await avvisa(rifiuto(cartella, motivoBlocco(qa), qa)); return; }
     stato = { ...stato, programmato: ora || undefined };
     salvaStato();
     log(ora ? `programmato alle ${ora}` : 'programmazione tolta');
@@ -139,10 +146,11 @@ async function main() {
     return;
   }
 
-  const d = decidi(stato, { manuale });
+  const d = decidi(stato, { manuale, qa });
   if (!d.fai) {
     log(`non pubblico: ${d.perche}`);
-    if (manuale || d.perche.startsWith('anteprima')) await avvisa(`📰 Carosello del ${data} non pubblicato: ${d.perche}.`);
+    if (d.nonVerificato) await avvisa(rifiuto(cartella, d.perche, qa));
+    else if (manuale || d.perche.startsWith('anteprima')) await avvisa(`📰 Carosello del ${data} non pubblicato: ${d.perche}.`);
     return;
   }
 

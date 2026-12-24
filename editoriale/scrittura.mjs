@@ -141,17 +141,16 @@ export function espressioneRipetuta(a, b) {
 }
 const NOTE = new Set(['iphone', 'ipad', 'ios', 'macos', 'youtube', 'whatsapp', 'ebook', 'ecommerce']);
 /**
- * Nomi di aziende e prodotti scritti a memoria: con un articolo valgono solo quelli che l'articolo riporta (prova del 24/12: «xAI», mai nominata).
- * Si guardano i nomi scritti con la maiuscola in mezzo (xAI, OpenAI) e i marchi conosciuti: gli altri nomi, spesso tradotti, li controlla il revisore.
+ * Nomi di aziende e prodotti scritti a memoria: con un articolo valgono solo quelli che l'articolo riporta, non quelli scritti nel tema (prova del 24/12: «xAI», mai nominata).
+ * Si guardano i nomi scritti con la maiuscola in mezzo (xAI, OpenAI) e i marchi conosciuti: gli altri nomi, spesso tradotti, li controlla il revisore. Didascalia, etichette e domande comprese.
  */
 export function nomiFuoriFonte(s, fonte) {
   const f = piatto(fonte), e = [];
   if (!f.trim()) return e;
-  (s?.slide || []).forEach((x, i) => {
-    const testo = pulito([x.kicker, x.titolo, x.testo, ...(x.elenco || [])].filter(Boolean).join('. '));
+  for (const [dove, testo] of testiPubblici(s)) {
     const nomi = new Set((testo.match(/(?<![\p{L}\p{N}])\p{L}*\p{Ll}\p{Lu}\p{L}*(?![\p{L}\p{N}])/gu) || []).filter((n) => !NOTE.has(n.toLowerCase())));
-    for (const n of nomi) if (!f.includes(piatto(n))) e.push(`slide ${i + 1}: «${n}» non è nella fonte: chiamalo come lo chiama la fonte, o toglilo`);
-  });
+    for (const n of nomi) if (!f.includes(piatto(n))) e.push(`${dove}: «${n}» non è nella fonte: chiamalo come lo chiama la fonte, o toglilo`);
+  }
   return e;
 }
 /**
@@ -161,12 +160,71 @@ export function nomiFuoriFonte(s, fonte) {
 export function datiFuoriFonte(s, fonte) {
   const e = [], f = String(fonte || '');
   if (!f.trim()) return e;
+  for (const [dove, t] of testiPubblici(s)) {
+    for (const n of numeriSenzaRiscontro(t, f)) e.push(`${dove}: il numero «${n}» nella fonte non c'è: usa solo numeri scritti lì, o toglilo`);
+    for (const n of attribuzioniFuoriFonte(t, f)) e.push(`${dove}: «${n}» è citato come fonte, ma l'articolo letto non lo nomina: togli l'attribuzione`);
+  }
   const numeri = new Set(numeriDi(f)), citazioni = /[«“”"„]\s*\p{L}/u.test(f);
   (s?.slide || []).forEach((x, i) => {
     for (const v of x.grafico?.voci || []) { const n = numeriDi(String(v?.valore ?? '').replace('.', ',')); if (n.length && !n.every((y) => numeri.has(y))) e.push(`slide ${i + 1}: nel grafico «${v.etichetta}» vale ${v.valore}, ma nella fonte questo numero non c'è: copia solo numeri scritti lì, mai calcolati`); }
     if (!citazioni) for (const m of [x.titolo, x.testo].filter(Boolean).join(' ').matchAll(/[«“"]([^»”"]{8,}?)[»”"]/gu)) if (contaParole(m[1]) >= 4) e.push(`slide ${i + 1}: virgolettato inventato: «${m[1].slice(0, 80)}»: nella fonte nessuno lo dice, scrivilo senza virgolette`);
   });
   return e;
+}
+/** Tutto ciò che si legge in pagina e in didascalia, col posto in cui sta. */
+export const testiPubblici = (s) => [
+  ...(s?.slide || []).map((x, i) => [`slide ${i + 1}`, [x.kicker, [x.numero, x.etichetta].filter(Boolean).join(' '), x.titolo, x.testo, ...(x.elenco || []), ...(x.grafico?.voci || []).map((v) => v?.etichetta), x.grafico?.nota, x.disegno?.frase, x.domanda].filter(Boolean).map(pulito).join('. ')]),
+  ['didascalia', [s?.tesi, s?.fatti || s?.numero_chiave, s?.metodo].filter(Boolean).map(pulito).join(' ')],
+].filter(([, t]) => t.trim());
+
+const MESI = 'gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre'.split(' ');
+const CIFRE = Object.entries({ 11: 'undici eleven', 12: 'dodici twelve dozen', 13: 'tredici thirteen', 14: 'quattordici fourteen', 15: 'quindici fifteen', 16: 'sedici sixteen', 17: 'diciassette seventeen', 18: 'diciotto eighteen', 19: 'diciannove nineteen', 20: 'venti twenty', 30: 'trenta thirty', 40: 'quaranta forty', 50: 'cinquanta fifty', 60: 'sessanta sixty', 70: 'settanta seventy', 80: 'ottanta eighty', 90: 'novanta ninety', 100: 'cento hundred', 1000: 'mille thousand' }).flatMap(([n, p]) => p.split(' ').map((w) => [w, Number(n)]));
+const NUMERO = /(?<![\d.,])(\d+(?:[.,]\d+)*)(\s?(?:mila|thousand|k|mln|milion[ei]|million|mld|miliard[oi]|billion|bn)(?![\p{L}]))?/giu;
+const PER_CENTO = /^\s?(?:%|per\s?cento|percent|pct|punti percentuali|percentage points)|^\s?(?:[-–]|e|and|to|al?|o|or)\s?(?:il\s|l')?\d+(?:[.,]\d+)?\s?(?:%|per\s?cento|percent)/iu;
+function quantita(t) {
+  return [...String(t || '').matchAll(NUMERO)].map((m) => {
+    const n = /^\d{1,3}(?:[.,]\d{3})+$/.test(m[1]) ? Number(m[1].replace(/[.,]/g, '')) : Number(m[1].replace(/[.,](?=.*[.,])/g, '').replace(',', '.')), u = (m[2] || '').trim().toLowerCase();
+    const per = /^(?:mila|thousand|k)$/.test(u) ? 1e3 : /^(?:mln|mil)/.test(u) && !/^miliard/.test(u) ? 1e6 : u ? 1e9 : 1, dopo = t.slice(m.index + m[0].length);
+    return { scritto: m[0].trim(), cifre: m[1].replace(/[.,]/g, ''), valore: Math.round(n * per * 1e4) / 1e4, nudo: per === 1, perc: PER_CENTO.test(dopo), valuta: /^\s?(?:€|\$|£|euro|dollar)/iu.test(dopo) || /[€$£]\s?$/.test(t.slice(0, m.index)), dopo };
+  });
+}
+/** La data dell'articolo, scritta nella prima riga che riceve Gemini. */
+const dataFonte = (f) => /^\[Articolo:[^\]]*?(\d{4}-\d{2}-\d{2})\]/.exec(f)?.[1] || '';
+/**
+ * I numeri di un testo che la fonte non riporta (24/12: «riducendo del 91%», mai scritto da nessuno). Stessa cifra scritta in un altro modo va bene
+ * (5.000, 5mila, 5 thousand). Una percentuale vale solo se anche nella fonte è una percentuale. Non contano: gli interi fino a 10 senza % o valuta
+ * (li conta chi scrive: «3 porte»; li guarda il revisore) e i giorni a ridosso della data dell'articolo («venerdì» diventa «18 dicembre»).
+ */
+export function numeriSenzaRiscontro(testo, fonte) {
+  const f = pulito(fonte), la = quantita(f), data = dataFonte(String(fonte || '')), piana = ` ${piatto(f).replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+  const aParole = new Set(CIFRE.filter(([w]) => piana.includes(` ${w} `)).map(([, n]) => n));
+  const vicina = (g, mese) => [-1, 0, 1].some((a) => Math.abs(Date.UTC(Number(data.slice(0, 4)) + a, mese, g) - Date.parse(data)) <= 10 * 86_400_000);
+  const fuori = quantita(pulito(testo)).filter((q) => {
+    if (q.perc) return !la.some((x) => x.perc && (x.valore === q.valore || x.cifre === q.cifre));
+    if (la.some((x) => x.valore === q.valore || (q.nudo && x.cifre === q.cifre))) return false;
+    if (aParole.has(q.valore)) return false;
+    if (q.nudo && !q.valuta && Number.isInteger(q.valore) && q.valore <= 10 && !/[.,]/.test(q.scritto)) return false;
+    if (data) {
+      const mese = MESI.indexOf(/^°?\s+(\p{L}+)/u.exec(q.dopo)?.[1]?.toLowerCase());
+      if (mese >= 0 && q.valore <= 31 && vicina(q.valore, mese)) return false;
+      if (q.scritto === data.slice(0, 4)) return false;
+    }
+    return true;
+  });
+  return [...new Set(fuori.map((q) => `${q.scritto}${q.perc ? '%' : ''}`))];
+}
+const NOME_CITATO = "(\\p{Lu}[\\p{L}\\p{N}.&’'-]*(?:\\s+(?:(?:di|del|della|of|the|for|and|&)\\s+)?\\p{Lu}[\\p{L}\\p{N}.&’'-]*)*)", DI = "(?:di|del|dello|della|dei|degli|delle|da|dal|dalla)\\s+|dell[’']|dall[’']", ART = "(?:(?:il|lo|la|i|gli|le)\\s+|l[’'])?";
+const ATTRIBUITO = [
+  new RegExp(`(?<![\\p{L}])(?<!(?:[Ii]l|[Uu]n|[Dd]el|[Aa]l|[Nn]el)\\s)[Ss]econdo\\s+${ART}${NOME_CITATO}`, 'gu'),
+  new RegExp(`(?<![\\p{L}])(?:[Dd]at[oi]|[Aa]nalis[i]|[Ss]tudio|[Rr]icerca|[Rr]apporto|[Rr]eport|[Ii]ndagine|[Ss]ondaggio|[Cc]lassifica|[Ss]time|[Mm]isurat[oaie]|[Cc]ontat[oaie]|[Rr]ilevat[oaie])\\s+(?:${DI})${NOME_CITATO}`, 'gu'),
+  new RegExp(`(?<![\\p{L}])[Ff]ont[ei]\\s*:\\s*${ART}${NOME_CITATO}`, 'gu'),
+  new RegExp(`(?<![\\p{L}])(?:[Ss]crive|[Rr]iporta|[Rr]iferisce|[Ll]o dice|[Ss]tando a)\\s+${ART}${NOME_CITATO}`, 'gu'),
+];
+/** Chi viene citato come fonte («secondo X», «dati di X», «fonte: X») ma nella fonte letta non compare (24/12: «Artificial Analysis», mai letta). */
+export function attribuzioniFuoriFonte(testo, fonte) {
+  const f = ` ${piatto(fonte).replace(/[^\p{L}\p{N}]+/gu, ' ')} `, t = pulito(testo);
+  const nomi = ATTRIBUITO.flatMap((re) => [...t.matchAll(re)].map((m) => m[1].replace(/[.’'-]+$/, '')));
+  return [...new Set(nomi)].filter((n) => (piatto(n).match(/[\p{L}\p{N}]{3,}/gu) || []).some((w) => !f.includes(` ${w} `)));
 }
 export const numeriDi = (t) => (pulito(t).match(/\d+(?:[.,]\d+)*/g) || []).map((x) => x.replace(/[.,]/g, ''));
 
@@ -380,10 +438,11 @@ const FRASI = /(?<=[.!?…])\s+(?=[\p{Lu}\d«"“])/u;
  * Le divide il codice: il revisore da solo prendeva la slide intera come una frase sola, sbagliava citazione e lasciava passare il resto (prova del 24/12, 10:44).
  */
 export function affermazioni(s) {
-  const di = (slide, voci) => voci.filter(([v]) => String(v || '').trim()).map(([v, domanda = false], i) => ({ id: `${slide}${String.fromCharCode(97 + i)}`, slide, testo: pulito(v).replace(/\s+/g, ' ').trim(), domanda }));
+  const di = (slide, voci) => voci.filter(([v]) => String(v || '').trim()).map(([v, domanda = false, campo = ''], i) => ({ id: `${slide}${String.fromCharCode(97 + i)}`, slide, testo: pulito(v).replace(/\s+/g, ' ').trim(), domanda, ...(campo ? { campo } : {}) }));
   return [
-    ...(s?.slide || []).flatMap((x, i) => di(i + 1, [[[x.numero, x.titolo].filter(Boolean).join(' ')], ...String(x.testo || '').split(FRASI).map((f) => [f]), ...(x.elenco || []).map((f) => [f]), [x.disegno?.frase], [x.domanda, true]])),
-    ...di(0, [s?.tesi, s?.fatti].flatMap((c) => String(c || '').split(FRASI)).map((f) => [f])),
+    ...(s?.slide || []).flatMap((x, i) => di(i + 1, [[[x.numero, x.titolo].filter(Boolean).join(' ')], ...String(x.testo || '').split(FRASI).map((f) => [f]), ...(x.elenco || []).map((f) => [f]), [x.disegno?.frase], [x.domanda, true],
+      [x.etichetta && [x.numero, x.etichetta].filter(Boolean).join(' ')], ...(x.grafico?.voci || []).map((v) => [`${v.etichetta}: ${String(v.valore).replace('.', ',')} ${x.grafico.unita || ''}`]), [x.grafico?.nota]])),
+    ...di(0, [...[s?.tesi, s?.fatti || s?.numero_chiave].flatMap((c) => String(c || '').split(FRASI)).map((f) => [f]), ...String(s?.metodo || '').split(FRASI).map((f) => [f, false, 'metodo'])]),
   ];
 }
 const proveDi = (j) => new Map((Array.isArray(j?.prove) ? j.prove : []).filter((x) => x && typeof x === 'object').map((x) => [String(x.id ?? '').toLowerCase().replace(/[^\da-z]/g, ''), x]));
@@ -397,13 +456,13 @@ export const senzaProva = (j, frasi) => { const p = proveDi(j); return frasi.fil
 export function esaminaProve(j, frasi, fonte = '') {
   const breve = (t, m = 300) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, m);
   const errori = [], dubbie = [], elenco = [], p = proveDi(j);
-  for (const { id, slide, testo } of frasi) {
+  for (const { id, slide, testo, campo } of frasi) {
     const x = p.get(id);
     if (typeof x?.regge !== 'boolean') continue;
-    const dove = slide ? `slide ${slide}` : 'didascalia', coda = slide ? '' : ': correggi "tesi" o "fatti"', citata = breve(x.fonte);
+    const dove = slide ? `slide ${slide}` : 'didascalia', coda = slide ? '' : campo ? `: correggi "${campo}"` : ': correggi "tesi" o "fatti"', citata = breve(x.fonte);
     // due frasi citate insieme si controllano una per una
     const c = Boolean(citata) && citata.split(/\s*(?:\||\[…\]|\[\.\.\.\])\s*/).filter(Boolean).every((f) => sostenuta(f, fonte));
-    elenco.push({ slide, testo, fonte: citata || null, regge: x.regge });
+    elenco.push({ slide, testo, fonte: citata || null, regge: x.regge, trovata: c }); // trovata = la frase citata nella fonte c'è davvero
     if (!citata && !x.regge) errori.push({ slide, testo, errore: `${dove}: non è nella fonte: «${breve(testo)}»: toglilo o correggilo${coda}` });
     else if (!c) dubbie.push(`${dove}: «${breve(testo)}»: ${citata ? `la frase citata nella fonte non si trova: «${citata}»` : 'nessuna frase citata'}`);
     else if (!x.regge) errori.push({ slide, testo, errore: `${dove}: dice più della fonte: «${breve(testo)}»: la fonte dice «${citata}»${x.scarto ? `: di troppo: ${breve(x.scarto, 200)}` : ''}: cambia solo questa frase, con la stessa forza della fonte${coda}` });
@@ -418,6 +477,24 @@ const limiteScritto = (limite, x = {}) => {
   const r = radici(testo); return [...radici(limite)].some((p) => r.has(p));
 };
 
+const REGOLE_PROVE = `- "prove": IL CONTROLLO PIÙ IMPORTANTE, fallo per primo. Una voce per OGNI riga di FRASI DA PROVARE, col suo "id", nessuna saltata e mai due righe insieme. In "fonte" metti la frase della FONTE che la sostiene, copiata IDENTICA e nella lingua della FONTE (se ne servono due, separale con « | »); null se nessuna la sostiene. Prima di bocciare rileggi TUTTA la FONTE: il supporto può stare in un altro paragrafo.
+  "regge": true se dice la stessa cosa con la stessa forza. NON servono le stesse parole: sintesi, sinonimi, traduzioni e dettagli tralasciati vanno bene («le norme variano stato per stato» regge «dipende dalle regole dei singoli stati»). Se chi legge si farebbe la stessa idea dei fatti, regge.
+  "regge": false se dice DI PIÙ o un'altra cosa: un luogo, una causa o un tempo aggiunti («arrivata a destinazione» diventa «a casa»); una quantità o un esito più forti («fa poche strade, per ora» diventa «pochissime strade» o «resta ferma»); un «potrebbe» diventato certo; un «per ora» tolto quando cambia il senso; un confronto diventato un giudizio («gestire una flotta è un'altra cosa» diventa «è ancora tutta da costruire»); uno stato cambiato («in movimento» diventa «provvisoria»). «Rischia di» al posto di «potrebbe» va bene solo se ciò che si rischia è la stessa cosa. In "scarto" di' in poche parole che cosa c'è di troppo in QUELLA riga.
+  Le righe [domanda] chiedono un parere a chi legge: bocciale solo se danno per vero un fatto che la FONTE non dice.
+`;
+/** Solo il confronto con la fonte, per le frasi che nessuno ha ancora provato (testo accorciato dopo il controllo, risposta mancante). */
+export const PROMPT_PROVE = (frasi, fonte) => `Confronti le frasi di un carosello Instagram italiano con l'articolo da cui è nato. Non riscrivi e non giudichi lo stile.
+
+FRASI DA PROVARE (0 = didascalia):
+${frasi.map((f) => `${f.id}. ${f.domanda ? '[domanda] ' : ''}${f.testo}`).join('\n')}
+
+FONTE (l'unica ammessa):
+"""
+${fonte}
+"""
+
+Rispondi solo JSON: {"prove":[{"id":"1a","fonte":"frase identica della FONTE"|null,"regge":true|false,"scarto":"…"}]}
+${REGOLE_PROVE}`;
 export const PROMPT_REVISORE = (s, fonte = '', lette = []) => `Sei il revisore di un carosello Instagram italiano. Non riscrivi: dici solo che cosa non regge. Sii severo sul filo, non sullo stile. Controlla TUTTE le slide e segnala subito tutto ciò che non regge: chi scrive ha pochi giri per correggere.
 TEMA: ${s.tema}
 PROMESSA: ${s.promessa || ''}
@@ -426,11 +503,7 @@ SLIDE:
 ${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), ...(x.grafico ? [...(x.grafico.voci || []).map((v) => `${v.etichetta}: ${v.valore} ${x.grafico.unita || ''}`.trim()), x.grafico.nota] : []), x.disegno?.frase, x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte && (s.tesi || s.fatti) ? `\nDIDASCALIA: ${pulito([s.tesi, s.fatti].filter(Boolean).join(' '))}` : ''}${fonte ? `\n\nFRASI DA PROVARE (0 = didascalia):\n${affermazioni(s).map((f) => `${f.id}. ${f.domanda ? '[domanda] ' : ''}${f.testo}`).join('\n')}\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}${lette.length ? `\n\nHAI GIÀ LETTO, IDENTICHE, le slide ${lette.join(', ')}: su queste controlla solo i fatti e la fonte. Il giudizio su filo, termini e ripetizioni l\'hai già dato: non cambiarlo. "ferma" e "slide2_piatta" invece valutali sempre.` : ''}
 
 Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}],"termini":[{"slide":n,"testo":"il termine","semplice":"l'equivalente comune"}],"titolo_oscuro":[{"slide":n,"testo":"…","motivo":"…"}],"chiusura_ripete":{"slide":n,"motivo":"…"}|null,"ferma":true|false,"ferma_perche":"…","slide2_piatta":"motivo"|null${fonte ? ',"prove":[{"id":"1a","fonte":"frase identica della FONTE"|null,"regge":true|false,"scarto":"…"}],"senza_fonte":[{"slide":n,"testo":"…"}],"virgolettati":[{"slide":n,"testo":"…"}],"piu_largo":[{"slide":n,"testo":"…","motivo":"che cosa dice davvero la fonte"}],"limite_copertina":{"limite":"…","fonte":"frase identica della FONTE"}|null,"certezza":[{"slide":n,"testo":"…","fonte":"frase identica della FONTE"}],"conflitto":[{"slide":n,"chi":"…","interesse":"…","fonte":"frase identica della FONTE"}],"didascalia":[{"testo":"…","motivo":"che cosa dice davvero la fonte"}]' : ''}}
-${fonte ? `- "prove": IL CONTROLLO PIÙ IMPORTANTE, fallo per primo. Una voce per OGNI riga di FRASI DA PROVARE, col suo "id", nessuna saltata e mai due righe insieme. In "fonte" metti la frase della FONTE che la sostiene, copiata IDENTICA e nella lingua della FONTE (se ne servono due, separale con « | »); null se nessuna la sostiene. Prima di bocciare rileggi TUTTA la FONTE: il supporto può stare in un altro paragrafo.
-  "regge": true se dice la stessa cosa con la stessa forza. NON servono le stesse parole: sintesi, sinonimi, traduzioni e dettagli tralasciati vanno bene («le norme variano stato per stato» regge «dipende dalle regole dei singoli stati»). Se chi legge si farebbe la stessa idea dei fatti, regge.
-  "regge": false se dice DI PIÙ o un'altra cosa: un luogo, una causa o un tempo aggiunti («arrivata a destinazione» diventa «a casa»); una quantità o un esito più forti («fa poche strade, per ora» diventa «pochissime strade» o «resta ferma»); un «potrebbe» diventato certo; un «per ora» tolto quando cambia il senso; un confronto diventato un giudizio («gestire una flotta è un'altra cosa» diventa «è ancora tutta da costruire»); uno stato cambiato («in movimento» diventa «provvisoria»). «Rischia di» al posto di «potrebbe» va bene solo se ciò che si rischia è la stessa cosa. In "scarto" di' in poche parole che cosa c'è di troppo in QUELLA riga.
-  Le righe [domanda] chiedono un parere a chi legge: bocciale solo se danno per vero un fatto che la FONTE non dice.
-` : ''}- "promessa_mantenuta": chi legge solo la copertina e poi arriva in fondo ha avuto ciò che la copertina prometteva? Se promette un «perché», un «chi» o un «quanto», la risposta precisa (nome, causa, cifra) deve essere SCRITTA in una slide: se manca è false, e in "perche" di' che cosa manca.
+${fonte ? REGOLE_PROVE : ''}- "promessa_mantenuta": chi legge solo la copertina e poi arriva in fondo ha avuto ciò che la copertina prometteva? Se promette un «perché», un «chi» o un «quanto», la risposta precisa (nome, causa, cifra) deve essere SCRITTA in una slide: se manca è false, e in "perche" di' che cosa manca.
 - "fuori_filo": le slide che si possono togliere senza perdere niente della promessa, o che parlano di un'altra notizia sullo stesso marchio. La chiusura che tira le somme su ciò che il carosello ha mostrato NON è fuori filo. Vuoto se non ce ne sono.
 - "non_italiano": frasi non italiane, tradotte male o senza senso. Nomi propri, titoli di opere, comandi e nomi ufficiali di prodotti e modelli vanno bene.
 - "numeri_vaghi": numeri di cui non si capisce che cosa contano o di chi sono. I numeri di versione di un prodotto vanno bene.

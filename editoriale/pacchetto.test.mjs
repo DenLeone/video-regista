@@ -47,7 +47,7 @@ test('copertinaDati: grafico obbligatorio e coi numeri della fonte; in copertina
   assert.match(validaScaletta(dati({ slide: [{ layout: 'copertinaDati', titolo: 'Un titolo di sette parole proprio qui' }, s.slide.at(-1)] })).join(), /"grafico" mancante[\s\S]*usa l'archetipo "news"/);
   assert.equal(graficoPulito({ unita: '%', voci: [{ etichetta: 'A', valore: '1.234,5' }, { etichetta: 'B', valore: 'boh' }] }), null);
   assert.deepEqual(graficoPulito({ unita: '€', voci: [{ etichetta: 'A', valore: '1.234,5' }, { etichetta: 'B', valore: 900 }] }).voci.map((v) => [v.testo, v.forte]), [['1.234,5\u00a0€', true], ['900\u00a0€', false]]);
-  assert.deepEqual(datiFuoriFonte(s, 'Romania 19.4%, Italy 13.3%, Sweden 6.3%'), []);
+  assert.deepEqual(datiFuoriFonte(s, 'In 2025, young people aged 15-29: Romania 19.4%, Italy 13.3%, Sweden 6.3%'), []);
   assert.match(datiFuoriFonte(s, 'Romania 19.4%, Italy 13.3%').join(), /«Svezia» vale 6.3, ma nella fonte/);
   assert.match(validaScaletta(dati({ slide: [{ ...s.slide[0], titolo: 'parola '.repeat(20) }, s.slide.at(-1)] })).join(), /titolo di copertina di 20 parole \(massimo 19\)/);
 });

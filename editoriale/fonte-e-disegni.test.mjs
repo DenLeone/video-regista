@@ -60,15 +60,15 @@ test('disegno interno: uno solo, solo senza foto dentro, mai quello di copertina
   assert.match(PROMPT('T', ''), /Anche le slide "scena" e "testo" possono avere "disegno"/);
 });
 
-test('disegno interno in pagina: titolo e testo restano interi, le altre pagine non cambiano; senza fonte qa.json lo dice', { timeout: 90_000 }, async (x) => {
+test('disegno interno in pagina: titolo e testo restano interi, le altre pagine non cambiano; qa.json non dà per controllati i fatti', { timeout: 90_000 }, async (x) => {
   let b; try { b = await apriBrowser(); } catch { return x.skip('niente browser'); }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'));
   try {
-    const s = { tema: 'Regali', senzaFonte: true, slide: pagine(t('La paura della recessione frena la spesa', 'Il **43%** degli intervistati la mette al secondo posto fra le preoccupazioni.'), t('I conti tengono')) }, righe = [];
+    const s = { tema: 'Regali', slide: pagine(t('La paura della recessione frena la spesa', 'Il **43%** degli intervistati la mette al secondo posto fra le preoccupazioni.'), t('I conti tengono')) }, righe = [];
     assert.deepEqual(await renderizza(s, dir, { browser: b, analizza: async (l) => l.map(() => null), simili: async () => [], log: (m) => righe.push(m) }), ['01.png', '02.png', '03.png', '04.png']);
     assert.deepEqual([s.slide[1].illustra?.su, s.slide[2].illustra], [10, undefined]); assert.match(righe.join(), /pagina 02: nessuna foto nel carosello, messo un disegno \(quota\)/);
     const qa = JSON.parse(fs.readFileSync(path.join(dir, 'qa.json'), 'utf8'));
-    assert.equal(qa.esito, 'ok con riserva'); assert.match(qa.da_guardare.join(), /non sono stati confrontati con una fonte/);
+    assert.equal(qa.controlli.find((c) => c.controllo === 'fatti').esito, 'non eseguito', 'il disegno delle pagine non controlla i fatti'); assert.equal(qa.verifica, undefined);
     const lungo = { tema: 'Regali', slide: pagine(t('I viaggi non si toccano', `${'Una frase lunga che occupa parecchio spazio in pagina e poi continua ancora. '.repeat(9)}`)) };
     await renderizza(lungo, dir, { browser: b, analizza: async (l) => l.map(() => null), simili: async () => [] }).catch(() => {});
     assert.equal(lungo.slide[1].illustra, undefined, 'se il testo non ci sta la pagina resta com\'era');

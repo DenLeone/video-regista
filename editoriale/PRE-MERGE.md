@@ -22,3 +22,6 @@ Unito a `main` il 24/12 su richiesta di Denis, con le voci senza spunta ancora a
   - didascalia: tempi di ricarica e prove di durata solo con la frase della scheda (`citazioni`), controllata sulle schermate.
 - [ ] **Shop, prova vera coi testi nuovi** (`prova` e `rifai:<ID>`): Gemini deve rispettare i quattro ritocchi entro i tentativi.
 - [x] **Prove e «Pubblica ora»:** le prove lanciate da un branch diverso da `main` arrivano senza tasti («Solo da guardare: non si pubblica»). Su `main` i tasti restano, e chi li preme pubblica davvero.
+- [x] **Fatti verificati prima di pubblicare** (24/12, `verifica.mjs`): frasi, numeri, nomi e fonti citate dei testi definitivi devono avere un riscontro nell'articolo letto. `pubblica-ig.mjs` pretende `verifica: verificato` in `qa.json`, dal tasto, a orario e alle 13:30. Senza un articolo letto per intero ci si ferma prima delle slide (`senza fonte`).
+- [ ] **Verifica dei fatti, prova vera:** un giro con un link e uno col solo tema, con Gemini e Telegram veri.
+- [ ] **PC e verifica dei fatti:** il motore del PC non scrive `verifica` in `qa.json`, quindi i suoi caroselli non si pubblicano finché non la chiama.

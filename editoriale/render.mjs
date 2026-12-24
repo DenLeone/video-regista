@@ -317,7 +317,6 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
   fs.mkdirSync(path.join(dir, 'jpg'), { recursive: true });
   const slides = scaletta.slide, n = slides.length;
   const qa = nuovoQa('news', dir), tema = scaletta.tema || '';
-  if (scaletta.senzaFonte) qa.aperto([{ controllo: 'fatti', dove: 'testi', errore: 'nessun articolo trovato: i fatti non sono stati confrontati con una fonte' }]);
   qa.blocca(slides.flatMap((s, i) => qaTesti(campiNews(s, i), tema)));
   if (n && scaletta.fonte && layoutNews(slides[n - 1]) === 'chiusura') slides[n - 1].fonte ||= scaletta.fonte;
   distribuisciAccento(slides);
