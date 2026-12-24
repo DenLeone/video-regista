@@ -11,10 +11,11 @@ import { apriBrowser, boxFoto, graficoPulito, htmlSlide, taglioFoto, taglioStima
 import { carica, parolaUnita } from './pagina.mjs';
 import { misuraContrasto } from './sfondi.mjs';
 import { ELENCO_MARCHI, marchioDi } from './loghi.mjs';
+import { conNomeIntero, nomiCompleti, queryMirate } from './ricerca-foto.mjs';
 import { decidiTrattamento, statistiche } from './foto.mjs';
-import { esitoControlloFoto, promptControlloFoto } from './filtro-foto.mjs';
-import { PROMPT, aggiungiImmagini, captionRovesciata, cartellaProva, normalizzaScaletta, validaScaletta } from './genera.mjs';
-import { PROMPT_REVISORE, avvisiScrittura, datiFuoriFonte, erroriRevisore, erroriScrittura, tipoRilievo } from './scrittura.mjs';
+import { esitiDaBatch, esitoControlloFoto, promptControlloFoto } from './filtro-foto.mjs';
+import { PROMPT, aggiungiImmagini, captionRovesciata, cartellaProva, chiediScaletta, normalizzaScaletta, validaScaletta, valutaFoto } from './genera.mjs';
+import { PROMPT_REVISORE, avvisiScrittura, titoliUguali, datiFuoriFonte, erroriRevisore, erroriScrittura, tipoRilievo } from './scrittura.mjs';
 
 const GRAFICO = { unita: '%', nota: 'Giovani di 15–29 anni che non studiano e non lavorano, 2025', voci: [{ etichetta: 'Romania', valore: 19.4 }, { etichetta: 'Italia', valore: 13.3, forte: true }, { etichetta: 'Svezia', valore: 6.3 }] };
 const dati = (x = {}) => normalizzaScaletta({
@@ -88,7 +89,11 @@ test('revisore: copertina che non ferma, slide 2 piatta e virgolettati; sui fatt
   const j = { promessa_mantenuta: true, ferma: false, ferma_perche: 'annuncia e basta', slide2_piatta: 'ridice la copertina', virgolettati: [{ slide: 3, testo: 'mai detto' }] };
   assert.deepEqual(erroriRevisore(j, 3, { slide }).map(tipoRilievo).sort(), ['copertina che non ferma', 'slide 2 piatta', 'slide 3 virgolettato']);
   const lette = new Map(slide.map((x) => [JSON.stringify([undefined, undefined, undefined, x.titolo, undefined, undefined, undefined, undefined].map((v) => v || '')), new Set()])), ignorati = [];
-  assert.deepEqual(erroriRevisore(j, 3, { slide, lette, ignorati }).map(tipoRilievo), ['slide 3 virgolettato']);
+  // già lette: la prima volta che escono valgono lo stesso (24/12: il rilievo sulla copertina era caduto in silenzio), poi no
+  const visti = new Set(), riaperti = [];
+  assert.equal(erroriRevisore(j, 3, { slide, lette, ignorati, visti, riaperti }).length, 3);
+  assert.deepEqual([riaperti.length, ignorati.length], [2, 0]);
+  assert.deepEqual(erroriRevisore(j, 3, { slide, lette, ignorati, visti }).map(tipoRilievo), ['slide 3 virgolettato']);
   assert.equal(ignorati.length, 2);
   const q = { slide: [{ titolo: 'T', testo: 'Musk dice: «Questa scelta è una follia totale».' }] };
   assert.match(datiFuoriFonte(q, 'Musk criticized the choice.').join(), /virgolettato inventato/);
@@ -207,3 +212,30 @@ test('revisore: legge anche la didascalia, solo sui fatti', () => {
   const [e] = erroriRevisore({ promessa_mantenuta: true, didascalia: [{ testo: 'Danneggia tutto', motivo: 'la fonte dice «could»' }] }, 1);
   assert.match(e, /^didascalia: non torna con la fonte/); assert.equal(tipoRilievo(e), 'didascalia senza fonte');
 });
+
+test('ricerca foto: mai il solo cognome, il nome intero arriva dalle slide o dalla fonte', () => {
+  const s = { slide: [{ titolo: 'Il primo Cybercab', testo: '**Matt Holm** lo riceve. Secondo Musk manca poco.' }, { titolo: 'La scommessa', testo: 'Per Brownlee non basta.', cerca: 'Holm Cybercab delivery' }] };
+  const c = nomiCompleti(s, 'Elon Musk ha detto. Marques Brownlee, noto come MKBHD.');
+  assert.deepEqual([c.get('musk'), c.get('brownlee'), c.get('holm')], ['Elon Musk', 'Marques Brownlee', 'Matt Holm'], '«Secondo Musk» non è un nome');
+  assert.equal(conNomeIntero('Holm Cybercab', c), 'Matt Holm Cybercab');
+  assert.equal(conNomeIntero('Elon Musk portrait', c), 'Elon Musk portrait');
+  assert.deepEqual(queryMirate(s.slide[1], 'Tema', { completi: c }).slice(0, 2), ['Matt Holm Cybercab delivery', 'Marques Brownlee']);
+});
+
+test('controllo visivo: una foto rimasta senza giudizio si richiede una volta, solo quella', async () => {
+  const buono = (n) => ({ n, soggetto: true, contesto: true, pertinenza: 9, riconoscibile: 9 }), foto = (t) => `data:image/png;base64,${Buffer.from(t).toString('base64')}`, viste = [];
+  const risposte = [{ immagini: [buono(1)] }, [buono(1)]];
+  const e = await valutaFoto([foto('a'), foto('b')], { gemini: async (p, o) => { viste.push(o.immagini.length); return risposte.shift(); } }, { soglia: { pertinenza: 6, riconoscibile: 5 } });
+  assert.deepEqual(viste, [2, 1]);
+  assert.ok(e.every((x) => x.ok && !x.senzaControllo));
+  assert.ok(esitiDaBatch([buono(1), buono(2)], 2).every((x) => !x.senzaControllo), 'elenco senza involucro');
+});
+
+test('titoli tutti uguali: un consiglio solo, e la versione già approvata non si perde', async () => {
+  const t = (n) => ({ titolo: Array.from({ length: n }, () => 'parola').join(' ') });
+  assert.match(titoliUguali({ slide: [7, 6, 6, 7, 6].map(t) }), /7, 6, 6, 7, 6/);
+  assert.equal(titoliUguali({ slide: [8, 4, 6, 7, 6].map(t) }), '');
+  assert.equal(titoliUguali({ slide: [7, 5, 5, 6].map(t) }), '');
+});
+
+test('logo: il Cybercab è di Tesla', () => assert.equal(marchioDi({ titolo: 'Il primo Cybercab è arrivato da solo' }), 'tesla'));

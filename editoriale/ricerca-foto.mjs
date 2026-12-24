@@ -22,6 +22,28 @@ export function nomiPropri(scaletta) {
   const testi = [scaletta?.tema, ...(scaletta?.slide || []).flatMap((s) => [s.titolo, s.testo, ...(s.elenco || [])])].filter((t) => t && !/^https?:/.test(t));
   return new Set(testi.flatMap((t) => entitaTesto(t)).flatMap((e) => senzaAccenti(e).split(/[^\p{L}]+/u)).filter((p) => p.length >= 4 && !SERVIZIO.has(p)));
 }
+// parole che a inizio frase hanno la maiuscola ma non sono un nome («Secondo Musk»)
+const APERTURE = new Set('secondo anche oggi ieri intanto inoltre ora cosi poi infine proprio primo prime primi persino mentre dopo prima quando se per ma il la lo i gli le un una nel dal al del'.split(' '));
+/** «musk» → «Elon Musk»: i nomi completi (due parole con la maiuscola) scritti nelle slide o nella fonte; tra più nomi vince il più frequente. */
+export function nomiCompleti(scaletta, fonte = '') {
+  const testi = [...(scaletta?.slide || []).flatMap((s) => [s.titolo, s.testo, s.kicker, ...(s.elenco || [])]), fonte].filter(Boolean).join('\n').replace(/\*+/g, '');
+  const conta = new Map();
+  for (const m of testi.matchAll(/(?<![\p{L}])(?=(\p{Lu}[\p{Ll}'’]+) (\p{Lu}\p{Ll}[\p{L}'’-]+))/gu)) {
+    if (APERTURE.has(senzaAccenti(m[1])) || SERVIZIO.has(senzaAccenti(m[1]))) continue;
+    const c = senzaAccenti(m[2]), nome = `${m[1]} ${m[2]}`, v = conta.get(c) || new Map();
+    conta.set(c, v.set(nome, (v.get(nome) || 0) + 1));
+  }
+  return new Map([...conta].map(([c, v]) => [c, [...v].sort((a, b) => b[1] - a[1])[0][0]]));
+}
+/** La query col nome intero: un cognome da solo su Commons trova chiunque (24/12: «mccandlish»). */
+export function conNomeIntero(query, completi = new Map()) {
+  const p = String(query || '').split(/\s+/).filter(Boolean);
+  return p.flatMap((w, i) => {
+    const nome = completi.get(senzaAccenti(w)), primo = nome && senzaAccenti(nome.split(' ')[0]);
+    return nome && senzaAccenti(p[i - 1]) !== primo ? nome.split(' ') : [w];
+  }).join(' ');
+}
+
 /** Il primo nome proprio dentro la query, o '': vale anche «nome cognome» con le maiuscole che nei testi non c'è. */
 export function conNomeProprio(query, propri = new Set()) {
   const q = String(query || ''), coppia = /(?<![\p{L}])\p{Lu}[\p{Ll}'’]+ \p{Lu}[\p{L}'’]+/u.exec(q);
@@ -33,12 +55,14 @@ export function conNomeProprio(query, propri = new Set()) {
  * - copertina: prima il SOGGETTO DEL TEMA (deve evocare subito titolo e tema), poi il «cerca» del modello, poi le entità della slide;
  * - pagine interne: prima il «cerca» del modello, poi le entità (nomi di opere, persone, eventi), poi il soggetto del tema.
  */
-export function queryMirate(slide, tema, { copertina = false } = {}) {
+export function queryMirate(slide, tema, { copertina = false, completi = new Map() } = {}) {
   const s = slide || {};
-  const cerca = corta(s.cerca);
+  const cerca = corta(conNomeIntero(s.cerca, completi));
   const testo = [s.testo, ...(s.elenco || [])].filter(Boolean).join('. ');
   const entita = entitaTesto(`${testo}. ${s.kicker || ''}`).map((e) => corta(e, 4)).filter((e) => e.split(' ').some((p) => p.length >= 4));
-  const ent = entita.slice(0, 2).join(' ');
+  // una persona si cerca da sola, con nome e cognome; le altre entità in coppia, senza parole doppie
+  const interi = entita.map((e) => conNomeIntero(e, completi)), persona = completi.size && interi.find((e) => [...completi.values()].some((n) => senzaAccenti(e).startsWith(senzaAccenti(n))));
+  const ent = persona ? [...completi.values()].find((n) => senzaAccenti(persona).startsWith(senzaAccenti(n))) : [...new Set(interi.slice(0, 2).join(' ').split(' '))].join(' ');
   const soggetto = corta(soggettoDelTema(tema), 4) || corta(parolePiene(s.titolo).join(' '), 3);
   const ordine = copertina ? [soggetto, cerca, ent] : [cerca, ent, soggetto];
   const viste = new Set();

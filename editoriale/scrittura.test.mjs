@@ -220,3 +220,22 @@ test('24/12 · titolo 02 diverso dalla copertina; limite, possibilità e interes
   // slide già letta e identica: nessun ripensamento
   assert.equal(erroriRevisore({ ...j, limite_copertina: null }, 4, { slide, fonte, lette: new Map(slide.map((x) => [chiaveSlide(x), new Set()])) }).length, 0);
 });
+
+test('ritocco dei titoli: chiesto una volta sola; se va storto esce la versione già approvata dal revisore', async () => {
+  const pari = deck(); pari.slide[1].titolo = 'Prima lo stereo stava in salotto'; pari.slide[2].titolo = 'Il prezzo del primo modello Sony';
+  const ok = { promessa_mantenuta: true }, no = { promessa_mantenuta: true, fuori_filo: [{ slide: 2, motivo: 'non serve' }] }, prompt = [];
+  const gira = (risposte) => chiediScaletta('Walkman', '', { env: {}, gemini: async (p) => { prompt.push(p); return structuredClone(risposte.shift()); } });
+  const meglio = structuredClone(pari); meglio.slide[1].titolo = 'Lo stereo restava chiuso in salotto con i genitori';
+  assert.equal((await gira([pari, ok, meglio, ok])).slide[1].titolo, meglio.slide[1].titolo);
+  assert.match(prompt[2], /titoli tutti lunghi uguali \(7, 6, 6, 6 parole\)/);
+  const s = await gira([pari, ok, meglio, no, meglio, no]);
+  assert.equal(s.slide[1].titolo, pari.slide[1].titolo); assert.equal(s.revisore, 'ok'); assert.equal(s.tentativi.length, 3);
+});
+
+test('copertina che non ferma su una slide già letta: si chiede di correggerla, e se non riesce esce segnata «con riserva»', async () => {
+  const d = deck(), filo = { promessa_mantenuta: true, ferma: true, fuori_filo: [{ slide: 2, motivo: 'non serve' }] }, fiacca = { promessa_mantenuta: true, ferma: false, ferma_perche: 'annuncia e basta' };
+  const risposte = [d, filo, d, fiacca, d, fiacca];
+  const s = await chiediScaletta('Walkman', '', { env: {}, gemini: async () => structuredClone(risposte.shift()) });
+  assert.equal(s.revisore, 'ok con riserva');
+  assert.deepEqual(s.tentativi.map((x) => x.rilievi.length), [1, 1, 1]);
+});

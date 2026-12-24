@@ -20,7 +20,7 @@ import { LIMITI, PAROLE_VIETATE, paroleVietate, pulisciHashtag, senzaMarkdown } 
 import { ARCHETIPI, FONT, LAYOUT_NEWS, MAX_AUTOMATICO, SLIDE_NEWS, VOCI_ELENCO, VOCI_GRAFICO, archetipoDi, eCopertina, layoutNews } from './design.ts';
 import { boxStretto, datoForte, graficoPulito, renderizza, senzaNumero, taglioStimato } from './render.mjs';
 import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure } from './immagini.mjs';
-import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura } from './scrittura.mjs';
+import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, titoliUguali } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
 import { ELENCO_MARCHI } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
@@ -29,7 +29,7 @@ import { inputEvento } from './accoda.mjs';
 import { avvisa, allaSquadra } from './squadra.mjs';
 import { chiaveFoto, datiPratici, datiPraticiPersi, erroriQualita, senzaFotoUtile, togliDateRiempitive, togliFotoRipetute } from './qualita.mjs';
 import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, creditoFoto, esitiDaBatch, esitoControlloFoto, motivoScarto, promptControlloFoto, punteggioDiScelta } from './filtro-foto.mjs';
-import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, ordineDiProva, conNomeProprio, eBandaPanoramica, nomiPropri, ordinaPanoramici, queryMirate, queryOpere } from './ricerca-foto.mjs';
+import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, ordineDiProva, conNomeIntero, conNomeProprio, eBandaPanoramica, nomiCompleti, nomiPropri, ordinaPanoramici, queryMirate, queryOpere } from './ricerca-foto.mjs';
 import { cercaTmdb } from './tmdb.mjs';
 import { ritagliaCentrale } from './ritaglio-copertina.mjs';
 export { avvisa };
@@ -382,6 +382,8 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   if (!opz.gemini && !giriGemini(opz.env).length) throw new Error('manca GEMINI_API_KEY');
   let errori = [], bozza = null; // il giro dopo corregge la bozza: riscrivere da zero creava errori nuovi ogni volta (prova del 23/12)
   const lette = new Map(); // slide già lette dal revisore, coi giudizi rimasti aperti
+  const visti = new Set(); // tipi di rilievo già usciti in questo giro
+  let buona = null, chiesto = false; // i titoli tutti uguali si fanno ritoccare una volta sola: se il ritocco va storto resta la versione già approvata
   const tentativi = []; // cosa è stato contestato a ogni giro: va in stato.json
   // il testo privato incollato da Denis non finisce nel log (repo pubblico): lì solo il tipo di rilievo
   const inLog = (e) => (opz.testo ? tipoRilievo(e) : String(e).replace(/\s+/g, ' '));
@@ -395,22 +397,27 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     for (const e of errori) log(`tentativo ${t}, regola: ${inLog(e)}`);
     // regole a posto: il secondo lettore controlla filo e promessa, che nessuna regola vede. Se non risponde valgono le sole regole
     if (!errori.length) {
-      const aperti = [], ignorati = [], chiavi = s.slide.map(chiaveSlide);
+      const aperti = [], ignorati = [], riaperti = [], chiavi = s.slide.map(chiaveSlide);
       const gia = chiavi.flatMap((k, i) => (lette.has(k) && !lette.get(k).size ? [i + 1] : []));
-      const parere = await chiedi(PROMPT_REVISORE(s, opz.articolo || opz.testo ? opz.fonti : '', gia), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length, { slide: s.slide, lette, aperti, ignorati, fonte: opz.fonti || '' })).catch(() => null);
+      const parere = await chiedi(PROMPT_REVISORE(s, opz.articolo || opz.testo ? opz.fonti : '', gia), { ...opz, ricerca: false, info: {} }).then((j) => erroriRevisore(j, s.slide.length, { slide: s.slide, lette, aperti, ignorati, visti, riaperti, fonte: opz.fonti || '' })).catch(() => null);
       if (parere) chiavi.forEach((k, i) => lette.set(k, new Set(aperti.filter((x) => x.slide === i + 1).map((x) => x.tipo))));
       if (ignorati.length) giro.ignorati = ignorati;
       for (const e of ignorati) log(`tentativo ${t}, ignorato (slide già letta e identica): ${inLog(e)}`);
       s.revisore = parere ? 'ok' : 'saltato'; // va in stato.json: si vede subito se il filo l'hanno controllato solo le regole
       giro.revisore = parere ? (parere.length ? 'rilievi' : 'ok') : 'saltato';
       giro.rilievi = errori = parere || [];
+      // unico rilievo: una copertina (o slide 2) già accettata al giro prima. Si corregge, ma se poi non si trova di meglio il carosello esce, segnato
+      if (errori.length && errori.every((e) => riaperti.includes(e))) { buona = s; s.revisore = 'ok con riserva'; }
       log(`tentativo ${t}, revisore: ${parere ? (parere.length ? `${parere.length} rilievi` : 'ok') : 'saltato, valgono le sole regole'}`);
       for (const e of errori) log(`tentativo ${t}, rilievo: ${inLog(e)}`);
     }
-    if (!errori.length) { for (const a of avvisiScrittura(s)) log(`avviso, ${a}`); s.tentativi = tentativi; return s; }
+    const uguali = chiesto ? '' : titoliUguali(s), approvata = !errori.length;
+    if (approvata && (!uguali || t === giri)) { for (const a of avvisiScrittura(s)) log(`avviso, ${a}`); s.tentativi = tentativi; return s; }
+    if (uguali) { chiesto = true; if (approvata) buona = s; errori = [...errori, uguali]; giro.consiglio = uguali; log(`tentativo ${t}, consiglio: ${inLog(uguali)}`); }
     bozza = { archetipo: s.archetipo, perche_fermarsi: s.perche_fermarsi, impatto: s.impatto, promessa: s.promessa, slide: s.slide, tesi: s.tesi, fatti: s.fatti, metodo: s.metodo, fonte: s.fonte, hashtag: s.hashtag };
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
   }
+  if (buona) { log(`il ritocco non è riuscito: resta la versione già approvata (revisore: ${buona.revisore})`); for (const a of avvisiScrittura(buona)) log(`avviso, ${a}`); return Object.assign(buona, { tentativi }); }
   throw Object.assign(new Error(`scaletta non valida dopo ${giri} tentativi (${errori.length} errori)`), { errori, tentativi });
 }
 
@@ -634,8 +641,13 @@ export async function valutaFoto(dataUris, opz = {}, contesto = {}) {
   const valide = imgs.filter(Boolean);
   if (!valide.length) return dataUris.map(senza);
   try {
-    const j = await (opz.gemini || gemini)(promptControlloFoto({ ...contesto, n: valide.length }), { ...opz, immagini: valide });
-    const esiti = esitiDaBatch(j, valide.length, { soglia: contesto.soglia, copertina: contesto.copertina });
+    const guarda = async (foto) => esitiDaBatch(await (opz.gemini || gemini)(promptControlloFoto({ ...contesto, n: foto.length }), { ...opz, immagini: foto }), foto.length, { soglia: contesto.soglia, copertina: contesto.copertina });
+    const esiti = await guarda(valide), mute = esiti.flatMap((e, i) => (e.senzaControllo ? [i] : []));
+    if (mute.length) { // ha risposto ma senza il giudizio di qualche foto (24/12: due foto buone perse così): si richiede una volta, solo per quelle
+      log(`controllo visivo: ${mute.length} foto senza giudizio su ${valide.length}, richiesto di nuovo`);
+      const ancora = await guarda(mute.map((i) => valide[i])).catch(() => []);
+      mute.forEach((i, k) => { if (ancora[k]) esiti[i] = ancora[k]; });
+    }
     let k = 0;
     return imgs.map((i) => (i ? esiti[k++] : senza()));
   } catch { return dataUris.map(senza); }
@@ -657,7 +669,7 @@ const daScelta = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
  * slide. Ogni fase ha il suo budget di richieste (BUDGET_CHIAMATE). `rapporto` riceve una riga per foto valutata, `ricerche` le query usate (con quanti
  * risultati per sorgente), `riepilogo` i conteggi (richieste, immagini, dalla cache): tutto va in stato.json.
  */
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, tmdb = cercaTmdb, scarica = scaricaDataUri, scegli = scegliConGemini, analizza = analizzaFoto, simili = coppieSimili, stima = taglioStimato, valuta = valutaFoto, controlla = null, ritaglia = ritagliaCentrale, soloScelte = false, pool = [], mie = [], articolo = [], opz = {}, log = () => {}, rapporto = [], ricerche = [], riepilogo = {} } = {}) {
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, tmdb = cercaTmdb, scarica = scaricaDataUri, scegli = scegliConGemini, analizza = analizzaFoto, simili = coppieSimili, stima = taglioStimato, valuta = valutaFoto, controlla = null, ritaglia = ritagliaCentrale, soloScelte = false, fonte = '', pool = [], mie = [], articolo = [], opz = {}, log = () => {}, rapporto = [], ricerche = [], riepilogo = {} } = {}) {
   const valutaBatch = controlla ? (imgs, o, ctx) => Promise.all(imgs.map((i) => controlla(i, o, ctx))) : valuta; // `controlla` = una immagine alla volta (test)
   const voci = [];
   let mia = 0;
@@ -673,7 +685,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   const usaTmdb = typeof tmdb === 'function' && eTemaCinema(scaletta); // senza chiave o fuori dal cinema/TV: nessuna chiamata, nessun errore
   riepilogo.tmdb = usaTmdb;
   // una ricerca = una riga in stato.json: un errore (429, rete) resta scritto come errore, mai come 0 risultati. La stessa query si fa una volta sola.
-  const cache = new Map(), guasti = {}, propri = nomiPropri(scaletta);
+  const cache = new Map(), guasti = {}, propri = nomiPropri(scaletta), completi = nomiCompleti(scaletta, fonte);
   const interroga = async (v, fase, fonte, q) => {
     const nome = fonte === 'Stock' && conNomeProprio(q, propri); // archivi stock: solo soggetti generici, mai persone, marchi o luoghi col loro nome
     if (nome) { ricerche.push({ slide: v.n, fase, fonte, query: q, risultati: 0, saltata: `nome proprio: ${nome}` }); return []; }
@@ -711,7 +723,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     const nuovi = (lista, dest) => { for (const c of lista || []) if (!visti.has(c.url)) { visti.add(c.url); dest.push(c); } };
     const tm = [], comm = [], stk = [], wiki = [], art = [];
     nuovi(await daTmdb(v, 'candidati'), tm);
-    const p = String(v.slide.cerca || '').split(/\s+/).filter(Boolean);
+    const p = conNomeIntero(v.slide.cerca, completi).split(/\s+/).filter(Boolean);
     const query = p.length ? [p.join(' '), ...(p.length > 2 ? [p.slice(0, 2).join(' ')] : [])] : [];
     for (const q of query) {
       nuovi(await interroga(v, 'candidati', 'Commons', q), comm);
@@ -832,7 +844,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     const cop = v.slide.layout === 'copertina';
     const dalTmdb = await daTmdb(v, 'mirata');
     if (dalTmdb.length && await prova(v, dalTmdb, 'mirata', 'mirata')) { conteggi.mirate++; continue; }
-    for (const q of queryMirate(v.slide, scaletta.tema, { copertina: cop })) {
+    for (const q of queryMirate(v.slide, scaletta.tema, { copertina: cop, completi })) {
       if (await prova(v, await daQuery(v, q, 'mirata'), 'mirata', 'mirata')) { conteggi.mirate++; break; }
     }
   }
@@ -1022,7 +1034,7 @@ async function main() {
   const mie = fotoDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'));
   log(`foto di Denis: ${mie.length}`);
   const rapporto = [], ricerche = [], riepilogo = {}; // foto valutate (motivo e punteggio), query usate e conteggi: vanno in stato.json su Drive, nel log solo i conteggi
-  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, articolo: articolo?.immagini || [], log, rapporto, ricerche, riepilogo });
+  const trovate = await aggiungiImmagini(scaletta, { pool: fonti.foto, mie, articolo: articolo?.immagini || [], fonte: articolo?.testo || '', log, rapporto, ricerche, riepilogo });
   // ogni prova ha la sua cartella, con l'ora: due giri sullo stesso tema non si sovrascrivono (24/12)
   const cartella = PROVA ? cartellaProva(oggi, oraRoma(), scaletta.slug) : `${prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);

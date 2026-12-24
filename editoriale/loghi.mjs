@@ -14,7 +14,7 @@ const MARCHI = {
   apple: { nomi: 'Apple', con: 'iPhone|iPad|Mac|MacBook|iOS|Cupertino|Tim Cook|App Store|Apple (?:Watch|TV|Music|Intelligence)|Siri|AirPods' },
   meta: { nomi: 'Meta', con: 'Facebook|Instagram|WhatsApp|Zuckerberg|Llama|Threads|Quest' },
   x: { nomi: 'X', con: 'Twitter|Musk|social' },
-  xai: { nomi: 'xAI|Grok' }, spacex: { nomi: 'SpaceX|Starship|Starlink' }, tesla: { nomi: 'Tesla', con: 'Musk|auto|Model [3SXY]|Cybertruck|Robotaxi' },
+  xai: { nomi: 'xAI|Grok' }, spacex: { nomi: 'SpaceX|Starship|Starlink' }, tesla: { nomi: 'Tesla|Cybercab|Cybertruck', con: 'Musk|auto|Model [3SXY]|Cybercab|Cybertruck|[Rr]obotaxi' },
   huggingface: { nomi: 'Hugging Face' }, mistral: { nomi: 'Mistral AI|Mistral', con: 'AI|modello|modelli' }, deepseek: { nomi: 'DeepSeek' }, perplexity: { nomi: 'Perplexity' },
   samsung: { nomi: 'Samsung' }, sony: { nomi: 'Sony' }, playstation: { nomi: 'PlayStation(?: \\d)?|PS5' }, nintendo: { nomi: 'Nintendo' },
   netflix: { nomi: 'Netflix' }, spotify: { nomi: 'Spotify' }, youtube: { nomi: 'YouTube' }, tiktok: { nomi: 'TikTok' }, instagram: { nomi: 'Instagram' }, facebook: { nomi: 'Facebook' }, whatsapp: { nomi: 'WhatsApp' }, telegram: { nomi: 'Telegram' },

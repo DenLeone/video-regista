@@ -178,12 +178,18 @@ export const RITMO = { slide: 3, scarto: 8 }; // con almeno 3 testi, tra il più
 const testoDi = (s) => [s.titolo, s.testo, ...(s.elenco || [])].filter(Boolean).join('. ');
 
 /** Avvisi per il log: non bloccano e non tornano al modello, che allungherebbe o taglierebbe frasi buone per una soglia. */
+/** I titoli hanno tutti la stessa lunghezza? Il consiglio per chi scrive, o ''. */
+export function titoliUguali(s) {
+  const n = (s?.slide || []).map((x) => contaParole(x.titolo));
+  return n.length >= 4 && Math.max(...n) - Math.min(...n) < (n.length > 4 ? 3 : 2) ? `titoli tutti lunghi uguali (${n.join(', ')} parole): rendine uno molto più corto (3–4 parole) o uno più lungo (8–9), senza perdere chi fa che cosa e senza toccare i fatti` : '';
+}
+
 export function avvisiScrittura(s) {
   const lunghe = (s?.slide || []).slice(1).filter((x) => x.testo).map((x) => contaParole(x.testo));
   const titoli = (s?.slide || []).map((x) => contaParole(x.titolo)), [da] = ARCHETIPI[archetipoDi(s?.archetipo)].parole;
   return [
     ...(lunghe.length >= RITMO.slide && Math.max(...lunghe) - Math.min(...lunghe) < RITMO.scarto ? [`ritmo: testi tutti lunghi uguali (${lunghe.join(', ')} parole)`] : []),
-    ...(titoli.length >= 5 && Math.max(...titoli) - Math.min(...titoli) < 3 ? [`ritmo: titoli tutti lunghi uguali (${titoli.join(', ')} parole)`] : []),
+    ...(titoliUguali(s) ? [`ritmo: titoli tutti lunghi uguali (${titoli.join(', ')} parole)`] : []),
     ...(titoli.length && titoli[0] < da ? [`copertina: titolo di ${titoli[0]} parole, consigliate almeno ${da}`] : []),
   ];
 }
@@ -279,7 +285,7 @@ export const PROMPT_REVISORE = (s, fonte = '', lette = []) => `Sei il revisore d
 TEMA: ${s.tema}
 PROMESSA: ${s.promessa || ''}
 SLIDE:
-${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), ...(x.grafico ? [...(x.grafico.voci || []).map((v) => `${v.etichetta}: ${v.valore} ${x.grafico.unita || ''}`.trim()), x.grafico.nota] : []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte && (s.tesi || s.fatti) ? `\nDIDASCALIA: ${pulito([s.tesi, s.fatti].filter(Boolean).join(' '))}` : ''}${fonte ? `\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}${lette.length ? `\n\nHAI GIÀ LETTO, IDENTICHE, le slide ${lette.join(', ')}: su queste controlla solo i fatti e la fonte. Il giudizio su filo, termini e ripetizioni l\'hai già dato: non cambiarlo.` : ''}
+${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), ...(x.grafico ? [...(x.grafico.voci || []).map((v) => `${v.etichetta}: ${v.valore} ${x.grafico.unita || ''}`.trim()), x.grafico.nota] : []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte && (s.tesi || s.fatti) ? `\nDIDASCALIA: ${pulito([s.tesi, s.fatti].filter(Boolean).join(' '))}` : ''}${fonte ? `\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}${lette.length ? `\n\nHAI GIÀ LETTO, IDENTICHE, le slide ${lette.join(', ')}: su queste controlla solo i fatti e la fonte. Il giudizio su filo, termini e ripetizioni l\'hai già dato: non cambiarlo. "ferma" e "slide2_piatta" invece valutali sempre.` : ''}
 
 Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}],"termini":[{"slide":n,"testo":"il termine","semplice":"l'equivalente comune"}],"titolo_oscuro":[{"slide":n,"testo":"…","motivo":"…"}],"chiusura_ripete":{"slide":n,"motivo":"…"}|null,"ferma":true|false,"ferma_perche":"…","slide2_piatta":"motivo"|null${fonte ? ',"senza_fonte":[{"slide":n,"testo":"…"}],"virgolettati":[{"slide":n,"testo":"…"}],"piu_largo":[{"slide":n,"testo":"…","motivo":"che cosa dice davvero la fonte"}],"limite_copertina":{"limite":"…","fonte":"frase identica della FONTE"}|null,"certezza":[{"slide":n,"testo":"…","fonte":"frase identica della FONTE"}],"conflitto":[{"slide":n,"chi":"…","interesse":"…","fonte":"frase identica della FONTE"}],"didascalia":[{"testo":"…","motivo":"che cosa dice davvero la fonte"}]' : ''}}
 - "promessa_mantenuta": chi legge solo la copertina e poi arriva in fondo ha avuto ciò che la copertina prometteva? Se promette un «perché», un «chi» o un «quanto», la risposta precisa (nome, causa, cifra) deve essere SCRITTA in una slide: se manca è false, e in "perche" di' che cosa manca.
@@ -290,21 +296,27 @@ Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo"
 - "titolo_oscuro": SOLO titoli che, letti da soli, non si capiscono: chi fa che cosa resta un mistero, o c'è un modo di dire senza senso («resta fuori dai comandi»). Un titolo semplice o che incuriosisce va bene.
 - "chiusura_ripete": la slide di mezzo di cui l'ultima ripete la tesi, copiandone la frase o quasi. null se l'ultima aggiunge una conseguenza, oppure mette a confronto le posizioni emerse (che cosa sostiene l'azienda davanti alle critiche). Rispondere alla copertina non è ripetere.
 - "ferma": uno sconosciuto che scorre si fermerebbe su questa copertina? true se dice una tensione concreta: chi perde, chi si scontra con chi, che cosa cambia, un numero che sorprende. false solo se annuncia un argomento e basta; in "ferma_perche" di' quale tensione, già presente nelle altre slide, manca.
-- "slide2_piatta": il motivo, se la slide 2 è contesto generico o ridice la copertina con altre parole. null se ribalta ciò che la copertina fa credere, aggiunge il dettaglio che cambia tutto, o dice che cosa significa per chi legge.${fonte ? '\n- "didascalia": frasi della DIDASCALIA che la FONTE non dice, o che danno per certo ciò che la FONTE dà solo come possibile. Solo fatti, non stile. Vuoto se è a posto.\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Anche un\'azienda chiamata per nome quando la FONTE non la nomina, e un ruolo che la FONTE non dà («i rivali» se concorrente è uno solo dei citati). Anche uno scopo o un motivo dedotto da chi scrive («per evitare ostacoli alla ricerca») che la FONTE non dice. La spiegazione di un termine non è un fatto nuovo.\n- "virgolettati": frasi tra virgolette attribuite a qualcuno che nella FONTE non le dice. Una traduzione fedele va bene.\n- "piu_largo": titoli che promettono o affermano più di ciò che la FONTE sostiene: un limite tolto (solo un modello, solo un tipo di richiesta, «può» diventato «fa»), una scelta dell\'azienda attribuita a una persona sola. Una semplificazione che resta vera va bene.\n- "limite_copertina": se la FONTE dice che il fatto della copertina vale solo per un modello, una versione, un Paese o un gruppo, scrivi quel nome in "limite" (es. «Claude Opus 5.6») e copia la frase. null se il limite non c\'è o se la copertina lo scrive già.\n- "certezza": SOLO i salti evidenti: la FONTE dice could, may, might, risks e la slide lo dà per certo, nel testo o nel TITOLO («porterà», «colpendo», «accetta di bloccare» per «some queries could trigger»). «Può», «potrebbe», «rischia di» vanno bene.\n- "conflitto": SOLO un interesse DICHIARATO NELLA FONTE (ha un\'azienda concorrente, ci ha investito) di una persona che la slide cita per il suo parere, se nessuna slide lo scrive. Mai dedurlo.\n- Una data ricavata dal giorno dell\'articolo («Friday» in un articolo di lunedì 21 = 18) è nella FONTE: è giusta.' : ''}`;
+- "slide2_piatta": il motivo, se la slide 2 è contesto generico o ridice la copertina con altre parole: confronta i due TITOLI, «blocca l'aiuto al pretraining» e «rifiuta richieste sul primo addestramento» sono la stessa notizia. null se ribalta ciò che la copertina fa credere, aggiunge il dettaglio che cambia tutto, o dice che cosa significa per chi legge.${fonte ? '\n- "didascalia": frasi della DIDASCALIA che la FONTE non dice, o che danno per certo ciò che la FONTE dà solo come possibile. Solo fatti, non stile. Vuoto se è a posto.\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Anche un\'azienda chiamata per nome quando la FONTE non la nomina, e un ruolo che la FONTE non dà («i rivali» se concorrente è uno solo dei citati). Anche uno scopo o un motivo dedotto da chi scrive («per evitare ostacoli alla ricerca») che la FONTE non dice. La spiegazione di un termine non è un fatto nuovo.\n- "virgolettati": frasi tra virgolette attribuite a qualcuno che nella FONTE non le dice. Una traduzione fedele va bene.\n- "piu_largo": titoli che promettono o affermano più di ciò che la FONTE sostiene: un limite tolto (solo un modello, solo un tipo di richiesta, «può» diventato «fa»), una scelta dell\'azienda attribuita a una persona sola. Una semplificazione che resta vera va bene.\n- "limite_copertina": se la FONTE dice che il fatto della copertina vale solo per un modello, una versione, un Paese o un gruppo, scrivi quel nome in "limite" (es. «Claude Opus 5.6») e copia la frase. null se il limite non c\'è o se la copertina lo scrive già.\n- "certezza": SOLO i salti evidenti: la FONTE dice could, may, might, risks e la slide lo dà per certo, nel testo o nel TITOLO («porterà», «colpendo», «accetta di bloccare» per «some queries could trigger»). «Può», «potrebbe», «rischia di» vanno bene.\n- "conflitto": SOLO un interesse DICHIARATO NELLA FONTE (ha un\'azienda concorrente, ci ha investito) di una persona che la slide cita per il suo parere, se nessuna slide lo scrive. Mai dedurlo.\n- Una data ricavata dal giorno dell\'articolo («Friday» in un articolo di lunedì 21 = 18) è nella FONTE: è giusta.' : ''}`;
 
 /**
  * Il parere del revisore → errori per il modello. null = risposta non leggibile (il chiamante lo scrive nel log e valgono le sole regole).
  * slide = il mazzo letto; lette = Map chiave della slide → Set dei rilievi di giudizio rimasti aperti: su una slide già letta e identica un giudizio
  * NUOVO (filo, termini, ripetizioni) non vale, così il revisore non cambia idea all'ultimo giro (prova del 23/12). Fatti, fonte e lingua valgono sempre.
  * `aperti` riceve { slide, tipo } dei giudizi tenuti, `ignorati` i testi di quelli lasciati cadere.
+ * visti = i tipi già contestati nel giro: «copertina che non ferma» e «slide 2 piatta» la prima volta valgono anche su una slide già letta (Denis, 24/12); `riaperti` riceve i testi di questi.
  */
-export function erroriRevisore(j, n, { slide = [], lette = new Map(), aperti = [], ignorati = [], fonte = '' } = {}) {
+const PRIMA_VOLTA = ['ferma', 'piatta'];
+export function erroriRevisore(j, n, { slide = [], lette = new Map(), aperti = [], ignorati = [], fonte = '', visti = new Set(), riaperti = [] } = {}) {
   if (typeof j?.promessa_mantenuta !== 'boolean') return null;
   const breve = (t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const voci = (l) => (Array.isArray(l) ? l : []).filter((x) => Number(x?.slide) >= 1 && Number(x.slide) <= n);
   const giudizio = (tipo, l, frase, anche = () => true) => l.flatMap((x) => {
     const di = tipo === 'ripete' ? n : Number(x.slide), prima = lette.get(chiaveSlide(slide[di - 1])), testo = frase(x);
-    if (slide[di - 1] && prima && !prima.has(tipo) && anche(x)) { ignorati.push(testo); return []; }
+    if (slide[di - 1] && prima && !prima.has(tipo) && anche(x)) {
+      if (!PRIMA_VOLTA.includes(tipo) || visti.has(tipo)) { ignorati.push(testo); return []; }
+      riaperti.push(testo);
+    }
+    visti.add(tipo);
     aperti.push({ slide: di, tipo });
     return [testo];
   });
