@@ -5,7 +5,7 @@ import { dominio, estraiArticolo } from './estrai-articolo.mjs';
 import { radici } from './scrittura.mjs';
 
 const GDELT = 'https://api.gdeltproject.org/api/v2/doc/doc';
-const RITMO_MS = 6_000;
+const RITMO_MS = 6_000, ERRORI_DI_FILA = 3; // GDELT limita per indirizzo di rete: se rifiuta tre volte di fila si smette, il giro ha i minuti contati
 export const ARTICOLI_DA_LEGGERE = 4;
 const attendi = (ms) => new Promise((r) => setTimeout(r, ms));
 // parole che non distinguono una notizia dall'altra
@@ -48,12 +48,14 @@ export async function cercaArticolo(tema, { fetchFn = globalThis.fetch, estrai =
   if (parole.length < 2) return { articolo: null, esito: { ...esito, motivo: 'tema troppo generico' } };
   const giri = [...new Set([4, 3, 2].map((n) => parole.slice(0, n).join(' ')))].map((q) => `${q} sourcelang:italian`);
   giri.push(parole.slice(0, 3).join(' '));
+  let fila = 0;
   for (const q of giri) {
+    if (fila >= ERRORI_DI_FILA) break;
     let lista = [];
-    for (let t = 0; t < 2; t++) {
+    for (let t = 0; t < 2 && fila < ERRORI_DI_FILA; t++) {
       if (esito.ricerche) await pausa(RITMO_MS * (t + 1));
       esito.ricerche++;
-      try { lista = await interroga(q, fetchFn); break; } catch (e) { esito.errori.push(String(e?.name === 'TimeoutError' ? 'tempo scaduto' : e?.message || e).slice(0, 60)); }
+      try { lista = await interroga(q, fetchFn); fila = 0; break; } catch (e) { fila++; esito.errori.push(String(e?.name === 'TimeoutError' ? 'tempo scaduto' : e?.message || e).slice(0, 60)); }
     }
     esito.trovati += lista.length;
     const testate = new Set();

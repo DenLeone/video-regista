@@ -82,5 +82,7 @@ test('col solo tema: se niente regge lo dice, senza inventare e senza insistere'
   assert.equal(altro.esito.motivo, 'nessun articolo leggibile sul tema'); assert.equal(altro.esito.letti, 1, 'lo stesso articolo si legge una volta sola');
   let n = 0; const pieno = await cercaArticolo(TEMA, { pausa, fetchFn: indice(() => (++n < 2 ? 'Please limit requests to one every 5 seconds' : [{ url: 'https://x.it/1', title: 'Osservatorio Findomestic: regali' }])), estrai: async () => pezzo('Osservatorio Findomestic: uno su quattro senza regali') });
   assert.ok(pieno.articolo, 'un errore si ritenta'); assert.deepEqual(pieno.esito.errori, ['risposta non valida']);
+  const muto = await cercaArticolo(TEMA, { pausa, fetchFn: async () => ({ ok: false, status: 429, text: async () => '' }) });
+  assert.deepEqual([muto.esito.ricerche, muto.esito.motivo, muto.esito.errori[0]], [3, 'ricerca non riuscita', 'HTTP 429'], 'tre rifiuti di fila e si smette');
   assert.equal((await cercaArticolo('Natale', { fetchFn: async () => { throw new Error('mai'); } })).esito.motivo, 'tema troppo generico');
 });
