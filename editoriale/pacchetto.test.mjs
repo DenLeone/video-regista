@@ -16,38 +16,40 @@ import { conNomeIntero, nomiCompleti, queryMirate } from './ricerca-foto.mjs';
 import { decidiTrattamento, statistiche } from './foto.mjs';
 import { esitiDaBatch, esitoControlloFoto, promptControlloFoto, voltoEstraneo } from './filtro-foto.mjs';
 import { PROMPT, aggiungiImmagini, captionRovesciata, cartellaProva, chiediScaletta, normalizzaScaletta, validaScaletta, valutaFoto } from './genera.mjs';
-import { PROMPT_REVISORE, avvisiScrittura, titoliUguali, datiFuoriFonte, erroriRevisore, erroriScrittura, tipoRilievo } from './scrittura.mjs';
+import { PROMPT_REVISORE, avvisiScrittura, chiaveSlide, titoliUguali, datiFuoriFonte, erroriRevisore, erroriScrittura, tipoRilievo } from './scrittura.mjs';
 
 const GRAFICO = { unita: '%', nota: 'Giovani di 15–29 anni che non studiano e non lavorano, 2025', voci: [{ etichetta: 'Romania', valore: 19.4 }, { etichetta: 'Italia', valore: 13.3, forte: true }, { etichetta: 'Svezia', valore: 6.3 }] };
 const dati = (x = {}) => normalizzaScaletta({
   slug: 'Neet', archetipo: 'dati', perche_fermarsi: 'Un giovane italiano su otto resta fermo, il doppio della Svezia.', promessa: 'Quanti giovani italiani non studiano e non lavorano rispetto agli altri Paesi.',
   slide: [{ layout: 'copertinaDati', titolo: 'In Italia i giovani fermi sono il doppio della Svezia', kicker: 'Via', testo: 'Via', evidenzia: ['Italia'], grafico: GRAFICO },
+    { layout: 'testo', passo: 'chi sono', titolo: 'Restano fermi soprattutto al Sud', testo: 'Nelle regioni del Mezzogiorno la quota sale, al Nord scende.' },
+    { layout: 'testo', passo: 'come cambia nel tempo', titolo: 'La distanza però si riduce', testo: 'Dieci anni fa il divario con la media europea era più largo.' },
     { layout: 'chiusura', titolo: 'La Romania sta peggio', testo: 'I giovani italiani restano sopra la media dei Paesi del nord.' }],
   tesi: 'Un giovane su otto non studia e non lavora.', fatti: 'La Svezia si ferma al 6,3%.', metodo: 'Eurostat, giovani di 15–29 anni, 2025.', fonte: 'Eurostat, 2026', hashtag: ['#neet', '#lavoro', '#eurostat', '#giovani'], ...x }, 'Giovani che non studiano e non lavorano');
 const conBrowser = async (t, opz) => { try { return await apriBrowser(opz); } catch { t.skip('niente browser'); return null; } };
 
-test('archetipi: tre tipi, da 2 a 14 pagine, ognuno col suo intervallo e la sua copertina', () => {
-  assert.deepEqual(Object.entries(ARCHETIPI).map(([k, a]) => [k, a.min, a.max, a.copertina]), [['news', 3, 7, 'copertina'], ['dati', 2, 5, 'copertinaDati'], ['lista', 4, 14, 'copertina']]);
+test('archetipi: tre tipi, da 4 a 14 pagine, ognuno col suo intervallo e la sua copertina', () => {
+  assert.deepEqual(Object.entries(ARCHETIPI).map(([k, a]) => [k, a.min, a.max, a.copertina]), [['news', 4, 7, 'copertina'], ['dati', 4, 5, 'copertinaDati'], ['lista', 4, 14, 'copertina']]);
   assert.equal(archetipoDi('boh'), 'news');
   assert.ok(LAYOUT_NEWS.includes('copertinaDati'));
   assert.deepEqual(validaScaletta(dati()), []);
-  assert.deepEqual(dati().slide.map((x) => x.fonte), [undefined, 'Eurostat, 2026'], 'la fonte sta solo sull\'ultima pagina');
+  assert.deepEqual(dati().slide.map((x) => x.fonte), [undefined, undefined, undefined, 'Eurostat, 2026'], 'la fonte sta solo sull\'ultima pagina');
   assert.equal(dati({ archetipo: 'news' }).archetipo, 'dati', 'un grafico in copertina è sempre «dati»');
   const lista = normalizzaScaletta({ archetipo: 'lista', slide: [{ layout: 'copertina', titolo: '12 diritti che il tuo capo non ti dice' }, ...Array.from({ length: 12 }, (_, i) => ({ layout: 'testo', passo: `diritto numero ${i}`, titolo: `Diritto ${i}`, testo: 'Tre parole vere.' })), { layout: 'chiusura', titolo: 'Fine', testo: 'Tre parole vere.' }] }, 'Diritti');
   const e = validaScaletta(lista).join('\n');
   assert.doesNotMatch(e, /a 14 slide|di fila|stesso "passo"/, '14 pagine uguali vanno bene solo in una lista');
-  assert.match(validaScaletta({ ...lista, archetipo: 'news' }).join('\n'), /da 3 a 7 slide per un carosello «news», sono 14[\s\S]*di fila/);
+  assert.match(validaScaletta({ ...lista, archetipo: 'news' }).join('\n'), /da 4 a 7 slide per un carosello «news», sono 14[\s\S]*di fila/);
 });
 
 test('copertinaDati: grafico obbligatorio e coi numeri della fonte; in copertina solo titolo e grafico', () => {
   const s = dati();
   assert.deepEqual([s.slide[0].kicker, s.slide[0].testo], [undefined, undefined]);
-  assert.match(validaScaletta(dati({ slide: [{ layout: 'copertinaDati', titolo: 'Un titolo di sette parole proprio qui' }, s.slide[1]] })).join(), /"grafico" mancante[\s\S]*usa l'archetipo "news"/);
+  assert.match(validaScaletta(dati({ slide: [{ layout: 'copertinaDati', titolo: 'Un titolo di sette parole proprio qui' }, s.slide.at(-1)] })).join(), /"grafico" mancante[\s\S]*usa l'archetipo "news"/);
   assert.equal(graficoPulito({ unita: '%', voci: [{ etichetta: 'A', valore: '1.234,5' }, { etichetta: 'B', valore: 'boh' }] }), null);
   assert.deepEqual(graficoPulito({ unita: '€', voci: [{ etichetta: 'A', valore: '1.234,5' }, { etichetta: 'B', valore: 900 }] }).voci.map((v) => [v.testo, v.forte]), [['1.234,5\u00a0€', true], ['900\u00a0€', false]]);
   assert.deepEqual(datiFuoriFonte(s, 'Romania 19.4%, Italy 13.3%, Sweden 6.3%'), []);
   assert.match(datiFuoriFonte(s, 'Romania 19.4%, Italy 13.3%').join(), /«Svezia» vale 6.3, ma nella fonte/);
-  assert.match(validaScaletta(dati({ slide: [{ ...s.slide[0], titolo: 'parola '.repeat(20) }, s.slide[1]] })).join(), /titolo di copertina di 20 parole \(massimo 19\)/);
+  assert.match(validaScaletta(dati({ slide: [{ ...s.slide[0], titolo: 'parola '.repeat(20) }, s.slide.at(-1)] })).join(), /titolo di copertina di 20 parole \(massimo 19\)/);
 });
 
 test('copertinaDati: barre vere (stesso zero, in proporzione), una sola in Tiffany, titolo entro 88–110 px', { timeout: 60_000 }, async (t) => {
@@ -67,12 +69,12 @@ test('copertinaDati: barre vere (stesso zero, in proporzione), una sola in Tiffa
   } finally { await b.close(); }
 });
 
-test('copertina: titolo di 6–9 parole che dice una tensione, mai un titolo di rubrica', () => {
+test('copertina: titolo di 4–9 parole che dice una tensione, mai un titolo di rubrica', () => {
   const s = (titolo, x = {}) => ({ slide: [{ layout: 'copertina', titolo }, { layout: 'testo', titolo: 'Altro', testo: 'Un fatto preciso.' }, { layout: 'chiusura', titolo: 'Fine', testo: 'Una frase vera.' }], ...x });
   for (const x of ['Novità su Claude Opus 5.6', 'Guida ai plugin', 'Tutto quello che c\'è da sapere', 'Come funziona il pretraining', 'Le novità di iOS 27']) assert.match(erroriScrittura(s(x)).join(), /titolo da rubrica/, x);
   for (const x of ['Claude Opus 5.6 non aiuta le AI rivali', 'La guida autonoma perde il primo processo']) assert.doesNotMatch(erroriScrittura(s(x)).join(), /rubrica/, x);
   assert.match(validaScaletta(s('Una due tre quattro cinque sei sette otto nove dieci')).join(), /titolo di copertina di 10 parole \(massimo 9\)/);
-  assert.match(avvisiScrittura(s('Troppo corto')).join(), /consigliate almeno 6/, 'sotto le 6 parole è solo un avviso');
+  assert.match(avvisiScrittura(s('Troppo corto')).join(), /consigliate almeno 4/, 'sotto le 4 parole è solo un avviso');
   assert.match(erroriScrittura(s('T', { perche_fermarsi: 'Perché è una notizia molto interessante per tutti' })).join(), /non ferma nessuno/);
   assert.doesNotMatch(erroriScrittura(s('T', { perche_fermarsi: 'Chi paga già l\'abbonamento perde una funzione che usava' })).join(), /perche_fermarsi/);
 });
@@ -89,7 +91,7 @@ test('revisore: copertina che non ferma, slide 2 piatta e virgolettati; sui fatt
   const slide = [{ titolo: 'A' }, { titolo: 'B' }, { titolo: 'C' }];
   const j = { promessa_mantenuta: true, ferma: false, ferma_perche: 'annuncia e basta', slide2_piatta: 'ridice la copertina', virgolettati: [{ slide: 3, testo: 'mai detto' }] };
   assert.deepEqual(erroriRevisore(j, 3, { slide }).map(tipoRilievo).sort(), ['copertina che non ferma', 'slide 2 piatta', 'slide 3 virgolettato']);
-  const lette = new Map(slide.map((x) => [JSON.stringify([undefined, undefined, undefined, x.titolo, undefined, undefined, undefined, undefined].map((v) => v || '')), new Set()])), ignorati = [];
+  const lette = new Map(slide.map((x) => [chiaveSlide(x), new Set()])), ignorati = [];
   // già lette: la prima volta che escono valgono lo stesso (24/12: il rilievo sulla copertina era caduto in silenzio), poi no
   const visti = new Set(), riaperti = [];
   assert.equal(erroriRevisore(j, 3, { slide, lette, ignorati, visti, riaperti }).length, 3);

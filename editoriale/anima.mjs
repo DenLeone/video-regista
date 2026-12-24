@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { ANIMATE, COLORI, NEWS, eCopertina, layoutNews } from './design.ts';
 import { tracciato } from './loghi.mjs';
+import { posti, tracciatoOggetto } from './oggetti.mjs';
 import { due } from './pagina.mjs';
 import { segnaVideo } from './qa.mjs';
 import { curve, misuraContrasto, sfondoDi } from './sfondi.mjs';
@@ -45,6 +46,7 @@ const sfondo = document.querySelector('.sfondo'), segno = sfondo && sfondo.datas
 const seme = sfondo ? +sfondo.dataset.seme : 0, curvaFerma = segno && segno.getAttribute('d');
 const num = document.querySelector('.numero'), testoNum = num ? num.textContent : '';
 const fmt = (v) => S.numero.prima + v.toLocaleString('it-IT', { minimumFractionDigits: S.numero.decimali, maximumFractionDigits: S.numero.decimali, useGrouping: S.numero.punti }) + S.numero.dopo;
+const pieni = tutti('.oggetto.pieno'), vuoti = tutti('.oggetto.vuoto'), fantasmi = tutti('.oggetto.fantasma');
 const quota = tutti('.barra .riempi'), sbarre = tutti('.sbarra'), blocco = document.querySelector('.cop-blocco');
 window.__seek = (t) => {
   if (window.__tre) window.__tre(t);
@@ -54,6 +56,10 @@ window.__seek = (t) => {
   const onda = t >= T ? 0 : (1 + Math.cos(Math.PI * lim(t / T))) / 2; // da 1 a 0: inizio, metà e fine sono diversi, e a T il fondo è quello della pagina ferma
   if (segno) segno.setAttribute('d', onda ? curve(1.4 * onda, seme) : curvaFerma);
   if (filigrana) filigrana.style.transform = onda ? 'translate(' + (-46 * onda).toFixed(2) + 'px,' + (-20 * onda).toFixed(2) + 'px)' : '';
+  // il disegno: gli oggetti pieni oscillano, il tratteggio cammina, e quello che manca per un attimo c'è e poi se ne va
+  pieni.forEach((g, k) => { g.style.transform = onda ? 'translateY(' + (-34 * onda * Math.cos(k * 0.9)).toFixed(2) + 'px)' : ''; });
+  for (const v of vuoti) v.style.strokeDashoffset = onda ? (-7 * +v.dataset.giro * onda).toFixed(3) : '';
+  const f = window.FANTASMA(t); for (const g of fantasmi) { g.style.opacity = f.vista; g.style.transform = 'translateY(' + (-f.su).toFixed(2) + 'px)'; }
   if ((foto.length && !S.copertina) || num) entrate.forEach((el, k) => { const e = tratto(t, 0.12 + 0.14 * k, 0.7); el.style.transform = e >= 1 ? '' : 'translateY(' + (24 * (1 - e)).toFixed(2) + 'px)'; });
   const kb = (1 - Math.cos(Math.PI * lim(t / T))) / 2;
   for (const { img, o } of foto) {
@@ -66,6 +72,12 @@ window.__seek = (t) => {
 };
 window.__anima = true;
 })();`;
+
+/** L'oggetto che manca: a 0 non c'è (la miniatura è già giusta), fra 0,5 e 1,6 s compare, poi sale e svanisce. Funzione autonoma: gira anche nella pagina. */
+export function fantasma(t) {
+  const lim = (v) => Math.min(1, Math.max(0, v)), via = lim((t - 1.6) / 1.1);
+  return { vista: +(lim((t - 0.5) / 0.35) * (1 - via)).toFixed(4), su: 150 * via * via };
+}
 
 const dentro = (r, b) => r.x >= b.x - 1 && r.x + r.w <= b.x + b.w + 1 && r.y + r.h <= b.y + b.h + 1;
 const tocca = (a, b, m = 0) => a.x < b.x + b.w + m && a.x + a.w + m > b.x && a.y < b.y + b.h + m && a.y + a.h + m > b.y;
@@ -93,6 +105,7 @@ export function scena3d(slide, i, slides = [slide]) {
   const base = { durata: DURATA, seme, colori: { fondo: COLORI.fondo, testo: COLORI.testo, accento: COLORI.accento } };
   if (layout === 'copertinaDati') return { ...base, tipo: 'dati', box: { x: 0, y: 0, w: NEWS.w, h: NEWS.h } };
   const box = boxFoto('copertina', conFoto ? slide.fotoLarga : undefined);
+  if (!conFoto && f?.disegno) return { ...base, tipo: 'oggetti', box, logo: { d: tracciatoOggetto(f.disegno.oggetto).d, b: tracciatoOggetto(f.disegno.oggetto).b }, posti: posti(f.disegno).posti };
   if (!conFoto) return { ...base, tipo: 'scena', box, logo: l };
   const r = slide.riquadri || [], v = r[0], centro = v ? { x: v.x + v.w / 2, y: v.y + v.h / 2 } : { x: box.w / 2, y: box.h * 0.45 };
   return { ...base, tipo: 'foto', box, logo: l, posto: l ? angoloLibero(r, box, l.b) : null, foto: { src: slide.immagine, taglio: slide.taglio, centro: [centro.x - box.x, centro.y - box.y], raggio: v ? Math.max(130, Math.max(v.w, v.h) * 0.75) : 260, zoom: zoomSicuro(r, centro, box) } };
@@ -104,8 +117,8 @@ export function htmlAnimata(slide, i, n, slides = [slide], { tre = false } = {})
   const dati = { durata: DURATA, partenza: PARTENZA_CONTO, conto: CONTO, copertina: eCopertina(layout), barre: BARRA.partenza, numero: layout === 'dato' ? numeroDaContare(slide.numero) : null };
   const json = (o) => JSON.stringify(o).replace(/</g, '\\u003c');
   let html = htmlSlide(slide, i, n, slides).replace(/<div class="slide ([^"]*)">/, (_, c) => `<div class="slide ${c} anima">${scena ? '<canvas class="tre"></canvas>' : ''}`);
-  if (scena) html = html.replace('</head>', () => `<style>.tre{position:absolute;left:${scena.box.x}px;top:${scena.box.y}px;width:${scena.box.w}px;height:${scena.box.h}px;z-index:1}.foto,.sfondo{visibility:hidden}</style><script type="importmap">{"imports":{"three":"/three.module.min.js"}}</script></head>`);
-  return html.replace('</body>', () => `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message||'modulo non caricato')},true);addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${json(dati)};window.CURVE=${curve};window.BARRA=${barra};${scena ? `window.SCENA3D=${json(scena)};` : ''}</script><script>${ANIMA}</script>${scena ? '<script type="module" src="/scena3d.js"></script>' : ''}</body>`);
+  if (scena) html = html.replace('</head>', () => `<style>.tre{position:absolute;left:${scena.box.x}px;top:${scena.box.y}px;width:${scena.box.w}px;height:${scena.box.h}px;z-index:1}.foto,.sfondo{visibility:hidden}.sfondo .vuoto{visibility:visible}</style><script type="importmap">{"imports":{"three":"/three.module.min.js"}}</script></head>`);
+  return html.replace('</body>', () => `<script>addEventListener('error',(e)=>{window.__erroreScena=String(e.message||'modulo non caricato')},true);addEventListener('unhandledrejection',(e)=>{window.__erroreScena=String(e.reason)});window.SCENA=${json(dati)};window.CURVE=${curve};window.FANTASMA=${fantasma};window.BARRA=${barra};${scena ? `window.SCENA3D=${json(scena)};` : ''}</script><script>${ANIMA}</script>${scena ? '<script type="module" src="/scena3d.js"></script>' : ''}</body>`);
 }
 
 // server locale per le pagine e, per la scena, i moduli di Three.js (nessuna rete)

@@ -14,14 +14,14 @@ export const CONTROLLI = {
   doppioni: 'stessa foto due volte',
   contrasto: 'testi leggibili sopra logo e linee (almeno 7, scritte piccole 4,5)',
   video: 'MP4 completi, nessun fotogramma nero o sfarfallio, Tiffany al fotogramma 0, movimento vero fra inizio, metà e fine',
-  fatti: 'testi non smentiti dalle foto e dalla scheda',
+  fatti: 'Shop: testi non smentiti dalle foto e dalla scheda. News: ogni frase confrontata con un articolo',
   interfaccia: 'commissioni ed elementi dell\'app',
 };
 
 /** Con che font esce il logo: se manca quello del marchio la pagina ripiega su Inter, e deve vedersi in qa.json. */
 export const fontLogo = (dir = process.env.EDITORIALE_FONT_DIR || '') => (dir && FONT.drive.every((f) => fs.existsSync(path.join(dir, f.file))) ? FONT.drive[0].famiglia : 'Inter: manca il font del marchio');
 
-export const campiNews = (s, i) => [['kicker', s.kicker], ['titolo', s.titolo], ['testo', s.testo], ['etichetta', s.etichetta], ['domanda', s.domanda], ...(s.elenco || []).map((v, n) => [`voce ${n + 1}`, v])]
+export const campiNews = (s, i) => [['kicker', s.kicker], ['titolo', s.titolo], ['testo', s.testo], ['etichetta', s.etichetta], ['disegno', s.disegno?.frase], ['domanda', s.domanda], ...(s.elenco || []).map((v, n) => [`voce ${n + 1}`, v])]
   .filter(([, t]) => t).map(([campo, testo]) => ({ dove: `pagina ${i + 1}, ${campo}`, testo }));
 export const campiShop = (s) => [['gancio', s.gancio], ['descrizione', s.descrizione], ['per chi', s.perChi], ['verdetto', s.verdetto], ...(s.pro || []).map((v, i) => [`pro ${i + 1}`, v]), ...(s.contro || []).map((v, i) => [`contro ${i + 1}`, v]),
   ...(s.dati || []).map((d, i) => [`dato ${i + 1}`, `${d.etichetta}: ${d.valore}`]), ...Object.entries(s.titoli || {}).map(([k, v]) => [`titolo ${k}`, v])]
@@ -55,7 +55,7 @@ export function nuovoQa(tipo, dir) {
     fs.mkdirSync(dir, { recursive: true });
     const controlli = Object.entries(CONTROLLI).map(([k, cosa]) => {
       const sue = voci.filter((v) => v.controllo === k);
-      return { controllo: k, cosa, esito: ['interfaccia', 'fatti'].includes(k) && tipo === 'news' ? 'solo Shop' : ['contrasto', 'video'].includes(k) && tipo === 'shop' ? 'solo News' : k === 'video' && finale === 'ok' ? 'non eseguito' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.some((v) => v.livello === 'aperto') ? 'da guardare' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
+      return { controllo: k, cosa, esito: k === 'interfaccia' && tipo === 'news' ? 'solo Shop' : ['contrasto', 'video'].includes(k) && tipo === 'shop' ? 'solo News' : k === 'video' && finale === 'ok' ? 'non eseguito' : sue.some((v) => v.livello === 'blocca') ? 'bloccato' : esito === 'bloccato' ? 'interrotto' : sue.some((v) => v.livello === 'aperto') ? 'da guardare' : sue.length ? 'corretto' : 'ok', dettagli: sue.map(({ controllo, livello, ...r }) => r) };
     });
     fs.writeFileSync(path.join(dir, 'qa.json'), JSON.stringify({ tipo, esito, ...(aperte.length ? { da_guardare: aperte.map((v) => `${v.dove}: ${v.errore}`) } : {}), logo: fontLogo(), accento: COLORI.accento, controlli }, null, 2));
     return controlli;

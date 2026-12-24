@@ -3,6 +3,7 @@
 //   foto    la foto vera su un piano: avvicinamento lento attorno al volto, soggetto e sfondo si muovono di pochi pixel in modo diverso,
 //           logo estruso nell'angolo libero (mai su volti, header o titolo)
 //   scena   senza foto: rilievo con curve di livello e il logo estruso in primo piano, luce radente fredda
+//   oggetti senza foto né marchio, o quando il fatto è una quota: gli oggetti del disegno (oggetti.mjs) con lo spessore, ognuno al suo posto
 //   dati    il rilievo resta appena visibile dietro al grafico
 // Colori scritti già in sRGB (ShaderMaterial senza gestione del colore): escono identici al CSS della pagina.
 import * as THREE from 'three';
@@ -49,16 +50,16 @@ function rilievo(forza) {
 }
 
 // ── il logo: il tracciato SVG estruso, tinta unita, mai deformato ──
-function logo(l, altezza) {
+function logo(l, altezza, { faccia = AVORIO, spessore = 2.2, fianco = ACCENTO, largo = altezza * 1.9 } = {}) {
   const dati = new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${l.d}"${l.regola ? ` fill-rule="${l.regola}"` : ''}/></svg>`);
   const forme = dati.paths.flatMap((p) => SVGLoader.createShapes(p));
-  const [bx, by, bw, bh] = l.b, k = Math.min(altezza / bh, (altezza * 1.9) / bw);
-  const g = new THREE.ExtrudeGeometry(forme, { depth: 2.2, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.06, bevelSegments: 2, curveSegments: 14 });
-  g.translate(-(bx + bw / 2), -(by + bh / 2), -1.1); g.scale(k, -k, k); // la y dell'SVG va in giù
+  const [bx, by, bw, bh] = l.b, k = Math.min(altezza / bh, largo / bw), u = Math.max(bw, bh) / 24; // u = 1 per i loghi (riquadro 24×24)
+  const g = new THREE.ExtrudeGeometry(forme, { depth: spessore * u, bevelEnabled: true, bevelThickness: 0.12 * u, bevelSize: 0.06 * u, bevelSegments: 2, curveSegments: 14 });
+  g.translate(-(bx + bw / 2), -(by + bh / 2), -spessore * u / 2); g.scale(k, -k, k); // la y dell'SVG va in giù
   g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
     side: THREE.DoubleSide, transparent: true,
-    uniforms: { avorio: { value: AVORIO }, accento: { value: ACCENTO }, fondo: { value: FONDO }, luce: { value: new THREE.Vector3() }, vista: { value: 1 } },
+    uniforms: { avorio: { value: faccia }, accento: { value: fianco }, fondo: { value: FONDO }, luce: { value: new THREE.Vector3() }, vista: { value: 1 } },
     vertexShader: 'varying vec3 vN, vL; void main(){ vL=normal; vN=mat3(modelMatrix)*normal; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: `uniform vec3 avorio, accento, fondo, luce; uniform float vista; varying vec3 vN, vL;
       void main(){ float faccia=step(.7,abs(normalize(vL).z)); float l=abs(dot(normalize(vN),normalize(luce)));
@@ -91,11 +92,17 @@ const D = 2400, pixel = new THREE.PerspectiveCamera(2 * Math.atan(H / 2 / D) * 1
 const inPagina = (m, x, y) => m.position.set(x - C.box.x - W / 2, H / 2 - (y - C.box.y), 0);
 const vista = new THREE.PerspectiveCamera(34, C.box.w / C.box.h, 0.1, 60);
 const sfondo = new THREE.Scene(), davanti = new THREE.Scene();
-let terra = null, marchio = null, foto = null;
+let terra = null, marchio = null, foto = null, oggetti = [];
 
 if (C.tipo === 'foto') {
   foto = await piano(C.foto); inPagina(foto, C.box.x + C.box.w / 2, C.box.y + C.box.h / 2); davanti.add(foto);
   if (C.logo && C.posto) { marchio = logo(C.logo, C.posto.lato); marchio.position.z = 60; davanti.add(marchio); }
+} else if (C.tipo === 'oggetti') {
+  // quello che manca è il tratteggio della pagina: qui c'è solo la sua comparsa (window.FANTASMA)
+  oggetti = C.posti.map((p, i) => {
+    const m = logo(C.logo, p.h, { largo: p.w, faccia: p.stato === 'pieno' ? AVORIO : ACCENTO, fianco: p.stato === 'pieno' ? ACCENTO : AVORIO, spessore: C.posti.length > 1 ? 4.4 : 3.4 });
+    m.userData = { ...m.userData, ...p, i, cx: p.x + p.w / 2, cy: p.y + p.h / 2 }; davanti.add(m); return m;
+  });
 } else {
   terra = rilievo(C.tipo === 'dati' ? 0.24 : 1); sfondo.add(terra);
   if (C.tipo === 'scena' && C.logo) { marchio = logo(C.logo, 1.3); davanti.add(marchio); }
@@ -113,6 +120,17 @@ window.__tre = (t) => {
       inPagina(marchio, C.posto.x, C.posto.y + 26 * (1 - giro)); marchio.position.z = 60;
       marchio.rotation.set(0.10, -0.75 + 0.35 * giro + 0.75 * p, 0);
       marchio.material.uniforms.luce.value.set(-0.9 + 1.5 * p, 0.45, 0.75); marchio.material.uniforms.vista.value = 0.55 + 0.45 * giro;
+    }
+    R.render(davanti, pixel);
+    return;
+  }
+  if (oggetti.length) {
+    for (const m of oggetti) {
+      const { i, cx, cy, stato } = m.userData, solo = oggetti.length === 1, s = m.material.uniforms, f = stato === 'vuoto' ? window.FANTASMA(t) : null;
+      inPagina(m, cx, cy - (f ? f.su : 0));
+      const q = 0.5 * Math.PI * (p * 1.5 + i * 0.16); // onda: ogni oggetto un po' dopo il vicino, mai di taglio
+      m.rotation.set(solo ? 0.10 : 0.06, (solo ? 0.62 : 0.52) * Math.cos(q + 0.35) * -1, 0);
+      s.luce.value.set(-0.8 + 1.3 * p, 0.4, 0.75); s.vista.value = f ? f.vista : 1; m.visible = s.vista.value > 0.002;
     }
     R.render(davanti, pixel);
     return;

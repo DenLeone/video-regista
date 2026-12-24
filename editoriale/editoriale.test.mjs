@@ -67,7 +67,7 @@ test('scaletta: tutti gli errori che tornano a Gemini', () => {
   const e = validaScaletta(s).join('\n');
   for (const atteso of ['prima slide', 'ultima slide', '71 caratteri', '41 parole', 'numero', 'poster', 'caption']) assert.match(e, new RegExp(atteso));
   assert.match(validaScaletta({ slide: buona().slide.slice(0, 3), caption: 'x' }).join(), /ultima slide deve essere/);
-  assert.match(validaScaletta({ slide: buona().slide.slice(0, 2), caption: 'x' }).join(), /da 3 a 7 slide per un carosello «news», sono 2/);
+  assert.match(validaScaletta({ slide: buona().slide.slice(0, 2), caption: 'x' }).join(), /da 4 a 7 slide per un carosello «news», sono 2/);
 });
 
 test('Gemini: 503 riprova lo stesso modello, poi cambia; gli errori tornano nel prompt con le fonti', async () => {
@@ -473,7 +473,7 @@ test('dettagli 7/12: niente firma nel verdetto; in mezzo solo prove', () => {
   const s = buona();
   const dato = { layout: 'dato', numero: '18 MESI', titolo: 'di lavoro' };
   s.slide.splice(1, 0, dato, dato);
-  assert.match(validaScaletta(s).join(), /da 3 a 7 slide per un carosello «news», sono 8/);
+  assert.match(validaScaletta(s).join(), /da 4 a 7 slide per un carosello «news», sono 8/);
   const v = buona();
   v.slide[2] = { ...v.slide[2], layout: 'chiusura' };
   assert.match(validaScaletta(v).join(), /stanno solo all'inizio e alla fine/);

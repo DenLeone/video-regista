@@ -2,6 +2,7 @@
 // Ogni errore è una frase che torna al modello: dice dove, che cosa non va e che cosa fare. Nei messaggi c'è al massimo il pezzo di frase sbagliato.
 import { domandaChiusa } from './tema.ts';
 import { ARCHETIPI, archetipoDi } from './design.ts';
+import { quoteNel } from './oggetti.mjs';
 
 const piatto = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`]/g, "'").toLowerCase();
 const pulito = (t) => String(t ?? '').replace(/\*+/g, '');
@@ -209,8 +210,20 @@ export function didascaliaRipetuta(s) {
   }
   return '';
 }
+// il contrasto promesso in "perche_fermarsi": se il titolo ne dice una metà sola, l'altra resta nascosta a pagina 2 (prova del 24/12, regali di Natale)
+const SVOLTA = /(?:,\s*)?(?<![\p{L}])(?:ma|pero|eppure|nonostante|anche se|invece)(?![\p{L}])/u;
+const CONTRASTO = /(?<![\p{L}])(?:ma|pero|eppure|nonostante|anche se|invece|piu .+ meno|meno .+ piu|(?:sale|salgono|cresc\p{L}+) .+ (?:cala|calano|scend\p{L}+)|(?:cala|calano|scend\p{L}+) .+ (?:sale|salgono|cresc\p{L}+))(?![\p{L}])/u;
+/** Il titolo di copertina dice solo una metà del contrasto → il consiglio, o ''. */
+export function contrastoNascosto(s) {
+  const titolo = piatto(pulito(s?.slide?.[0]?.titolo)), perche = pulito(s?.perche_fermarsi);
+  if (archetipoDi(s?.archetipo) !== 'news' || !titolo || CONTRASTO.test(titolo)) return '';
+  const m = SVOLTA.exec(piatto(perche));
+  const meta = m ? [perche.slice(0, m.index), perche.slice(m.index + m[0].length)] : [], t = radici(titolo);
+  const fuori = meta.length && meta.every((x) => radici(x).size >= 2) ? meta.find((x) => ![...radici(x)].some((p) => t.has(p))) : '';
+  return fuori ? `copertina: il titolo dice solo metà della notizia: «${fuori.replace(/^[\s,.;:]+|[\s,.;:]+$/g, '').slice(0, 100)}» resta nascosto. Metti le due metà nel titolo («Più risparmi, meno regali»), ${ARCHETIPI.news.parole[0]}–${ARCHETIPI.news.parole[1]} parole, senza dire più della fonte` : '';
+}
 /** I ritocchi di stile: ognuno si chiede una volta sola, e se il ritocco va storto resta la versione già approvata. */
-export const ritocchi = (s) => [['titoli', titoliUguali(s)], ['verbo', verboRipetuto(s)], ['didascalia', didascaliaRipetuta(s)]].filter(([, t]) => t);
+export const ritocchi = (s) => [['contrasto', contrastoNascosto(s)], ['titoli', titoliUguali(s)], ['verbo', verboRipetuto(s)], ['didascalia', didascaliaRipetuta(s)]].filter(([, t]) => t);
 
 export function avvisiScrittura(s) {
   const lunghe = (s?.slide || []).slice(1).filter((x) => x.testo).map((x) => contaParole(x.testo));
@@ -223,6 +236,54 @@ export function avvisiScrittura(s) {
   ];
 }
 
+// «il 21% degli italiani…» sotto il titolo «Chi compra aspetta solo le promozioni» (prova del 24/12): una parte non è tutti
+const GENTE = 'italian[ie]|famigli[ae]|person[ae]|consumator[ie]|utent[ie]|cittadin[ie]|intervistat[ie]|giovan[ie]|lavorator[ie]|client[ie]|acquirent[ie]|aziend[ae]|impres[ae]|genitor[ie]|student[ie]|viaggiator[ie]|pensionat[ie]|donn[ae]|uomini|popolazione';
+const QUOTA_DI = new RegExp(`(\\d{1,3}(?:,\\d+)?)\\s?%\\s+(?:(?:degli|delle|dei|di|della) (?:\\p{L}+ )?(?:${GENTE}|chi|coloro)(?![\\p{L}])|(?:ha|hanno|non|si|dice|dichiar\\p{L}+|compra\\p{L}*|rinunc\\p{L}+|aspett\\p{L}+|pensa|preved\\p{L}+)(?![\\p{L}]))`, 'gu');
+const TUTTI = new RegExp(`^(?:chi (?!l'ha|ha deciso|paga|decide|vince|perde)\\p{L}+|(?:gli|le|i) (?:\\p{L}+ )?(?:${GENTE})|tutt[ie]|nessuno|ogni (?:\\p{L}+ )?(?:${GENTE}))(?![\\p{L}])`, 'u');
+const PARTE = /\d|(?<![\p{L}])(?:su (?:due|tre|quattro|cinque|sei|sette|otto|nove|dieci)|quasi|poch[ie]|alcun[ie]|qualche|parte|meta|terzo|quarto|quinto|minoranza|sempre (?:piu|meno)|molt[ie]|tant[ie]|piu|meno)(?![\p{L}])/u;
+/** Il titolo parla di tutti, il testo di una quota sotto la metà → la percentuale, o ''. */
+export function quotaPerTutti(x = {}) {
+  const t = piatto(pulito(x.titolo)).trim();
+  if (!TUTTI.test(t) || PARTE.test(t)) return '';
+  const q = [...piatto(pulito(`${x.numero && /%/.test(x.numero) ? `${x.numero} ${x.etichetta || ''}. ` : ''}${x.testo || ''}`)).matchAll(QUOTA_DI)].map((m) => m[1]);
+  return q.length && q.every((v) => Number(v.replace(',', '.')) < 50) ? q[0] : '';
+}
+/** Le quote di persone dette in un testo, in percentuale: «il 26% rinuncia», «un italiano su quattro» → [26, 25]. */
+export const quoteDi = (testo) => [...[...piatto(pulito(testo)).matchAll(QUOTA_DI)].map((m) => Number(m[1].replace(',', '.'))), ...quoteNel(pulito(testo)).map((q) => Math.round((q.parte / q.su) * 1000) / 10)];
+// le parole che dicono la stessa cosa: un dono è un regalo, tagliare e rinunciare sono un «no»
+const UGUALI = [[/^(?:don[oi]|regal|pacch)/, 'regalo'], [/^(?:rinun|tagli|smett|smess|cance|salta|elimi|nessu)/, 'no'], [/^(?:compr|acqui|spesa|spese|spend|shopp)/, 'spesa'], [/^(?:soldi|denar)/, 'soldi']];
+const FONDO = new RegExp(`^(?:${GENTE}|natal\\p{L}*|quot[ae]|percentuale|dato|anno)$`, 'u'); // di chi e quando: non dicono di che cosa si parla
+const soggetti = (t) => {
+  const p = piatto(pulito(t)).match(/\p{L}{3,}/gu) || [];
+  return new Set([...(p.includes('non') ? ['no'] : []), ...p.filter((w) => !FONDO.test(w)).flatMap((w) => { const u = UGUALI.find(([re]) => re.test(w))?.[1]; return u ? [u] : [...radici(w)]; })]);
+};
+const PEZZI = /[.;:!?]\s+|,\s+|\s+(?:ma|mentre|e)\s+/u;
+/**
+ * Lo stesso controllo su tutto il carosello: il titolo di una pagina dice «Le famiglie rinunciano ai doni», ma la quota (26%) sta scritta altrove
+ * (prova del 24/12). Si confronta col pezzo che parla della stessa cosa (almeno due parole in comune); se lì la quota è la metà o più, va bene.
+ * Un titolo con due verbi si guarda un pezzo alla volta: «preferiscono viaggiare e tagliano i doni» regge per i viaggi (50,6%), non per i doni (26%).
+ * → { quota, dove } o null.
+ */
+export function quotaAltrove(s, i) {
+  const slide = s?.slide || [], t = piatto(pulito(slide[i]?.titolo)).trim();
+  if (!TUTTI.test(t) || PARTE.test(t)) return null;
+  const interi = t.split(PEZZI);
+  for (const p of interi.length > 1 ? [t, ...interi] : [t]) { const q = quotaDelPezzo(s, i, soggetti(p)); if (q) return q; }
+  return null;
+}
+function quotaDelPezzo(s, i, mie) {
+  const slide = s?.slide || [], pezzi = [];
+  slide.forEach((x, k) => { if (k !== i) for (const p of [`${x.numero || ''} ${x.etichetta || ''}`, x.titolo, ...String(x.testo || '').split(PEZZI), ...(x.elenco || [])]) pezzi.push([p, `slide ${k + 1}`]); });
+  for (const p of [s.tesi, s.fatti].flatMap((c) => String(c || '').split(PEZZI))) pezzi.push([p, 'didascalia']);
+  const trovati = pezzi.flatMap(([p, dove]) => {
+    const q = quoteDi(p), perc = [...pulito(p).matchAll(/(\d{1,3}(?:,\d+)?)\s?%/g)].map((m) => Number(m[1].replace(',', '.')));
+    const comuni = [...soggetti(p)].filter((w) => mie.has(w)).length;
+    return comuni >= 2 && (q.length || perc.length) ? [{ quota: Math.max(...q, ...perc), gente: q.length > 0, comuni, dove }] : [];
+  });
+  const piu = Math.max(0, ...trovati.map((x) => x.comuni)), migliori = trovati.filter((x) => x.comuni === piu);
+  return migliori.length && migliori.every((x) => x.quota < 50) ? migliori.find((x) => x.gente) || null : null;
+}
+
 /** Errori di scrittura di una scaletta News (vuoto = va bene). */
 export function erroriScrittura(s) {
   const e = [], slide = s?.slide || [];
@@ -233,6 +294,11 @@ export function erroriScrittura(s) {
     for (const c of ['kicker', 'titolo', 'testo', 'etichetta', 'domanda']) if (x[c]) e.push(...erroriLingua(`${k}, ${c}`, x[c], tema));
     [...(x.elenco || []), ...(x.grafico ? [x.grafico.nota, ...(x.grafico.voci || []).map((v) => v?.etichetta)] : [])].forEach((v, n) => e.push(...erroriLingua(`${k}, voce ${n + 1}`, v, tema)));
     for (const t of [x.kicker, x.titolo, x.testo, x.numero, x.etichetta, ...(x.elenco || [])]) for (const n of numeriInLettere(t)) e.push(`${k}: «${n}» va in cifre, con accanto che cosa conta`);
+    if (x.disegno?.frase) e.push(...erroriLingua(`${k}, frase del disegno`, x.disegno.frase, tema));
+    const quota = quotaPerTutti(x);
+    if (quota) e.push(`${k}: il titolo parla di tutti, ma il testo dice ${quota}%: scrivi la quota nel titolo («Uno su cinque…»), o un titolo che resta vero per quel dato`);
+    const altrove = quota ? null : quotaAltrove(s, i);
+    if (altrove) e.push(`${k}: il titolo parla di tutti, ma il dato è ${String(altrove.quota).replace('.', ',')}% (${altrove.dove}): scrivi la quota nel titolo («Uno su quattro…»), o un titolo che resta vero per quel dato`);
     if (x.testo && radici(x.titolo).size >= 3 && [...radici(x.titolo)].every((p) => radici(x.testo).has(p))) e.push(`${k}: il testo ripete il titolo: parti da ciò che il titolo non dice`);
   });
 
@@ -254,7 +320,7 @@ export function erroriScrittura(s) {
   if ('promessa' in s) {
     if (contaParole(s.promessa) < 5) e.push('manca "promessa": una frase che dice che cosa saprà il lettore alla fine');
     const passi = slide.slice(1, -1).map((x, n) => ({ n: n + 2, passo: x.passo || '' }));
-    for (const { n, passo } of passi) if (contaParole(passo) < 2) e.push(`slide ${n}: manca "passo" (che cosa aggiunge alla promessa). Se non sai dirlo, la slide è fuori filo: toglila`);
+    for (const { n, passo } of passi) if (contaParole(passo) < 2) e.push(`slide ${n}: manca "passo" (che cosa aggiunge alla promessa). Se non sai dirlo, la slide è fuori filo: mettici un altro fatto della fonte`);
     if (s.archetipo !== 'lista') passi.forEach((a, i) => passi.slice(i + 1).forEach((b) => { if (sovrapposizione(a.passo, b.passo, 2) >= 0.75) e.push(`slide ${a.n} e ${b.n}: stesso "passo": uniscile o cambia la seconda`); }));
     const fine = slide.at(-1), inizio = `${tema} ${s.promessa} ${slide[0].titolo} ${slide[0].kicker || ''}`;
     if (slide.length > 1 && ![...radici(testoDi(fine))].some((p) => radici(inizio).has(p))) e.push('la chiusura non risponde alla copertina: riprendi la promessa e dai la risposta');
@@ -292,7 +358,7 @@ export function erroriScrittura(s) {
 
 // ── il secondo lettore: quello che le regole non vedono (filo, promessa) ──
 /** Una slide già letta è la stessa se non cambia niente di ciò che si legge (foto e accento non contano). */
-export const chiaveSlide = (x = {}) => JSON.stringify([x.layout, x.kicker, x.numero, x.titolo, x.testo, x.elenco, x.domanda, x.grafico].map((v) => v || ''));
+export const chiaveSlide = (x = {}) => JSON.stringify([x.layout, x.kicker, x.numero, x.titolo, x.testo, x.elenco, x.domanda, x.grafico, x.disegno?.frase].map((v) => v || ''));
 /** Il termine è spiegato in quel testo? «il pretraining, cioè il primo addestramento», «il primo addestramento (pretraining)». */
 export function spiegato(termine, testo) {
   const t = piatto(termine).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -316,7 +382,7 @@ const FRASI = /(?<=[.!?…])\s+(?=[\p{Lu}\d«"“])/u;
 export function affermazioni(s) {
   const di = (slide, voci) => voci.filter(([v]) => String(v || '').trim()).map(([v, domanda = false], i) => ({ id: `${slide}${String.fromCharCode(97 + i)}`, slide, testo: pulito(v).replace(/\s+/g, ' ').trim(), domanda }));
   return [
-    ...(s?.slide || []).flatMap((x, i) => di(i + 1, [[[x.numero, x.titolo].filter(Boolean).join(' ')], ...String(x.testo || '').split(FRASI).map((f) => [f]), ...(x.elenco || []).map((f) => [f]), [x.domanda, true]])),
+    ...(s?.slide || []).flatMap((x, i) => di(i + 1, [[[x.numero, x.titolo].filter(Boolean).join(' ')], ...String(x.testo || '').split(FRASI).map((f) => [f]), ...(x.elenco || []).map((f) => [f]), [x.disegno?.frase], [x.domanda, true]])),
     ...di(0, [s?.tesi, s?.fatti].flatMap((c) => String(c || '').split(FRASI)).map((f) => [f])),
   ];
 }
@@ -355,8 +421,9 @@ const limiteScritto = (limite, x = {}) => {
 export const PROMPT_REVISORE = (s, fonte = '', lette = []) => `Sei il revisore di un carosello Instagram italiano. Non riscrivi: dici solo che cosa non regge. Sii severo sul filo, non sullo stile. Controlla TUTTE le slide e segnala subito tutto ciò che non regge: chi scrive ha pochi giri per correggere.
 TEMA: ${s.tema}
 PROMESSA: ${s.promessa || ''}
+PERCHÉ FERMARSI (lo dice chi scrive): ${s.perche_fermarsi || ''}
 SLIDE:
-${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), ...(x.grafico ? [...(x.grafico.voci || []).map((v) => `${v.etichetta}: ${v.valore} ${x.grafico.unita || ''}`.trim()), x.grafico.nota] : []), x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte && (s.tesi || s.fatti) ? `\nDIDASCALIA: ${pulito([s.tesi, s.fatti].filter(Boolean).join(' '))}` : ''}${fonte ? `\n\nFRASI DA PROVARE (0 = didascalia):\n${affermazioni(s).map((f) => `${f.id}. ${f.domanda ? '[domanda] ' : ''}${f.testo}`).join('\n')}\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}${lette.length ? `\n\nHAI GIÀ LETTO, IDENTICHE, le slide ${lette.join(', ')}: su queste controlla solo i fatti e la fonte. Il giudizio su filo, termini e ripetizioni l\'hai già dato: non cambiarlo. "ferma" e "slide2_piatta" invece valutali sempre.` : ''}
+${(s.slide || []).map((x, i) => `${i + 1}. [${x.layout}] ${pulito([x.kicker, x.numero, x.titolo, x.testo, ...(x.elenco || []), ...(x.grafico ? [...(x.grafico.voci || []).map((v) => `${v.etichetta}: ${v.valore} ${x.grafico.unita || ''}`.trim()), x.grafico.nota] : []), x.disegno?.frase, x.domanda].filter(Boolean).join(' | '))}`).join('\n')}${fonte && (s.tesi || s.fatti) ? `\nDIDASCALIA: ${pulito([s.tesi, s.fatti].filter(Boolean).join(' '))}` : ''}${fonte ? `\n\nFRASI DA PROVARE (0 = didascalia):\n${affermazioni(s).map((f) => `${f.id}. ${f.domanda ? '[domanda] ' : ''}${f.testo}`).join('\n')}\n\nFONTE (l'unica ammessa):\n"""\n${fonte}\n"""` : ''}${lette.length ? `\n\nHAI GIÀ LETTO, IDENTICHE, le slide ${lette.join(', ')}: su queste controlla solo i fatti e la fonte. Il giudizio su filo, termini e ripetizioni l\'hai già dato: non cambiarlo. "ferma" e "slide2_piatta" invece valutali sempre.` : ''}
 
 Rispondi solo JSON: {"promessa_mantenuta":true|false,"perche":"…","fuori_filo":[{"slide":n,"motivo":"…"}],"non_italiano":[{"slide":n,"testo":"…"}],"numeri_vaghi":[{"slide":n,"testo":"…"}],"termini":[{"slide":n,"testo":"il termine","semplice":"l'equivalente comune"}],"titolo_oscuro":[{"slide":n,"testo":"…","motivo":"…"}],"chiusura_ripete":{"slide":n,"motivo":"…"}|null,"ferma":true|false,"ferma_perche":"…","slide2_piatta":"motivo"|null${fonte ? ',"prove":[{"id":"1a","fonte":"frase identica della FONTE"|null,"regge":true|false,"scarto":"…"}],"senza_fonte":[{"slide":n,"testo":"…"}],"virgolettati":[{"slide":n,"testo":"…"}],"piu_largo":[{"slide":n,"testo":"…","motivo":"che cosa dice davvero la fonte"}],"limite_copertina":{"limite":"…","fonte":"frase identica della FONTE"}|null,"certezza":[{"slide":n,"testo":"…","fonte":"frase identica della FONTE"}],"conflitto":[{"slide":n,"chi":"…","interesse":"…","fonte":"frase identica della FONTE"}],"didascalia":[{"testo":"…","motivo":"che cosa dice davvero la fonte"}]' : ''}}
 ${fonte ? `- "prove": IL CONTROLLO PIÙ IMPORTANTE, fallo per primo. Una voce per OGNI riga di FRASI DA PROVARE, col suo "id", nessuna saltata e mai due righe insieme. In "fonte" metti la frase della FONTE che la sostiene, copiata IDENTICA e nella lingua della FONTE (se ne servono due, separale con « | »); null se nessuna la sostiene. Prima di bocciare rileggi TUTTA la FONTE: il supporto può stare in un altro paragrafo.
@@ -370,8 +437,8 @@ ${fonte ? `- "prove": IL CONTROLLO PIÙ IMPORTANTE, fallo per primo. Una voce pe
 - "termini": parole tecniche che un lettore curioso ma non del mestiere non capisce (es. pretraining, inferenza) e che né quella slide né una prima spiegano in poche parole. Nel titolo di copertina un termine è ammesso se la slide 2 lo spiega: in quel caso non segnalarlo. In "semplice" metti le parole comuni da usare al suo posto (es. «primo addestramento»). Nomi di prodotti e parole ormai comuni (AI, app, streaming, chatbot, open source) no.
 - "titolo_oscuro": SOLO titoli che, letti da soli, non si capiscono: chi fa che cosa resta un mistero, o c'è un modo di dire senza senso («resta fuori dai comandi»). Un titolo semplice o che incuriosisce va bene.
 - "chiusura_ripete": la slide di mezzo di cui l'ultima ripete la tesi, copiandone la frase o quasi. null se l'ultima aggiunge una conseguenza, oppure mette a confronto le posizioni emerse (che cosa sostiene l'azienda davanti alle critiche). Rispondere alla copertina non è ripetere.
-- "ferma": uno sconosciuto che scorre si fermerebbe su questa copertina? true se dice una tensione concreta: chi perde, chi si scontra con chi, che cosa cambia, un numero che sorprende. false solo se annuncia un argomento e basta; in "ferma_perche" di' quale tensione, già presente nelle altre slide, manca.
-- "slide2_piatta": il motivo, se la slide 2 è contesto generico o ridice la copertina con altre parole: confronta i due TITOLI, «blocca l'aiuto al pretraining» e «rifiuta richieste sul primo addestramento» sono la stessa notizia. null se ribalta ciò che la copertina fa credere, aggiunge il dettaglio che cambia tutto, o dice che cosa significa per chi legge.${fonte ? '\n- "didascalia": frasi della DIDASCALIA che la FONTE non dice, o che danno per certo ciò che la FONTE dà solo come possibile. Solo fatti, non stile. Vuoto se è a posto.\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Anche un\'azienda chiamata per nome quando la FONTE non la nomina, e un ruolo che la FONTE non dà («i rivali» se concorrente è uno solo dei citati). Anche uno scopo o un motivo dedotto da chi scrive («per evitare ostacoli alla ricerca») che la FONTE non dice. La spiegazione di un termine non è un fatto nuovo.\n- "virgolettati": frasi tra virgolette attribuite a qualcuno che nella FONTE non le dice. Una traduzione fedele va bene.\n- "piu_largo": titoli che promettono o affermano più di ciò che la FONTE sostiene: un limite tolto (solo un modello, solo un tipo di richiesta, «può» diventato «fa»), una scelta dell\'azienda attribuita a una persona sola. Una semplificazione che resta vera va bene.\n- "limite_copertina": se la FONTE dice che il fatto della copertina vale solo per un modello, una versione, un Paese o un gruppo, scrivi quel nome in "limite" (es. «Claude Opus 5.6») e copia la frase. null se il limite non c\'è o se la copertina lo scrive già.\n- "certezza": SOLO i salti evidenti: la FONTE dice could, may, might, risks e la slide lo dà per certo, nel testo o nel TITOLO («porterà», «colpendo», «accetta di bloccare» per «some queries could trigger»). «Può», «potrebbe», «rischia di» vanno bene.\n- "conflitto": SOLO un interesse DICHIARATO NELLA FONTE (ha un\'azienda concorrente, ci ha investito) di una persona che la slide cita per il suo parere, se nessuna slide lo scrive. Mai dedurlo.\n- Una data ricavata dal giorno dell\'articolo («Friday» in un articolo di lunedì 21 = 18) è nella FONTE: è giusta.' : ''}`;
+- "ferma": uno sconosciuto che scorre si fermerebbe su questa copertina? true se dice una tensione concreta: chi perde, chi si scontra con chi, che cosa cambia, un numero che sorprende. false se annuncia un argomento e basta, e anche se il TITOLO dice solo il fatto mentre ciò che sorprende (il contrasto scritto in PERCHÉ FERMARSI o in un'altra slide) resta nascosto; in "ferma_perche" di' quale metà del contrasto manca nel titolo.
+- "slide2_piatta": il motivo, se la slide 2 è contesto generico o ridice la copertina con altre parole: confronta i due TITOLI, «blocca l'aiuto al pretraining» e «rifiuta richieste sul primo addestramento» sono la stessa notizia. null se ribalta ciò che la copertina fa credere, aggiunge il dettaglio che cambia tutto, o dice che cosa significa per chi legge.${fonte ? '\n- "didascalia": frasi della DIDASCALIA che la FONTE non dice, o che danno per certo ciò che la FONTE dà solo come possibile. Solo fatti, non stile. Vuoto se è a posto.\n- "senza_fonte": fatti, cifre, nomi o date che nella FONTE non ci sono o sono diversi. Anche un\'azienda chiamata per nome quando la FONTE non la nomina, e un ruolo che la FONTE non dà («i rivali» se concorrente è uno solo dei citati). Anche uno scopo o un motivo dedotto da chi scrive («per evitare ostacoli alla ricerca») che la FONTE non dice. La spiegazione di un termine non è un fatto nuovo.\n- "virgolettati": frasi tra virgolette attribuite a qualcuno che nella FONTE non le dice. Una traduzione fedele va bene.\n- "piu_largo": titoli che promettono o affermano più di ciò che la FONTE sostiene: un limite tolto (solo un modello, solo un tipo di richiesta, «può» diventato «fa»), una scelta dell\'azienda attribuita a una persona sola, una quota che diventa tutti (il 21% che nel titolo diventa «chi compra» o «gli italiani»). Una semplificazione che resta vera va bene.\n- "limite_copertina": se la FONTE dice che il fatto della copertina vale solo per un modello, una versione, un Paese o un gruppo, scrivi quel nome in "limite" (es. «Claude Opus 5.6») e copia la frase. null se il limite non c\'è o se la copertina lo scrive già.\n- "certezza": SOLO i salti evidenti: la FONTE dice could, may, might, risks e la slide lo dà per certo, nel testo o nel TITOLO («porterà», «colpendo», «accetta di bloccare» per «some queries could trigger»). «Può», «potrebbe», «rischia di» vanno bene.\n- "conflitto": SOLO un interesse DICHIARATO NELLA FONTE (ha un\'azienda concorrente, ci ha investito) di una persona che la slide cita per il suo parere, se nessuna slide lo scrive. Mai dedurlo.\n- Una data ricavata dal giorno dell\'articolo («Friday» in un articolo di lunedì 21 = 18) è nella FONTE: è giusta.' : ''}`;
 
 /**
  * Il parere del revisore → errori per il modello. null = risposta non leggibile (il chiamante lo scrive nel log e valgono le sole regole).
