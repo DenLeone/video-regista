@@ -1,0 +1,180 @@
+// 🎬 Il pacchetto del 24/12: copertina Three.js, copertina coi dati, archetipi, regole di viralità, didascalia rovesciata
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { test } from 'node:test';
+import { ARCHETIPI, COLORI, LAYOUT_NEWS, NEWS, archetipoDi } from './design.ts';
+import { angoloLibero, animaPagine, difettiMoto, difettiVideo, htmlAnimata, misuraMoto, misuraVideo, scena3d, zoomSicuro } from './anima.mjs';
+import { apriBrowser, graficoPulito, htmlSlide } from './render.mjs';
+import { carica, parolaUnita } from './pagina.mjs';
+import { misuraContrasto } from './sfondi.mjs';
+import { ELENCO_MARCHI } from './loghi.mjs';
+import { decidiTrattamento, statistiche } from './foto.mjs';
+import { esitoControlloFoto, promptControlloFoto } from './filtro-foto.mjs';
+import { PROMPT, aggiungiImmagini, captionRovesciata, cartellaProva, normalizzaScaletta, validaScaletta } from './genera.mjs';
+import { avvisiScrittura, datiFuoriFonte, erroriRevisore, erroriScrittura, tipoRilievo } from './scrittura.mjs';
+
+const GRAFICO = { unita: '%', nota: 'Giovani di 15–29 anni che non studiano e non lavorano, 2025', voci: [{ etichetta: 'Romania', valore: 19.4 }, { etichetta: 'Italia', valore: 13.3, forte: true }, { etichetta: 'Svezia', valore: 6.3 }] };
+const dati = (x = {}) => normalizzaScaletta({
+  slug: 'Neet', archetipo: 'dati', perche_fermarsi: 'Un giovane italiano su otto resta fermo, il doppio della Svezia.', promessa: 'Quanti giovani italiani non studiano e non lavorano rispetto agli altri Paesi.',
+  slide: [{ layout: 'copertinaDati', titolo: 'In Italia i giovani fermi sono il doppio della Svezia', kicker: 'Via', testo: 'Via', evidenzia: ['Italia'], grafico: GRAFICO },
+    { layout: 'chiusura', titolo: 'La Romania sta peggio', testo: 'I giovani italiani restano sopra la media dei Paesi del nord.' }],
+  tesi: 'Un giovane su otto non studia e non lavora.', fatti: 'La Svezia si ferma al 6,3%.', metodo: 'Eurostat, giovani di 15–29 anni, 2025.', fonte: 'Eurostat, 2026', hashtag: ['#neet', '#lavoro', '#eurostat', '#giovani'], ...x }, 'Giovani che non studiano e non lavorano');
+const conBrowser = async (t, opz) => { try { return await apriBrowser(opz); } catch { t.skip('niente browser'); return null; } };
+
+test('archetipi: tre tipi, da 2 a 14 pagine, ognuno col suo intervallo e la sua copertina', () => {
+  assert.deepEqual(Object.entries(ARCHETIPI).map(([k, a]) => [k, a.min, a.max, a.copertina]), [['news', 3, 7, 'copertina'], ['dati', 2, 5, 'copertinaDati'], ['lista', 4, 14, 'copertina']]);
+  assert.equal(archetipoDi('boh'), 'news');
+  assert.ok(LAYOUT_NEWS.includes('copertinaDati'));
+  assert.deepEqual(validaScaletta(dati()), []);
+  assert.deepEqual(dati().slide.map((x) => x.fonte), [undefined, 'Eurostat, 2026'], 'la fonte sta solo sull\'ultima pagina');
+  assert.equal(dati({ archetipo: 'news' }).archetipo, 'dati', 'un grafico in copertina è sempre «dati»');
+  const lista = normalizzaScaletta({ archetipo: 'lista', slide: [{ layout: 'copertina', titolo: '12 diritti che il tuo capo non ti dice' }, ...Array.from({ length: 12 }, (_, i) => ({ layout: 'testo', passo: `diritto numero ${i}`, titolo: `Diritto ${i}`, testo: 'Tre parole vere.' })), { layout: 'chiusura', titolo: 'Fine', testo: 'Tre parole vere.' }] }, 'Diritti');
+  const e = validaScaletta(lista).join('\n');
+  assert.doesNotMatch(e, /a 14 slide|di fila|stesso "passo"/, '14 pagine uguali vanno bene solo in una lista');
+  assert.match(validaScaletta({ ...lista, archetipo: 'news' }).join('\n'), /da 3 a 7 slide per un carosello «news», sono 14[\s\S]*di fila/);
+});
+
+test('copertinaDati: grafico obbligatorio e coi numeri della fonte; in copertina solo titolo e grafico', () => {
+  const s = dati();
+  assert.deepEqual([s.slide[0].kicker, s.slide[0].testo], [undefined, undefined]);
+  assert.match(validaScaletta(dati({ slide: [{ layout: 'copertinaDati', titolo: 'Un titolo di sette parole proprio qui' }, s.slide[1]] })).join(), /"grafico" mancante[\s\S]*usa l'archetipo "news"/);
+  assert.equal(graficoPulito({ unita: '%', voci: [{ etichetta: 'A', valore: '1.234,5' }, { etichetta: 'B', valore: 'boh' }] }), null);
+  assert.deepEqual(graficoPulito({ unita: '€', voci: [{ etichetta: 'A', valore: '1.234,5' }, { etichetta: 'B', valore: 900 }] }).voci.map((v) => [v.testo, v.forte]), [['1.234,5\u00a0€', true], ['900\u00a0€', false]]);
+  assert.deepEqual(datiFuoriFonte(s, 'Romania 19.4%, Italy 13.3%, Sweden 6.3%'), []);
+  assert.match(datiFuoriFonte(s, 'Romania 19.4%, Italy 13.3%').join(), /«Svezia» vale 6.3, ma nella fonte/);
+  assert.match(validaScaletta(dati({ slide: [{ ...s.slide[0], titolo: 'parola '.repeat(20) }, s.slide[1]] })).join(), /titolo di copertina di 20 parole \(massimo 19\)/);
+});
+
+test('copertinaDati: barre vere (stesso zero, in proporzione), una sola in Tiffany, titolo entro 88–110 px', { timeout: 60_000 }, async (t) => {
+  const b = await conBrowser(t); if (!b) return;
+  try {
+    const p = await b.newPage({ viewport: { width: 1080, height: 1350 } });
+    for (const titolo of [dati().slide[0].titolo, 'In Italia un giovane su otto tra i quindici e i ventinove anni non studia, non lavora e non si forma']) {
+      const { problemi } = await carica(p, htmlSlide({ ...dati().slide[0], titolo }, 0, 2));
+      assert.deepEqual(problemi, []);
+      const m = await p.evaluate(() => ({ px: parseFloat(getComputedStyle(document.querySelector('.titolo')).fontSize), barre: [...document.querySelectorAll('.sbarra')].map((x) => ({ w: x.getBBox().width, x: x.getBoundingClientRect().left, c: x.getAttribute('fill') })) }));
+      assert.ok(m.px >= 88 && m.px <= 110, `${m.px}`);
+      assert.deepEqual(m.barre.map((x) => Math.round((x.w / m.barre[0].w) * 100)), [100, 69, 32]);
+      assert.equal(new Set(m.barre.map((x) => x.x)).size, 1);
+      assert.deepEqual(m.barre.filter((x) => x.c === COLORI.accento).length, 1);
+      assert.ok((await misuraContrasto(p)).every((c) => c.contrasto >= c.minimo));
+    }
+  } finally { await b.close(); }
+});
+
+test('copertina: titolo di 6–9 parole che dice una tensione, mai un titolo di rubrica', () => {
+  const s = (titolo, x = {}) => ({ slide: [{ layout: 'copertina', titolo }, { layout: 'testo', titolo: 'Altro', testo: 'Un fatto preciso.' }, { layout: 'chiusura', titolo: 'Fine', testo: 'Una frase vera.' }], ...x });
+  for (const x of ['Novità su Claude Opus 5.6', 'Guida ai plugin', 'Tutto quello che c\'è da sapere', 'Come funziona il pretraining', 'Le novità di iOS 27']) assert.match(erroriScrittura(s(x)).join(), /titolo da rubrica/, x);
+  for (const x of ['Claude Opus 5.6 non aiuta le AI rivali', 'La guida autonoma perde il primo processo']) assert.doesNotMatch(erroriScrittura(s(x)).join(), /rubrica/, x);
+  assert.match(validaScaletta(s('Una due tre quattro cinque sei sette otto nove dieci')).join(), /titolo di copertina di 10 parole \(massimo 9\)/);
+  assert.match(avvisiScrittura(s('Troppo corto')).join(), /consigliate almeno 6/, 'sotto le 6 parole è solo un avviso');
+  assert.match(erroriScrittura(s('T', { perche_fermarsi: 'Perché è una notizia molto interessante per tutti' })).join(), /non ferma nessuno/);
+  assert.doesNotMatch(erroriScrittura(s('T', { perche_fermarsi: 'Chi paga già l\'abbonamento perde una funzione che usava' })).join(), /perche_fermarsi/);
+});
+
+test('slide 2: niente contesto generico, niente coppia di parole della copertina', () => {
+  const s = (testo, titolo = 'Chi decide davvero') => erroriScrittura({ slide: [{ titolo: 'Opus 5.6 non aiuta nel primo addestramento' }, { titolo, testo }, { titolo: 'Fine', testo: 'Una frase.' }] }).join('\n');
+  assert.match(s('Negli ultimi anni le AI sono cresciute.'), /slide 2: contesto generico/);
+  assert.match(s('Anthropic è un\'azienda che sviluppa modelli.'), /slide 2: contesto generico/);
+  assert.doesNotMatch(s('Il blocco vale solo per chi parte da zero.'), /contesto/);
+  assert.match(s('Vale solo per chi parte da zero.', 'Il primo addestramento parte da zero'), /slide 2: il titolo riusa «primo addestramento»/);
+});
+
+test('revisore: copertina che non ferma, slide 2 piatta e virgolettati; sui fatti non molla, sui giudizi non cambia idea', () => {
+  const slide = [{ titolo: 'A' }, { titolo: 'B' }, { titolo: 'C' }];
+  const j = { promessa_mantenuta: true, ferma: false, ferma_perche: 'annuncia e basta', slide2_piatta: 'ridice la copertina', virgolettati: [{ slide: 3, testo: 'mai detto' }] };
+  assert.deepEqual(erroriRevisore(j, 3, { slide }).map(tipoRilievo).sort(), ['copertina che non ferma', 'slide 2 piatta', 'slide 3 virgolettato']);
+  const lette = new Map(slide.map((x) => [JSON.stringify([undefined, undefined, undefined, x.titolo, undefined, undefined, undefined, undefined].map((v) => v || '')), new Set()])), ignorati = [];
+  assert.deepEqual(erroriRevisore(j, 3, { slide, lette, ignorati }).map(tipoRilievo), ['slide 3 virgolettato']);
+  assert.equal(ignorati.length, 2);
+  const q = { slide: [{ titolo: 'T', testo: 'Musk dice: «Questa scelta è una follia totale».' }] };
+  assert.match(datiFuoriFonte(q, 'Musk criticized the choice.').join(), /virgolettato inventato/);
+  assert.deepEqual(datiFuoriFonte(q, 'Musk said: “This choice is total madness.”'), []);
+});
+
+test('didascalia rovesciata: tensione, fatti, metodo e fonte, al massimo 3 hashtag', () => {
+  assert.equal(captionRovesciata(dati()), 'Un giovane su otto non studia e non lavora.\n\nLa Svezia si ferma al 6,3%.\n\nEurostat, giovani di 15–29 anni, 2025.\nFonte: Eurostat, 2026\n\n#neet #lavoro #eurostat');
+  const p = PROMPT('Tema', '', [], '', 14, { oggi: '2026-12-24' });
+  for (const re of [/PERCHÉ UNO SCONOSCIUTO/, /RIBALTAMENTO O SPECCHIO/, /"lista" \(da 4 a 14 slide\)/, /PRIMA RIGA/, /Mai un titolo di rubrica/]) assert.match(p, re);
+  const d = PROMPT('Tema', '', [], '', 14, { archetipo: 'dati' });
+  assert.match(d, /"archetipo": "dati", deciso da Denis/); assert.doesNotMatch(d, /"lista" \(da/);
+  assert.notEqual(cartellaProva('2026-12-24', '0918', 'Claude'), cartellaProva('2026-12-24', '1102', 'Claude'), 'ogni prova ha la sua cartella');
+});
+
+test('foto di copertina: mai un volto che il titolo non nomina, mai AI; il motivo di ogni scarto resta scritto', async () => {
+  const buona = { soggetto: true, contesto: true, pertinenza: 9, riconoscibile: 9 };
+  assert.match(esitoControlloFoto({ ...buona, nonCitato: true }, { copertina: true }).motivo, /il titolo non nomina/);
+  assert.equal(esitoControlloFoto({ ...buona, nonCitato: true }).ok, true, 'dentro vale la regola degli sconosciuti');
+  assert.match(esitoControlloFoto({ ...buona, generataAI: true }).motivo, /generata con l'AI/);
+  assert.match(promptControlloFoto({ copertina: true }), /"nonCitato"/); assert.doesNotMatch(promptControlloFoto({}), /"nonCitato"/);
+  const rapporto = [];
+  await aggiungiImmagini({ tema: 'T', slide: [{ layout: 'copertina', titolo: 'T', cerca: 'a b' }, { layout: 'chiusura', titolo: 'V' }] }, { rapporto, cerca: async () => [{ url: 'u:1', titolo: 'Acme logo.png', descrizione: 'il logo' }], stock: async () => [], scarica: async () => null, scegli: async (v) => v.map(() => []) });
+  const r = rapporto.filter((x) => x.fase === 'metadati' && x.slide === 1);
+  assert.equal(r.length, 1); assert.match(r[0].motivo, /logo, banner/); assert.equal(r[0].descrizione, 'il logo');
+});
+
+test('foto News: tono freddo e un po\' spento; colori che stonano → tutte in bianco e nero', () => {
+  const tinta = (r, g, b) => { const d = new Uint8ClampedArray(4 * 400); for (let i = 0; i < d.length; i += 4) d.set([r, g, b, 255], i); return statistiche(d); };
+  const fucsia = tinta(220, 20, 140), normale = tinta(120, 100, 80);
+  assert.ok(fucsia.accesi > 0.9 && normale.accesi === 0);
+  assert.ok(decidiTrattamento([normale], { tono: true })[0].freddo);
+  assert.deepEqual(decidiTrattamento([normale, fucsia], { tono: true }).map((x) => [x.grigio, x.freddo]), [[true, undefined], [true, undefined]]);
+  assert.equal(decidiTrattamento([fucsia], {})[0].grigio, false, 'nello Shop i colori del prodotto sono veri');
+});
+
+test('Shop: «USB-C» non si spezza sul trattino', () => {
+  assert.equal(parolaUnita('<b class="a-b">3 USB-C, 1 USB-A</b>'), '<b class="a-b">3 <nobr>USB-C</nobr>, 1 <nobr>USB-A</nobr></b>');
+  assert.equal(parolaUnita('<i>Una parola</i>'), '<i>Una parola</i>');
+});
+
+// ── Three.js ──
+test('scena 3D: solo in copertina, loghi solo dall\'elenco, mai sopra un volto o l\'header', () => {
+  const cop = { layout: 'copertina', titolo: 'Claude Opus 5.6 non aiuta le AI rivali' };
+  assert.equal(scena3d({ layout: 'testo', titolo: 'x' }, 1), null);
+  const s = scena3d(cop, 0);
+  assert.equal(s.tipo, 'scena'); assert.ok(ELENCO_MARCHI.includes('anthropic') && s.logo.d.length > 50);
+  assert.equal(scena3d({ ...cop, titolo: 'Il Colosseo apre di notte' }, 0).logo, null, 'marchio non in elenco: niente logo');
+  assert.equal(JSON.stringify(scena3d(cop, 0)), JSON.stringify(s), 'sempre la stessa scena');
+  const box = { x: 0, y: 0, w: 1080, h: 770 }, volto = { x: 420, y: 130, w: 240, h: 300 };
+  const z = zoomSicuro([volto], { x: 540, y: 280 }, box); assert.ok(z > 1.02 && z <= 1.08);
+  assert.equal(zoomSicuro([{ x: 0, y: 130, w: 300, h: 400 }], { x: 800, y: 600 }, box), 1, 'un volto al bordo ferma l\'avvicinamento');
+  const destra = angoloLibero([], box, [0, 0, 100, 100]), sinistra = angoloLibero([{ x: 760, y: 420, w: 300, h: 340 }], box, [0, 0, 100, 100]);
+  assert.ok(destra.x > 540 && sinistra.x < 540);
+  assert.equal(angoloLibero([{ x: 0, y: 420, w: 1080, h: 340 }], box, [0, 0, 100, 100]), null, 'nessun angolo libero: niente logo');
+  assert.match(htmlAnimata(cop, 0, 4, [cop], { tre: true }), /importmap[\s\S]*canvas class="tre"/);
+  assert.doesNotMatch(htmlAnimata(cop, 0, 4), /class="tre"/);
+});
+
+test('video: fermo o senza Tiffany al fotogramma 0 non passa', () => {
+  const m = { inizioMeta: 0.05, metaFine: 0.04, inizioFine: 0.06, accento: 0.01 };
+  assert.equal(difettiMoto(m), '');
+  assert.match(difettiMoto({ ...m, accento: 0 }), /Tiffany/);
+  assert.match(difettiMoto({ ...m, metaFine: 0.001 }), /quasi fermo fra metà e fine/);
+  assert.match(difettiMoto(null), /non leggibili/);
+});
+
+const intera = (nome, cosa) => test(nome, { timeout: 110_000 }, async (t) => {
+  if (spawnSync('ffmpeg', ['-version']).status !== 0) { t.skip('niente ffmpeg'); return; }
+  const b = await conBrowser(t); if (!b) return; await b.close();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-3d-'));
+  fs.mkdirSync(path.join(dir, 'jpg'));
+  try { await cosa(dir); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+const COP = { slide: [{ layout: 'copertina', titolo: 'Claude Opus 5.6 non aiuta le AI rivali', evidenzia: ['Opus 5.6'] }] };
+intera('Three.js vero: nessun fotogramma nero, Tiffany al fotogramma 0, movimento fra inizio, metà e fine', async (dir) => {
+  const resoconto = [], log = [];
+  assert.deepEqual(await animaPagine(COP, dir, { log: (m) => log.push(m), resoconto }), ['01.mp4'], log.join(' | '));
+  const [r] = resoconto, f = path.join(dir, 'video', '01.mp4');
+  assert.equal(r.esito, 'ok', JSON.stringify(r)); assert.equal(r.motore, 'Three.js'); assert.ok(r.renderer && r.secondi > 0);
+  assert.equal(difettiVideo(misuraVideo(f), 180), '');
+  assert.equal(difettiMoto(misuraMoto(f)), '');
+});
+intera('Three.js fuori tempo: video SVG, segnato degradato nel log e nel resoconto', async (dir) => {
+  const resoconto = [], log = [];
+  assert.deepEqual(await animaPagine(COP, dir, { log: (m) => log.push(m), resoconto, tempo3d: 1 }), ['01.mp4'], log.join(' | '));
+  assert.equal(resoconto[0].esito, 'degradato'); assert.match(resoconto[0].errore, /Three\.js non riuscito/);
+  assert.match(log.join(), /ATTENZIONE 01\.mp4 DEGRADATO/);
+});

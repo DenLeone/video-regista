@@ -147,7 +147,8 @@ test('23/12 · copertina senza foto: il video si muove davvero; nei titoli nient
     assert.equal(a.spente, 0, 'titolo completo al fotogramma 0');
     assert.equal(a.colore, 'rgb(129, 216, 208)', 'Tiffany già al fotogramma 0');
     assert.ok(a.curva !== b.curva && b.logo, 'si muove il fondo');
-    assert.deepEqual(a, d, 'il video ricomincia senza salti');
+    assert.ok(b.curva !== d.curva && a.curva !== d.curva, 'inizio, metà e fine sono diversi');
+    assert.equal(d.logo, '', 'alla fine il fondo è quello della pagina ferma');
     assert.ok((await posto()).every((v, i) => Math.abs(v - ferma[i]) < 1), 'alla fine il testo sta dove sta nella pagina ferma');
     const { problemi } = await carica(p, htmlSlide({ layout: 'testo', titolo: "Sam McCandlish blocca le richieste sull'addestramento base", testo: 'Una frase di prova abbastanza lunga da stare su più righe, per avere una pagina normale e non breve.' }, 1, 4));
     assert.deepEqual(problemi, []);

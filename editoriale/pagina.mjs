@@ -149,7 +149,7 @@ export const adattaJs = (G) => `<script>
   }
   if (trabocca()) problemi.push('testo troppo lungo: ' + Math.round(alta() - limite) + ' px oltre lo spazio');
   // 3. la sfumatura arriva piena dove comincia il testo
-  const testi = tutti('.contenuto .titolo, .contenuto .numero, .contenuto .kicker, .contenuto .testo, .contenuto .voce, .contenuto .riga-dato > *, .contenuto .nome, .contenuto .pill, .contenuto .nota, .crediti').filter((el) => el.textContent.trim());
+  const testi = tutti('.contenuto .titolo, .contenuto .numero, .contenuto .kicker, .contenuto .testo, .contenuto .voce, .contenuto .riga-g > span, .contenuto .riga-g > b, .contenuto .riga-dato > *, .contenuto .nome, .contenuto .pill, .contenuto .nota, .crediti').filter((el) => el.textContent.trim());
   const cima = Math.min(G.h, ...testi.map((el) => riquadro(el).top));
   document.querySelector('.slide').style.setProperty('--scrim', Math.max(0, cima - 190) + 'px');
   // l'header si legge su qualsiasi foto: se dietro è chiara la sfumatura in alto resta più scura fin sotto l'header, poi svanisce
@@ -204,7 +204,10 @@ export const adattaJs = (G) => `<script>
 })();
 </script>`;
 
-export const documento = (G, css, slide) => `<!doctype html><html lang="it"><head><meta charset="utf-8"><style>${css}</style></head><body><div class="slide ${slide.classe}">${slide.html.replace(/(?<=\p{L})&#39;(?=[\p{L}\d«])/gu, '’').replace(/(?<=\d) (?=(?:W|Wh|mAh|g|kg|cm|mm|m|ml|GB|TB|€|\$)(?![\p{L}\d]))/gu, '\u00a0')}${GRANA}</div>${adattaJs(G)}</body></html>`;
+// «USB-C», «Wi-Fi», «USB-C/USB-A» non vanno a capo sul trattino o sulla barra (Shop del 24/12: giro fermato per questo). Solo nei testi, mai dentro i tag
+export const parolaUnita = (html) => html.split(/(<[^>]*>)/).map((p, i) => (i % 2 ? p : p.replace(/(?<![\p{L}\d&;#])[\p{L}\d]+(?:[.,]\d+)*(?:[-/][\p{L}\d]+(?:[.,]\d+)*)+(?![\p{L}\d;])/gu, (t) => (t.length <= 18 ? `<nobr>${t}</nobr>` : t)))).join('');
+
+export const documento = (G, css, slide) => `<!doctype html><html lang="it"><head><meta charset="utf-8"><style>${css}</style></head><body><div class="slide ${slide.classe}">${parolaUnita(slide.html.replace(/(?<=\p{L})&#39;(?=[\p{L}\d«])/gu, '’')).replace(/(?<=\d) (?=(?:W|Wh|mAh|g|kg|cm|mm|m|ml|GB|TB|€|\$)(?![\p{L}\d]))/gu, '\u00a0')}${GRANA}</div>${adattaJs(G)}</body></html>`;
 
 /** Il taglio di una foto con gli ostacoli veri della pagina (header e testi già misurati). null = la foto non regge. */
 export function taglioInPagina(analisi, box, ostacoli = [], { tieni = [], cima = null, testa = 0, libera = 0, giaTagliata = false } = {}) {

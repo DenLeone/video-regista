@@ -86,8 +86,8 @@ export function queryOpere(slide, tema, { copertina = false } = {}) {
 // Le altre pagine con foto (copertina, dato, chiusura) sono a tutta pagina 4:5. Il taglio vero lo decide immagini.mjs, sui volti.
 export const LAYOUT_PANORAMICI = ['scena'];
 export const eBandaPanoramica = (slide) => LAYOUT_PANORAMICI.includes(slide?.layout);
-/** Candidato verticale (larghezza < altezza, quando le misure si conoscono): non va in una banda panoramica. */
+/** Candidato verticale (larghezza < altezza, quando le misure si conoscono): in una banda panoramica si prova per ultimo (24/12: buttarli via lasciava fuori quasi tutti i ritratti). */
 export const eVerticale = (c) => Boolean(c?.w && c?.h && c.w < c.h);
 /** Più è orizzontale, prima va: a parità, l'ordine di arrivo non cambia (le misure ignote restano nel mezzo). */
 export const larghezzaRelativa = (c) => (c?.w && c?.h ? c.w / c.h : 1.5);
-export const ordinaPanoramici = (lista) => lista.filter((c) => !eVerticale(c)).map((c, i) => ({ c, i })).sort((a, b) => (Math.min(larghezzaRelativa(b.c), 1.6) - Math.min(larghezzaRelativa(a.c), 1.6)) || a.i - b.i).map((x) => x.c);
+export const ordinaPanoramici = (lista) => lista.map((c, i) => ({ c, i })).sort((a, b) => eVerticale(a.c) - eVerticale(b.c) || (Math.min(larghezzaRelativa(b.c), 1.6) - Math.min(larghezzaRelativa(a.c), 1.6)) || a.i - b.i).map((x) => x.c);

@@ -13,4 +13,5 @@ Il merge è vietato finché questa lista non è chiusa. `main` è in uso subito:
   Su Windows il codice usa `python`, altrove `python3`. Per un altro comando: `EDITORIALE_PYTHON`.
 - [x] **PC, modello dei volti e font del logo:** il motore nuovo copia da solo il modello dei volti e prende il font da `12 · Risorse/Assets/Fonts` su Drive. `VISO_MODELLO` e `EDITORIALE_FONT_DIR` non servono.
 - [ ] **PC, modello locale:** provare che riesca a rispettare le regole nuove di `scrittura.mjs` entro i 3 tentativi, revisore compreso.
+- [ ] **PC, copertina 3D:** la copertina News si anima con Three.js (WebGL via software, nessuna installazione). Provarla su Windows: `stato.json` deve dire `esito: ok`, non `degradato`.
 - [ ] Una prova vera dei due workflow (`editoriale-genera` con `prova`, `editoriale-shop` con `prova` e `rifai:<ID>`) dal branch: installazione di OpenCV, Gemini, foto.

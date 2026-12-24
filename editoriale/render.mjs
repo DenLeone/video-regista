@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { misuraContrasto, sfondoDi, sfondoHtml } from './sfondi.mjs';
-import { COLORI, LAYOUT_NEWS, NEWS, distribuisciAccento, enfasiHtml, layoutNews, titoloOro } from './design.ts';
+import { COLORI, FONT, LAYOUT_NEWS, NEWS, VOCI_GRAFICO, distribuisciAccento, enfasiHtml, layoutNews, titoloOro } from './design.ts';
 import { GRANA, adatta, carica, comeDataUri, cssBase, documento, due, esc, fontFace, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
 import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
 import { preparaFoto } from './foto.mjs';
@@ -60,6 +60,30 @@ export function grafica(slide) {
   return a && /^\s*%\s*$/.test(a.dopo) && a.valore > 0 && a.valore <= 100 && String(slide.etichetta || '').trim() ? { tipo: 'percento', p: a.valore / 100 } : { tipo: 'niente' };
 }
 
+/**
+ * Il grafico della copertina coi dati, ripulito: { unita, voci: [{ etichetta, valore, testo, forte }], nota } o null se non sta in piedi
+ * (da 2 a 6 voci, valori numerici non negativi scritti all'italiana). La voce forte è una sola: quella indicata, o la più alta.
+ */
+export function graficoPulito(g) {
+  const numero = (v) => (typeof v === 'number' ? v : /^\d{1,3}(?:\.\d{3})+(?:,\d+)?$|^\d+(?:,\d+)?$/.test(String(v ?? '').replace(/\s|%/g, '')) ? Number(String(v).replace(/\s|%/g, '').replace(/\./g, '').replace(',', '.')) : NaN);
+  const voci = (Array.isArray(g?.voci) ? g.voci : []).map((v) => ({ etichetta: String(v?.etichetta || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim(), valore: numero(v?.valore), forte: v?.forte === true }));
+  if (voci.length < VOCI_GRAFICO.min || voci.length > VOCI_GRAFICO.max || voci.some((v) => !v.etichetta || !Number.isFinite(v.valore) || v.valore < 0) || !voci.some((v) => v.valore > 0)) return null;
+  const alta = voci.findIndex((v) => v.forte), k = alta >= 0 ? alta : voci.reduce((m, v, i) => (v.valore > voci[m].valore ? i : m), 0);
+  const unita = String(g.unita || '').trim();
+  const scritto = (v) => { const [i, d] = String(v).split('.'); return i.replace(/\B(?=(\d{3})+$)/g, '.') + (d ? `,${d}` : ''); };
+  return { unita, nota: String(g.nota || '').replace(/\s+/g, ' ').trim(), voci: voci.map((v, i) => ({ ...v, forte: i === k, testo: `${scritto(v.valore)}${unita === '%' ? '%' : unita ? `\u00a0${unita}` : ''}` })) };
+}
+export const BARRA = { spenta: '#66666D', spessore: 22, partenza: 0.72 }; // spenta: 3:1 sul fondo. Nel video partono tutte dal 72%: le proporzioni restano vere
+function graficoHtml(dato) {
+  const g = graficoPulito(dato);
+  if (!g) return '';
+  const max = Math.max(...g.voci.map((v) => v.valore)), largo = NEWS.x1 - NEWS.x0;
+  const righe = g.voci.map((v) => { const w = Math.max(3, (v.valore / max) * largo); return `<div class="riga-g${v.forte ? ' forte' : ''}"><span>${esc(v.etichetta)}</span><b>${esc(v.testo)}</b><svg width="${largo}" height="${BARRA.spessore}" viewBox="0 0 ${largo} ${BARRA.spessore}"><path class="sbarra" data-w="${w.toFixed(1)}" d="${barra(w)}" fill="${v.forte ? COLORI.accento : BARRA.spenta}"/></svg></div>`; }).join('');
+  return `<div class="grafico" style="--passo:${g.voci.length > 4 ? 22 : 40}px">${righe}</div>${g.nota ? `<div class="nota">${esc(g.nota)}</div>` : ''}`;
+}
+/** Una barra lunga w: dritta sullo zero, arrotondata in punta. Gira uguale anche nella pagina animata. */
+export function barra(w, h = 22) { const r = Math.min(4, w / 2); return `M0 0H${(w - r).toFixed(1)}Q${w.toFixed(1)} 0 ${w.toFixed(1)} ${r}V${h - r}Q${w.toFixed(1)} ${h} ${(w - r).toFixed(1)} ${h}H0Z`; }
+
 /** Un numero regge una slide «dato» solo se è una quantità scritta all'italiana e il titolo o l'etichetta dice che cosa conta. */
 export function datoForte(slide) {
   const n = String(slide?.numero || '').trim();
@@ -97,7 +121,18 @@ export function cssNews() {
 .crediti{position:absolute;z-index:10;left:${G.x0}px;width:${G.x1 - G.x0}px;top:1272px;font-size:20px;line-height:28px;color:${c.secondario};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .contenuto.scena{top:${G.scena.testoY0}px}
 .s-copertina .titolo{line-height:.9}
-.s-copertina .testo{margin-top:28px}
+/* copertina: foto o scena sopra, blocco piatto col solo titolo sotto */
+.cop-blocco{position:absolute;left:0;right:0;top:${G.copertina.fotoY1}px;bottom:0;z-index:4;background:${c.fondo}}
+.contenuto.cop{top:${G.copertina.testoY0}px;height:${G.copertina.testoY1 - G.copertina.testoY0}px;justify-content:center}
+/* copertina coi dati: barre vere da zero, una sola in Tiffany; nomi e valori nei colori del testo */
+.s-copertinaDati .titolo{line-height:.94}
+.grafico{flex:1;display:flex;flex-direction:column;justify-content:center;gap:var(--passo,30px);margin-top:44px}
+.riga-g{display:grid;grid-template-columns:1fr auto;align-items:end;column-gap:24px;row-gap:12px}
+.riga-g span{font-size:34px;line-height:42px;color:${c.corpo}}
+.riga-g b{font-family:${FONT.titolo};font-weight:800;font-size:64px;line-height:52px;color:${c.testo};font-variant-numeric:lining-nums tabular-nums;white-space:nowrap}
+.riga-g.forte span{font-weight:700;color:${c.testo}}
+.riga-g svg{grid-column:1/-1;display:block;overflow:visible}
+.s-copertinaDati .nota{margin-top:32px;font-size:26px;line-height:36px;color:${c.secondario}}
 /* pagina senza foto: titolo più grande; il corpo dipende da quanto è lungo il testo (corpoAmpio) */
 .ampia .testo{font-size:var(--corpo,var(--ampio,42px));line-height:1.42}
 .ampia .blocco,.ampia .blocco.nota{font-size:42px;line-height:58px}
@@ -121,22 +156,26 @@ export function cssNews() {
 }
 
 const PIENA = { x: 0, y: 0, w: NEWS.w, h: NEWS.h };
+const BOX_COPERTINA = { x: 0, y: 0, w: NEWS.w, h: NEWS.copertina.fotoY1 };
 const BOX_SCENA = { x: 0, y: NEWS.scena.fotoY0, w: NEWS.w, h: NEWS.scena.fotoY1 - NEWS.scena.fotoY0 };
 /** Il riquadro della foto per il layout (null = layout senza foto). */
-export const boxFoto = (layout) => (layout === 'scena' ? BOX_SCENA : ['copertina', 'dato', 'chiusura'].includes(layout) ? PIENA : null);
+export const boxFoto = (layout) => (layout === 'copertina' ? BOX_COPERTINA : layout === 'scena' ? BOX_SCENA : ['dato', 'chiusura'].includes(layout) ? PIENA : null);
+const SOTTO_HEADER = [{ x: NEWS.x0, y: NEWS.testa, w: 226, h: 32 }, { x: NEWS.x1 - 76, y: NEWS.testa, w: 76, h: 32 }];
+/** I capelli già tagliati nella foto originale si accettano dove la foto finisce comunque in alto (Denis, 24/12). */
+const giaTagliata = (layout) => ['copertina', 'scena'].includes(layout);
 
 /** Il taglio probabile prima del render, per scegliere le foto: l'altezza del testo si stima dalle lettere (quello vero si calcola a pagina misurata). */
 export function taglioStimato(slide, analisi) {
   const layout = layoutNews(slide, true), box = boxFoto(layout);
   if (!box || !analisi) return null;
   if (box === BOX_SCENA) return taglioInPagina(analisi, box, [], { giaTagliata: true })?.taglio || null;
+  if (box === BOX_COPERTINA) return taglioInPagina(analisi, box, SOTTO_HEADER, { testa: 110, giaTagliata: true })?.taglio || null;
   const righe = (t, perRiga) => Math.ceil(String(t || '').replace(/\*+/g, '').length / perRiga);
   const testo = righe(slide.testo, 48) * 53;
-  const alto = layout === 'copertina' ? Math.min(4, righe(slide.titolo, 15)) * 135 + (slide.kicker ? 56 : 0) + testo
-    : layout === 'dato' ? 290 + Math.min(3, righe(slide.titolo, 24)) * 90 + testo + 90 + (slide.kicker ? 56 : 0)
+  const alto = layout === 'dato' ? 290 + Math.min(3, righe(slide.titolo, 24)) * 90 + testo + 90 + (slide.kicker ? 56 : 0)
       : Math.min(3, righe(slide.titolo, 24)) * 90 + testo + (slide.domanda ? righe(slide.domanda, 42) * 50 + 110 : 0) + 100;
   const cima = NEWS.y1 - alto;
-  return taglioInPagina(analisi, box, [{ x: NEWS.x0, y: NEWS.testa, w: 180, h: 32 }, { x: NEWS.x1 - 76, y: NEWS.testa, w: 76, h: 32 }, { x: 0, y: cima, w: NEWS.w, h: alto }], { cima, testa: 110 })?.taglio || null;
+  return taglioInPagina(analisi, box, [...SOTTO_HEADER, { x: 0, y: cima, w: NEWS.w, h: alto }], { cima, testa: 110 })?.taglio || null;
 }
 
 /** Il corpo delle pagine senza foto: 50 px solo per una frase breve, poi scende con la lunghezza fino a 38 px (paragrafo pieno, ~40 parole). */
@@ -152,12 +191,14 @@ function corpo(slide, layout, fondo = null) {
   const par = (t = slide.testo) => (t ? `<p class="testo">${enfasiHtml(t, slide.titolo)}</p>` : '');
   const box = boxFoto(layout);
   const foto = box && slide.immagine ? fotoHtml(slide.immagine, box, { taglio: slide.taglio, riquadri: slide.riquadri }) : '';
-  const scrim = foto && box === PIENA ? '<div class="scrim-alto"></div><div class="scrim-testo"></div>' : '';
+  const scrim = foto && box !== BOX_SCENA ? `<div class="scrim-alto"></div>${box === PIENA ? '<div class="scrim-testo"></div>' : ''}` : '';
   const base = (classe, dentro, attr = '') => `${foto || sfondoHtml(fondo)}${scrim}<div class="contenuto ${classe}"${/ampia/.test(classe) ? ` style="--ampio:${corpoAmpio(slide.testo)}px"` : ''}${attr}>${dentro}</div>`;
   switch (layout) {
     case 'copertina':
-      return foto ? base('basso', `${kicker}${titolo(T.copertina, T.righeCopertina)}${par()}`)
-        : base('pieno ottica', `${kicker}${titolo(T.copertinaTipo, T.righeTipo)}${par()}`);
+      // solo il titolo: niente kicker, paragrafo o fonte (Denis, 24/12)
+      return `${base('cop', titolo(T.copertina, T.righeCopertina), ` data-alto="${NEWS.copertina.testoY1 - NEWS.copertina.testoY0}"`)}<div class="cop-blocco"></div>`;
+    case 'copertinaDati':
+      return base('pieno', `<h1 class="titolo" ${adatta(T.dati, T.datiMin, T.righeDati)}>${titoloOro(slide.titolo, slide.evidenzia)}</h1>${graficoHtml(slide.grafico)}`);
     case 'scena':
       return base('scena', `${titolo(T.interno, 2)}${par()}`, ` data-alto="${NEWS.y1 - NEWS.scena.testoY0}"`);
     case 'testo':
@@ -189,7 +230,7 @@ export function htmlSlide(slide, i, n, slides = [slide]) {
   const s = comeDataUri(slide.immagine) ? slide : { ...slide, immagine: '' };
   const layout = layoutNews(s);
   const crediti = s.credito && s.immagine && boxFoto(layout) ? `<div class="crediti">Foto: ${esc(s.credito)}</div>` : '';
-  return documento(NEWS, cssNews(), { classe: `s-${layout}${s.immagine && boxFoto(layout) === PIENA ? ' su-foto' : ''}`, html: `${testataHtml(i, n)}${corpo(s, layout, sfondoDi(s, i, slides, Boolean(s.immagine && boxFoto(layout))))}${crediti}` });
+  return documento(NEWS, cssNews(), { classe: `s-${layout}${s.immagine && [PIENA, BOX_COPERTINA].includes(boxFoto(layout)) ? ' su-foto' : ''}`, html: `${testataHtml(i, n)}${corpo(s, layout, sfondoDi(s, i, slides, Boolean(s.immagine && boxFoto(layout))))}${crediti}` });
 }
 
 /** Toglie la foto da una slide: il layout diventa da solo quello tipografico. */
@@ -257,7 +298,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
     const pagina = await browser.newPage({ viewport: { width: NEWS.w, height: NEWS.h }, deviceScaleFactor: 1 });
     // stesso trattamento su tutto il deck e recupero delle scure (slide.immagine viene riscritta: vale anche per le animazioni)
     const trattate = await preparaFoto(scaletta, pagina);
-    if (log && trattate.foto) log(`foto: ${trattate.foto}${trattate.grigio ? ', deck misto → tutte in bianco e nero' : ''}${trattate.recuperate.length ? `, recuperate le scure: pagine ${trattate.recuperate.map((k) => k + 1).join(', ')}` : ''}`);
+    if (log && trattate.foto) log(`foto: ${trattate.foto}${trattate.grigio ? ', colori misti o che stonano → tutte in bianco e nero' : ''}${trattate.recuperate.length ? `, recuperate le scure: pagine ${trattate.recuperate.map((k) => k + 1).join(', ')}` : ''}`);
     for (let i = 0; i < n; i++) {
       const apri = () => carica(pagina, htmlSlide(slides[i], i, n, slides));
       const senzaFoto = (motivo) => { scarti.push({ pagina: i + 1, motivo }); log?.(`foto pagina ${i + 1} tolta: ${motivo}`); togliFoto(slides[i]); };
@@ -267,7 +308,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
         r = await apri();
         if (slides[i].immagine) {
           // il taglio si calcola con i testi già misurati: volti interi, mai sotto titolo, numero o header
-          const t = taglioInPagina(slides[i].analisi, boxFoto(layoutNews(slides[i])), r.misure.ostacoli, { tieni: slides[i].tieni || [], cima: r.misure.cima, testa: 110, giaTagliata: boxFoto(layoutNews(slides[i])) === BOX_SCENA });
+          const t = taglioInPagina(slides[i].analisi, boxFoto(layoutNews(slides[i])), r.misure.ostacoli, { tieni: slides[i].tieni || [], cima: r.misure.cima, testa: 110, giaTagliata: giaTagliata(layoutNews(slides[i])) });
           if (t) Object.assign(slides[i], t); else senzaFoto('la foto non regge questo taglio (volti tagliati, coperti o foto sgranata)');
           r = await apri();
           if (slides[i].immagine && r.problemi.some((p) => /volto/.test(p))) { senzaFoto('volto tagliato o coperto dal testo'); r = await apri(); }
@@ -287,9 +328,13 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
         slides[i] = nuova;
         log?.(`pagina ${due(i + 1)}: ${r.problemi.join('; ')} → testo accorciato ${tentativo + 1}/2`);
       }
+      const debole = async (opz) => (await misuraContrasto(pagina, opz)).filter((c) => c.contrasto < c.minimo).map((c) => ({ controllo: 'contrasto', dove: `pagina ${due(i + 1)}`, errore: `${c.dove}: contrasto ${c.contrasto}, minimo ${c.minimo}` }));
+      if (!r.problemi.length && slides[i].immagine) { // la foto non deve costare leggibilità a titolo, header o crediti
+        const prima = await debole({ punta: 0.95 });
+        if (prima.length) { qa.corretto(prima.map((x) => ({ ...x, rimedio: 'foto tolta' }))); senzaFoto(`scritte poco leggibili sulla foto (${prima[0].errore})`); r = await apri(); }
+      }
       qa.blocca(qaPagina(r.problemi, due(i + 1)));
       if (!slides[i].immagine) { // logo e linee non devono mai costare leggibilità: se il contrasto scende il fondo torna pulito
-        const debole = async () => (await misuraContrasto(pagina)).filter((c) => c.contrasto < c.minimo).map((c) => ({ controllo: 'contrasto', dove: `pagina ${due(i + 1)}`, errore: `${c.dove}: contrasto ${c.contrasto}, minimo ${c.minimo}` }));
         const prima = await debole();
         if (prima.length) {
           slides[i].senzaSfondo = true;

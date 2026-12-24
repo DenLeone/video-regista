@@ -1,6 +1,7 @@
 // 🌐 Il fondo delle pagine News senza foto: SVG ripetibile (niente canvas, WebGL o numeri casuali), sotto i testi e sotto la grana.
 // Col marchio: il suo logo in filigrana, tagliato dal bordo in basso a destra. Senza: curve di livello, o una griglia sottile sulle pagine «dato».
-// La copertina ha anche le curve dietro al logo: sono la parte che si muove nel video. Una maschera spegne tutto verso il testo.
+// Una maschera spegne tutto verso il testo. La copertina senza foto ha la scena 3D nel video (scena3d.js): qui c'è la sua versione ferma, che resta
+// anche quando WebGL non parte: curve e logo nella metà alta, dove non c'è testo.
 import { COLORI, NEWS, layoutNews } from './design.ts';
 import { marchioDi, tracciato } from './loghi.mjs';
 
@@ -20,12 +21,13 @@ const griglia = () => { let p = ''; for (let x = 90; x < NEWS.w; x += 90) p += `
 /** Che cosa va dietro la pagina: { logo, segno, seme }. null = niente (c'è una foto, o il controllo del contrasto l'ha tolto). */
 export function sfondoDi(slide, i = 0, slides = [slide], conFoto = Boolean(slide.immagine)) {
   if (conFoto || slide.senzaSfondo) return null;
-  const layout = layoutNews(slide), logo = marchioDi(slide, slides);
-  return { logo, segno: logo && layout !== 'copertina' ? '' : layout === 'dato' ? 'griglia' : 'curve', seme: i * 1.7 };
+  const layout = layoutNews(slide), logo = layout === 'copertinaDati' ? null : marchioDi(slide, slides); // col grafico il logo sarebbe di troppo
+  return { logo, segno: logo && layout !== 'copertina' ? '' : layout === 'dato' ? 'griglia' : 'curve', seme: i * 1.7, ...(layout === 'copertina' ? { copertina: true } : {}) };
 }
 
 export function sfondoHtml(f) {
   if (!f) return '';
+  if (f.copertina) return copertinaFerma(f);
   const l = f.logo && tracciato(f.logo);
   const segno = f.segno ? `<path class="segno" d="${f.segno === 'curve' ? curve(0, f.seme) : griglia()}" stroke="${COLORI.accento}" stroke-opacity="${OPACITA.segno}" stroke-width="1.5" fill="none"/>` : '';
   // scala uguale sui due assi: il logo non si deforma mai. Quelli compatti escono un po' dal bordo; le scritte larghe (Sony, Samsung) restano intere
@@ -39,15 +41,26 @@ export function sfondoHtml(f) {
   return `<svg class="sfondo" data-logo="${l ? f.logo : ''}" data-segno="${f.segno}" data-seme="${f.seme}" width="${NEWS.w}" height="${NEWS.h}" viewBox="0 0 ${NEWS.w} ${NEWS.h}" style="position:absolute;inset:0;z-index:0"><defs><linearGradient id="sf" x1="0" y1="0" x2="1" y2="1"><stop offset=".35" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="sm" maskUnits="userSpaceOnUse" x="0" y="0" width="${NEWS.w}" height="${NEWS.h}"><rect width="${NEWS.w}" height="${NEWS.h}" fill="url(#sf)"/></mask></defs><g mask="url(#sm)">${segno}${logo}</g></svg>`;
 }
 
+/** La metà alta della copertina senza foto, disegnata in SVG: qui non c'è testo, quindi logo pieno e linee ben visibili. */
+function copertinaFerma(f) {
+  const l = f.logo && tracciato(f.logo), y1 = NEWS.copertina.fotoY1;
+  let logo = '';
+  if (l) {
+    const [bx, by, bw, bh] = l.b, k = Math.min(330 / bh, 620 / bw);
+    logo = `<g class="filigrana"><path transform="translate(${(NEWS.w / 2 - (bx + bw / 2) * k).toFixed(1)} ${(455 - (by + bh / 2) * k).toFixed(1)}) scale(${k.toFixed(3)})" d="${l.d}"${l.regola ? ` fill-rule="${l.regola}"` : ''} fill="${COLORI.testo}"/></g>`;
+  }
+  return `<svg class="sfondo" data-logo="${l ? f.logo : ''}" data-segno="curve" data-seme="${f.seme}" width="${NEWS.w}" height="${y1}" viewBox="0 0 ${NEWS.w} ${y1}" style="position:absolute;left:0;top:0;z-index:0"><defs><linearGradient id="sf" x1="0" y1="0" x2="0" y2="1"><stop offset=".14" stop-color="#000"/><stop offset=".45" stop-color="#fff"/><stop offset=".8" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="sm" maskUnits="userSpaceOnUse" x="0" y="0" width="${NEWS.w}" height="${y1}"><rect width="${NEWS.w}" height="${y1}" fill="url(#sf)"/></mask></defs><g mask="url(#sm)"><g transform="translate(0 -480)"><path class="segno" d="${curve(0, f.seme)}" stroke="${COLORI.accento}" stroke-opacity=".45" stroke-width="2" fill="none"/></g></g>${logo}</svg>`;
+}
+
 // ── contrasto vero: la pagina fotografata senza testi, il punto più chiaro dietro ogni scritta ──
 export const CONTRASTO = { testo: 7, piccolo: 4.5 };
-const TESTI = '.contenuto .titolo, .contenuto .numero, .contenuto .kicker, .contenuto .testo, .contenuto .voce > *, .contenuto .nota, .logo, .contatore, .crediti';
+const TESTI = '.contenuto .titolo, .contenuto .numero, .contenuto .kicker, .contenuto .testo, .contenuto .voce > *, .contenuto .riga-g > span, .contenuto .riga-g > b, .contenuto .nota, .logo, .contatore, .crediti';
 /** [{ dove, contrasto, minimo }] per ogni scritta della pagina già caricata. */
-export async function misuraContrasto(pagina) {
+export async function misuraContrasto(pagina, { punta = 0.999 } = {}) { // punta = quanta parte dello sfondo deve reggere (una foto ha sempre qualche pixel chiaro)
   await pagina.addStyleTag({ content: '.senza-testi .contenuto,.senza-testi .logo,.senza-testi .contatore,.senza-testi .crediti{opacity:0!important}' });
   await pagina.evaluate(() => document.documentElement.classList.add('senza-testi'));
   const png = (await pagina.screenshot({ type: 'png' })).toString('base64');
-  return pagina.evaluate(async ({ png, TESTI, min }) => {
+  return pagina.evaluate(async ({ png, TESTI, min, punta }) => {
     document.documentElement.classList.remove('senza-testi');
     const im = new Image(); im.src = 'data:image/png;base64,' + png; await im.decode();
     const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
@@ -60,8 +73,8 @@ export async function misuraContrasto(pagina) {
       const d = x.getImageData(x0, y0, Math.max(1, w), Math.max(1, h)).data, l = [];
       for (let k = 0; k < d.length; k += 4) l.push(lum(d[k], d[k + 1], d[k + 2]));
       l.sort((p, q) => p - q);
-      const s = getComputedStyle(el), t = lum(...s.color.match(/[\d.]+/g).slice(0, 3).map(Number)), f = l[Math.floor((l.length - 1) * 0.999)];
+      const s = getComputedStyle(el), t = lum(...s.color.match(/[\d.]+/g).slice(0, 3).map(Number)), f = l[Math.floor((l.length - 1) * punta)];
       return { dove: '.' + (el.classList[0] || el.parentElement.classList[0]), contrasto: +((Math.max(t, f) + 0.05) / (Math.min(t, f) + 0.05)).toFixed(1), minimo: parseFloat(s.fontSize) >= 32 && !el.classList.contains('nota') ? min.testo : min.piccolo };
     });
-  }, { png, TESTI, min: CONTRASTO });
+  }, { png, TESTI, min: CONTRASTO, punta });
 }

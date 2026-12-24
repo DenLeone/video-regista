@@ -13,7 +13,7 @@ export const CONTROLLI = {
   foto: 'foto bocciate (piccole, schermate, mappe, piene di scritte)',
   doppioni: 'stessa foto due volte',
   contrasto: 'testi leggibili sopra logo e linee (almeno 7, scritte piccole 4,5)',
-  video: 'MP4 completi, nessun fotogramma nero, nessuno sfarfallio',
+  video: 'MP4 completi, nessun fotogramma nero o sfarfallio, Tiffany al fotogramma 0, movimento vero fra inizio, metà e fine',
   fatti: 'testi non smentiti dalle foto e dalla scheda',
   interfaccia: 'commissioni ed elementi dell\'app',
 };
@@ -43,7 +43,7 @@ export function segnaVideo(dir, esiti) {
   if (!esiti.length || !fs.existsSync(file)) return;
   const qa = JSON.parse(fs.readFileSync(file, 'utf8')), v = qa.controlli?.find((c) => c.controllo === 'video');
   if (!v) return;
-  Object.assign(v, { esito: esiti.some((e) => e.errore) ? 'corretto' : 'ok', dettagli: esiti });
+  Object.assign(v, { esito: esiti.some((e) => e.esito === 'degradato') ? 'degradato' : esiti.some((e) => e.errore) ? 'corretto' : 'ok', dettagli: esiti });
   fs.writeFileSync(file, JSON.stringify(qa, null, 2));
 }
 

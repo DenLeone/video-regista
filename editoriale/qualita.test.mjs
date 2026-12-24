@@ -208,7 +208,7 @@ test('selezione: i candidati logo/banner non arrivano al modello e un\'immagine 
   assert.deepEqual(viste[0][0], ['Scena del film'], 'solo la foto pulita arriva al modello');
   assert.ok(n >= 1);
   assert.equal(sc.slide[0].credito, 'Mario · CC BY');
-  assert.ok(log.some((m) => /2 scartate \(logo\/banner\)/.test(m)));
+  assert.ok(log.some((m) => /2 fermate da nome o proporzioni/.test(m)));
   // controllo visivo: il wordmark tagliato che i metadati non dicevano → niente foto, resta la grafica
   const sc2 = { slide: [{ layout: 'copertina', titolo: 'T', cerca: 'a b' }, { layout: 'chiusura', titolo: 'V' }] };
   const rapporto2 = [];

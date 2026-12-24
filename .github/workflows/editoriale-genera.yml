@@ -16,6 +16,11 @@ on:
         description: 'Titolo o link del reel uscito ieri (la Parte 1): obbligatorio, tranne nelle prove'
         required: false
         default: ''
+      archetipo:
+        description: 'Tipo di carosello: auto = lo sceglie chi scrive. dati = numeri e grafico in copertina'
+        type: choice
+        options: [auto, news, dati, lista]
+        default: auto
       prova:
         description: 'Solo prova: cartella «Prova editoriale», niente anteprima e niente pubblicazione'
         type: boolean

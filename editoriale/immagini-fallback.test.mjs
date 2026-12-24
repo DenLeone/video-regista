@@ -310,7 +310,7 @@ test('TMDB nella pipeline: attivo solo per i temi di cinema/TV; per l\'iPhone no
 });
 
 // ───────── copertina: ciò che si vede davvero ─────────
-test('copertina: Gemini riceve il ritaglio 4:5, non la foto intera; le pagine interne la foto intera', async () => {
+test('copertina: Gemini riceve il ritaglio vero, non la foto intera; le pagine interne la foto intera', async () => {
   const s = scaletta();
   const viste = [];
   const ritaglia = (img) => `${img}#ritaglio`;
@@ -320,7 +320,7 @@ test('copertina: Gemini riceve il ritaglio 4:5, non la foto intera; le pagine in
   assert.equal(cop.ritagliate, true);
   assert.ok(cop.imgs.every((i) => i.endsWith('#ritaglio')), 'la copertina è giudicata sul ritaglio');
   assert.ok(viste.filter((v) => !v.cop).every((v) => v.ritagliate === false && v.imgs.every((i) => !i.includes('#ritaglio'))));
-  assert.match(promptControlloFoto({ tema: TEMA, slide: { layout: 'copertina', titolo: 'T' }, copertina: true, ritagliate: true, n: 2 }), /GIÀ il ritaglio verticale 4:5/);
+  assert.match(promptControlloFoto({ tema: TEMA, slide: { layout: 'copertina', titolo: 'T' }, copertina: true, ritagliate: true, n: 2 }), /GIÀ il ritaglio orizzontale \(circa 7:5\)/);
   assert.match(promptControlloFoto({ tema: TEMA, slide: { layout: 'copertina', titolo: 'T' }, copertina: true, ritagliate: false }), /solo la fascia centrale/);
 });
 
@@ -384,7 +384,7 @@ test('credito TMDB: il nome dell\'opera oltre 30 caratteri si accorcia prima di 
 });
 
 // ───────── bande panoramiche (02/06, 05/06) ─────────
-test('banda panoramica: solo scena; verticali fuori, i più orizzontali prima', () => {
+test('banda panoramica: solo scena; prima i più orizzontali, i verticali in fondo', () => {
   assert.equal(eBandaPanoramica({ layout: 'dato' }), false);
   assert.equal(eBandaPanoramica({ layout: 'chiusura' }), false);
   assert.equal(eBandaPanoramica({ layout: 'scena' }), true);
@@ -393,10 +393,10 @@ test('banda panoramica: solo scena; verticali fuori, i più orizzontali prima', 
   assert.equal(eVerticale({ w: 1920, h: 1080 }), false);
   assert.equal(eVerticale({}), false, 'misure ignote: non si scarta');
   const lista = [{ url: 'a', w: 3000, h: 4000 }, { url: 'b', w: 1200, h: 1000 }, { url: 'c', w: 1920, h: 1080 }, { url: 'd' }, { url: 'e', w: 2400, h: 1200 }];
-  assert.deepEqual(ordinaPanoramici(lista).map((c) => c.url), ['c', 'e', 'd', 'b']);
+  assert.deepEqual(ordinaPanoramici(lista).map((c) => c.url), ['c', 'e', 'd', 'b', 'a'], 'la verticale si prova per ultima: se il volto ci sta lo dicono le misure');
 });
 
-test('banda panoramica: ritratto verticale di Commons scartato, TMDB 16:9 provato per primo anche se il modello sceglie Commons', async () => {
+test('banda panoramica: ritratto verticale di Commons in fondo, TMDB 16:9 provato per primo anche se il modello sceglie Commons', async () => {
   const s = { tema: TEMA, slide: [{ layout: 'copertina', titolo: 'Avengers', cerca: 'Avengers' }, { layout: 'scena', titolo: 'Fantastic Four', testo: 'Con **Pedro Pascal**.', cerca: 'Pedro Pascal' }, { layout: 'chiusura', titolo: 'V' }] };
   const { chiamate, valuta } = contaChiamate();
   await aggiungiImmagini(s, {
@@ -406,7 +406,6 @@ test('banda panoramica: ritratto verticale di Commons scartato, TMDB 16:9 provat
   });
   const perBanda = chiamate.filter((c) => !c.ctx.copertina);
   assert.ok(perBanda.length > 0);
-  assert.ok(perBanda.every((c) => c.nomi.every((n) => !/^ritratto/.test(n))), 'nessun ritratto verticale va a Gemini per una banda');
   assert.ok(perBanda[0].nomi[0].startsWith('tmdb-'), 'prima i backdrop TMDB');
   assert.ok(s.slide[1].fotoFonte === 'TMDB' && /· TMDB$/.test(s.slide[1].credito));
   assert.ok(chiamate.some((c) => c.ctx.copertina && c.nomi.some((n) => /^ritratto/.test(n))), 'in copertina il ritratto verticale non è escluso per orientamento');

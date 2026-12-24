@@ -35,8 +35,9 @@ export const NEWS = {
   testa: 60, // y dell'header, uguale su tutte le slide
   y0: 150, y1: 1230,
   scrimAlto: 180,
+  copertina: { fotoY1: 770, testoY0: 806, testoY1: 1210 }, // 57% foto (o scena 3D), sotto un blocco piatto col solo titolo (Denis, 24/12)
   scena: { fotoY0: 150, fotoY1: 760, testoY0: 800 },
-  titolo: { copertina: 150, copertinaTipo: 240, interno: 96, testo: 160, testoBreve: 190, min: 60, righeCopertina: 4, righeTipo: 5, righeTesto: 4, righe: 3 }, // testo = pagine senza foto
+  titolo: { copertina: 190, dati: 110, datiMin: 88, interno: 96, testo: 160, testoBreve: 190, min: 60, righeCopertina: 3, righeDati: 5, righeTesto: 4, righe: 3 }, // testo = pagine senza foto; dati = titolo da testata
   corpo: { px: 36, min: 32 },
   numero: { max: 340, maxTipo: 440, min: 160 }, // maxTipo = pagina senza foto
 } as const;
@@ -53,13 +54,24 @@ export const SHOP = {
   numero: { max: 300, min: 160 },
 } as const;
 
-export const LAYOUT_NEWS = ['copertina', 'scena', 'testo', 'dato', 'elenco', 'chiusura'] as const;
+export const LAYOUT_NEWS = ['copertina', 'copertinaDati', 'scena', 'testo', 'dato', 'elenco', 'chiusura'] as const;
 export const LAYOUT_SHOP = ['copertina', 'prodotto', 'scheda', 'prezzo', 'proContro', 'perChi', 'verdetto', 'inBreve'] as const;
-export const SLIDE_NEWS = { min: 4, max: 7 } as const;
+export const SLIDE_NEWS = { min: 2, max: 14 } as const;
+export const MAX_AUTOMATICO = 10; // pubblicazione automatica su Instagram e album di Telegram: oltre, il carosello si carica a mano dall'app
+// Tre tipi di carosello. parole = lunghezza del titolo di copertina: [consigliate da, consigliate a, tetto]
+export const ARCHETIPI = {
+  news: { min: 3, max: 7, copertina: 'copertina', parole: [6, 9, 9] },
+  dati: { min: 2, max: 5, copertina: 'copertinaDati', parole: [7, 14, 19] },
+  lista: { min: 4, max: 14, copertina: 'copertina', parole: [6, 9, 9] },
+} as const;
+export type Archetipo = keyof typeof ARCHETIPI;
+export const archetipoDi = (v: unknown): Archetipo => (String(v || '').toLowerCase() in ARCHETIPI ? String(v).toLowerCase() as Archetipo : 'news');
+export const eCopertina = (layout: unknown): boolean => layout === 'copertina' || layout === 'copertinaDati';
+export const VOCI_GRAFICO = { min: 2, max: 6 } as const;
 export const SLIDE_SHOP = { min: 3, max: 6 } as const;
 export const VOCI_ELENCO = { min: 3, max: 5 } as const;
 export const DATI_SCHEDA_MIN = 3;
-export const ANIMATE = ['copertina', 'dato'] as const; // gli unici layout che diventano MP4
+export const ANIMATE = ['copertina', 'copertinaDati', 'dato'] as const; // gli unici layout che diventano MP4
 
 // titoli Shop vietati: vanno bene per qualsiasi prodotto, quindi non dicono niente di questo
 export const TITOLI_VIETATI = ['come funziona', 'prezzo e voti', 'per chi è', 'per chi e', 'il verdetto', 'verdetto', 'pro e contro', 'scheda tecnica', 'caratteristiche', 'in breve', 'perché sceglierlo', 'perche sceglierlo', 'cosa offre', 'i punti di forza', 'vantaggi e svantaggi'] as const;
@@ -76,7 +88,7 @@ type SlideNews = { layout?: string; immagine?: string; elenco?: string[]; haFoto
 export function layoutNews(s: SlideNews, conFoto = Boolean(s?.immagine)): string {
   const l = String(s?.layout || '');
   if (l === 'verdetto') return 'chiusura';
-  if (l === 'copertina' || l === 'chiusura') return l;
+  if (eCopertina(l) || l === 'chiusura') return l;
   if (s?.elenco?.length) return 'elenco';
   if (l === 'ritaglio' || l === 'scena') return conFoto ? 'scena' : 'testo';
   return l;

@@ -24,7 +24,7 @@ test('lingua: inglese, scadenze e frasi fatte si fermano', () => {
 });
 
 const deck = (x = {}) => normalizzaScaletta({
-  slug: 'Walkman', promessa: 'Perché il Walkman ha cambiato il modo di ascoltare musica.', tesi: 'Nel 1979 Sony mise due prese cuffie su un registratore senza microfono.', numero_chiave: '', fonte: 'Sony, 1979', hashtag: ['#walkman', '#sony', '#anni80', '#musica', '#cassette'],
+  slug: 'Walkman', perche_fermarsi: 'La musica stava chiusa in salotto e un registratore senza microfono l\'ha portata in strada.', promessa: 'Perché il Walkman ha cambiato il modo di ascoltare musica.', tesi: 'Nel 1979 Sony mise due prese cuffie su un registratore senza microfono.', numero_chiave: '', fonte: 'Sony, 1979', hashtag: ['#walkman', '#sony', '#anni80', '#musica', '#cassette'],
   slide: [
     { layout: 'copertina', titolo: 'Il Walkman porta la musica fuori casa' },
     { layout: 'testo', passo: 'come si ascoltava prima', titolo: 'Lo stereo stava in salotto', testo: 'Per sentire un disco dovevi sederti lì. Le radio portatili avevano un solo altoparlante e la stazione la sceglieva qualcun altro.' },
@@ -91,7 +91,7 @@ test('revisore: i suoi no tornano al modello, una risposta illeggibile non blocc
   assert.equal(prompt.length, 4);
   assert.match(prompt[2], /slide 3: fuori filo: altra notizia/);
   assert.doesNotMatch(prompt[0], /LA TUA BOZZA/);
-  assert.match(prompt[2], /LA TUA BOZZA:\n\{"promessa"[\s\S]*cambia SOLO ciò che gli errori contestano/);
+  assert.match(prompt[2], /LA TUA BOZZA:\n\{"archetipo"[\s\S]*cambia SOLO ciò che gli errori contestano/);
   assert.equal(s.revisore, 'ok');
   assert.deepEqual(s.tentativi.map((x) => [x.tentativo, x.revisore, x.rilievi.length]), [[1, 'rilievi', 1], [2, 'ok', 0]]);
   await assert.rejects(chiediScaletta('Walkman', '', { env: {}, tentativi: 5, gemini: async () => ({ slide: [] }) }), (e) => /dopo 5 tentativi/.test(e.message) && e.tentativi.length === 5);

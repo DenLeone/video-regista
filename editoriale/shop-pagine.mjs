@@ -164,7 +164,7 @@ export function cssShop() {
 .righe{flex:1;display:flex;flex-direction:column;gap:12px;margin-top:40px}
 .riga-dato{flex:1;max-height:200px;min-height:92px;background:${c.superficie};border-radius:4px;padding:14px 32px;display:flex;align-items:center;justify-content:space-between;gap:28px}
 .riga-dato span{font-size:32px;line-height:40px;color:${c.secondario};flex:0 1 auto}
-.riga-dato b{font-size:42px;line-height:48px;font-weight:700;color:${c.testo};text-align:right;max-width:64%}
+.riga-dato b{line-height:1.14;font-weight:700;color:${c.testo};text-align:right;max-width:64%}
 .s-prezzo .numero{margin-top:36px}
 .giudizi{display:flex;flex-direction:column;gap:16px;margin-top:40px}
 .giudizi .blocco{padding:40px 36px}
@@ -183,7 +183,7 @@ function corpoShop(slide, s) {
   const T = SHOP.titolo, t = s.titoli || {};
   const titolo = (testo, max = T.interno, righe = T.righe) => `<h1 class="titolo" ${adatta(max, T.min, righe)}>${titoloOro(pulito(testo || s.nomePulito), slide.tipo === 'copertina' ? conAccento(pulito(testo || s.nomePulito), s.evidenzia) : s.evidenzia)}</h1>`;
   const par = (x, tit = '') => (x ? `<p class="testo">${enfasiHtml(pulito(x), tit)}</p>` : '');
-  const riga = (e, v) => `<div class="riga-dato"><span>${esc(pulito(e))}</span><b>${esc(pulito(v))}</b></div>`;
+  const riga = (e, v) => `<div class="riga-dato"><span>${esc(pulito(e))}</span><b class="valore" ${adatta(42, 30, 3)}>${esc(pulito(v))}</b></div>`;
   const pill = s.provaDenis ? '' : `<div class="pill">${PILL_NON_PROVATO}</div>`;
   const sotto = (y, dentro) => `<div class="contenuto sotto-foto" style="--da:${y + 40}px" data-alto="${SHOP.y1 - y - 40}">${dentro}</div>`;
   const pieno = (dentro, classe = '') => `<div class="contenuto pieno ${classe}">${dentro}</div>`;

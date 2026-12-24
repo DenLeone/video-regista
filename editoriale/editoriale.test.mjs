@@ -12,6 +12,7 @@ import { animabile, daAnimare, htmlAnimata, numeroDaContare } from './anima.mjs'
 
 const buona = () => ({
   slug: 'Walkman 1979',
+  perche_fermarsi: 'Prima del 1979 la musica stava ferma in salotto: un oggetto da 150 dollari l\'ha portata in strada.',
   promessa: 'Capire perché il primo Walkman ha portato la musica fuori casa.',
   slide: [
     { layout: 'copertina', kicker: 'Tokyo, estate 1979', titolo: 'La musica esce di casa', evidenzia: ['musica'], cerca: 'Sony Walkman TPS-L2' },
@@ -65,7 +66,8 @@ test('scaletta: tutti gli errori che tornano a Gemini', () => {
   s.caption = '';
   const e = validaScaletta(s).join('\n');
   for (const atteso of ['prima slide', 'ultima slide', '71 caratteri', '41 parole', 'numero', 'poster', 'caption']) assert.match(e, new RegExp(atteso));
-  assert.match(validaScaletta({ slide: buona().slide.slice(0, 3), caption: 'x' }).join(), /da 4 a 7 slide, sono 3/);
+  assert.match(validaScaletta({ slide: buona().slide.slice(0, 3), caption: 'x' }).join(), /ultima slide deve essere/);
+  assert.match(validaScaletta({ slide: buona().slide.slice(0, 2), caption: 'x' }).join(), /da 3 a 7 slide per un carosello «news», sono 2/);
 });
 
 test('Gemini: 503 riprova lo stesso modello, poi cambia; gli errori tornano nel prompt con le fonti', async () => {
@@ -108,7 +110,7 @@ test('immagini: candidati da ricerca e voce, sceglie il modello (anche nessuna),
   assert.doesNotMatch(captionFinale(s), /Foto:/, 'i crediti stanno sulle pagine, non in didascalia');
   const lunga = captionFinale({ ...s, tesi: 'x'.repeat(900) });
   assert.ok(lunga.length <= 600);
-  assert.match(lunga, /…\n400 milioni di pezzi venduti\.\nFonte: Sony, 1979\n#walkman #sony #anni80 #musica #tecnologia$/, 'si accorcia la tesi, mai fonte e hashtag; la domanda sta solo nella slide');
+  assert.match(lunga, /…\n\n400 milioni di pezzi venduti\.\n\nFonte: Sony, 1979\n\n#walkman #sony #anni80$/, 'si accorcia la tesi, mai fonte e hashtag; la domanda sta solo nella slide');
 });
 
 test('immagini: la ricerca non riempie tutti i posti, le foto della voce arrivano sempre', async () => {
@@ -128,7 +130,7 @@ test('Pixabay: senza chiave nessuna chiamata; chiave nell\'indirizzo; foto e cre
   assert.deepEqual(await cercaPixabay('data center', fetchFn, ''), []);
   assert.equal(chiamate.length, 0);
   const trovate = await cercaPixabay('data center', fetchFn, 'chiave-finta');
-  assert.match(chiamate[0], /^https:\/\/pixabay\.com\/api\/\?key=chiave-finta&q=data\+center&image_type=photo&orientation=vertical&safesearch=true&per_page=6$/);
+  assert.match(chiamate[0], /^https:\/\/pixabay\.com\/api\/\?key=chiave-finta&q=data\+center&image_type=photo&orientation=horizontal&safesearch=true&per_page=6$/);
   assert.deepEqual(trovate, [{ url: 'https://pixabay.com/get/9.jpg', titolo: 'Pixabay 9', descrizione: 'server, data center', anno: '', credito: 'Luca · Pixabay', fonte: 'Pixabay' }]);
   const prima = process.env.PIXABAY_API_KEY;
   try {
@@ -150,7 +152,7 @@ test('Pexels: senza chiave nessuna chiamata; chiave senza «Bearer»; foto segna
   assert.equal(chiamate.length, 0);
   const trovate = await cercaPexels('padlock keyboard', fetchFn, 'chiave-finta');
   assert.equal(chiamate[0].auth, 'chiave-finta');
-  assert.match(chiamate[0].u, /^https:\/\/api\.pexels\.com\/v1\/search\?query=padlock\+keyboard&per_page=6&orientation=portrait$/);
+  assert.match(chiamate[0].u, /^https:\/\/api\.pexels\.com\/v1\/search\?query=padlock\+keyboard&per_page=6&orientation=landscape$/);
   assert.deepEqual(trovate, [{ url: 'https://images.pexels.com/7.jpg', titolo: 'Pexels 7', descrizione: 'Padlock on a keyboard', anno: '', credito: 'Mia Rossi · Pexels', fonte: 'Pexels' }]);
 
   const s = normalizzaScaletta(buona(), 'Walkman');
@@ -443,7 +445,7 @@ test('articolo: le sue foto vengono prima e la caption chiude con «Fonte: testa
   assert.equal(s.slide[0].fotoFonte, 'Articolo');
   assert.match(PROMPT_FOTO(voci), /F1 \[Articolo\]: Il Post · foto 1/);
   const c = captionFinale(s, art);
-  assert.equal(c, 'Il Walkman ha portato la musica fuori casa.\n400 milioni di pezzi venduti.\nFonte: Il Post, 1 dicembre 2026\n#walkman #sony #anni80 #musica #tecnologia');
+  assert.equal(c, 'Il Walkman ha portato la musica fuori casa.\n\n400 milioni di pezzi venduti.\n\nFonte: Il Post, 1 dicembre 2026\n\n#walkman #sony #anni80');
   const lunga = captionFinale({ ...s, tesi: 'x'.repeat(3000) }, art);
   assert.ok(lunga.length <= 600);
   assert.match(lunga, /Fonte: Il Post, 1 dicembre 2026/, 'la fonte non si taglia mai');
@@ -456,7 +458,7 @@ test('dettagli 7/12: niente firma nel verdetto; in mezzo solo prove', () => {
   const s = buona();
   const dato = { layout: 'dato', numero: '18 MESI', titolo: 'di lavoro' };
   s.slide.splice(1, 0, dato, dato);
-  assert.match(validaScaletta(s).join(), /da 4 a 7 slide, sono 8/);
+  assert.match(validaScaletta(s).join(), /da 3 a 7 slide per un carosello «news», sono 8/);
   const v = buona();
   v.slide[2] = { ...v.slide[2], layout: 'chiusura' };
   assert.match(validaScaletta(v).join(), /stanno solo all'inizio e alla fine/);
@@ -468,7 +470,7 @@ test('nota di Denis: direttiva editoriale prioritaria nel prompt (copertina, svi
   const p = PROMPT('Titolo neutro della BBC', nota, [], '[Articolo: BBC]', 9, { oggi: '2026-12-07', articolo: true });
   assert.match(p, /DIRETTIVA EDITORIALE PRIORITARIA DI DENIS/);
   assert.ok(p.includes(`«${nota}»`));
-  assert.match(p, /COPERTINA \(slide 1–2\): kicker e titolo esprimono QUESTO angolo/);
+  assert.match(p, /COPERTINA \(slide 1–2\): il titolo esprime QUESTO angolo/);
   assert.match(p, /ancorati ai fatti verificati/);
   assert.match(p, /slide finale "chiusura" ne è la conclusione/);
   assert.match(p, /oggettivo e documentato/);

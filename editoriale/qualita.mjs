@@ -112,7 +112,7 @@ export function fattiRipetuti(scaletta) {
   const slide = scaletta?.slide || [];
   const errori = [];
   const escludi = paroleTema(scaletta);
-  const mezzo = slide.map((s, i) => ({ s, i })).filter(({ s, i }) => i > 0 && i < slide.length - 1 && !['copertina', 'chiusura'].includes(s.layout));
+  const mezzo = slide.map((s, i) => ({ s, i })).filter(({ s, i }) => i > 0 && i < slide.length - 1 && !['copertina', 'copertinaDati', 'chiusura'].includes(s.layout));
   const ent = mezzo.map(({ s }) => new Set(entitaTesto([s.testo, ...(s.elenco || [])].filter(Boolean).join('. '), escludi)));
   const piene = mezzo.map(({ s }) => parolePiene([s.testo, ...(s.elenco || [])].filter(Boolean).join(' ')));
   for (let a = 0; a < mezzo.length; a++) {
@@ -207,7 +207,7 @@ export function titoliAstratti(scaletta) {
   const errori = [];
   (scaletta?.slide || []).forEach((s, i) => {
     const t = String(s?.titolo || '');
-    if (paroleDi(t) > LIMITI.paroleTitolo) errori.push(`slide ${i + 1}: titolo di ${paroleDi(t)} parole (massimo ${LIMITI.paroleTitolo}): scrivilo come lo diresti a voce, con il fatto concreto`);
+    if (s?.layout !== 'copertinaDati' && paroleDi(t) > LIMITI.paroleTitolo) errori.push(`slide ${i + 1}: titolo di ${paroleDi(t)} parole (massimo ${LIMITI.paroleTitolo}): scrivilo come lo diresti a voce, con il fatto concreto`);
     if (TITOLO_ASTRATTO.test(t)) errori.push(`slide ${i + 1}: titolo astratto da saggio («${t.slice(0, 40)}…»): dì la cosa concreta (chi fa che cosa, con quale numero o nome), non un concetto`);
   });
   return errori;
