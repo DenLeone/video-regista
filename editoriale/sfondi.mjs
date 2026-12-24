@@ -4,6 +4,7 @@
 // anche quando WebGL non parte: curve e logo nella metà alta, dove non c'è testo.
 import { COLORI, NEWS, layoutNews } from './design.ts';
 import { marchioDi, tracciato } from './loghi.mjs';
+import { conQuota, disegnoHtml, disegnoPulito } from './oggetti.mjs';
 
 export const OPACITA = { logo: 0.12, segno: 0.15 }; // logo: tetto valido ovunque, anche dietro kicker, fonte e contatore (contrasto in qa.json)
 
@@ -21,12 +22,15 @@ const griglia = () => { let p = ''; for (let x = 90; x < NEWS.w; x += 90) p += `
 /** Che cosa va dietro la pagina: { logo, segno, seme }. null = niente (c'è una foto, o il controllo del contrasto l'ha tolto). */
 export function sfondoDi(slide, i = 0, slides = [slide], conFoto = Boolean(slide.immagine)) {
   if (conFoto || slide.senzaSfondo) return null;
+  const disegno = layoutNews(slide) === 'copertina' ? disegnoPulito(slide.disegno) : null;
+  if (conQuota(disegno)) return { logo: null, segno: '', seme: 0, copertina: true, disegno }; // la quota è la notizia: vince anche sul logo
   const layout = layoutNews(slide), logo = layout === 'copertinaDati' ? null : marchioDi(slide, slides); // col grafico il logo sarebbe di troppo
-  return { logo, segno: logo && layout !== 'copertina' ? '' : layout === 'dato' ? 'griglia' : 'curve', seme: i * 1.7, ...(layout === 'copertina' ? { copertina: true } : {}) };
+  return { logo, segno: logo && layout !== 'copertina' ? '' : layout === 'dato' ? 'griglia' : 'curve', seme: i * 1.7, ...(layout === 'copertina' ? { copertina: true, ...(!logo && disegno ? { disegno, segno: '' } : {}) } : {}) }; // rilievo e curve: solo se non c'è né marchio né oggetto
 }
 
 export function sfondoHtml(f) {
   if (!f) return '';
+  if (f.disegno) return disegnoHtml(f.disegno);
   if (f.copertina) return copertinaFerma(f);
   const l = f.logo && tracciato(f.logo);
   const segno = f.segno ? `<path class="segno" d="${f.segno === 'curve' ? curve(0, f.seme) : griglia()}" stroke="${COLORI.accento}" stroke-opacity="${OPACITA.segno}" stroke-width="1.5" fill="none"/>` : '';
@@ -54,10 +58,10 @@ function copertinaFerma(f) {
 
 // ── contrasto vero: la pagina fotografata senza testi, il punto più chiaro dietro ogni scritta ──
 export const CONTRASTO = { testo: 7, piccolo: 4.5 };
-const TESTI = '.contenuto .titolo, .contenuto .numero, .contenuto .kicker, .contenuto .testo, .contenuto .voce > *, .contenuto .riga-g > span, .contenuto .riga-g > b, .contenuto .nota, .logo, .contatore, .crediti';
+const TESTI = '.contenuto .titolo, .contenuto .numero, .contenuto .kicker, .contenuto .testo, .contenuto .voce > *, .contenuto .riga-g > span, .contenuto .riga-g > b, .contenuto .nota, .frase, .logo, .contatore, .crediti';
 /** [{ dove, contrasto, minimo }] per ogni scritta della pagina già caricata. */
 export async function misuraContrasto(pagina, { punta = 0.999 } = {}) { // punta = quanta parte dello sfondo deve reggere (una foto ha sempre qualche pixel chiaro)
-  await pagina.addStyleTag({ content: '.senza-testi .contenuto,.senza-testi .logo,.senza-testi .contatore,.senza-testi .crediti{opacity:0!important}' });
+  await pagina.addStyleTag({ content: '.senza-testi .contenuto,.senza-testi .frase,.senza-testi .logo,.senza-testi .contatore,.senza-testi .crediti{opacity:0!important}' });
   await pagina.evaluate(() => document.documentElement.classList.add('senza-testi'));
   const png = (await pagina.screenshot({ type: 'png' })).toString('base64');
   return pagina.evaluate(async ({ png, TESTI, min, punta }) => {

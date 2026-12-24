@@ -185,12 +185,24 @@ export function taglioStimato(slide, analisi) {
   if (!box || !analisi) return null;
   if (layout === 'scena') return taglioFoto(layout, analisi, [], { giaTagliata: true })?.taglio || null;
   if (layout === 'copertina') return taglioFoto(layout, analisi, SOTTO_HEADER, { testa: 110, giaTagliata: true })?.taglio || null;
+  const cima = cimaTesto(slide, layout);
+  return taglioInPagina(analisi, box, [...SOTTO_HEADER, { x: 0, y: cima, w: NEWS.w, h: NEWS.y1 - cima }], { cima, testa: 110 })?.taglio || null;
+}
+/** Dove comincia, più o meno, il testo di una pagina con la foto a tutto sfondo (dato, chiusura). */
+function cimaTesto(slide, layout) {
   const righe = (t, perRiga) => Math.ceil(String(t || '').replace(/\*+/g, '').length / perRiga);
   const testo = righe(slide.testo, 48) * 53;
-  const alto = layout === 'dato' ? 290 + Math.min(3, righe(slide.titolo, 24)) * 90 + testo + 90 + (slide.kicker ? 56 : 0)
-      : Math.min(3, righe(slide.titolo, 24)) * 90 + testo + (slide.domanda ? righe(slide.domanda, 42) * 50 + 110 : 0) + 100;
-  const cima = NEWS.y1 - alto;
-  return taglioInPagina(analisi, box, [...SOTTO_HEADER, { x: 0, y: cima, w: NEWS.w, h: alto }], { cima, testa: 110 })?.taglio || null;
+  return NEWS.y1 - (layout === 'dato' ? 290 + Math.min(3, righe(slide.titolo, 24)) * 90 + testo + 90 + (slide.kicker ? 56 : 0)
+      : Math.min(3, righe(slide.titolo, 24)) * 90 + testo + (slide.domanda ? righe(slide.domanda, 42) * 50 + 110 : 0) + 100);
+}
+/** Una scritta grande della foto (cartello, insegna, sconto) che finirebbe sotto il testo della pagina: il motivo, o ''. Le scritte minuscole non contano. */
+export function scritteSottoTesto(slide, analisi, taglio) {
+  const layout = layoutNews(slide, true);
+  if (!['dato', 'chiusura'].includes(layout) || !taglio) return '';
+  const cima = cimaTesto(slide, layout);
+  const r = (analisi?.righe || []).map(([x, y, w, h]) => ({ x: ((x - taglio.x) / taglio.w) * NEWS.w, y: ((y - taglio.y) / taglio.h) * NEWS.h, w: (w / taglio.w) * NEWS.w, h: (h / taglio.h) * NEWS.h }))
+    .find((b) => b.h >= 24 && b.w >= 100 && b.y + b.h > cima && b.y < NEWS.h && b.x + b.w > 0 && b.x < NEWS.w);
+  return r ? `scritta della foto sotto il testo (alta ${Math.round(r.h)} px, a y ${Math.round(r.y)})` : '';
 }
 
 /** Il corpo delle pagine senza foto: 50 px solo per una frase breve, poi scende con la lunghezza fino a 38 px (paragrafo pieno, ~40 parole). */

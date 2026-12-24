@@ -56,12 +56,12 @@ export const SHOP = {
 
 export const LAYOUT_NEWS = ['copertina', 'copertinaDati', 'scena', 'testo', 'dato', 'elenco', 'chiusura'] as const;
 export const LAYOUT_SHOP = ['copertina', 'prodotto', 'scheda', 'prezzo', 'proContro', 'perChi', 'verdetto', 'inBreve'] as const;
-export const SLIDE_NEWS = { min: 2, max: 14 } as const;
+export const SLIDE_NEWS = { min: 4, max: 14 } as const;
 export const MAX_AUTOMATICO = 10; // pubblicazione automatica su Instagram e album di Telegram: oltre, il carosello si carica a mano dall'app
 // Tre tipi di carosello. parole = lunghezza del titolo di copertina: [consigliate da, consigliate a, tetto]
 export const ARCHETIPI = {
-  news: { min: 3, max: 7, copertina: 'copertina', parole: [6, 9, 9] },
-  dati: { min: 2, max: 5, copertina: 'copertinaDati', parole: [7, 14, 19] },
+  news: { min: 4, max: 7, copertina: 'copertina', parole: [4, 9, 9] }, // mai meno di 4 pagine (Denis, 24/12): una slide bocciata si sostituisce
+  dati: { min: 4, max: 5, copertina: 'copertinaDati', parole: [7, 14, 19] },
   lista: { min: 4, max: 14, copertina: 'copertina', parole: [6, 9, 9] },
 } as const;
 export type Archetipo = keyof typeof ARCHETIPI;

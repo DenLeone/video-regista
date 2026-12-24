@@ -149,7 +149,7 @@ export const adattaJs = (G) => `<script>
   }
   if (trabocca()) problemi.push('testo troppo lungo: ' + Math.round(alta() - limite) + ' px oltre lo spazio');
   // 3. la sfumatura arriva piena dove comincia il testo
-  const testi = tutti('.contenuto .titolo, .contenuto .numero, .contenuto .kicker, .contenuto .testo, .contenuto .voce, .contenuto .riga-g > span, .contenuto .riga-g > b, .contenuto .riga-dato > *, .contenuto .nome, .contenuto .pill, .contenuto .nota, .crediti').filter((el) => el.textContent.trim());
+  const testi = tutti('.contenuto .titolo, .contenuto .numero, .contenuto .kicker, .contenuto .testo, .contenuto .voce, .contenuto .riga-g > span, .contenuto .riga-g > b, .contenuto .riga-dato > *, .contenuto .nome, .contenuto .pill, .contenuto .nota, .frase, .crediti').filter((el) => el.textContent.trim());
   const cima = Math.min(G.h, ...testi.map((el) => riquadro(el).top));
   document.querySelector('.slide').style.setProperty('--scrim', Math.max(0, cima - 190) + 'px');
   // l'header si legge su qualsiasi foto: se dietro è chiara la sfumatura in alto resta più scura fin sotto l'header, poi svanisce
@@ -187,7 +187,7 @@ export const adattaJs = (G) => `<script>
     if (lati.length) problemi.push('testo fuori area sicura in ' + nome(el) + ' (' + lati.join(', ') + ')');
   }
   const linee = (el) => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top / 8))).size; };
-  for (const el of tutti('.logo, .contatore, .kicker, .pill, .numero')) if (linee(el) > 1) problemi.push(nome(el) + ' va a capo');
+  for (const el of tutti('.logo, .contatore, .kicker, .pill, .numero, .frase')) if (linee(el) > 1) problemi.push(nome(el) + ' va a capo');
   for (const el of tutti('.oro, .testo strong')) if (new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size > 1) problemi.push('enfasi spezzata su due righe');
   const rett = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
   const ostacoli = [...testi, ...tutti('.logo, .contatore')].map((el) => rett(riquadro(el))).filter((r) => r.w && r.h);
