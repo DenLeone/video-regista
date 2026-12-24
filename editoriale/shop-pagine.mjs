@@ -151,6 +151,13 @@ export function slideShop(s, posti = {}) {
   return out;
 }
 
+/** Un prezzo dentro un giudizio invecchia: gli si mette accanto il giorno delle schermate («75,99 € al 9/12/2026»). `giorno` = AAAA-MM-GG. */
+export function conData(testo, prezzo, giorno) {
+  const n = /\d+(?:[.,]\d+)*/.exec(prezzo || '')?.[0].replace(/\./g, '\\.'), [a, m, g] = String(giorno || '').split('-').map(Number);
+  if (!n || !g || /\d{1,2}\/\d{1,2}/.test(testo)) return testo;
+  return testo.replace(new RegExp(`€\\s?${n}(?![\\d]|[.,]\\d)|(?<![\\d.,])${n}\\s?(?:€|euro(?!\\p{L}))`, 'iu'), (x) => `${x} ${[8, 11].includes(g) ? "all'" : 'al '}${g}/${m}/${a}`);
+}
+
 // ── HTML ─────────────────────────────────────────────────────────────────────
 export function cssShop() {
   const c = COLORI, G = SHOP;
@@ -199,7 +206,7 @@ function corpoShop(slide, s) {
       return pieno(`${titolo(t.prezzo, T.interno, 2)}<div class="numero" ${adatta(SHOP.numero.max, SHOP.numero.min, 1)}>${esc(s.prezzo)}</div><div class="righe">${voci.map(([e, v]) => riga(e, v)).join('')}</div>`);
     }
     case 'proContro': {
-      const blocco = (cls, nome, segno, voci) => `<div class="blocco ${cls}"><h3>${nome}</h3><ul>${voci.map((v) => `<li class="voce"><i>${segno}</i><span>${esc(pulito(v).replace(/\*+/g, ''))}</span></li>`).join('')}</ul></div>`;
+      const blocco = (cls, nome, segno, voci) => `<div class="blocco ${cls}"><h3>${nome}</h3><ul>${voci.map((v) => `<li class="voce"><i>${segno}</i><span>${esc(pulito(conData(v, s.prezzo, s.prezzoDel)).replace(/\*+/g, ''))}</span></li>`).join('')}</ul></div>`;
       const nomi = { recensioni: 'recensioni', dati: 'dati della scheda', nota: 'prova di Denis' };
       const fonti = s.fonteGiudizi.map((f) => nomi[f]).filter(Boolean);
       return pieno(`${titolo(t.proContro, T.interno, 2)}${slide.prezzo ? `<div class="nome">${esc(slide.prezzo)}</div>` : ''}<div class="giudizi">${blocco('pro', 'Pro', '+', s.pro)}${blocco('contro', 'Contro', '–', s.contro)}</div><div class="nota">Fonte: ${esc(fonti.join(', '))}</div>`);
@@ -243,7 +250,7 @@ export async function renderizzaShop(slides, s, dir, { log = () => {}, analizza 
   const qa = nuovoQa('shop', dir);
   qa.blocca([...qaTesti(campiShop(s), `${s.prodotto || ''} ${s.nomePulito || ''}`), ...await qaFotoShop(slides, { analizza, simili }),
     ...(s.verificata ? [] : [{ controllo: 'fatti', dove: 'testi', errore: 'non confrontati con le foto e la scheda' }])]);
-  qa.corretto((s.corretti || []).map((x) => ({ controllo: 'fatti', ...x, rimedio: 'testo riscritto e ricontrollato' })));
+  qa.corretto((s.corretti || []).map((x) => ({ controllo: 'fatti', rimedio: 'testo riscritto e ricontrollato', ...x })));
   const browser = await apriBrowser();
   const fatti = [];
   try {

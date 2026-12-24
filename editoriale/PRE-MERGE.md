@@ -15,8 +15,10 @@ Il merge è vietato finché questa lista non è chiusa. `main` è in uso subito:
 - [ ] **PC, modello locale:** provare che riesca a rispettare le regole nuove di `scrittura.mjs` entro i 3 tentativi, revisore compreso.
 - [ ] **PC, copertina 3D:** la copertina News si anima con Three.js (WebGL via software, nessuna installazione). Provarla su Windows: `stato.json` deve dire `esito: ok`, non `degradato`.
 - [ ] Una prova vera dei due workflow (`editoriale-genera` con `prova`, `editoriale-shop` con `prova` e `rifai:<ID>`) dal branch: installazione di OpenCV, Gemini, foto.
-- [ ] **Shop, quattro ritocchi ai testi** (annotati il 24/12, da fare prima di chiudere lo Shop):
-  - scheda: distinguere le porte sulla scocca dai cavi integrati, una riga per tipo di porta (la USB-A si vede in foto e va scritta);
-  - prezzo citato nei pro e contro: con la data accanto («75,99 € al 24/12/2026»);
-  - pagina del prezzo: la cifra una volta sola, non nel titolo e poi in grande; l'ultima pagina non ripete i pro e contro; «senza portare cavi» solo se i cavi integrati bastano davvero;
-  - didascalia: tempi di ricarica e prove di durata solo se si leggono nella scheda del prodotto.
+- [x] **Shop, quattro ritocchi ai testi** (24/12, provati solo con testi finti):
+  - scheda: porte sulla scocca e cavi integrati in righe diverse, una riga per tipo di porta; se nelle foto si vede una porta che nessun dato nomina, si chiede di aggiungerla;
+  - prezzo citato nei pro e contro: col giorno in cui le schermate sono state caricate («75,99 € al 9/12/2026»), non quello del giro;
+  - pagina del prezzo: la cifra non torna nel titolo; il verdetto non ripete i pro e contro; «senza portare cavi» solo dicendo per quale tipo di cavo;
+  - didascalia: tempi di ricarica e prove di durata solo con la frase della scheda (`citazioni`), controllata sulle schermate.
+- [ ] **Shop, prova vera coi testi nuovi** (`prova` e `rifai:<ID>`): Gemini deve rispettare i quattro ritocchi entro i tentativi.
+- [ ] **Prove e «Pubblica ora»:** il bot mette i tasti anche sotto le prove, e chi li preme le pubblica davvero (successo il 24/12). Decidere se toglierli alle prove lanciate da un branch.

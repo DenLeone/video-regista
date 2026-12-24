@@ -438,6 +438,10 @@ export const HA_LIMITE = /(?<![\p{L}])(?:non|se|solo|evita\p{L}*|meglio|invece|n
 const ASSENZE = /(?<![\p{L}])(?:non (?:ha|hanno|c'e|ci sono|inclus\p{L}+|include|dispone|supporta|prevede|offre|integra|comprende)|manca(?:no)?|priv[oaie] di|sprovvist\p{L}+|assen(?:te|ti|za di)|unicamente|esclusivamente|(?:solo|soltanto) (?:port[ae]|uscit[ae]|ingress[oi]|connettor[ei]|pres[ae])|senza (?:\p{L}+ )?(?:port[ae]|pres[ae]|uscit[ae]|ingress[oi]|connettor[ei]|display|schermo|batteri[ae]|custodia|app|bluetooth|wi-?fi|wireless|caricator[ei]|garanzia|telecomando|adattator[ei]))(?![\p{L}])/gu;
 const COSE = /(?<![\p{L}])(?:porte(?= |$)|cav[oi]|batteri[ae]|display|schermo|peso|prezzo|potenza|capacit[aà]|gust[oi]|ingredienti|material[ei]|misure|taglie|autonomia|vot[oi]|recensioni|sconto)(?![\p{L}])/giu;
 const radice = (p) => [...radici(p)][0] || piatto(p);
+// i quattro ritocchi del 24/12: «3 porte USB-C» (una porta più due cavi, e la USB-A taciuta), «senza portare cavi», tempi e prove mai letti
+const PORTA = /(?<![\p{L}])port[ae](?![\p{L}])/iu, INTEGRATI = /(?<![\p{L}])cav\p{L}+[^.]*(?:integrat|incorporat)|(?:integrat|incorporat)\p{L}+[^.]*(?<![\p{L}])cav[oi]/iu;
+const SENZA_CAVI = /(?<![\p{L}])(?:senza (?:dover )?(?:portar|aggiunger|comprar)\p{L}* (?:\p{L}+ ){0,2}cav\p{L}+|senza altri cav\p{L}+|cav(?:i|etti) (?:separat|extra|aggiuntiv|in piu)\p{L}*|(?:addio|basta) (?:ai )?cav\p{L}+)/gu;
+const MISURE_USO = /\d+(?:[.,]\d+)*\s?(?:%|(?:minut[oi]|min|or[ae]|second[oi]|cicl[oi]|retrazion[ei]|piegatur[ae]|apertur[ae]|volte|giorn[oi]|mes[ei]|ann[oi])(?![\p{L}]))/gu;
 const QUALI = /usb-[ac]|wireless|magsafe|lightning/giu;
 export const assenzeDette = (t) => cerca(String(t || ''), ASSENZE);
 
@@ -461,7 +465,7 @@ export function erroriScritturaShop(s) {
   // il titolo di pagina 2 non è il nome del prodotto, già in copertina; e ogni titolo cita solo ciò che la sua pagina mostra (pagina 2 ha la foto: lì no)
   if (s.titoli.prodotto && sovrapposizione(s.titoli.prodotto, s.nomePulito, 2) >= 0.7) e.push('titoli.prodotto: ripete il nome del prodotto, già in copertina: scrivi che cosa ci fai');
   const pagine = { scheda: s.dati.map((d) => `${d.etichetta} ${d.valore}`).join('. '), prezzo: 'prezzo costo sconto voto voti recensioni euro', proContro: [...s.pro, ...s.contro].join('. '), perChi: s.perChi };
-  for (const [k, mostra] of Object.entries(pagine)) if (s.titoli[k] && mostra) for (const x of cerca(s.titoli[k], COSE)) if (!radici(mostra).has(radice(x))) e.push(`titoli.${k}: promette «${x}», ma la pagina non lo mostra: cambia titolo`);
+  for (const [k, mostra] of Object.entries(pagine)) if (s.titoli[k] && mostra) for (const x of cerca(s.titoli[k], COSE)) if (!radici(mostra.replace(/(?<![\p{L}])porta(?![\p{L}])/giu, 'porte').replace(/€/g, ' prezzo ')).has(radice(x))) e.push(`titoli.${k}: promette «${x}», ma la pagina non lo mostra: cambia titolo`);
   // il limite scritto nella scheda («100W» solo USB-C) resta ovunque si ripeta quel numero
   for (const [k, t] of campi) {
     if (!t || k.startsWith('dato ')) continue;
@@ -472,6 +476,24 @@ export function erroriScritturaShop(s) {
     }
   }
   for (const [i, v] of s.contro.entries()) if (/prezzo (?:impegnativ|alt|elevat|important|salat)|costos[oa]|car[oa](?![\p{L}])/iu.test(v) && !/\d/.test(v)) e.push(`contro ${i + 1}: giudizio sul prezzo senza la cifra: scrivila`);
+
+  // porte sulla scocca e cavi attaccati sono cose diverse, e ogni tipo di porta ha la sua riga
+  for (const d of s.dati) {
+    const t = `${d.etichetta} ${d.valore}`;
+    if (!PORTA.test(t)) continue;
+    if (INTEGRATI.test(t)) e.push(`dato «${d.etichetta}»: conta insieme porte e cavi integrati: una riga per le porte sulla scocca, una per i cavi`);
+    else if (cerca(t, /usb-[ac]/gu).length > 1) e.push(`dato «${d.etichetta}»: due tipi di porta in una riga: una riga per tipo («Porte USB-C», «Porte USB-A»)`);
+  }
+  for (const [k, t] of campi) if (t && !k.startsWith('dato ')) for (const x of cerca(t, SENZA_CAVI)) if (!cerca(t, QUALI).length || !s.dati.some((d) => INTEGRATI.test(`${d.etichetta} ${d.valore}`))) e.push(`${k}: «${x}» vale solo per chi usa il tipo di cavo integrato: scrivi quale («se ricarichi in USB-C»), o toglilo`);
+  // la cifra è già scritta in grande nella pagina del prezzo
+  if (s.prezzo && (s.sconto || s.prezzoBarrato || s.stelle !== null)) {
+    const gia = numeriDi([s.prezzo, s.prezzoBarrato, /%/.test(s.titoli.prezzo) ? s.sconto : ''].join(' '));
+    if (numeriDi(s.titoli.prezzo).some((n) => gia.includes(n))) e.push('titoli.prezzo: ripete una cifra che la pagina scrive già in grande: di\' che cosa compri con quei soldi');
+  }
+  for (const [k, l] of [['pro', s.pro], ['contro', s.contro]]) l.forEach((v, i) => { if (sovrapposizione(v, s.verdetto, 3) >= 0.7) e.push(`verdetto: ripete ${k} ${i + 1}: di' a chi conviene con una situazione nuova`); });
+  // tempi di ricarica e prove di durata: solo se la scheda li scrive
+  const letti = new Set(numeriDi([...s.dati.map((d) => d.valore), s.sconto, ...(s.citazioni || [])].join(' ')));
+  for (const x of cerca(String(s.caption || '').replace(/#\S+/g, ''), MISURE_USO)) if (!letti.has(numeriDi(x)[0])) e.push(`caption: «${x}» non è nei dati: toglilo, o copia in "citazioni" la frase della scheda che lo dice`);
 
   // la descrizione dice a che cosa serve; i numeri stanno nella scheda, una volta sola
   const cifre = new Set(s.dati.flatMap((d) => numeriDi(d.valore)).filter((n) => n.length >= 2));

@@ -429,7 +429,7 @@ test('banda panoramica: il primo piano stretto perde punti contro una scena d\'i
 });
 
 test('24/12 · Commons: un errore non è «0 risultati»: riprova, poi resta scritto; mai nomi propri negli archivi stock', async () => {
-  const { cercaCommons } = await import('./genera.mjs');
+  const { cercaCommons, ATTESE_WIKI } = await import('./genera.mjs');
   const { conNomeProprio, nomiPropri } = await import('./ricerca-foto.mjs');
   const senzaAttese = globalThis.setTimeout; globalThis.setTimeout = (f) => senzaAttese(f, 0);
   try {
@@ -438,7 +438,8 @@ test('24/12 · Commons: un errore non è «0 risultati»: riprova, poi resta scr
     assert.deepEqual([r.length, r.trovati], [0, 1], 'trovato da Commons, scartato dai nostri filtri');
     n = 0;
     await assert.rejects(cercaCommons('Elon Musk', async () => { n++; return new Response('', { status: 429 }); }), /HTTP 429/);
-    assert.equal(n, 6);
+    assert.equal(n, ATTESE_WIKI.length + 1);
+    assert.ok(ATTESE_WIKI.reduce((a, b) => a + b, 0) > 90_000, 'il sovraccarico della ricerca dura più di 47 s');
     await assert.rejects(cercaCommons('x', async () => Response.json({ error: { code: 'ratelimited' } })), /errore API ratelimited/);
     n = 0;
     await assert.rejects(cercaCommons('y', async () => { n++; return new Response('', { status: 429, headers: { 'retry-after': '100' } }); }), /HTTP 429/);

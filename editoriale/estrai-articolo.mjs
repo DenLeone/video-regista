@@ -5,6 +5,8 @@
 // immagini nella stessa forma delle foto di Commons/Pexels: { url, titolo, descrizione, anno, credito, fonte: 'Articolo' }
 // Repo pubblico: chi chiama scrive nel log solo i conteggi, mai indirizzo, titolo o testata.
 
+import { radici } from './scrittura.mjs';
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 export const TESTO_MINIMO = 600; // sotto questo l'HTML diretto non basta: si prova Jina
 const TESTO_MAX = 14_000;
@@ -73,6 +75,7 @@ function jsonLd(html) {
       fuori.titolo ||= v.headline || '';
       fuori.data ||= v.datePublished || v.dateCreated || '';
       fuori.testata ||= v.publisher?.name || '';
+      fuori.sommario ||= typeof v.description === 'string' ? v.description : '';
       fuori.immagini ||= [].concat(v.image || []).map((x) => (typeof x === 'string' ? x : x?.url)).filter(Boolean);
     }
   }
@@ -149,6 +152,28 @@ function testoHtml(html, titolo = '') {
   return { testo: r.righe.join('\n'), tolte: r.tolte };
 }
 
+// Le frasi intere di un testo tagliato dalla pagina («… come promesso dal…»): il pezzo a metà si butta. `meta` = può essere tagliato anche senza puntini
+function frasiIntere(t, meta = false) {
+  const s = pulito(t), tronca = /(?:…|\.{3})\]?$/.test(s) || (meta && s.length >= 150 && !/[.!?»”"]$/.test(s));
+  return tronca ? (/^[\s\S]*[.!?](?=\s|$)/.exec(s.replace(/\s*\[?(?:…|\.{3})\]?$/, ''))?.[0] || '').trim() : s;
+}
+/**
+ * Il sommario: la riga fra il titolo e il primo paragrafo, spesso in un <header> che testoHtml butta coi menu (24/12: un fatto stava solo lì).
+ * Se in pagina non c'è, vale la descrizione dell'articolo. Deve parlare di ciò che dice il titolo; se il testo ce l'ha già, niente.
+ */
+function sommarioHtml(html, titolo, corpo, descrizione) {
+  const primo = corpo.split('\n')[0], tema = radici(titolo), comuni = (t) => [...radici(t)].filter((p) => tema.has(p)).length, gia = alfabeto(corpo);
+  const buono = (t, minimo) => t.length >= 40 && t.length <= 600 && comuni(t) >= minimo && !PAYWALL.test(t) && !RINVIO.test(t) && !eTitolo(t, titolo) && !gia.includes(alfabeto(t).slice(0, 60));
+  const righe = html.replace(/<(script|style|noscript|svg|nav|footer|aside|form|figure)\b[\s\S]*?<\/\1>/gi, ' ')
+    .split(/<\/?(?:p|div|h[1-6]|header|section|article|main|ul|ol|li|time|br|hr|table|button)\b[^>]*>/i)
+    .map((h) => ({ t: pulito(h), link: (h.match(/<a\b[^>]*>[\s\S]*?<\/a>/gi) || []).map(pulito).join(' ').length })).filter((r) => r.t);
+  const fine = primo ? righe.findIndex((r) => r.t === primo || (r.t.length > 30 && primo.startsWith(r.t))) : -1;
+  const da = righe.slice(0, Math.max(0, fine)).findLastIndex((r) => eTitolo(r.t, titolo));
+  const inPagina = da >= 0 ? righe.slice(da + 1, fine).filter((r) => r.link < r.t.length * 0.5).map((r) => frasiIntere(r.t)).find((t) => buono(t, 1)) : '';
+  if (inPagina || comuni(pulito(descrizione)) < 2) return inPagina || ''; // una parola in comune sola può essere la descrizione del sito
+  return [frasiIntere(descrizione, true)].find((t) => buono(t, 1)) || '';
+}
+
 export function daHtml(html, url) {
   const ld = jsonLd(html);
   const articolo = /<article\b[\s\S]*<\/article>/i.exec(html)?.[0] || '';
@@ -156,11 +181,13 @@ export function daHtml(html, url) {
   const immagini = [og, ...(ld.immagini || [])].map((x) => ({ url: assoluto(x, url), descrizione: '' }))
     .concat(immaginiHtml(articolo || html, url));
   const titolo = pulito(meta(html, 'og:title', 'twitter:title') || ld.titolo || /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1]);
+  const corpo = testoHtml(html, titolo);
   return {
     titolo,
     testata: pulito(meta(html, 'og:site_name', 'application-name') || ld.testata),
     data: dataBreve(meta(html, 'article:published_time', 'datepublished', 'date', 'pubdate', 'og:article:published_time') || ld.data || attr(/<time\b[^>]*datetime[^>]*>/i.exec(html)?.[0] || '', 'datetime')),
-    ...testoHtml(html, titolo),
+    ...corpo,
+    sommario: sommarioHtml(html, titolo, corpo.testo, ld.sommario || meta(html, 'og:description', 'description', 'twitter:description')),
     parole: ld.parole || 0,
     chiuso: Boolean(ld.chiuso),
     immagini,
@@ -197,7 +224,8 @@ function rifinisci(a, url, via) {
     immagini.push({ url: im.url, titolo: `${testata} · foto ${immagini.length + 1}`, descrizione: String(im.descrizione || a.titolo || '').slice(0, 220), anno: a.data.slice(0, 4), credito: testata, fonte: 'Articolo' });
     if (immagini.length >= IMMAGINI_MAX) break;
   }
-  return { url, titolo: a.titolo, testata, data: a.data, testo: a.testo.slice(0, TESTO_MAX), immagini, lettura: { ...letturaDi(a), tolte: a.tolte || 0 }, via };
+  const sommario = via === 'diretto' ? a.sommario || '' : ''; // Jina lo lascia già sopra il testo
+  return { url, titolo: a.titolo, testata, data: a.data, testo: [sommario, a.testo].filter(Boolean).join('\n').slice(0, TESTO_MAX), immagini, lettura: { ...letturaDi(a), sommario: Boolean(sommario), tolte: a.tolte || 0 }, via };
 }
 
 // null se non si legge in nessuno dei due modi

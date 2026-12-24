@@ -132,3 +132,23 @@ test('HTML: anche nella pagina diretta l\'articolo finisce agli «articoli corre
   const html = `<html><head><meta property="og:title" content="Il furgone arriva da solo dal cliente"></head><body><article><h1>Il furgone arriva da solo dal cliente</h1>${CORPO.map((x) => `<p>${x}</p>`).join('')}<h3>Articoli correlati</h3><p>Una banca compra una startup di Vienna e apre una sede nuova.</p></article></body></html>`;
   assert.deepEqual(daHtml(html, 'https://y.com/p').testo.split('\n'), CORPO);
 });
+
+test('sommario: letto fra titolo e primo paragrafo, anche dentro un <header>; sennò dalla descrizione; mai due volte', async () => {
+  const TITOLO = 'Il furgone elettrico arriva da solo dal primo cliente', SOMMARIO = 'La consegna del furgone è avvenuta a Trento, come promesso entro la fine dell\'anno.';
+  const pagina = ({ testa = '', meta = '', corpo = CORPO } = {}) => `<html><head><meta property="og:title" content="${TITOLO}">${meta}</head><body><nav><p>Il furgone del mese: tutte le offerte per il primo cliente.</p></nav><article><header><h1>${TITOLO}</h1>${testa}<span>Redazione</span><time>24 dic 2026</time></header>${corpo.map((x) => `<p>${x}</p>`).join('')}</article><p>Il furgone di un altro cliente è fermo da mesi in deposito.</p></body></html>`;
+  const leggi = (html) => estraiArticolo('https://y.com/p', { fetchFn: async (u) => (u.startsWith('https://r.jina.ai/') ? new Response('', { status: 500 }) : new Response(html, { headers: { 'content-type': 'text/html' } })) });
+  for (const testa of [`<p class="x">${SOMMARIO}</p>`, `<div><div>${SOMMARIO}</div></div>`, `<h2>${SOMMARIO}</h2>`]) {
+    const a = await leggi(pagina({ testa, meta: '<meta name="description" content="Il furgone elettrico è arrivato dal cliente, dice la descrizione.">' }));
+    assert.deepEqual(a.testo.split('\n'), [SOMMARIO, ...CORPO], testa);
+    assert.equal(a.lettura.sommario, true);
+    assert.equal(a.lettura.paragrafi, CORPO.length, 'la lettura si misura sul corpo');
+  }
+  // solo nella descrizione: vale se parla dell'articolo, e se è tagliata restano le frasi intere
+  const og = (t) => leggi(pagina({ meta: `<meta property="og:description" content="${t}">` }));
+  assert.equal((await og(`${SOMMARIO} Il primo cliente del furgone elettrico è un…`)).testo.split('\n')[0], 'La consegna del furgone è avvenuta a Trento, come promesso entro la fine dell\'anno.');
+  assert.deepEqual((await og('Il furgone elettrico è arrivato dal primo cliente senza che nessuno lo guidasse, e la…')).testo.split('\n'), CORPO);
+  assert.deepEqual((await og('Notizie, analisi e approfondimenti su economia, finanza e tecnologia ogni giorno.')).testo.split('\n'), CORPO, 'descrizione del sito');
+  assert.deepEqual((await og(CORPO[0])).testo.split('\n'), CORPO, 'già nel testo');
+  assert.deepEqual((await leggi(pagina({ testa: `<a href="/v">Un altro furgone elettrico, molto più vecchio di questo, torna dal cliente.</a>` }))).testo.split('\n'), CORPO, 'un rimando non è il sommario');
+  assert.equal((await leggi(pagina())).lettura.sommario, false);
+});

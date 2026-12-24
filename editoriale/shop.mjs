@@ -137,17 +137,20 @@ SCRIVI per chi sta decidendo se comprarlo: che cosa ci fa, che cosa gli manca, q
 - ${nota ? 'Il parere d\'uso è solo quello scritto nelle note di Denis: non aggiungerne altri.' : 'Nessuno l\'ha provato: mai «l\'ho provato», «dopo una settimana», «si sente la differenza», né giudizi come comodo, silenzioso, buono, resistente senza una recensione che lo dica.'}
 - Niente che scade: mai «oggi», «solo per oggi», «fino a venerdì».
 - Niente «salva», «segui», «commenta», «link in bio», e niente domande finali.
-- OGNI CAMPO DICE UNA COSA SUA. "descrizione" = a che cosa serve e in che situazione, SENZA i numeri che stanno in "dati". "dati" = le cifre. "pro" e "contro" = che cosa comporta un dato o che cosa dicono le recensioni, mai il dato ricopiato. "verdetto" = a chi conviene E a chi no.
+- OGNI CAMPO DICE UNA COSA SUA. "descrizione" = a che cosa serve e in che situazione, SENZA i numeri che stanno in "dati". "dati" = le cifre. "pro" e "contro" = che cosa comporta un dato o che cosa dicono le recensioni, mai il dato ricopiato. "verdetto" = a chi conviene E a chi no, con una situazione che nei pro e contro non c'è: ridire un pro con altre parole («fili inclusi» per «cavi integrati») è una ripetizione.
 - IL LIMITE viene da una recensione o dalle note. Se non ci sono, scrivi per chi non è adatto partendo da un dato che si legge: il peso, il prezzo, le misure, una funzione che la scheda dichiara assente. Mai un difetto inventato.
 - MAI SCRIVERE CHE MANCA QUALCOSA («non ha», «senza porte…», «solo uscite…») se la scheda o le note non lo dichiarano con una frase: una schermata che non ne parla non è una prova. Se c'è, copia la frase in "assenze".
 - Un dato vale solo per ciò a cui la scheda lo riferisce: «100W per ogni USB-C» non diventa «100W su ogni porta». Un elenco (porte, pezzi nella scatola) si scrive solo se è completo.
+- PORTE E CAVI: le porte sulla scocca non sono i cavi integrati, mai sommarli. Una riga per tipo di porta («Porte USB-C»: «1», «Porte USB-A»: «1») e una per i cavi («Cavi integrati»: «2 USB-C»). «Senza portare cavi» solo dicendo per chi: «se ricarichi in USB-C».
+- TEMPI DI RICARICA E PROVE DI DURATA («50% in 33 minuti», «20.000 aperture») solo se la scheda li scrive: copia la frase identica in "citazioni". Senza frase, non scriverli.
 
 ADATTATI AL PRODOTTO ("tipo")
 - cibo: dati = gusto, peso, ingredienti, allergeni, conservazione, porzioni. Mai «come funziona», «prestazioni», «specifiche».
 - elettronica: dati = quelli che cambiano l'uso (autonomia, potenza, porte, compatibilità, che cosa c'è nella scatola).
 - casa: misure, materiale, capienza, montaggio, lavaggio. cura: formato, ingredienti principali, uso, durata. moda: materiale, taglie, vestibilità, lavaggio. altro: ciò che serve a decidere.
 - Il titolo "prodotto" non è il nome (è già in copertina): di' che cosa ci fai. Un titolo cita solo ciò che la sua pagina mostra: «porte» solo se le porte sono in "dati". Mai titoli da modulo («Valutazione su…», «Specifiche di…», «Costo con…»).
-- Un limite della scheda resta scritto ogni volta: «100W su una porta USB-C», mai «100W su singola porta». Un giudizio sul prezzo porta la cifra.
+- Un limite della scheda resta scritto ogni volta: «100W su una porta USB-C», mai «100W su singola porta». Un giudizio sul prezzo porta la cifra (la data la aggiunge il programma).
+- Il titolo "prezzo" non ripete prezzo, prezzo pieno o sconto: la pagina li scrive già in grande. Di' che cosa compri con quei soldi.
 - Titoli: una frase su QUESTO prodotto, che non andrebbe bene per un altro. Vietati «Come funziona», «Prezzo e voti», «Per chi è», «Il verdetto», «Pro e contro», «Caratteristiche», «Perché sceglierlo».
 - Pro e contro solo da una recensione leggibile, da un dato della scheda o da una nota di Denis ("fonte_giudizi"). Se mancano, liste vuote: la pagina non si fa, ed è giusto così.
 - Puoi mettere in **grassetto** UNA cosa importante per testo, o niente. Il marchio si scrive solo itsblackden.
@@ -169,6 +172,7 @@ Rispondi solo JSON:
  "pro": ["<breve>"] (0-${LIMITI_SHOP.pro}),
  "contro": ["<breve e concreto>"] (0-${LIMITI_SHOP.contro}),
  "assenze": [{"cosa": "<che cosa manca>", "scritta": "<la frase identica della scheda o della nota>"}] ([] se nessuna frase lo dice),
+ "citazioni": ["<frase identica della scheda con i tempi o le prove che scrivi in caption>"] ([] se non ne usi),
  "fonte_giudizi": ["recensioni" | "dati" | "nota"] (da dove vengono pro e contro, o []),
  "per_chi": "<facoltativo: una situazione d'uso concreta che NON è già nel verdetto, max ${LIMITI_SHOP.parole} parole, o "">",
  "prova_denis": "<la frase delle note di Denis che racconta come si è trovato usandolo, copiata identica; "" se non c'è>",
@@ -263,6 +267,7 @@ export function normalizzaScheda(j = {}, nSchermate = 0, nota = '') {
     pro: lm(j.pro, LIMITI_SHOP.pro),
     contro: lm(j.contro, LIMITI_SHOP.contro),
     assenze: (Array.isArray(j.assenze) ? j.assenze : []).map((a) => ({ cosa: taglia(a?.cosa, 60), scritta: taglia(a?.scritta, 200) })).filter((a) => a.cosa && a.scritta),
+    citazioni: (Array.isArray(j.citazioni) ? j.citazioni : []).map((c) => taglia(c, 200)).filter(Boolean).slice(0, 4),
     fonteGiudizi: ['recensioni', 'dati', 'nota'].filter((f) => (Array.isArray(j.fonte_giudizi) ? j.fonte_giudizi : []).includes(f) && (f !== 'nota' || nota)),
     perChi: m(j.per_chi, 400),
     provaDenis: provaVera(j.prova_denis, nota),
@@ -327,34 +332,54 @@ export const PROMPT_FATTI = (campi, n, m) => `Controlla i FATTI di una scheda pr
 TESTI:
 ${campi.map((c) => `- ${c.dove}: ${c.testo}`).join('\n')}
 
-Rispondi solo JSON: {"smentite":[{"campo":"…","testo":"…","perche":"…"}]} (lista vuota se è tutto a posto).
-Una voce per ogni affermazione che:
+Rispondi solo JSON: {"smentite":[{"campo":"…","testo":"…","perche":"…"}],"mancanti":["…"],"ripetizioni":[{"campo":"…","uguale_a":"…"}]} (liste vuote se è tutto a posto).
+"smentite": una voce per ogni affermazione che:
 - una foto o una schermata contraddice: il testo nega una parte che si vede (porta, tasto, schermo, cavo), o dà un numero, un materiale o un colore diverso;
 - dice o fa capire che manca qualcosa, e nessuna schermata lo scrive;
 - estende a tutto un dato che vale solo per una parte (la potenza di una porta scritta per tutte);
-- è un elenco presentato come completo (porte, pezzi) ma nelle immagini se ne vedono altri. Prima di rispondere guarda OGNI porta, tasto e connettore delle foto e dagli un nome.
+- è un elenco presentato come completo (porte, pezzi) ma nelle immagini se ne vedono altri. Prima di rispondere guarda OGNI porta, tasto e connettore delle foto e dagli un nome;
+- conta insieme porte sulla scocca e cavi integrati, o dice che non servono altri cavi a chi dovrebbe usarne uno (porta o dispositivo di un altro tipo);
+- è una "citazione" che in nessuna schermata si legge, o un tempo di ricarica o una prova di durata che nessuna schermata scrive.
+"mancanti": solo se i dati parlano di porte o cavi: i tipi di porta che si vedono e che nessun dato nomina (es. "1 porta USB-A").
+"ripetizioni": solo se il verdetto o "per chi" ridice un pro o un contro con altre parole, senza aggiungere una situazione nuova: "campo" = chi ripete, "uguale_a" = che cosa (es. "pro 1").
 Non segnalare lo stile, i giudizi, ciò che le schermate confermano, né ciò che le immagini non permettono di vedere.`;
 
-/** I testi smentiti → errori per chi scrive (vuoto = a posto). Una risposta illeggibile lancia: senza controllo non si esporta. */
+/** I testi smentiti → errori per chi scrive (vuoto = a posto); `.ritocchi` = porte non nominate e ripetizioni, che si chiedono ma non fermano il giro. Una risposta illeggibile lancia: senza controllo non si esporta. */
 export async function verificaFatti(s, schermate, foto, { gemini = geminiVero, leggi = comeParte } = {}) {
-  const campi = [...campiShop(s), { dove: 'caption', testo: String(s.caption || '').replace(/#\S+/g, '') }].filter((c) => String(c.testo).trim());
+  const campi = [...campiShop(s), { dove: 'caption', testo: String(s.caption || '').replace(/#\S+/g, '') }, ...(s.citazioni || []).map((testo, i) => ({ dove: `citazione ${i + 1}`, testo }))].filter((c) => String(c.testo).trim());
   const j = await gemini(PROMPT_FATTI(campi, schermate.length, foto.length), { temperatura: 0, immagini: [...schermate.map((b) => ({ mime: mimeDi(b), dati: b.toString('base64') })), ...foto.map((f) => leggi(f))] });
   if (!Array.isArray(j?.smentite)) throw new Error('controllo dei fatti senza risposta');
-  return j.smentite.filter((x) => x?.testo || x?.perche).map((x) => `${campi.find((c) => c.dove === String(x.campo).trim())?.dove || 'testo'}: smentito dalle immagini: «${taglia(x.testo, 120)}»: ${taglia(x.perche, 200)}`);
+  const noto = (campo) => campi.find((c) => c.dove === String(campo ?? '').trim())?.dove;
+  const ritocchi = [...lista(j.mancanti, 3).map((x) => `dati: si vede «${x}» e nessun dato lo nomina: aggiungi una riga`),
+    ...(Array.isArray(j.ripetizioni) ? j.ripetizioni : []).filter((x) => /^(?:verdetto|per chi)$/.test(noto(x?.campo) || '') && /^(?:pro|contro) \d$/.test(noto(x?.uguale_a) || '')).slice(0, 3).map((x) => `${noto(x.campo)}: ripete ${noto(x.uguale_a)} con altre parole: porta una situazione nuova`)];
+  return Object.assign(j.smentite.filter((x) => x?.testo || x?.perche).map((x) => `${noto(x.campo) || 'testo'}: smentito dalle immagini: «${taglia(x.testo, 120)}»: ${taglia(x.perche, 200)}`), { ritocchi });
 }
 
 export const MINUTI_SECONDO_LOTTO = 22; // il giro si ferma a 30: dopo restano Gemini sui testi, il confronto e il render
 export const GIRI_FATTI = 3;
-/** Scheda → scheda coi fatti confermati (`verificata`). Le smentite tornano a chi scrive; se dopo GIRI_FATTI ce n'è ancora una, si ferma. */
+/** Scheda → scheda coi fatti confermati (`verificata`). Le smentite tornano a chi scrive; se dopo GIRI_FATTI ce n'è ancora una, si ferma.
+ *  I ritocchi si chiedono una volta sola: se la riscrittura va storta, esce l'ultima versione senza smentite. */
 export async function schedaVera(s, schermate, foto, { nota = '', gemini = geminiVero, leggi = comeParte } = {}) {
   const corretti = []; // che cosa ha trovato il controllo: va in qa.json (Drive), mai nel log pubblico
+  const voci = (t, l) => l.map((x) => ({ giro: t, dove: x.split(':')[0], errore: x.slice(x.indexOf(':') + 2) }));
+  const restano = (l) => l.map((x) => ({ ...x, rimedio: 'chiesto una volta, resta così: da guardare a occhio' }));
+  const dove = (l) => [...new Set(l.map((x) => x.split(':')[0]))].join(', ');
+  const esce = (scheda, note) => Object.assign(scheda, { verificata: true, corretti: note });
+  let chiesti = null, buona = null; // i ritocchi già chiesti; la versione senza smentite a cui tornare se riscriverla peggiora
   for (let t = 1; ; t++) {
     const e = await verificaFatti(s, schermate, foto, { gemini, leggi });
-    log(`fatti: giro ${t}, ${e.length ? `${e.length} smentiti (${[...new Set(e.map((x) => x.split(':')[0]))].join(', ')})` : 'nessuna smentita'}`);
-    if (!e.length) return Object.assign(s, { verificata: true, corretti });
-    if (t >= GIRI_FATTI) throw new Error(`testi smentiti dalle foto o dalla scheda dopo ${GIRI_FATTI} giri: ${e.length}`);
-    corretti.push(...e.map((x) => ({ giro: t, dove: x.split(':')[0], errore: x.slice(x.indexOf(':') + 2) })));
-    s = await leggiSchermate(schermate, nota, { gemini, errori: e, bozza: s.grezza || null });
+    log(`fatti: giro ${t}, ${e.length ? `${e.length} smentiti (${dove(e)})` : 'nessuna smentita'}${e.ritocchi.length ? `, ${e.ritocchi.length} ritocchi (${dove(e.ritocchi)})` : ''}`);
+    if (!e.length && (chiesti || !e.ritocchi.length)) {
+      const ancora = voci(t, e.ritocchi);
+      return esce(s, [...corretti, ...(chiesti || []).filter((c) => !ancora.some((x) => x.dove === c.dove)), ...restano(ancora)]);
+    }
+    if (!e.length) buona = { scheda: s, note: [...corretti] };
+    const ripiega = () => esce(buona.scheda, [...buona.note, ...restano(chiesti)]);
+    if (t >= GIRI_FATTI) { if (buona && chiesti) return ripiega(); if (buona) return esce(s, [...corretti, ...restano(voci(t, e.ritocchi))]); throw new Error(`testi smentiti dalle foto o dalla scheda dopo ${GIRI_FATTI} giri: ${e.length}`); }
+    const nuovi = chiesti ? [] : e.ritocchi;
+    if (nuovi.length) chiesti = voci(t, nuovi);
+    corretti.push(...voci(t, e));
+    try { s = await leggiSchermate(schermate, nota, { gemini, errori: [...e, ...nuovi], bozza: s.grezza || null }); } catch (guasto) { if (buona) return ripiega(); throw guasto; }
   }
 }
 
@@ -490,13 +515,15 @@ async function generaProdotto(p, { prova = false } = {}) {
     log(`cartella video dal nome: ${trovata ? 'sì' : 'nessuna'}`);
     if (trovata) cartella = `https://drive.google.com/drive/folders/${trovata.ID}`;
   }
-  const schermate = [];
+  const schermate = [], caricate = []; // il prezzo vale il giorno delle schermate, non quello del giro
   for (const f of file.filter((v) => IMMAGINE.test(v.Name)).sort((a, b) => a.Name.localeCompare(b.Name)).slice(0, 10)) {
     const dest = path.join(tmp, `s${schermate.length}${path.extname(f.Name).toLowerCase()}`);
+    caricate.push(Date.parse(f.ModTime) || 0);
     rclone('copyto', remote(DIR_SHOP, p.Name, f.Name), dest);
     schermate.push(dest);
   }
-  return generaShop({ schermate, cartellaVideo: cartella, nota, tmp, prova });
+  const ultima = Math.max(0, ...caricate);
+  return generaShop({ schermate, cartellaVideo: cartella, nota, tmp, prova, prezzoDel: ultima ? oggiRoma(new Date(ultima)) : '' });
 }
 let archivio = null; // le cartelle di 05, lette una volta per giro
 
@@ -547,7 +574,7 @@ async function fabbrica(auto) {
 // la copertina deve venire dai video di 05 · Archivio (Denis, 9/12: «sennò non viene considerato»)
 export class SenzaVideo extends Error {}
 
-async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp, prova = false }) {
+async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp, prova = false, prezzoDel = '' }) {
   const dati = { cartella: cartellaVideo };
   log(`schermate: ${schermate.length}, cartella video: ${dati.cartella ? 'sì' : 'no'}`);
   if (!schermate.length) throw new Error('nessuna schermata del prodotto');
@@ -599,6 +626,7 @@ async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp, prova
   // prima le foto in pagina, poi le altre dove il prodotto si vede: più lati si guardano, più smentite si trovano
   const viste = [...new Set([...Object.values(posti).map((p) => p.immagine), ...pulite.filter((f) => f.prodotto).map((f) => f.immagine)])].slice(0, 8);
   s = await schedaVera(s, letteSchermate, viste, { nota: notaBreve });
+  s.prezzoDel = prezzoDel || oggiRoma(); // mandate adesso dal bot: è oggi
   const slides = slideShop(s, posti); // 0 foto pulite: si ferma qui con «manca foto prodotto»
 
   fontDiDenis(path.join(tmp, 'font'));

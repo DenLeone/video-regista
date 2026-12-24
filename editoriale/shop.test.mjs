@@ -7,6 +7,7 @@ import path from 'node:path';
 import { idCartella, videoDaScaricare, leggiMetadati, tieniFrame, valutaFrame, lontani, scegliFrame, sceltaValida, sparsi, sparsiPerClip, frameShop, SOGLIE,
   tipoClip, quotaVoce, varianzaLaplaciano, nitidezzeGrezze, PROMPT_FRAME, LATO_GRIGIO } from './estrai-frame-shop.mjs';
 import { SHOP } from './design.ts';
+import { conData } from './shop-pagine.mjs';
 import { MANCA_FOTO, assegnaFoto, renderizzaShop, ZONA_SHOP, dentroShop, marchio, senzaMarcatori, normalizzaScheda, validaScheda, leggiSchermate, schedaVera, verificaFatti, pulisciNome, metrico, cssShop, mimeDi, filtroRitaglio,
   slideShop, htmlShop, captionShop, nomeLibero, prefissoShop, inviaShop, provaVera, W, H } from './shop.mjs';
 
@@ -480,4 +481,32 @@ test('24/12 · secondo lotto: mai visti, distribuiti fra le clip, sempre uguali'
   assert.ok(r.every((f) => !visti.has(f.file))); assert.equal(new Set(r.map((f) => f.file)).size, r.length);
   assert.ok([0, 1, 2].every((c) => r.filter((f) => f.clip === c).length >= 8));
   assert.deepEqual(lontani(lista, visti, 54), r);
+});
+
+test('24/12 · prezzo nei giudizi: porta il giorno delle schermate, mai altri numeri', () => {
+  assert.equal(conData('Prezzo di 75,99 € alto per il solo telefono', '75,99 €', '2026-12-09'), 'Prezzo di 75,99 € al 9/12/2026 alto per il solo telefono');
+  assert.equal(conData('A €1.299,00 è caro', '1.299,00 €', '2026-12-11'), "A €1.299,00 all'11/12/2026 è caro");
+  for (const t of ['Pesa 75,99 g', 'Costa 175,99 € altrove', 'A 75,99 € al 9/12/2026 costa', 'Nessun prezzo']) assert.equal(conData(t, '75,99 €', '2026-12-09'), t, t);
+  assert.equal(conData('A 75,99 € costa', '75,99 €', ''), 'A 75,99 € costa');
+  const s = { ...normalizzaScheda({ ...SCHEDA, contro: ['A 59,99 € costa più di un microfono da tavolo'] }, 1), prezzoDel: '2026-12-09' };
+  assert.match(htmlShop({ tipo: 'proContro', prezzo: '' }, s, 3, 5), /59,99\s€ al <nobr>9\/12\/2026<\/nobr> costa/);
+});
+
+test('24/12 · porte non nominate e ripetizioni: chieste una volta, non fermano il giro', async () => {
+  const nuova = (x = {}) => { const j = { ...SCHEDA, ...x }, s = normalizzaScheda(j, 1); Object.defineProperty(s, 'grezza', { value: j }); return s; };
+  const giro = async (risposte, prompt = []) => ({ s: await schedaVera(nuova(), [Buffer.from([0xff])], ['foto'], { leggi: (f) => f, gemini: async (p) => { prompt.push(p); const r = risposte.shift(); if (!r) throw new Error('fine'); return r; } }), prompt });
+  const pulito = { smentite: [] }, ritocco = { smentite: [], mancanti: ['1 porta USB-A'], ripetizioni: [{ campo: 'verdetto', uguale_a: 'pro 1' }, { campo: 'gancio', uguale_a: 'pro 1' }] };
+  const fatto = await giro([ritocco, { ...SCHEDA, dati: [...SCHEDA.dati, { etichetta: 'Porte USB-A', valore: '1' }] }, pulito]);
+  assert.match(fatto.prompt[1], /dati: si vede «1 porta USB-A»[\s\S]*verdetto: ripete pro 1/);
+  assert.equal(fatto.s.dati.length, 4);
+  assert.deepEqual(fatto.s.corretti.map((c) => [c.dove, c.rimedio]), [['dati', undefined], ['verdetto', undefined]]);
+  // ancora lì dopo la richiesta: esce e resta scritto
+  const resta = await giro([ritocco, SCHEDA, ritocco]);
+  assert.equal(resta.s.verificata, true); assert.equal(resta.prompt.length, 3);
+  assert.ok(resta.s.corretti.every((c) => /resta così/.test(c.rimedio)));
+  // la riscrittura introduce un errore o non arriva: torna la versione senza smentite
+  const smentita = { smentite: [{ campo: 'contro 1', testo: 'x', perche: 'y' }] };
+  const peggio = await giro([ritocco, { ...SCHEDA, gancio: 'Un microfono sbagliato' }, smentita, { ...SCHEDA, gancio: 'Un microfono sbagliato' }, smentita]);
+  assert.equal(peggio.s.gancio, SCHEDA.gancio); assert.equal(peggio.s.corretti.length, 2);
+  assert.equal((await giro([ritocco])).s.gancio, SCHEDA.gancio);
 });

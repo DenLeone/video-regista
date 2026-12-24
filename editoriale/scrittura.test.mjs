@@ -286,3 +286,23 @@ test('ritocchi: stesso verbo in due titoli e stessa espressione in didascalia', 
   assert.equal(didascaliaRipetuta({ tesi: 'Il furgone di Matt Holm è arrivato.', fatti: 'La consegna di Matt Holm vale come segnale.' }), '');
   assert.deepEqual(ritocchi(t('Uno', 'Due furgoni bianchi arrivano', 'Tre')), []);
 });
+
+test('Shop, 4 ritocchi: porte e cavi, cifra del prezzo, ultima pagina, tempi in didascalia', () => {
+  const base = { prodotto: 'Batteria Prova 20.000 mAh', nome_pulito: 'Batteria Prova · 20.000 mAh', tipo: 'elettronica', prezzo: '59,99 €', prezzo_barrato: '69,99 €', sconto: '-14%', gancio: 'Un computer acceso anche in treno', descrizione: 'Tiene acceso il portatile quando la presa è lontana.',
+    dati: [{ etichetta: 'Capacità', valore: '20.000 mAh' }, { etichetta: 'Porte USB-C', valore: '1' }, { etichetta: 'Porte USB-A', valore: '1' }, { etichetta: 'Cavi integrati', valore: '2 USB-C' }],
+    pro: ['Con i cavi integrati ricarichi in USB-C senza portare altri cavi'], contro: ['A 59,99 € costa troppo per il solo telefono'], fonte_giudizi: ['dati'], per_chi: '', verdetto: 'Conviene a chi lavora in viaggio col portatile. Non serve a chi resta vicino a una presa.',
+    caption: 'Il cavo è già attaccato alla scocca. #batteria #viaggio #computer', titoli: { prodotto: 'Il portatile resta acceso', scheda: 'Le porte e i cavi che trovi', prezzo: 'Una presa che entra nello zaino', pro_contro: 'I cavi aiutano, il prezzo pesa', chiusura: 'Per chi lavora in treno' } };
+  const e = (x) => validaScheda(normalizzaScheda({ ...base, ...x }, 1)).join('\n');
+  assert.equal(e({}), '');
+  const dati = (...righe) => ({ dati: [base.dati[0], ...righe.map(([etichetta, valore]) => ({ etichetta, valore }))] });
+  assert.match(e(dati(['Porte totali', '3 USB-C, due sono cavi integrati'], ['Cavi integrati', '2 USB-C'])), /conta insieme porte e cavi integrati/);
+  assert.match(e(dati(['Porte', '1 USB-C e 1 USB-A'], ['Cavi integrati', '2 USB-C'])), /due tipi di porta in una riga/);
+  assert.equal(e(dati(['Porta USB-C', '1'], ['Porta USB-A', '1'], ['Cavi integrati', '2 USB-C'])), '', '«le porte» nel titolo, «Porta» nei dati');
+  assert.match(e({ pro: ['I due cavi integrati eliminano l\'esigenza di portare cavetti separati'] }), /pro 1: «cavetti separati» vale solo per chi usa il tipo di cavo integrato/);
+  assert.match(e({ descrizione: 'Ricarichi in USB-C senza portare cavi.', ...dati(['Peso', '600 g'], ['Potenza', '65W']), titoli: { ...base.titoli, scheda: 'Pesa come un libro' }, pro: ['Pesa meno di un portatile da 1 kg'] }), /descrizione: «senza portare cavi»/, 'cavi integrati non dichiarati');
+  for (const prezzo of ['59,99 € per lavorare in treno', 'Il 14% in meno di prima']) assert.match(e({ titoli: { ...base.titoli, prezzo } }), /titoli\.prezzo: ripete una cifra/, prezzo);
+  assert.match(e({ verdetto: 'Costa troppo per il solo telefono, 59,99 €. Non serve a chi ha il solo telefono.' }), /verdetto: ripete contro 1/);
+  const veloce = 'Porta il portatile al 50% in 33 minuti. Il cavo regge 20.000 piegature.';
+  assert.match(e({ caption: veloce }), /caption: «50%» non è nei dati[\s\S]*«33 minuti»/);
+  assert.equal(e({ caption: veloce, citazioni: ['Charge to 50% in just 33 min', 'Tested for 20,000 bends'] }), '', 'con la frase della scheda sì');
+});

@@ -505,7 +505,7 @@ async function scaricaDataUri(url, fetchFn = globalThis.fetch) {
 // le schermate dei giochi sono file «non liberi» caricati in locale: si tengono solo quelli di Commons («shared»).
 const LIBERA = /public domain|^pd\b|pd-|cc0|cc[- ]by(?:-sa)?(?:[- ]\d|$)/i;
 const semplice = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-export const ATTESE_WIKI = [2_000, 5_000, 10_000, 15_000, 15_000];
+export const ATTESE_WIKI = [2_000, 5_000, 10_000, 15_000, 15_000, 30_000, 30_000]; // 107 s: con 47 il sovraccarico della ricerca durava di più (24/12)
 // Commons chiede attese fra 1 e 44 s (misurato il 24/12): si rispettano per intero, ma in tutto al massimo 5 minuti a giro (il limite è 25)
 let creditoWiki = 300_000;
 async function api(base, params, fetchFn = globalThis.fetch) {
@@ -912,7 +912,7 @@ export async function inviaAnteprima({ dir, data, cartella, caption, prova = fal
   f.set('data', data);
   f.set('cartella', cartella);
   f.set('caption', caption);
-  if (prova) f.set('prova', 'true'); // il bot la manda senza tasti
+  if (prova) f.set('prova', 'true'); // il bot lo scrive sopra, ma mette comunque «Pubblica ora» e «Programma»: chi li preme la pubblica davvero
   if (ora) f.set('ora', ora); // HH:MM = il bot lo pubblica a quell'ora; «-» = oggi niente orario, lo pubblica Denis
   for (const nome of fs.readdirSync(path.join(dir, 'jpg')).filter((x) => x.endsWith('.jpg')).sort())
     f.append('foto', new Blob([fs.readFileSync(path.join(dir, 'jpg', nome))], { type: 'image/jpeg' }), nome);
@@ -1085,9 +1085,9 @@ async function main() {
   log(`${pagine.length} pagine, ${trovate} foto, ${video.length} video; foto vere: ${vere}/${scaletta.slide.length} pagine`);
 
   rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
-  if (PROVA) { // la prova non tocca il piano e arriva su Telegram senza tasti: «Pubblica ora» pubblicherebbe il carosello vero di oggi
+  if (PROVA) { // la prova non tocca il piano e il giro automatico non la pubblica; su Telegram però i tasti ci sono, e «Pubblica ora» la mette online
     const ok = await inviaAnteprima({ dir, data: oggi, cartella, caption, prova: true });
-    log(ok ? 'prova: anteprima inviata (senza tasti)' : 'prova: anteprima non inviata');
+    log(ok ? 'prova: anteprima inviata (attenzione: «Pubblica ora» la pubblica davvero)' : 'prova: anteprima non inviata');
     if (ok) { // resta «stato: prova»: il giro automatico non la pubblica
       stato.anteprima_inviata = true;
       fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
