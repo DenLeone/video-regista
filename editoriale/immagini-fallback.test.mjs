@@ -439,11 +439,11 @@ test('24/12 · Commons: un errore non è «0 risultati»: riprova, poi resta scr
     assert.deepEqual([r.length, r.trovati], [0, 1], 'trovato da Commons, scartato dai nostri filtri');
     n = 0;
     await assert.rejects(cercaCommons('Elon Musk', async () => { n++; return new Response('', { status: 429 }); }), /HTTP 429/);
-    assert.equal(n, 4);
+    assert.equal(n, 6);
     await assert.rejects(cercaCommons('x', async () => Response.json({ error: { code: 'ratelimited' } })), /errore API ratelimited/);
     n = 0;
-    await assert.rejects(cercaCommons('y', async () => { n++; return new Response('', { status: 429 }); }), /HTTP 429/);
-    assert.equal(n, 1, 'dopo due ricerche fallite non si aspetta più');
+    await assert.rejects(cercaCommons('y', async () => { n++; return new Response('', { status: 429, headers: { 'retry-after': '100' } }); }), /HTTP 429/);
+    assert.ok(n <= 3, 'finiti i 5 minuti di attesa non si riprova più');
   } finally { globalThis.setTimeout = senzaAttese; }
   const s = { tema: 'https://x.it/a', slide: [{ layout: 'copertina', titolo: 'Una prova per tutti quanti', cerca: 'padlock keyboard' }, { layout: 'scena', titolo: 'Il parere', testo: 'Il cofondatore Sam McCandlish spiega.', cerca: 'Sam McCandlish' }] };
   const propri = nomiPropri(s);

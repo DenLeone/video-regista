@@ -405,7 +405,14 @@ ${JSON.stringify(campi)}`;
 const UA = `blackden-editoriale/1.0 (${process.env.WIKIMEDIA_CONTATTO || 'caroselli Instagram'})`;
 export const FONTI_MINIME = 800; // caratteri di Wikipedia sotto cui, se nemmeno la ricerca Google ha funzionato, il carosello non si fa
 async function scaricaDataUri(url, fetchFn = globalThis.fetch) {
-  const r = await fetchFn(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(60_000) });
+  let r;
+  for (let t = 0; ; t++) {
+    r = await fetchFn(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(60_000) });
+    const quanto = Math.max(3_000, (Number(r.headers?.get?.('retry-after')) || 0) * 1000 + 500); // troppe richieste: si aspetta quanto chiede il sito, due volte al massimo
+    if (r.status !== 429 || t >= 2 || quanto > creditoWiki) break;
+    creditoWiki -= quanto;
+    await pausa(quanto);
+  }
   if (!r.ok) return null;
   const tipo = (r.headers.get('content-type') || 'image/jpeg').split(';')[0];
   if (!/^image\/(jpeg|png|webp)$/.test(tipo)) return null;
@@ -416,8 +423,9 @@ async function scaricaDataUri(url, fetchFn = globalThis.fetch) {
 // le schermate dei giochi sono file «non liberi» caricati in locale: si tengono solo quelli di Commons («shared»).
 const LIBERA = /public domain|^pd\b|pd-|cc0|cc[- ]by(?:-sa)?(?:[- ]\d|$)/i;
 const semplice = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-export const ATTESE_WIKI = [2_000, 6_000, 15_000];
-let arresi = 0; // dopo 2 ricerche fallite di fila non si aspetta più: il giro ha 25 minuti
+export const ATTESE_WIKI = [2_000, 5_000, 10_000, 15_000, 15_000];
+// Commons chiede attese fra 1 e 44 s (misurato il 24/12): si rispettano per intero, ma in tutto al massimo 5 minuti a giro (il limite è 25)
+let creditoWiki = 300_000;
 async function api(base, params, fetchFn = globalThis.fetch) {
   const u = new URL(`${base}/w/api.php`);
   Object.entries({ format: 'json', formatversion: '2', ...params }).forEach(([k, v]) => u.searchParams.set(k, v));
@@ -428,13 +436,15 @@ async function api(base, params, fetchFn = globalThis.fetch) {
       const r = await fetchFn(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30_000) });
       if (r.ok) {
         const j = await r.json();
-        if (!j?.error) { arresi = 0; return j; }
+        if (!j?.error) return j; // anche con HTTP 200 può esserci un errore: «cirrussearch-too-busy-error»
         guasto = `errore API ${String(j.error.code || 'sconosciuto').slice(0, 40)}`;
       } else guasto = `HTTP ${r.status}`;
       attesa = Number(r.headers?.get?.('retry-after')) * 1000 || 0;
     } catch (e) { guasto = e?.name === 'TimeoutError' ? 'nessuna risposta in 30 s' : 'rete non raggiungibile'; }
-    if (t >= ATTESE_WIKI.length || arresi >= 2 || /HTTP 4(?!29)/.test(guasto)) { arresi++; throw new Error(guasto); }
-    await pausa(Math.min(30_000, Math.max(attesa, ATTESE_WIKI[t])));
+    const quanto = Math.max(attesa + 500, ATTESE_WIKI[t] || 0);
+    if (t >= ATTESE_WIKI.length || quanto > creditoWiki || /HTTP 4(?!29)/.test(guasto)) throw new Error(guasto);
+    creditoWiki -= quanto;
+    await pausa(quanto);
   }
 }
 const PARAM_IMG = { prop: 'imageinfo', iiprop: 'url|extmetadata|size|mime', iiurlwidth: '1920' };
