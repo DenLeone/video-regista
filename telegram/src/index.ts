@@ -32,7 +32,7 @@ import { commentiNuovi, controllaEsplosioni, K_RADAR, kCommento, nascondiComment
 import type { ChiaveTikTok } from './social';
 import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './squadra-stato';
 import { sha256Hex, timingSafeEqual } from './b64';
-import { comandoPc, controllo, gestisciPc, rispostaPc, tastoPc, testoPc, type AttesaPc, type DepsPc } from './pc';
+import { comandoPc, comandoSospendi, controllo, gestisciPc, rispostaPc, tastoPc, testoPc, type AttesaPc, type DepsPc } from './pc';
 import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
 
 export interface Env {
@@ -156,7 +156,7 @@ const URL_98 = 'https://drive.google.com/drive/folders/1icN7ww-f6CrClZ5nhxi9eiX3
 const URL_STILI = 'https://drive.google.com/drive/folders/1HD6Qv-KO3tmAQORJXuvsSnCALpK85e8w';
 const cartellaDrive = (id: string) => `https://drive.google.com/drive/folders/${id}`;
 const PROVA_S = 10; // render di prova di uno stile: i primi N secondi del video
-const VERSIONE_COMANDI = 10; // cambia → il bot ri-registra da solo il menu comandi
+const VERSIONE_COMANDI = 11; // cambia → il bot ri-registra da solo il menu comandi
 let ORIGINE_BOT = ''; // https://regista-telegram…workers.dev (dalla richiesta in corso)
 const ANTEPRIMA_URL = () => (ORIGINE_BOT ? `${ORIGINE_BOT}/stili.jpg?v=1` : undefined);
 const LINEA = '━━━━━━━━━━━━━━━━━━';
@@ -1368,6 +1368,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     if (nome === 'report') return reportOra(env, chat);
     if (nome === 'radar') return schermoRadar(env, chat, resto);
     if (nome === 'pc') return comandoPc(depsPc(env), chat, resto.trim());
+    if (nome === 'sospendi') return comandoSospendi(depsPc(env), chat);
     if (nome === 'nuovo') return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} });
     if (nome === 'monta') {
       const [cartella = '', brief = ''] = resto.split('|').map((s) => s.trim());
@@ -2591,6 +2592,7 @@ const COMANDI = [
   { command: 'menu', description: 'Pannello di controllo' },
   { command: 'nuovo', description: 'Nuovo montaggio: cartella, stile, via' },
   { command: 'pc', description: 'Monta sul PC di casa, in DaVinci, anche mentre dorme' },
+  { command: 'sospendi', description: 'Sospendi il PC di casa, appena ha finito di lavorare' },
   { command: 'video', description: 'Ultimi video: pubblica, cambia stile, correggi' },
   { command: 'stato', description: 'Montaggi in corso e ultimi risultati' },
   { command: 'social', description: 'Numeri di Instagram e TikTok e piano di oggi' },

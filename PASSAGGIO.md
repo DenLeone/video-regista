@@ -134,6 +134,8 @@ Variabili utili:
 - **🖥 Monta sul PC** (`telegram/src/pc.ts`, 25/12): ordini per «Ultra montaggio», che monta in DaVinci sul PC di Denis. Il PC dorme: il tablet di
   casa chiede `GET /pc/sveglia` e lo accende, il PC prende gli ordini da `GET /pc/ordini` e risponde con `POST /pc/stato` e `POST /pc/video`.
   Sotto il video «✅ Approva» sospende il PC (`/pc/sospeso`: se monta ancora aspetta, se qualcuno lo usa resta acceso) e «✏️ Modifica» chiede cosa cambiare.
+  «😴 Sospendi il PC» o `/sospendi` lo chiedono in ogni momento: il PC aspetta anche gli edit fuori da Ultra, e intanto valgono «☀️ Resta acceso» e
+  «😴 Sospendi subito». Se non risponde, si riaccende subito o lavora da più di 3 ore, arriva un avviso (`nonTorna`).
   Le chiavi nascono dal codice di «🔑 Collega il PC» (nessun secret da mettere): in memoria (`pc:…`) restano solo le impronte.
 - **Montaggio**: `.github/workflows/regista.yml` → `scripts/regista.mjs`.
   - La regia la fa Gemini Flash; ripiega su Claude se c'è la chiave.

@@ -184,6 +184,88 @@ test('una richiesta vecchia non sospende il PC al risveglio dopo, e a PC spento 
   assert.equal(dati.get('pc:sonno'), undefined);
 });
 
+test('/sospendi: a PC fermo si sospende e lo dice; a PC già a riposo non c\'è niente da fare', async () => {
+  dati.delete('pc:sonno');
+  dati.set('pc:visto:pc', Date.now() - 3_600_000);
+  assert.match(testo(await scrivi('/sospendi')), /a riposo[\s\S]*niente da sospendere/);
+  assert.equal(dati.get('pc:sonno'), undefined);
+  dati.set('pc:visto:pc', Date.now());
+  assert.ok(tasti(await premi('pc')).includes('pc:dormi'));
+  assert.match(testo(await premi('pc:dormi')), /Chiedo al PC/);
+  const messaggio = numero;
+  assert.deepEqual([await sospendi(), await sospendi()], ['bot', null]);
+  await chiedi('/pc/sospeso', pc, { esito: 'sospendo' });
+  assert.deepEqual([chiamate[0].metodo, chiamate[0].corpo.message_id, chiamate[0].corpo.text], ['editMessageText', messaggio, '🌙 PC sospeso.']);
+});
+
+test('😴 con un edit in corso: aspetta, si può ripensarci, e la conferma finale fa suonare il telefono', async () => {
+  const chiede = async () => (await (await chiedi('/pc/ordini', pc)).json()) as { sospendi: string | null; resta: boolean };
+  dati.set('pc:visto:pc', Date.now());
+  await scrivi('/sospendi');
+  await chiede();
+  await chiedi('/pc/sospeso', pc, { esito: 'lavora', perche: 'edit' });
+  assert.match(testo(chiamate), /edit in Resolve/);
+  assert.deepEqual(tasti(chiamate), ['pc:resta', 'pc:subito']);
+  assert.ok(tasti(await premi('pc')).includes('pc:resta'));
+  // resta acceso: vale anche se il PC lo legge tardi, e una volta sola
+  await premi('pc:resta', numero);
+  dati.set('pc:sonno', { ...(dati.get('pc:sonno') as object), quando: Date.now() - 5 * 60_000 });
+  assert.deepEqual([await chiede(), await chiede()].map((x) => [x.sospendi, x.resta]), [[null, true], [null, false]]);
+  await chiedi('/pc/sospeso', pc, { esito: 'resta' });
+  assert.deepEqual([testo(chiamate), tasti(chiamate)], ['☀️ Il PC resta acceso.', []]);
+  assert.equal((await premi('pc:subito')).length, 0); // non sta più aspettando
+  assert.equal((await chiede()).sospendi, null);
+  // di nuovo, e questa volta arriva in fondo
+  await scrivi('/sospendi');
+  await chiede();
+  await chiedi('/pc/sospeso', pc, { esito: 'lavora', perche: 'coda' });
+  assert.deepEqual(tasti(chiamate), ['pc:resta']);
+  await chiedi('/pc/sospeso', pc, { esito: 'sospendo' });
+  const nuovo = chiamate.find((c) => c.metodo === 'sendMessage')!;
+  assert.deepEqual([nuovo.corpo.text, nuovo.corpo.disable_notification], ['🌙 PC sospeso.', false]);
+  // subito: non aspetta gli edit
+  dati.set('pc:visto:pc', Date.now());
+  await scrivi('/sospendi');
+  await chiede();
+  await chiedi('/pc/sospeso', pc, { esito: 'lavora', perche: 'edit' });
+  await premi('pc:subito', numero);
+  assert.equal((await chiede()).sospendi, 'subito');
+});
+
+test('se il PC resta acceso lo stesso, la chat lo sa una volta sola', async () => {
+  const messaggi = () => testo(chiamate.filter((c) => c.metodo === 'sendMessage'));
+  const chiesto = (altro: object) => dati.set('pc:sonno', { quando: Date.now(), da: 'bot', chat: '1', msg: 9, ...altro });
+  for (const o of await ordini(pc)) await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'annullato' });
+  // non ha mai risposto: se ne accorge anche il tablet
+  chiesto({ quando: Date.now() - 90_000 });
+  await sveglia();
+  assert.match(messaggi(), /non ha risposto/);
+  await sveglia();
+  assert.equal(messaggi(), '');
+  // ha detto «sospeso» e un minuto dopo chiede ancora ordini
+  chiesto({ preso: true, esito: 'sospendo', detto: Date.now() - 60_000 });
+  await sveglia();
+  assert.equal(messaggi(), ''); // lo dice solo il PC
+  await sospendi();
+  assert.match(messaggi(), /di nuovo acceso/);
+  await sospendi();
+  assert.equal(messaggi(), '');
+  // riacceso ore dopo, o svegliato per un ordine: è normale
+  chiesto({ preso: true, esito: 'sospendo', detto: Date.now() - 3 * 3_600_000 });
+  await sospendi();
+  assert.equal(messaggi(), '');
+  dati.set('pc:attesa:z', { id: 'z', quando: Date.now(), tipo: 'nuovo', testo: 'x' });
+  chiesto({ preso: true, esito: 'sospendo', detto: Date.now() - 60_000 });
+  await sospendi();
+  assert.equal(messaggi(), '');
+  dati.delete('pc:attesa:z');
+  // lavora da più di tre ore
+  chiesto({ quando: Date.now() - 4 * 3_600_000, preso: true, esito: 'lavora' });
+  assert.equal(await sospendi(), null);
+  assert.match(messaggi(), /più di tre ore/);
+  dati.delete('pc:sonno');
+});
+
 test('il tablet chiede di sospendere e legge com\'è andata', async () => {
   dati.set('pc:visto:pc', Date.now() - 3_600_000);
   assert.deepEqual(await (await chiedi('/pc/sospendi', tablet, {})).json(), { pc: false });
