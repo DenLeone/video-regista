@@ -46,10 +46,10 @@ const tastiDi = (c: Chiamata): string[] => (c.corpo.reply_markup?.inline_keyboar
 const testoDi = (c: Chiamata) => String(c.corpo.text || '');
 const premi = (data: string) => manda({ callback_query: { id: 'c', data, from: { id: 1 }, message: { chat: { id: 1 }, message_id: 5 } } });
 
-test('il pannello ha 6 intenzioni, non 8 tasti per funzione', async () => {
+test('il pannello ha 6 intenzioni e il montaggio sul PC, non 8 tasti per funzione', async () => {
   const [m] = await manda({ message: { chat: { id: 1 }, text: '/menu' } });
   const dati = tastiDi(m);
-  assert.deepEqual(dati.sort(), ['altro', 'guida', 'nuovo', 'social', 'stato', 'stili', 'video'].sort());
+  assert.deepEqual(dati.sort(), ['altro', 'guida', 'nuovo', 'pc', 'social', 'stato', 'stili', 'video'].sort());
 });
 
 test('🧰 Altro: tutto quello che prima era nascosto ha un tasto', async () => {

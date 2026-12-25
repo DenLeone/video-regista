@@ -1,0 +1,154 @@
+// 🖥 Monta sul PC: dal tasto nel bot al video in chat, con Telegram finto, un PC finto e un tablet finto.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { register } from 'node:module';
+
+register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, next) {
+  if (s === 'cloudflare:workers') return { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true };
+  return next(s, c);
+}`));
+
+type Chiamata = { metodo: string; url: string; corpo: any };
+const chiamate: Chiamata[] = [];
+let numero = 100;
+globalThis.fetch = (async (u: string | URL | Request, o?: RequestInit) => {
+  const url = String(u);
+  if (!url.includes('api.telegram.org')) return new Response('{}', { status: 404 });
+  const metodo = new URL(url).pathname.split('/').pop() || '';
+  const testo = o?.body instanceof ReadableStream ? await new Response(o.body).text() : String(o?.body || '{}');
+  chiamate.push({ metodo, url, corpo: metodo === 'sendVideo' ? testo : JSON.parse(testo) });
+  return Response.json({ ok: true, result: { message_id: metodo.startsWith('edit') ? 0 : ++numero } });
+}) as typeof fetch;
+
+const { default: bot, Memoria } = await import('../src/index');
+const dati = new Map<string, unknown>();
+const storage = {
+  get: async (k: string) => structuredClone(dati.get(k)), put: async (k: string, v: unknown) => { dati.set(k, structuredClone(v)); },
+  delete: async (k: string) => { dati.delete(k); }, setAlarm: async () => {},
+  list: async ({ prefix }: { prefix: string }) => new Map([...dati].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1))),
+};
+const memoria = new Memoria({ storage }, {});
+const env: any = { ALLOWED_CHAT_ID: '1', TELEGRAM_SECRET: 's', TELEGRAM_BOT_TOKEN: 't', NOTIFY_TOKEN: 'n', GITHUB_TOKEN: 'g', GITHUB_REPO: 'x/y', MEMORIA: { idFromName: () => 'm', get: () => memoria } };
+
+async function manda(update: unknown) {
+  chiamate.length = 0;
+  const lavori: Promise<unknown>[] = [];
+  await bot.fetch(new Request('https://bot.test/tg', { method: 'POST', headers: { 'x-telegram-bot-api-secret-token': 's' }, body: JSON.stringify(update) }), env, { waitUntil: (p: Promise<unknown>) => { lavori.push(p); } });
+  await Promise.all(lavori);
+  return chiamate.filter((c) => /^send|^edit/.test(c.metodo));
+}
+const scrivi = (text: string, altro = {}) => manda({ message: { chat: { id: 1 }, message_id: 1, text, ...altro } });
+const premi = (data: string, message_id = 5) => manda({ callback_query: { id: 'c', data, message: { chat: { id: 1 }, message_id } } });
+const testo = (c: Chiamata[]) => c.map((x) => x.corpo.text).join('\n');
+const tasti = (c: Chiamata[]): string[] => c.flatMap((x) => (x.corpo.reply_markup?.inline_keyboard || []).flat().map((b: any) => b.callback_data));
+const errori = () => chiamate.filter((c) => /Errore del bot/.test(c.corpo.text || ''));
+const chiedi = (strada: string, chiave: string, corpo?: unknown) => {
+  chiamate.length = 0;
+  return bot.fetch(new Request(`https://bot.test${strada}`, { method: corpo ? 'POST' : 'GET', headers: { 'x-ultra-chiave': chiave }, body: corpo ? JSON.stringify(corpo) : undefined }), env, { waitUntil: () => {} });
+};
+const ordini = async (chiave: string) => ((await (await chiedi('/pc/ordini', chiave)).json()) as { ordini: any[] }).ordini;
+let pc = '', tablet = '';
+
+test('si collega con un codice usato una volta sola, e il bot tiene solo le impronte', async () => {
+  assert.match(testo(await premi('pc')), /non è ancora collegato/);
+  const codice = /<code>(\d{8})<\/code>/.exec(testo(await premi('pc:collega')))![1];
+  assert.equal((await chiedi('/pc/collega', '', { codice: '00000000' === codice ? '1' : '00000000' })).status, 401);
+  const r = await chiedi('/pc/collega', '', { codice });
+  assert.equal(r.status, 200);
+  ({ pc, tablet } = (await r.json()) as { pc: string; tablet: string });
+  assert.ok(pc.length > 40 && tablet.length > 40 && pc !== tablet);
+  assert.equal((await chiedi('/pc/collega', '', { codice })).status, 401);
+  assert.ok(!JSON.stringify([...dati]).includes(pc) && !JSON.stringify([...dati]).includes(tablet));
+});
+
+test('dopo cinque codici sbagliati anche quello giusto non vale più', async () => {
+  const codice = /<code>(\d{8})<\/code>/.exec(testo(await premi('pc:collega')))![1];
+  for (let i = 0; i < 5; i++) await chiedi('/pc/collega', '', { codice: 'x' });
+  assert.equal((await chiedi('/pc/collega', '', { codice })).status, 401);
+  assert.equal((await chiedi('/pc/ordini', pc)).status, 200); // il PC di prima resta collegato
+});
+
+test('senza chiave non si entra, e il tablet può solo sapere se svegliare il PC', async () => {
+  for (const s of ['/pc/ordini', '/pc/sveglia']) assert.equal((await chiedi(s, 'sbagliata')).status, 401);
+  assert.equal((await chiedi('/pc/ordini', tablet)).status, 401);
+  assert.equal((await chiedi('/pc/stato', tablet, { ordine: 'x', stato: 'fatto' })).status, 401);
+  assert.deepEqual(await (await chiedi('/pc/sveglia', tablet)).json(), { sveglia: false });
+});
+
+const INFO = { cartelle: ['Bottiglia', 'Caffè <lungo>'], stili: [{ id: 'high_retention', nome: 'High retention' }, { id: 'elenco', nome: 'Elenco' }], stile: 'high_retention', durata_s: 30 };
+
+test('dai tasti: cartella, stile, durata, via; il PC lo prende e racconta come va', async () => {
+  assert.equal((await chiedi('/pc/info', pc, INFO)).status, 200);
+  const menu = await premi('pc');
+  assert.ok(['pc:f:0', 'pc:f:1', 'menu'].every((x) => tasti(menu).includes(x)));
+  await premi('pc:f:1');
+  await premi('pc:s:1');
+  assert.match(testo(await premi('pc:d:45')), /Caffè &lt;lungo&gt;[\s\S]*Elenco[\s\S]*45 s/);
+  await scrivi('punta sul prezzo');
+  const via = await premi('pc:via');
+  assert.equal(errori().length, 0);
+  const [o] = await ordini(pc);
+  assert.deepEqual({ ...o, id: 0, quando: 0 }, { id: 0, quando: 0, tipo: 'nuovo', testo: 'Caffè <lungo>', stile: 'elenco', durata_s: 45, nota: 'punta sul prezzo' });
+  assert.ok(tasti(via).includes(`pc:x:${o.id}`));
+  assert.deepEqual(await (await chiedi('/pc/sveglia', tablet)).json(), { sveglia: true });
+
+  // mentre cerca i file l'ordine resta: se il PC si spegne, il tablet lo richiama
+  await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'cerco', messaggio: 'Trovati 3 file' });
+  assert.equal((await ordini(pc)).length, 1);
+  await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'in_corso', messaggio: 'Monto', quota: 0.5 });
+  assert.match(testo(chiamate), /▰▰▰▰▰▱▱▱▱▱ {2}Monto/);
+  assert.equal((await ordini(pc)).length, 0);
+  assert.deepEqual(await (await chiedi('/pc/sveglia', tablet)).json(), { sveglia: false });
+
+  // ✖️ Ferma arriva al PC, e sparisce quando il PC si è fermato
+  await premi(`pc:x:${o.id}`);
+  assert.deepEqual(((await (await chiedi('/pc/ordini', pc)).json()) as any).ferma, [o.id]);
+  await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'annullato', messaggio: 'Annullato' });
+  assert.deepEqual(((await (await chiedi('/pc/ordini', pc)).json()) as any).ferma, []);
+});
+
+test('scritto tutto insieme; il video arriva in chat e rispondendo si cambia', async () => {
+  await scrivi('/pc bottiglia, 45 secondi');
+  await premi('pc:via');
+  const [o] = await ordini(pc);
+  assert.equal(o.testo, 'bottiglia, 45 secondi');
+  chiamate.length = 0;
+  const r = await bot.fetch(new Request(`https://bot.test/pc/video?ordine=${o.id}`, { method: 'POST', headers: { 'x-ultra-chiave': pc, 'content-type': 'multipart/form-data; boundary=x' }, body: '--x video --x--' }), env, { waitUntil: () => {} });
+  assert.equal(r.status, 200);
+  assert.ok(chiamate[0].url.endsWith('/sendVideo?chat_id=1') && chiamate[0].corpo === '--x video --x--');
+  const video = numero;
+  await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'fatto', titolo: 'Bottiglia' });
+  assert.match(testo(chiamate), /Pronto/);
+  await scrivi('togli il prezzo', { reply_to_message: { message_id: video } });
+  const [c] = await ordini(pc);
+  assert.deepEqual([c.tipo, c.di, c.nota], ['cambia', o.id, 'togli il prezzo']);
+  await chiedi('/pc/stato', pc, { ordine: c.id, stato: 'errore', messaggio: 'Disco pieno.', rimedio: 'Libera spazio.' });
+  assert.match(testo(chiamate), /Disco pieno\.\nLibera spazio\./);
+  await premi(`pc:r:${c.id}`);
+  const [d] = await ordini(pc);
+  assert.deepEqual([d.tipo, d.di], ['riprova', c.id]);
+  // annullato prima che il PC lo prenda: il PC che l'ha già visto si ferma
+  await premi(`pc:x:${d.id}`);
+  assert.equal((await ordini(pc)).length, 0);
+  assert.deepEqual(await (await chiedi('/pc/stato', pc, { ordine: d.id, stato: 'in_coda' })).json(), { ferma: true });
+});
+
+test('se il PC non si sveglia lo dice, una volta sola', async () => {
+  await scrivi('/pc bottiglia');
+  await premi('pc:via');
+  const [o] = await ordini(pc);
+  await chiedi('/pc/sveglia', tablet);
+  assert.equal(chiamate.length, 0);
+  dati.set(`pc:attesa:${o.id}`, { ...o, quando: Date.now() - 4 * 60_000 });
+  await chiedi('/pc/sveglia', tablet);
+  assert.match(testo(chiamate), /non si sveglia/);
+  await chiedi('/pc/sveglia', tablet);
+  assert.equal(chiamate.length, 0);
+});
+
+test('dice subito se il tablet non risponde', async () => {
+  dati.set('pc:visto:pc', Date.now() - 3 * 3_600_000);
+  dati.set('pc:visto:tablet', Date.now() - 30 * 60_000);
+  await scrivi('/pc bottiglia');
+  assert.match(testo(await premi('pc:via')), /tablet non risponde · visto 30 min fa/);
+});

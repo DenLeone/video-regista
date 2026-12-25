@@ -131,6 +131,9 @@ Variabili utili:
   - Memoria in un Durable Object `Memoria`.
   - Si pubblica da solo con `.github/workflows/bot.yml` a ogni push su main.
   - App PWA sullo stesso dominio: `https://regista-telegram.denisnusinovic.workers.dev`, con passkey.
+- **🖥 Monta sul PC** (`telegram/src/pc.ts`, 25/12): ordini per «Ultra montaggio», che monta in DaVinci sul PC di Denis. Il PC dorme: il tablet di
+  casa chiede `GET /pc/sveglia` e lo accende, il PC prende gli ordini da `GET /pc/ordini` e risponde con `POST /pc/stato` e `POST /pc/video`.
+  Le chiavi nascono dal codice di «🔑 Collega il PC» (nessun secret da mettere): in memoria (`pc:…`) restano solo le impronte.
 - **Montaggio**: `.github/workflows/regista.yml` → `scripts/regista.mjs`.
   - La regia la fa Gemini Flash; ripiega su Claude se c'è la chiave.
   - Taglio frasi e pause in `scripts/regia.mjs`; render con **Remotion** (`src/*.tsx`).

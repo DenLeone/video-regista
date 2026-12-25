@@ -7,6 +7,7 @@
 //   POST /foto-profilo  multipart dal workflow foto-bot: foto profilo del bot
 //   POST /copertina     multipart dal workflow regista: copertina del video (nome, foto)
 //   GET  /stili.jpg      anteprima degli stili (mostrata quando chiede lo stile)
+//   /pc/…        ordini per il PC di Denis e per il tablet che lo sveglia (pc.ts)
 //   GET  /setup?k= collega webhook e menu comandi (protetto da TELEGRAM_SECRET)
 //
 // Telegram riceve subito "ok" e il lavoro continua dopo (waitUntil): niente attese sui
@@ -31,6 +32,7 @@ import { commentiNuovi, controllaEsplosioni, K_RADAR, kCommento, nascondiComment
 import type { ChiaveTikTok } from './social';
 import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './squadra-stato';
 import { sha256Hex, timingSafeEqual } from './b64';
+import { comandoPc, controllo, gestisciPc, rispostaPc, tastoPc, testoPc, type AttesaPc, type DepsPc } from './pc';
 import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
 
 export interface Env {
@@ -101,6 +103,9 @@ export class Memoria extends DurableObject {
   async leggi(k: string): Promise<unknown> { return this.ctx.storage.get(k); }
   async scrivi(k: string, v: unknown) { await this.ctx.storage.put(k, v); }
   async cancella(k: string) { await this.ctx.storage.delete(k); }
+  async elenco(prefisso: string): Promise<Record<string, unknown>> { return Object.fromEntries(await this.ctx.storage.list({ prefix: prefisso })); }
+  // 🖥 il PC e il tablet chiedono di continuo se c'è un ordine: tutto in una chiamata
+  async pcControllo(impronta: string) { return controllo(this.ctx.storage, impronta, Date.now()); }
   // 🔒 i dati di un giro del Regista (22/12): si tengono 14 giorni, per i rilanci dello stesso giro
   async salvaRichiesta(id: string, dati: Record<string, string>) {
     const tutte = (await this.ctx.storage.list({ prefix: 'richiesta:' })) as Map<string, { quando: number }>;
@@ -151,7 +156,7 @@ const URL_98 = 'https://drive.google.com/drive/folders/1icN7ww-f6CrClZ5nhxi9eiX3
 const URL_STILI = 'https://drive.google.com/drive/folders/1HD6Qv-KO3tmAQORJXuvsSnCALpK85e8w';
 const cartellaDrive = (id: string) => `https://drive.google.com/drive/folders/${id}`;
 const PROVA_S = 10; // render di prova di uno stile: i primi N secondi del video
-const VERSIONE_COMANDI = 9; // cambia → il bot ri-registra da solo il menu comandi
+const VERSIONE_COMANDI = 10; // cambia → il bot ri-registra da solo il menu comandi
 let ORIGINE_BOT = ''; // https://regista-telegram…workers.dev (dalla richiesta in corso)
 const ANTEPRIMA_URL = () => (ORIGINE_BOT ? `${ORIGINE_BOT}/stili.jpg?v=1` : undefined);
 const LINEA = '━━━━━━━━━━━━━━━━━━';
@@ -530,6 +535,7 @@ async function pannello(env: Env): Promise<Schermo> {
     ].join('\n'),
     tasti: [
       [tasto('🆕 Nuovo video', 'nuovo'), tasto('👀 Cosa sta succedendo', 'stato')],
+      [tasto('🖥 Monta sul PC', 'pc')],
       [tasto('📤 Da pubblicare', 'video'), tasto('🎨 Stili', 'stili')],
       [tasto('📈 Social', 'social'), tasto('🧰 Altro', 'altro')],
       [appInTelegram('📱 Apri la app')],
@@ -791,6 +797,7 @@ export const SERIE_REEL = ['GOD MODE', 'FERMATELO', 'VALE I SOLDI?'] as const;
 type Passo = 'cartella' | 'stile' | 'serie' | 'sponsor' | 'sponsor_testo' | 'durata' | 'tono' | 'giudizio' | 'tavola' | 'note' | 'formato' | 'riepilogo' | 'confronta';
 type Attesa =
   | AttesaMotion
+  | AttesaPc
   | { tipo: 'nuovo'; passo: Passo; dati: Brief; msg?: number; modifica?: boolean }
   | { tipo: 'lotto'; scelte: string[]; stile?: string; msg?: number }
   | { tipo: 'nome_raccolta'; poi: 'subito' | 'domande' | 'scheda'; msg?: number }
@@ -1229,7 +1236,7 @@ async function mostraRapido(env: Env, chat: string, cartella: string, msgId?: nu
 // ---------- messaggi ----------
 type FileMsg = { file_id?: string; file_name?: string; file_size?: number; mime_type?: string };
 type Msg = {
-  message_id: number; chat: { id: number }; text?: string; caption?: string;
+  message_id: number; chat: { id: number }; text?: string; caption?: string; reply_to_message?: { message_id: number };
   video?: FileMsg; document?: FileMsg; photo?: FileMsg[]; animation?: FileMsg; video_note?: FileMsg; voice?: FileMsg; audio?: FileMsg;
 };
 
@@ -1360,6 +1367,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     if (nome === 'commenti') return commentiOra(env, chat);
     if (nome === 'report') return reportOra(env, chat);
     if (nome === 'radar') return schermoRadar(env, chat, resto);
+    if (nome === 'pc') return comandoPc(depsPc(env), chat, resto.trim());
     if (nome === 'nuovo') return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} });
     if (nome === 'monta') {
       const [cartella = '', brief = ''] = resto.split('|').map((s) => s.trim());
@@ -1368,6 +1376,8 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     return invia(env, chat, await pannello(env)); // /start, /menu e comandi sconosciuti
   }
 
+  // risposta a un video montato sul PC: è una modifica a quel video
+  if (msg.reply_to_message && text && await rispostaPc(depsPc(env), chat, msg.reply_to_message.message_id, text)) return;
   // testo libero: risposta a una domanda in sospeso?
   const attesa = await leggi<Attesa>(env, kAttesa(chat));
   if (attesa?.tipo === 'commento' && text) {
@@ -1404,6 +1414,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     return invia(env, chat, schermoFormatoMotion(attesa.modello, testi));
   }
   if (attesa?.tipo === 'nuovo' && A_TESTO.includes(attesa.passo) && text) return rispondiPasso(env, chat, attesa, text, undefined, true);
+  if (attesa?.tipo === 'pc' && text) return testoPc(depsPc(env), chat, attesa, text);
   if (await proponiCartella(env, chat, text)) return;
   return invia(env, chat, await pannello(env));
 }
@@ -1521,6 +1532,7 @@ async function onCallback(env: Env, cb: Callback) {
   if (data === 'imp') { await avviso(); return mostra(env, chat, await schermoImpostazioni(env), msgId); }
   if (data === 'guida') { await avviso(); return mostra(env, chat, GUIDA, msgId); }
   if (data === 'annulla') { await avviso('Annullato'); await mem(env).cancella(kAttesa(chat)); return mostra(env, chat, await pannello(env), msgId); }
+  if (data === 'pc' || data.startsWith('pc:')) return tastoPc(depsPc(env), chat, data, msgId, avviso);
   if (data === 'nuovo') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} }, msgId); }
   if (data === 'lotto') { await avviso(); return mostraLotto(env, chat, { tipo: 'lotto', scelte: [] }, msgId); }
   if (data === 'video') { await avviso(); return mostra(env, chat, await schermoVideo(env), msgId); }
@@ -2557,9 +2569,26 @@ async function schermoTikTok(env: Env): Promise<Schermo> {
   };
 }
 
+// 🖥 Monta sul PC (pc.ts)
+const depsPc = (env: Env): DepsPc => ({
+  leggi: (k) => leggi(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), cancella: (k) => mem(env).cancella(k),
+  elenco: async <T>(prefisso: string) => (await mem(env).elenco(prefisso)) as Record<string, T>,
+  controllo: (impronta) => mem(env).pcControllo(impronta),
+  invia: (chat, s, silenzioso) => invia(env, chat, s, silenzioso), mostra: (chat, s, msg) => mostra(env, chat, s, msg),
+  // l'anteprima arriva già pronta per Telegram e passa di qui senza fermarsi: in memoria non ci starebbe
+  video: async (chat, req) => {
+    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendVideo?chat_id=${encodeURIComponent(chat)}`, {
+      method: 'POST', headers: { 'content-type': req.headers.get('content-type') || '' }, body: req.body, signal: AbortSignal.timeout(180_000), duplex: 'half',
+    } as RequestInit);
+    return r.json();
+  },
+  chats: autorizzati(env), menu: MENU_TASTO, adesso: () => Date.now(),
+});
+
 const COMANDI = [
   { command: 'menu', description: 'Pannello di controllo' },
   { command: 'nuovo', description: 'Nuovo montaggio: cartella, stile, via' },
+  { command: 'pc', description: 'Monta sul PC di casa, in DaVinci, anche mentre dorme' },
   { command: 'video', description: 'Ultimi video: pubblica, cambia stile, correggi' },
   { command: 'stato', description: 'Montaggi in corso e ultimi risultati' },
   { command: 'social', description: 'Numeri di Instagram e TikTok e piano di oggi' },
@@ -2699,6 +2728,7 @@ export default {
     }
 
     if (url.pathname.startsWith('/api/')) return gestisciApp(req, env, creaOps(), ctx);
+    if (url.pathname.startsWith('/pc/')) return gestisciPc(req, depsPc(env));
 
     if (req.method === 'POST' && url.pathname === '/tg') {
       if (req.headers.get('x-telegram-bot-api-secret-token') !== env.TELEGRAM_SECRET) return new Response('no', { status: 401 });
