@@ -47,6 +47,8 @@ const chiedi = (strada: string, chiave: string, corpo?: unknown) => {
   return bot.fetch(new Request(`https://bot.test${strada}`, { method: corpo ? 'POST' : 'GET', headers: { 'x-ultra-chiave': chiave }, body: corpo ? JSON.stringify(corpo) : undefined }), env, { waitUntil: () => {} });
 };
 const ordini = async (chiave: string) => ((await (await chiedi('/pc/ordini', chiave)).json()) as { ordini: any[] }).ordini;
+const sveglia = async () => (await (await chiedi('/pc/sveglia', tablet)).json()) as { sveglia: boolean; pc: boolean; sonno: string | null };
+const sospendi = async () => ((await (await chiedi('/pc/ordini', pc)).json()) as any).sospendi;
 let pc = '', tablet = '';
 
 test('si collega con un codice usato una volta sola, e il bot tiene solo le impronte', async () => {
@@ -72,7 +74,7 @@ test('senza chiave non si entra, e il tablet può solo sapere se svegliare il PC
   for (const s of ['/pc/ordini', '/pc/sveglia']) assert.equal((await chiedi(s, 'sbagliata')).status, 401);
   assert.equal((await chiedi('/pc/ordini', tablet)).status, 401);
   assert.equal((await chiedi('/pc/stato', tablet, { ordine: 'x', stato: 'fatto' })).status, 401);
-  assert.deepEqual(await (await chiedi('/pc/sveglia', tablet)).json(), { sveglia: false });
+  assert.equal((await sveglia()).sveglia, false);
 });
 
 const INFO = { cartelle: ['Bottiglia', 'Caffè <lungo>'], stili: [{ id: 'high_retention', nome: 'High retention' }, { id: 'elenco', nome: 'Elenco' }], stile: 'high_retention', durata_s: 30 };
@@ -90,7 +92,7 @@ test('dai tasti: cartella, stile, durata, via; il PC lo prende e racconta come v
   const [o] = await ordini(pc);
   assert.deepEqual({ ...o, id: 0, quando: 0 }, { id: 0, quando: 0, tipo: 'nuovo', testo: 'Caffè <lungo>', stile: 'elenco', durata_s: 45, nota: 'punta sul prezzo' });
   assert.ok(tasti(via).includes(`pc:x:${o.id}`));
-  assert.deepEqual(await (await chiedi('/pc/sveglia', tablet)).json(), { sveglia: true });
+  assert.equal((await sveglia()).sveglia, true);
 
   // mentre cerca i file l'ordine resta: se il PC si spegne, il tablet lo richiama
   await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'cerco', messaggio: 'Trovati 3 file' });
@@ -98,7 +100,7 @@ test('dai tasti: cartella, stile, durata, via; il PC lo prende e racconta come v
   await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'in_corso', messaggio: 'Monto', quota: 0.5 });
   assert.match(testo(chiamate), /▰▰▰▰▰▱▱▱▱▱ {2}Monto/);
   assert.equal((await ordini(pc)).length, 0);
-  assert.deepEqual(await (await chiedi('/pc/sveglia', tablet)).json(), { sveglia: false });
+  assert.equal((await sveglia()).sveglia, false);
 
   // ✖️ Ferma arriva al PC, e sparisce quando il PC si è fermato
   await premi(`pc:x:${o.id}`);
@@ -115,7 +117,9 @@ test('scritto tutto insieme; il video arriva in chat e rispondendo si cambia', a
   chiamate.length = 0;
   const r = await bot.fetch(new Request(`https://bot.test/pc/video?ordine=${o.id}`, { method: 'POST', headers: { 'x-ultra-chiave': pc, 'content-type': 'multipart/form-data; boundary=x' }, body: '--x video --x--' }), env, { waitUntil: () => {} });
   assert.equal(r.status, 200);
-  assert.ok(chiamate[0].url.endsWith('/sendVideo?chat_id=1') && chiamate[0].corpo === '--x video --x--');
+  const dove = new URL(chiamate[0].url).searchParams;
+  assert.ok(dove.get('chat_id') === '1' && chiamate[0].corpo === '--x video --x--');
+  assert.deepEqual(JSON.parse(dove.get('reply_markup')!).inline_keyboard[0].map((b: any) => b.callback_data), [`pc:ok:${o.id}`, `pc:m:${o.id}`]);
   const video = numero;
   await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'fatto', titolo: 'Bottiglia' });
   assert.match(testo(chiamate), /Pronto/);
@@ -151,4 +155,55 @@ test('dice subito se il tablet non risponde', async () => {
   dati.set('pc:visto:tablet', Date.now() - 30 * 60_000);
   await scrivi('/pc bottiglia');
   assert.match(testo(await premi('pc:via')), /tablet non risponde · visto 30 min fa/);
+});
+
+test('✅ Approva sospende il PC: lo dice una volta sola, e la chat sa com\'è andata', async () => {
+  dati.set('pc:scheda:v1', { chat: '1', titolo: 'Occhiali <X>', stato: 'fatto', quando: Date.now() });
+  dati.set('pc:visto:pc', Date.now());
+  const r = await premi('pc:ok:v1', 77);
+  assert.ok(chiamate.some((c) => c.metodo === 'editMessageReplyMarkup' && c.corpo.message_id === 77 && !c.corpo.reply_markup.inline_keyboard.length));
+  assert.match(testo(r), /Occhiali &lt;X&gt;<\/b> approvato\.\n🌙 Chiedo/);
+  const messaggio = numero;
+  assert.equal(await sospendi(), 'approva');
+  assert.equal(await sospendi(), null);
+  await chiedi('/pc/sospeso', pc, { esito: 'lavora' });
+  assert.match(testo(chiamate), /appena finisce/);
+  await chiedi('/pc/sospeso', pc, { esito: 'sospendo' });
+  assert.deepEqual([chiamate[0].corpo.message_id, /PC sospeso/.test(chiamate[0].corpo.text)], [messaggio, true]);
+  assert.equal((await chiedi('/pc/sospeso', pc, { esito: 'boh' })).status, 400);
+});
+
+test('una richiesta vecchia non sospende il PC al risveglio dopo, e a PC spento non si chiede', async () => {
+  dati.set('pc:visto:pc', Date.now());
+  await premi('pc:ok:v1');
+  dati.set('pc:sonno', { ...(dati.get('pc:sonno') as object), quando: Date.now() - 2 * 60_000 });
+  assert.equal(await sospendi(), null);
+  dati.delete('pc:sonno');
+  dati.set('pc:visto:pc', Date.now() - 3_600_000);
+  assert.match(testo(await premi('pc:ok:v1')), /già a riposo/);
+  assert.equal(dati.get('pc:sonno'), undefined);
+});
+
+test('il tablet chiede di sospendere e legge com\'è andata', async () => {
+  dati.set('pc:visto:pc', Date.now() - 3_600_000);
+  assert.deepEqual(await (await chiedi('/pc/sospendi', tablet, {})).json(), { pc: false });
+  await chiedi('/pc/ordini', pc); // il PC è acceso
+  assert.deepEqual(await (await chiedi('/pc/sospendi', tablet, {})).json(), { pc: true });
+  assert.deepEqual([(await sveglia()).pc, (await sveglia()).sonno], [true, null]);
+  assert.equal(await sospendi(), 'tablet');
+  await chiedi('/pc/sospeso', pc, { esito: 'sospendo' });
+  assert.equal(chiamate.length, 0); // in chat non serve
+  const { pc: acceso, sonno } = await sveglia();
+  assert.deepEqual([acceso, sonno], [false, '🌙 PC sospeso.']);
+  assert.equal((await chiedi('/pc/sospeso', tablet, { esito: 'sospendo' })).status, 401);
+});
+
+test('✏️ Modifica: chiede cosa cambiare, e la risposta diventa un ordine', async () => {
+  for (const o of await ordini(pc)) await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'annullato' });
+  assert.match(testo(await premi('pc:m:v1')), /Scrivimi cosa cambiare/);
+  await scrivi('parti dal prezzo');
+  const [o] = await ordini(pc);
+  assert.deepEqual([o.tipo, o.di, o.nota], ['cambia', 'v1', 'parti dal prezzo']);
+  assert.equal(dati.get('attesa:1'), undefined);
+  assert.equal(errori().length, 0);
 });

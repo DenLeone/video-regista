@@ -2576,8 +2576,10 @@ const depsPc = (env: Env): DepsPc => ({
   controllo: (impronta) => mem(env).pcControllo(impronta),
   invia: (chat, s, silenzioso) => invia(env, chat, s, silenzioso), mostra: (chat, s, msg) => mostra(env, chat, s, msg),
   // l'anteprima arriva già pronta per Telegram e passa di qui senza fermarsi: in memoria non ci starebbe
-  video: async (chat, req) => {
-    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendVideo?chat_id=${encodeURIComponent(chat)}`, {
+  togliTasti: (chat, msg) => togliTasti(env, chat, msg),
+  video: async (chat, req, tasti) => {
+    const dove = new URLSearchParams({ chat_id: chat, reply_markup: JSON.stringify(tastiera(tasti)) });
+    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendVideo?${dove}`, {
       method: 'POST', headers: { 'content-type': req.headers.get('content-type') || '' }, body: req.body, signal: AbortSignal.timeout(180_000), duplex: 'half',
     } as RequestInit);
     return r.json();

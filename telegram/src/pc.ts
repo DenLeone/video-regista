@@ -1,7 +1,8 @@
 // 🖥 Monta sul PC (25/12): gli ordini per «Ultra montaggio», il programma che monta in DaVinci sul PC di Denis.
 // Il PC di solito dorme. L'ordine resta qui finché qualcuno lo prende:
 //   il tablet di casa chiede GET /pc/sveglia e, se c'è un ordine, manda al PC il segnale di accensione;
-//   il PC, sveglio, prende gli ordini con GET /pc/ordini e racconta come vanno (POST /pc/stato, POST /pc/video).
+//   il PC, sveglio, prende gli ordini con GET /pc/ordini e racconta come vanno (POST /pc/stato, POST /pc/video);
+//   ✅ Approva sotto il video, o il tasto del tablet (POST /pc/sospendi), chiede al PC di sospendersi: lo fa lui e lo dice (POST /pc/sospeso).
 // Le chiavi nascono con un codice usato una volta sola (🔑 Collega il PC): il bot tiene solo la loro impronta.
 import { bytesToB64url, sha256Hex, timingSafeEqual } from './b64';
 
@@ -18,7 +19,12 @@ export type Ordine = {
 type Stato = 'attesa' | 'cerco' | 'in_coda' | 'in_corso' | 'fatto' | 'errore' | 'annullato';
 type Scheda = { chat: string; msg?: number; titolo: string; stato: Stato; quando: number; avvisato?: boolean };
 /** La domanda in sospeso nella chat: prima la cartella, poi stile, durata e indicazioni. */
-export type AttesaPc = { tipo: 'pc'; elenco: string[]; testo?: string; stile?: string; durata_s?: number; nota?: string; msg?: number };
+export type AttesaPc = { tipo: 'pc'; elenco: string[]; testo?: string; stile?: string; durata_s?: number; nota?: string; msg?: number;
+  cambia?: string; // ✏️ Modifica: l'ordine del video di cui aspetto le modifiche
+};
+type Esito = 'sospendo' | 'lavora' | 'in_uso' | 'errore';
+/** Chiesto al PC di sospendersi: da ✅ Approva (chat e msg, dove rispondere) o dal tablet. */
+type Sonno = { quando: number; da: 'approva' | 'tablet'; preso?: boolean; esito?: Esito; chat?: string; msg?: number; titolo?: string };
 type NotiziaPc = {
   ordine?: string; stato?: Stato; titolo?: string; messaggio?: string; quota?: number; rimedio?: string;
   senza_video?: string; // il video è pronto ma l'anteprima non si può mandare: ecco cosa dire
@@ -32,7 +38,8 @@ export type DepsPc = {
   controllo(impronta: string): Promise<Controllo | null>;
   invia(chat: string, s: Schermo, silenzioso?: boolean): Promise<number | undefined>;
   mostra(chat: string, s: Schermo, msg?: number): Promise<number | undefined>;
-  video(chat: string, req: Request): Promise<{ ok: boolean; result?: { message_id: number }; description?: string }>;
+  togliTasti(chat: string, msg?: number): Promise<unknown> | null;
+  video(chat: string, req: Request, tasti: Tasto[][]): Promise<{ ok: boolean; result?: { message_id: number }; description?: string }>;
   chats: string[];
   menu: Tasto;
   adesso(): number;
@@ -40,7 +47,7 @@ export type DepsPc = {
 
 const K = {
   attesa: 'pc:attesa:', scheda: 'pc:scheda:', ferma: 'pc:ferma:', msg: 'pc:msg:',
-  info: 'pc:info', chiavi: 'pc:chiavi', codice: 'pc:codice', visto: 'pc:visto:',
+  info: 'pc:info', chiavi: 'pc:chiavi', codice: 'pc:codice', visto: 'pc:visto:', sonno: 'pc:sonno',
 };
 export const kAttesaChat = (chat: string) => `attesa:${chat}`; // la stessa delle altre procedure: una domanda per volta
 const LINEA = '━━━━━━━━━━━━━━━━━━';
@@ -49,6 +56,7 @@ const APERTI: Stato[] = ['attesa', 'cerco', 'in_coda', 'in_corso'];
 const MINUTO = 60_000, GIORNO = 86_400_000;
 const PC_ACCESO = 45_000, TABLET_ATTIVO = 2 * MINUTO; // chiedono ogni 10 e 15 secondi
 const AVVISO_DOPO = 3 * MINUTO;
+const SONNO_VALE = MINUTO; // una richiesta vecchia non deve sospendere il PC al risveglio dopo
 
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const tasto = (text: string, callback_data: string): Tasto => ({ text, callback_data });
@@ -64,7 +72,7 @@ const idNuovo = (ora: number) => `${ora.toString(36)}${[...crypto.getRandomValue
 
 // ---------- dentro la memoria del bot ----------
 type Magazzino = { get(k: string): Promise<unknown>; put(k: string, v: unknown): Promise<void>; list(o: { prefix: string }): Promise<Map<string, unknown>> };
-export type Controllo = { chi: 'pc' | 'tablet'; ordini: Ordine[]; ferma: string[] };
+export type Controllo = { chi: 'pc' | 'tablet'; ordini: Ordine[]; ferma: string[]; sonno?: Sonno; pc: boolean };
 /** Un giro del PC o del tablet, in una chiamata sola: lo fanno migliaia di volte al giorno. null = chiave sbagliata. */
 export async function controllo(m: Magazzino, impronta: string, ora: number): Promise<Controllo | null> {
   const chiavi = (await m.get(K.chiavi)) as { pc: string; tablet: string } | undefined;
@@ -73,7 +81,11 @@ export async function controllo(m: Magazzino, impronta: string, ora: number): Pr
   await m.put(K.visto + chi, ora);
   const ordini = [...(await m.list({ prefix: K.attesa })).values()] as Ordine[];
   const ferma = chi === 'pc' ? [...(await m.list({ prefix: K.ferma })).keys()].map((k) => k.slice(K.ferma.length)) : [];
-  return { chi, ordini: ordini.sort((a, b) => a.quando - b.quando), ferma };
+  const sonno = (await m.get(K.sonno)) as Sonno | undefined, fresco = sonno && ora - sonno.quando < SONNO_VALE ? sonno : undefined;
+  // al PC si dice una volta sola
+  if (chi === 'pc' && fresco && !fresco.preso) await m.put(K.sonno, { ...fresco, preso: true } satisfies Sonno);
+  const visto = ((await m.get(`${K.visto}pc`)) as number | undefined) || 0;
+  return { chi, ordini: ordini.sort((a, b) => a.quando - b.quando), ferma, pc: ora - visto < PC_ACCESO, ...(fresco && (chi === 'tablet' || !fresco.preso) ? { sonno: fresco } : {}) };
 }
 
 // ---------- schermate ----------
@@ -87,6 +99,7 @@ async function presenza(d: DepsPc) {
   };
 }
 
+const TASTI_VIDEO = (id: string) => [[tasto('✅ Approva', `pc:ok:${id}`), tasto('✏️ Modifica', `pc:m:${id}`)]];
 const TASTI_CARD = (id: string) => [[tasto('✖️ Ferma', `pc:x:${id}`)]];
 async function schermoPc(d: DepsPc, info: InfoPc): Promise<Schermo> {
   const p = await presenza(d);
@@ -165,6 +178,11 @@ export async function comandoPc(d: DepsPc, chat: string, testo: string) {
 
 /** Testo scritto mentre è aperta la schermata: la cartella, poi le indicazioni. */
 export async function testoPc(d: DepsPc, chat: string, a: AttesaPc, testo: string) {
+  if (a.cambia) {
+    await d.cancella(kAttesaChat(chat));
+    await d.togliTasti(chat, a.msg);
+    return cambia(d, chat, a.cambia, testo);
+  }
   return proponi(d, chat, a.testo ? { ...a, nota: [a.nota, testo].filter(Boolean).join('. ').slice(0, 600) } : { ...a, testo: testo.slice(0, 300) });
 }
 
@@ -172,9 +190,12 @@ export async function testoPc(d: DepsPc, chat: string, a: AttesaPc, testo: strin
 export async function rispostaPc(d: DepsPc, chat: string, msg: number, testo: string): Promise<boolean> {
   const legato = await d.leggi<{ id: string }>(`${K.msg}${chat}:${msg}`);
   if (!legato) return false;
-  const scheda = await d.leggi<Scheda>(K.scheda + legato.id);
-  await ordina(d, chat, { tipo: 'cambia', testo: '', nota: testo.slice(0, 600), di: legato.id }, scheda?.titolo || 'Video');
+  await cambia(d, chat, legato.id, testo);
   return true;
+}
+async function cambia(d: DepsPc, chat: string, id: string, testo: string) {
+  const scheda = await d.leggi<Scheda>(K.scheda + id);
+  await ordina(d, chat, { tipo: 'cambia', testo: '', nota: testo.slice(0, 600), di: id }, scheda?.titolo || 'Video');
 }
 
 export async function tastoPc(d: DepsPc, chat: string, data: string, msg: number | undefined, avviso: (t?: string) => Promise<unknown>) {
@@ -206,6 +227,22 @@ export async function tastoPc(d: DepsPc, chat: string, data: string, msg: number
     if (!scheda) return avviso('Questo video non c\'è più');
     await avviso('Riprovo');
     return ordina(d, chat, { tipo: 'riprova', testo: '', di: valore }, scheda.titolo);
+  }
+  // ✅ sotto il video: va bene così, il PC può dormire
+  if (cosa === 'ok') {
+    const titolo = esc((await d.leggi<Scheda>(K.scheda + valore))?.titolo || 'Video');
+    await avviso('Approvato');
+    await d.togliTasti(chat, msg);
+    const acceso = (await presenza(d)).pc;
+    const id = await d.invia(chat, { testo: `✅ <b>${titolo}</b> approvato.\n${acceso ? '🌙 Chiedo al PC di sospendersi…' : '🌙 Il PC è già a riposo.'}` }, true);
+    if (acceso) await d.scrivi(K.sonno, { quando: d.adesso(), da: 'approva', chat, msg: id, titolo } satisfies Sonno);
+    return undefined;
+  }
+  if (cosa === 'm') {
+    await avviso();
+    const titolo = esc((await d.leggi<Scheda>(K.scheda + valore))?.titolo || 'Video');
+    const id = await d.invia(chat, { testo: `✏️ <b>${titolo}</b>\nScrivimi cosa cambiare, per esempio: <i>togli il prezzo</i>.`, tasti: [[tasto('✖️ Annulla', 'annulla')]] });
+    return d.scrivi(kAttesaChat(chat), { tipo: 'pc', elenco: [], cambia: valore, msg: id } satisfies AttesaPc);
   }
   const a = await d.leggi<AttesaPc>(kAttesaChat(chat));
   if (a?.tipo !== 'pc') { await avviso('Ricominciamo'); return apri(d, chat, msg); }
@@ -271,12 +308,28 @@ async function notizia(d: DepsPc, n: NotiziaPc): Promise<Response> {
   if (n.stato !== 'cerco') await d.cancella(K.attesa + id);
   if (!aperto) await d.cancella(K.ferma + id);
   const parole = n.stato === 'errore' ? { testo: `⚠️ <b>${esc(nuova.titolo)}</b>\n${esc(n.messaggio)}${n.rimedio ? `\n${esc(n.rimedio)}` : ''}`, tasti: [[tasto('🔁 Riprova', `pc:r:${id}`)]] }
-    : n.stato === 'fatto' && n.senza_video ? { testo: `✅ <b>${esc(nuova.titolo)}</b>\n${esc(n.senza_video)}` } : null;
+    : n.stato === 'fatto' && n.senza_video ? { testo: `✅ <b>${esc(nuova.titolo)}</b>\n${esc(n.senza_video)}`, tasti: TASTI_VIDEO(id) } : null;
   if (parole) {
     const msg = await d.invia(s.chat, parole);
     if (msg) await d.scrivi(`${K.msg}${s.chat}:${msg}`, { id, quando: d.adesso() });
   }
   return Response.json({ ferma: false });
+}
+
+const ESITI: Record<Esito, string> = {
+  sospendo: '🌙 PC sospeso.', lavora: '⚙️ Il PC ha ancora un video da montare: lo sospendo appena finisce.',
+  in_uso: '🖱 Qualcuno sta usando il PC: lo lascio acceso.', errore: '⚠️ Windows non sospende il PC: resta acceso.',
+};
+/** Il PC dice com'è andata. Dopo «lavora» lo ridice alla fine. */
+async function sospeso(d: DepsPc, esito: unknown): Promise<Response> {
+  if (typeof esito !== 'string' || !(esito in ESITI)) return new Response('esito sconosciuto', { status: 400 });
+  const s = await d.leggi<Sonno>(K.sonno);
+  if (!s) return Response.json({ ok: true });
+  await d.scrivi(K.sonno, { ...s, preso: true, esito: esito as Esito } satisfies Sonno);
+  // da adesso non è più acceso, senza aspettare che smetta di farsi vivo
+  if (esito === 'sospendo') await d.scrivi(`${K.visto}pc`, d.adesso() - PC_ACCESO);
+  if (s.chat) await d.mostra(s.chat, { testo: `✅ <b>${s.titolo}</b> approvato.\n${ESITI[esito as Esito]}` }, s.msg);
+  return Response.json({ ok: true });
 }
 
 /** Le strade /pc/… del Worker. */
@@ -292,22 +345,27 @@ export async function gestisciPc(req: Request, d: DepsPc): Promise<Response> {
       await d.scrivi(K.scheda + o.id, { ...s, avvisato: true } satisfies Scheda);
       await d.invia(s.chat, { testo: `⚠️ <b>${esc(s.titolo)}</b>\nIl PC non si sveglia: il tablet lo chiama da ${Math.round((d.adesso() - o.quando) / MINUTO)} minuti. Forse è spento, o fermo al PIN dopo un riavvio.\nL'ordine resta qui.`, tasti: TASTI_CARD(o.id) });
     }
-    return Response.json({ sveglia: giro.ordini.length > 0 });
+    return Response.json({ sveglia: giro.ordini.length > 0, pc: giro.pc, sonno: giro.sonno?.esito ? ESITI[giro.sonno.esito] : null });
   }
-  // il tablet può solo sapere se svegliare il PC
+  if (strada === 'POST /pc/sospendi') {
+    if (giro.pc) await d.scrivi(K.sonno, { quando: d.adesso(), da: 'tablet' } satisfies Sonno);
+    return Response.json({ pc: giro.pc });
+  }
+  // il tablet può solo sapere se svegliare il PC, e chiedergli di sospendersi
   if (giro.chi !== 'pc') return no();
-  if (strada === 'GET /pc/ordini') return Response.json({ ordini: giro.ordini, ferma: giro.ferma });
+  if (strada === 'GET /pc/ordini') return Response.json({ ordini: giro.ordini, ferma: giro.ferma, sospendi: giro.sonno?.da || null });
   if (strada === 'POST /pc/info') {
     const i = (await req.json().catch(() => ({}))) as Partial<InfoPc>;
     if (!Array.isArray(i.cartelle) || !Array.isArray(i.stili) || !i.stile || !i.durata_s) return new Response('informazioni incomplete', { status: 400 });
     await d.scrivi(K.info, { cartelle: i.cartelle.map(String).slice(0, 20), stili: i.stili.map((s) => ({ id: String(s.id), nome: String(s.nome) })).slice(0, 8), stile: String(i.stile), durata_s: Number(i.durata_s) } satisfies InfoPc);
     return Response.json({ ok: true });
   }
+  if (strada === 'POST /pc/sospeso') return sospeso(d, ((await req.json().catch(() => ({}))) as { esito?: string }).esito);
   if (strada === 'POST /pc/stato') return notizia(d, (await req.json().catch(() => ({}))) as NotiziaPc);
   if (strada === 'POST /pc/video') {
     const id = url.searchParams.get('ordine') || '', s = await d.leggi<Scheda>(K.scheda + id);
     if (!s) return new Response('ordine sconosciuto', { status: 404 });
-    const r = await d.video(s.chat, req);
+    const r = await d.video(s.chat, req, TASTI_VIDEO(id));
     if (!r.ok || !r.result) return new Response(`Telegram: ${r.description || 'non risponde'}`, { status: 502 });
     await d.scrivi(`${K.msg}${s.chat}:${r.result.message_id}`, { id, quando: d.adesso() });
     return Response.json({ ok: true });
