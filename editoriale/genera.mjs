@@ -35,7 +35,7 @@ import { avvisa, allaSquadra } from './squadra.mjs';
 import { chiaveFoto, datiPratici, datiPraticiPersi, erroriQualita, senzaFotoUtile, togliDateRiempitive, togliFotoRipetute } from './qualita.mjs';
 import { ELENCO_OGGETTI, FRASE_MAX, conQuota, disegnoDi, disegnoPulito, erroriDisegno } from './oggetti.mjs';
 import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, creditoFoto, esitiDaBatch, esitoControlloFoto, motivoScarto, promptControlloFoto, punteggioDiScelta, voltoEstraneo } from './filtro-foto.mjs';
-import { BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, ordineDiProva, conNomeIntero, conNomeProprio, eBandaPanoramica, nomiCompleti, nomiPropri, ordinaPanoramici, queryMirate, queryOpere } from './ricerca-foto.mjs';
+import { ARCHIVIO_MAX, BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, ordineDiProva, conNomeIntero, conNomeProprio, eBandaPanoramica, nomiCompleti, nomiPropri, ordinaPanoramici, queryMirate, queryOpere } from './ricerca-foto.mjs';
 import { cercaTmdb } from './tmdb.mjs';
 import { ritagliaCentrale } from './ritaglio-copertina.mjs';
 export { avvisa };
@@ -208,6 +208,7 @@ ${bloccoArchetipi(archetipo)}
 - "data" (compare sopra il titolo): SOLO un riferimento preciso e utile («13 novembre 2026», «1989»). MAI l'anno corrente da solo («${oggi.slice(0, 4)}»), MAI la stessa data su più slide. Lo stesso fatto ha UNA data in tutto il carosello; se non sei sicuro del mese, scrivi solo l'anno.
 - Massimi in caratteri: titolo ${LIMITI.caratteriTitolo}, kicker ${LIMITI.caratteriKicker}, numero ${LIMITI.caratteriNumero}, data ${LIMITI.caratteriData}.
 - cerca: in inglese, 2–5 parole per trovare una foto vera di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo). Va su TUTTE le slide, anche "testo", "dato" e "chiusura", se la pagina o l'articolo nominano un'azienda, un ente, una persona, un prodotto o un luogo veri: anche quando il fatto è un numero, un software o un modello AI si cerca chi c'è dietro («Google DeepMind headquarters London», «Hiroki Totoki», «PlayStation 5 console»). Ogni slide un soggetto DIVERSO dalle altre, col nome scritto nella fonte.
+- cercaArchivio (non in copertina): in inglese, 2–4 parole, la situazione quotidiana che QUELLA pagina racconta, come la vedrebbe chi passa: un gesto con un oggetto, meglio mani e cose che volti («hand phone calendar», «reading email smartphone», «restaurant table reservation»). Serve se non si trova una foto vera del soggetto. Mai nomi, marchi, numeri o concetti («success», «artificial intelligence», «benchmark»), mai robot, codice, tastiere, server, grafici, riunioni. Se la pagina non racconta niente che si vede, niente campo.
 - haFoto: false (mai in copertina) SOLO quando la pagina dà repo o comandi da copiare, o quando né la pagina né l'articolo nominano qualcosa che si può fotografare e la foto sarebbe generica (codice, tastiere, server qualsiasi). In quel caso niente "cerca".
 
 4. DIDASCALIA: la componiamo noi (massimo ${LIMITI.caratteriCaption} caratteri), dai solo i pezzi.
@@ -218,8 +219,8 @@ ${bloccoArchetipi(archetipo)}
 - "hashtag": al massimo ${HASHTAG_NEWS}, SPECIFICI (il prodotto, il tool, la persona, la serie); mai generici come #viral #fyp #tech #ai #novita, mai la stessa parola in più forme.
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `${bozza ? `\nLA TUA BOZZA:\n${JSON.stringify(bozza)}\n` : ''}\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI SENZA CREARNE ALTRI:\n- ${errori.join('\n- ')}\n${bozza ? `Parti dalla bozza e cambia SOLO ciò che gli errori contestano: le altre slide, la promessa e la copertina restano parola per parola. Slide «fuori filo»: NON toglierla e basta, SOSTITUISCILA con un altro fatto della fonte che risponde alla promessa: il numero di slide non scende. «Non è nella fonte»: togli quel fatto, non sostituirlo con uno a memoria.\n` : ''}` : ''}
-Rispondi SOLO con JSON: {"slug":"…","archetipo":"${archetipo || 'news'}","perche_fermarsi":"…","impatto":"…","promessa":"…","slide":[{"layout":"${archetipo === 'dati' ? 'copertinaDati' : 'copertina'}","titolo":"…","evidenzia":["…"],"cerca":"…","disegno":{"oggetto":"…"}},{"layout":"scena","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"chiusura","titolo":"…","testo":"…","cerca":"…"}],"tesi":"…","fatti":"…","metodo":"","fonte":"…","hashtag":["#…","#…"]}
-Campi facoltativi delle slide (non in copertina): "kicker"; per tutte: "marchio", "evidenzia":["…"], "data", "haFoto". Solo "copertina", "scena" e "testo": "disegno". Solo "copertinaDati": "grafico". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
+Rispondi SOLO con JSON: {"slug":"…","archetipo":"${archetipo || 'news'}","perche_fermarsi":"…","impatto":"…","promessa":"…","slide":[{"layout":"${archetipo === 'dati' ? 'copertinaDati' : 'copertina'}","titolo":"…","evidenzia":["…"],"cerca":"…","disegno":{"oggetto":"…"}},{"layout":"scena","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","passo":"…","titolo":"…","testo":"…","cerca":"…","cercaArchivio":"…"},{"layout":"chiusura","titolo":"…","testo":"…","cerca":"…","cercaArchivio":"…"}],"tesi":"…","fatti":"…","metodo":"","fonte":"…","hashtag":["#…","#…"]}
+Campi facoltativi delle slide (non in copertina): "kicker", "cercaArchivio"; per tutte: "marchio", "evidenzia":["…"], "data", "haFoto". Solo "copertina", "scena" e "testo": "disegno". Solo "copertinaDati": "grafico". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 /** Se le voci cominciano quasi tutte in maiuscolo, anche quella rimasta minuscola («fotovoltaico/solare»). Nomi come «iPhone» e comandi restano com'erano. */
@@ -251,6 +252,7 @@ export function normalizzaScaletta(j, tema, { archetipo: scelto = '' } = {}) {
       if (s?.etichetta) out.etichetta = taglia(s.etichetta, 60);
     }
     if (s?.cerca) out.cerca = taglia(s.cerca, 80);
+    if (!cop && s?.cercaArchivio) out.cercaArchivio = taglia(s.cercaArchivio, 80);
     if (senzaFoto) out.haFoto = false; // software, repo, comandi: pagina pulita, niente foto stock debole
     if (s?.domanda && out.layout === 'chiusura') out.domanda = taglia(s.domanda, 120);
     // in oro solo parole che ci sono davvero nel titolo
@@ -845,7 +847,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
       const tagli = cop && ritaglia ? lotto.map(({ img, taglio }) => ritaglia(img, { taglio })) : [];
       const daValutare = lotto.map(({ img }, i) => tagli[i] || img);
       const ritagliate = cop && tagli.length > 0 && tagli.every(Boolean);
-      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: pagina, copertina: cop, panoramica: pano, soglia: sua ? (cop ? REGOLE.copertina : REGOLE.interna) : soglia(v), ritagliate, volti: lotto.map((x) => x.volto), ...(sua ? { nomiFile: lotto.map((x) => x.c.percorso) } : {}) }).catch(() => []);
+      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: pagina, copertina: cop, panoramica: pano, soglia: sua ? (cop ? REGOLE.copertina : REGOLE.interna) : fase === 'archivio' ? SOGLIE_FOTO.archivio : soglia(v), archivio: fase === 'archivio', ritagliate, volti: lotto.map((x) => x.volto), ...(sua ? { nomiFile: lotto.map((x) => x.c.percorso) } : {}) }).catch(() => []);
       lotto.forEach(({ c, img }, i) => {
         let e = esiti[i] || { ok: true, motivo: '', punteggio: null, senzaControllo: true };
         // senza il controllo visivo (Gemini giù) nessuno ha verificato soggetto e contesto: la foto non si mette alla cieca
@@ -853,7 +855,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
         // soloScelte (PC, senza nessuno che guardi le foto): vale solo quella che il modello ha scelto per questa slide leggendone nome e descrizione
         if (soloScelte && e.ok && e.senzaControllo && !sceltePerNome.has(`${v.n} ${c.url}`)) e = { ...e, ok: false, motivo: 'nessun controllo visivo e non scelta per questa slide' };
         if (sua && e.ok) { const no = motivoVoto(e, cop); if (no) e = { ...e, ok: false, motivo: no }; }
-        const p = e.punteggio, st = SOGLIE_FOTO.stock;
+        const p = e.punteggio, st = fase === 'archivio' ? SOGLIE_FOTO.archivio : SOGLIE_FOTO.stock;
         if (e.ok && p && ['Pixabay', 'Pexels'].includes(c.fonte) && ((p.pertinenza ?? 0) < st.pertinenza || (p.riconoscibile ?? 0) < st.riconoscibile)) e = { ...e, ok: false, motivo: `foto stock fuori contesto (${p.pertinenza ?? '-'}/${p.riconoscibile ?? '-'}, servono almeno ${st.pertinenza}/${st.riconoscibile})` };
         if (!e.ok && e.intrinseco) scartiIntrinseci.set(c.url, e.motivo);
         const riga = { slide: v.n, layout: v.slide.layout, file: c.titolo, fonte: c.fonte || 'Commons', origine, fase, punteggio: e.punteggio || null, ...(e.primoPiano ? { primoPiano: true } : {}) };
@@ -915,6 +917,13 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
       if (await prova(v, await daQuery(v, q, 'mirata'), 'mirata', 'mirata')) { conteggi.mirate++; break; }
     }
   }
+  // 3. foto d'archivio della situazione che la pagina racconta: ultima strada, al massimo ARCHIVIO_MAX, mai in copertina (Denis, 26/12). Prima le pagine con la foto in vista, poi gli sfondi
+  let archivio = 0;
+  for (const v of voci.filter((x) => !x.slide.immagine && x.slide.layout !== 'copertina' && x.slide.cercaArchivio).sort((a, b) => sfondo({ s: a.slide }) - sfondo({ s: b.slide }))) {
+    if (archivio >= ARCHIVIO_MAX) break;
+    if (await prova(v, await interroga(v, 'archivio', 'Stock', v.slide.cercaArchivio), 'archivio', 'archivio')) archivio++;
+  }
+  if (archivio) log(`foto d'archivio: ${archivio} (al massimo ${ARCHIVIO_MAX})`);
   const doppie = togliFotoRipetute(scaletta); // rete di sicurezza: lo stesso file mai su due pagine
   if (doppie.length) { trovate -= doppie.length; log(`foto: stesso file su più pagine, tolto dalle pagine ${doppie.join(', ')}`); }
   // nessuna quota di foto: una «scena» rimasta senza è una pagina di testo a tutti gli effetti, anche in scaletta.json (Denis, 24/12)

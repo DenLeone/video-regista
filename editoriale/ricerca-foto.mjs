@@ -5,7 +5,8 @@ import { entitaTesto } from './qualita.mjs';
 export const PAGINE_FOTO = ['copertina', 'scena', 'dato', 'chiusura'];
 // Gemini Vision: UNA richiesta valuta fino a 6 immagini di una slide (batch). Budget di richieste SEPARATO per fase, così la ricerca mirata non resta mai a secco.
 export const MAX_CHIAMATE_VOCE = 2; // richieste al massimo per slide e per fase (fino a 12 immagini)
-export const BUDGET_CHIAMATE = { galleria: 14, candidati: 12, mirata: 12 }; // galleria: una a pagina
+export const BUDGET_CHIAMATE = { galleria: 14, candidati: 12, mirata: 12, archivio: 5 }; // galleria: una a pagina
+export const ARCHIVIO_MAX = 2; // foto d'archivio a carosello, mai in copertina (Denis, 26/12)
 
 const SERVIZIO = new Set(('il lo la i gli le un uno una di a da in con su per tra fra e ed o ma se che chi cui non piu poi del dello della dei degli delle al allo alla ai agli alle dal dalla nel nella sul sulla '
   + 'come quando dove perche cosa tutto tutti ogni solo the of to in on at for from by with and or but that this it is are was be film essenziali prima dopo guida minima').split(' '));

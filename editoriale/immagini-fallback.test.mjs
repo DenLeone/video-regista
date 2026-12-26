@@ -492,3 +492,19 @@ test('foto perse per sbaglio (26/12): insegna su un edificio, possessivo inglese
   assert.ok(righe.some((r) => /foto non scaricate: \d+ \(HTTP 403 1, rete 1\)/.test(r)), righe.join('\n'));
   assert.ok(!righe.join().includes('segreto'), 'mai indirizzi nel log');
 });
+
+test('foto d\'archivio: al massimo 2, mai in copertina, solo dove manca una foto vera, mai con un marchio nella ricerca (26/12)', async () => {
+  const pagina = (n, x = {}) => ({ layout: 'testo', titolo: `Pagina ${n}`, testo: 'Una frase.', cercaArchivio: `hand phone ${n}`, ...x });
+  const s = { tema: 'X', slide: [{ layout: 'copertina', titolo: 'T', cercaArchivio: 'cover scene' }, { ...pagina(2), layout: 'chiusura' }, pagina(3, { cerca: 'Colosseum' }), pagina(4, { cercaArchivio: 'google phone' }), pagina(5, { haFoto: false }), pagina(6), pagina(7)] };
+  const chieste = [], viste = [];
+  await aggiungiImmagini(s, {
+    cerca: async (q) => (q === 'Colosseum' ? [foto('colosseo.jpg')] : []), tmdb: null, scarica, scegli: async (v) => v.map(() => []),
+    stock: async (q) => { chieste.push(q); return /hand|cover|google/.test(q) ? [foto(`${q}.jpg`, { fonte: 'Pixabay' })] : []; },
+    controlla: async (img, o, ctx) => { viste.push([ctx.slide.titolo, ctx.archivio, ctx.soglia]); return punteggi({}, { pertinenza: 7, riconoscibile: 6 })(img, o, ctx); },
+  });
+  assert.deepEqual(s.slide.map((x) => x.fotoFile || null), [null, null, 'colosseo.jpg', null, null, 'hand phone 6.jpg', 'hand phone 7.jpg'], 'lo sfondo della chiusura viene dopo le pagine con la foto in vista');
+  assert.ok(!chieste.some((q) => /cover|google|phone 3|phone 5/.test(q)), chieste.join());
+  assert.ok(viste.filter(([t]) => /[67]/.test(t)).every(([, a, g]) => a === true && g === SOGLIE_FOTO.archivio)); assert.equal(viste[0][1], false);
+  assert.match(promptControlloFoto({ slide: { cercaArchivio: 'hand phone calendar' }, archivio: true }), /«hand phone calendar»[\s\S]*Restano SEMPRE generici: robot/);
+  assert.doesNotMatch(promptControlloFoto({ slide: {} }), /foto d'archivio, cercate/);
+});

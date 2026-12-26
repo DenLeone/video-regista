@@ -263,6 +263,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   (`senzaFotoUtile`, mai la copertina) restano senza foto, pulite. Test: `editoriale/slop.test.mjs`.
 - Più foto (26/12, Denis: «troppo poche immagini»): `cerca` va su tutte le slide se pagina o articolo nominano un'azienda, una persona, un prodotto o un luogo veri; anche le pagine
   `testo` si cercano online e con una foto valida diventano `scena`; nelle pagine interne la sede o l'insegna dell'azienda di cui si parla vale come soggetto. Soglie invariate, copertina com'era.
+  Ultima strada, dalle foto stock: `cercaArchivio` (la scena quotidiana che la pagina racconta), al massimo `ARCHIVIO_MAX` = 2 a carosello, mai in copertina, soglia 7/6; robot, codice, tastiere, server e riunioni restano vietati.
 - Qualità dei testi e delle foto (12/12, dal caso MCU): `editoriale/qualita.mjs` (puro): il numero gigante in copertina c'è SOLO se è nel titolo
   (elenco numerato coerente) o ha un'`etichetta` legata al titolo, altrimenti `normalizzaScaletta` lo toglie (`numeroTolto`); niente fatti ripetuti fra
   slide di mezzo (≥ 2 entità in comune), niente date diverse (mese) per lo stesso fatto, e se la copertina promette una «guida/selezione/elenco» una
