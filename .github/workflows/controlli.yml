@@ -29,8 +29,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: ffmpeg per le prove di resilienza (16/12)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-      # le pagine dell'Editoriale si provano con Chrome, che sulla macchina c'è già: serve solo la libreria (come in editoriale-genera.yml)
+      # le pagine dell'Editoriale si provano davvero, con gli stessi due passi di editoriale-genera.yml (Chrome sulla macchina c'è già)
       - name: Playwright
         run: npm i --no-save --no-audit --no-fund --ignore-scripts playwright-core
+      - name: OpenCV
+        run: python3 -m pip install --quiet --break-system-packages numpy opencv-python-headless
       - name: Tipi, sintassi e prove
         run: npm run controlli
