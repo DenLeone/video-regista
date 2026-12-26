@@ -518,9 +518,9 @@ async function scaricaDataUri(url, fetchFn = globalThis.fetch) {
     creditoWiki -= quanto;
     await pausa(quanto);
   }
-  if (!r.ok) return null;
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const tipo = (r.headers.get('content-type') || 'image/jpeg').split(';')[0];
-  if (!/^image\/(jpeg|png|webp)$/.test(tipo)) return null;
+  if (!/^image\/(jpeg|png|webp)$/.test(tipo)) throw new Error(`formato ${tipo.slice(0, 30)}`);
   return `data:${tipo};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}`;
 }
 
@@ -795,6 +795,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     if (v.come || eBandaPanoramica(v.slide)) v.candidati = ordinaPanoramici(v.candidati); // banda stretta: prima le orizzontali (i backdrop TMDB 16:9), le verticali in fondo: se il volto ci sta lo dicono le misure
     v.scartati = Math.min(prima, 22) - v.candidati.length;
   } };
+  const nonPrese = new Map(); // perché una foto non si scarica: solo il codice, mai l'indirizzo
   const usate = new Set(), usateFile = new Set(); // per indirizzo e per file (fonte + nome): Pixabay cambia l'URL dello stesso file a ogni ricerca
   const immagini = new Map(); // url → data URI (o null): un'immagine si scarica una volta sola, e quella rifiutata dal sito non si riprova sulle altre pagine
   const nomiIn = (s, soloTitolo) => { const t = [s.titolo, ...(soloTitolo ? [] : [s.testo, ...(s.elenco || [])])].filter(Boolean).join(' ').replace(/\*+/g, ''); return [...completi.values()].filter((n) => t.includes(n)); };
@@ -821,7 +822,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
         for (const c of coda.splice(0, quante - lotto.length)) {
           v.provati.add(c.url);
           if (scartiIntrinseci.has(c.url)) { riepilogo.dallaCache++; continue; } // già scartata su un'altra slide: non si ricontrolla
-          if (!immagini.has(c.url)) immagini.set(c.url, await (async () => (c.prendi ? c.prendi() : scarica(c.url)))().catch(() => null));
+          if (!immagini.has(c.url)) immagini.set(c.url, await (async () => (c.prendi ? c.prendi() : scarica(c.url)))().catch((e) => { const g = /^(HTTP \d+|formato \S+)$/.exec(String(e?.message))?.[0] || (e?.name === 'TimeoutError' ? 'nessuna risposta' : 'rete'); nonPrese.set(g, (nonPrese.get(g) || 0) + 1); return null; }));
           if (immagini.get(c.url)) gruppo.push({ c, img: immagini.get(c.url) });
           else { conteggi.nonScaricate++; rapporto.push({ slide: v.n, layout: v.slide.layout, file: c.titolo, fonte: c.fonte || 'Commons', origine, fase, punteggio: null, scelta: false, motivo: sua ? 'il file non si apre' : 'immagine non scaricata (rifiutata dal sito o rete)' }); }
         }
@@ -919,7 +920,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   // nessuna quota di foto: una «scena» rimasta senza è una pagina di testo a tutti gli effetti, anche in scaletta.json (Denis, 24/12)
   for (const s of scaletta.slide) if (s.layout === 'scena' && !s.immagine) s.layout = 'testo';
   for (const [g, n] of Object.entries(guasti)) log(`ricerca foto, errore ${g} (${n} volte)`);
-  if (conteggi.nonScaricate) log(`foto non scaricate: ${conteggi.nonScaricate}`);
+  if (conteggi.nonScaricate) log(`foto non scaricate: ${conteggi.nonScaricate}${nonPrese.size ? ` (${[...nonPrese].map(([g, n]) => `${g} ${n}`).join(', ')})` : ''}`);
   log(`foto: ${trovate - sue} messe su ${voci.length} pagine cercate online, ${conteggi.misure} scartate dalle misure, ${conteggi.scartate} dal controllo visivo (${conteggi.fuoriTema} fuori tema), ${conteggi.doppie} quasi uguali, ${conteggi.mirate} da ricerca mirata, ${riepilogo.chiamate} richieste Gemini per ${riepilogo.immagini} immagini (${riepilogo.dallaCache} dalla cache)${usaTmdb ? ', TMDB attivo' : ''}`);
   return trovate;
 }

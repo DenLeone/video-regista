@@ -29,7 +29,7 @@ export function nomiCompleti(scaletta, fonte = '') {
   const testi = [...(scaletta?.slide || []).flatMap((s) => [s.titolo, s.testo, s.kicker, ...(s.elenco || [])]), fonte].filter(Boolean).join('\n').replace(/\*+/g, '');
   const conta = new Map();
   for (const m of testi.matchAll(/(?<![\p{L}])(?=(\p{Lu}[\p{Ll}'’]+) (\p{Lu}\p{Ll}[\p{L}'’-]+))/gu)) {
-    if (APERTURE.has(senzaAccenti(m[1])) || SERVIZIO.has(senzaAccenti(m[1]))) continue;
+    if (APERTURE.has(senzaAccenti(m[1])) || SERVIZIO.has(senzaAccenti(m[1])) || /['’]s$/.test(m[1])) continue; // «Anthropic's Claude» è un possessivo inglese, non nome e cognome (26/12)
     const c = senzaAccenti(m[2]), nome = `${m[1]} ${m[2]}`, v = conta.get(c) || new Map();
     conta.set(c, v.set(nome, (v.get(nome) || 0) + 1));
   }

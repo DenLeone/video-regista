@@ -6,7 +6,7 @@ import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, esitiDaBatch, esitoControlloFoto, p
 import { cercaTmdb, eTokenBearer, nomeCorto } from './tmdb.mjs';
 import { FILTRO_4_5, ritagliaCentrale } from './ritaglio-copertina.mjs';
 import { execFileSync } from 'node:child_process';
-import { eBandaPanoramica, eVerticale, ordinaPanoramici, BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, eTemaCinema, queryOpere, ordineDiProva, queryMirate } from './ricerca-foto.mjs';
+import { eBandaPanoramica, eVerticale, ordinaPanoramici, BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, eTemaCinema, queryOpere, ordineDiProva, queryMirate, nomiCompleti } from './ricerca-foto.mjs';
 import { PROMPT_FOTO } from './genera.mjs';
 import { aggiungiImmagini } from './finte.fixture.mjs';
 
@@ -481,4 +481,14 @@ test('ricerca mirata: una query di sole cifre non parte; la sede dell\'azienda v
   const slide = { layout: 'scena', titolo: 'Il test di DeepMind' };
   assert.match(promptControlloFoto({ tema: 'AI', slide }), /ECCEZIONE per le pagine interne[\s\S]*la sua sede vera/);
   assert.doesNotMatch(promptControlloFoto({ tema: 'AI', slide: { ...slide, layout: 'copertina' }, copertina: true }), /ECCEZIONE/);
+});
+
+test('foto perse per sbaglio (26/12): insegna su un edificio, possessivo inglese, errore di scaricamento senza motivo', async () => {
+  assert.match(promptControlloFoto({ tema: 'AI', slide: { titolo: 'X' }, copertina: true }), /"logo"[^\n]*edificio[^\n]*NON è un logo/);
+  const c = nomiCompleti({ slide: [{ titolo: 'Il test', testo: 'Matt Holm lo riceve.' }] }, "Anthropic's Claude and OpenAI’s Codex");
+  assert.deepEqual([...c.keys()], ['holm']);
+  const righe = [], s = { tema: 'X', slide: [{ layout: 'copertina', titolo: 'T', cerca: 'x' }, { layout: 'chiusura', titolo: 'V' }] };
+  await aggiungiImmagini(s, { articolo: [foto('a.jpg'), foto('b.jpg')], cerca: async () => [], stock: async () => [], tmdb: null, scegli: async (v) => v.map(() => []), scarica: async (u) => { throw new Error(u.endsWith('a.jpg') ? 'HTTP 403' : 'fallita https://segreto.it/?key=abc'); }, log: (r) => righe.push(r) });
+  assert.ok(righe.some((r) => /foto non scaricate: \d+ \(HTTP 403 1, rete 1\)/.test(r)), righe.join('\n'));
+  assert.ok(!righe.join().includes('segreto'), 'mai indirizzi nel log');
 });
