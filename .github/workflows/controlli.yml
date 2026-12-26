@@ -32,7 +32,8 @@ jobs:
       # le pagine dell'Editoriale si provano davvero, con gli stessi due passi di editoriale-genera.yml (Chrome sulla macchina c'è già)
       - name: Playwright
         run: npm i --no-save --no-audit --no-fund --ignore-scripts playwright-core
+      # sudo: per tutto il sistema, perché le prove dello scontorno usano «python3 -I», che non vede i pacchetti dell'utente
       - name: OpenCV
-        run: python3 -m pip install --quiet --break-system-packages numpy opencv-python-headless
+        run: sudo python3 -m pip install --quiet --break-system-packages numpy opencv-python-headless
       - name: Tipi, sintassi e prove
         run: npm run controlli
