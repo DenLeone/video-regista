@@ -7,7 +7,7 @@ import path from 'node:path';
 import { erroriScrittura, quotaAltrove, quoteDi } from './scrittura.mjs';
 import { disegnoInterno } from './sfondi.mjs';
 import { oggettoNel } from './oggetti.mjs';
-import { cercaArticolo, copertura, paroleDaCercare } from './cerca-articolo.mjs';
+import { cercaArticolo, copertura, paroleDaCercare, TETTO_RICERCA_MS } from './cerca-articolo.mjs';
 import { apriBrowser, renderizza } from './render.mjs';
 import { PROMPT, vociPari } from './genera.mjs';
 import { daHtml } from './estrai-articolo.mjs';
@@ -95,8 +95,12 @@ test('col solo tema: se niente regge lo dice, senza inventare e senza insistere'
   assert.equal(altro.esito.motivo, 'nessun articolo leggibile sul tema'); assert.equal(altro.esito.letti, 1, 'lo stesso articolo si legge una volta sola');
   let n = 0; const pieno = await cercaArticolo(TEMA, { pausa, fetchFn: indice(() => (++n < 2 ? 'Please limit requests to one every 5 seconds' : [{ url: 'https://x.it/1', title: 'Osservatorio Findomestic: regali' }])), estrai: async () => pezzo('Osservatorio Findomestic: uno su quattro senza regali') });
   assert.ok(pieno.articolo, 'un errore si ritenta'); assert.deepEqual(pieno.esito.errori, ['risposta non valida']);
-  const muto = await cercaArticolo(TEMA, { pausa, fetchFn: async () => ({ ok: false, status: 429, text: async () => '' }) });
-  assert.deepEqual([muto.esito.ricerche, muto.esito.motivo, muto.esito.errori[0]], [3, 'ricerca non riuscita', 'HTTP 429'], 'tre rifiuti di fila e si smette');
+  // GDELT rifiuta gli indirizzi condivisi di GitHub (24 e 25/12): si insiste con pause più lunghe, ma solo finché c'è tempo
+  const rifiuto = { ok: false, status: 429, text: async () => '' }; let ora = 0; const attese = [], orologio = { adesso: () => ora, pausa: async (ms) => { attese.push(ms); ora += ms; } };
+  let k = 0; const testardo = await cercaArticolo(TEMA, { ...orologio, fetchFn: async (u) => (++k < 7 ? rifiuto : indice([{ url: 'https://x.it/1', title: 'Osservatorio Findomestic: regali' }])(u)), estrai: async () => pezzo('Osservatorio Findomestic: uno su quattro senza regali') });
+  assert.ok(testardo.articolo, 'sei rifiuti di fila non fermano il carosello'); assert.deepEqual(attese, [12000, 18000, 24000, 30000, 30000, 30000]);
+  ora = 0; const muto = await cercaArticolo(TEMA, { ...orologio, fetchFn: async () => rifiuto });
+  assert.deepEqual([muto.articolo, muto.esito.motivo, muto.esito.errori[0]], [null, 'ricerca non riuscita', 'HTTP 429']); assert.ok(ora >= TETTO_RICERCA_MS && ora <= TETTO_RICERCA_MS + 30_000, 'finito il tempo si smette');
   assert.equal((await cercaArticolo('Natale', { fetchFn: async () => { throw new Error('mai'); } })).esito.motivo, 'tema troppo generico');
 });
 

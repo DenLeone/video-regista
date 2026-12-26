@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { affermazioni, attribuzioniFuoriFonte, datiFuoriFonte, numeriSenzaRiscontro } from './scrittura.mjs';
 import { avvisoNonVerificato, elencoMotivi, motivoBlocco, verificaFatti } from './verifica.mjs';
 import { decidi } from './pubblica-ig.mjs';
@@ -86,6 +88,40 @@ test('publisher: senza «verificato» non esce niente, né col tasto né a orari
   assert.equal(decidi({ stato: 'pronto', anteprima_inviata: true }, { manuale: false }).fai, false, 'chi si dimentica di passare qa.json non pubblica');
   assert.equal(decidi({ stato: 'pronto', anteprima_inviata: true }, { manuale: false, qa: ok }).fai, true);
   assert.equal(decidi({ stato: 'non verificato' }, { manuale: true, qa: ok }).fai, false, 'anche lo stato da solo ferma');
+});
+
+test('giro automatico: vale dalle 13 di Roma in poi, anche in ritardo; quello del bot non passa per un tasto', () => {
+  const yml = fs.readFileSync(new URL('../.github/workflows/editoriale-pubblica.yml', import.meta.url), 'utf8');
+  const passo = yml.split('- name: Ora di Roma')[1].split('run: |\n')[1].split('\n\n')[0];
+  const vai = (ora, evento) => {
+    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ed-ora-')), 'out');
+    execFileSync('bash', ['-c', `date() { echo ${ora}; }\n${passo}`], { env: { ...process.env, GITHUB_EVENT_NAME: evento, GITHUB_OUTPUT: out } });
+    return fs.readFileSync(out, 'utf8').trim();
+  };
+  assert.deepEqual([0, 9, 12, 13, 18, 22].map((o) => vai(o, 'schedule')), ['vai=no', 'vai=no', 'vai=no', 'vai=si', 'vai=si', 'vai=si']);
+  assert.equal(vai(9, 'workflow_dispatch'), 'vai=si', 'tasti e bot passano sempre');
+  assert.match(yml, /MANUALE: .*inputs\.azione != 'orario'/, 'il giro del bot resta prudente come quello a orario');
+});
+
+test('giro automatico: se quello di oggi è già in archivio non ne esce un altro', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-rc-')), registro = path.join(dir, 'registro');
+  const stato = JSON.stringify({ stato: 'pronto', anteprima_inviata: true });
+  // un rclone finto: in 03 c'è «b», in archivio quello che dice ARCHIVIO; scrive che cosa gli hanno chiesto
+  fs.writeFileSync(path.join(dir, 'rclone'), `#!/bin/bash
+echo "$*" >> '${registro}'
+case "$1 $2" in
+  "lsjson "*) echo '[{"Name":"Editoriale - 2026-12-26 - b"}]' ;;
+  "lsf "*) [ -n "$ARCHIVIO" ] && echo "$ARCHIVIO/" || exit 3 ;;
+  *stato.json) echo '${stato}' ;;
+  *) exit 3 ;;
+esac
+`, { mode: 0o755 });
+  const giro = (archivio, manuale = '') => execFileSync(process.execPath, ['--experimental-strip-types', fileURLToPath(new URL('./pubblica-ig.mjs', import.meta.url)), 'pubblica', '2026-12-26'], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir, ARCHIVIO: archivio, MANUALE: manuale },
+  });
+  assert.match(giro('Editoriale - 2026-12-26 - a'), /già uscito/);
+  assert.doesNotMatch(fs.readFileSync(registro, 'utf8'), /caption/);
+  for (const [archivio, manuale] of [['Editoriale - 2026-12-25 - a', ''], ['', ''], ['Editoriale - 2026-12-26 - a', '1']]) assert.match(giro(archivio, manuale), /non pubblico: .*verific/i, 'qui si va avanti, e si ferma solo perché manca qa.json');
 });
 
 test('Telegram: l\'anteprima non verificata non ha tasti né orario, nemmeno da main; l\'avviso elenca che cosa non torna', async () => {

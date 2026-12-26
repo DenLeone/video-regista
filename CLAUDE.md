@@ -281,8 +281,8 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   Ultima pagina: la banda foto finisce a y 592 e il contenuto parte a 648 (margine rigido), sotto c'è lo slot di chiusura («Salva per dopo» /
   «Rispondi nei commenti»). Fixture del caso: `editoriale/caso-mcu.fixture.mjs`, test in `qualita.test.mjs`.
 - Workflow: `editoriale-genera.yml` solo a mano o dal bot Squadra (niente giro automatico delle 09:00) e
-  `editoriale-pubblica.yml` (due cron UTC + controllo `TZ=Europe/Rome`: passa solo quello delle 13:30 di Roma; anche 17:30
-  o 20:30 se scelto). Stesso gruppo di concorrenza `editoriale`.
+  `editoriale-pubblica.yml` (alle 13:30 di Roma lo avvia il bot della Squadra con `azione: orario`; il cron è la riserva e vale dalle 13 in poi, perché
+  GitHub lo avvia anche 5 ore dopo; se quello di oggi è già in archivio non ne esce un altro; anche 17:30 o 20:30 se scelto). Stesso gruppo di concorrenza `editoriale`.
 - Pubblicazione automatica APPROVATA DA DENIS solo per l'Editoriale: il giro delle 13:30 pubblica solo se `stato` è
   `pronto` E l'anteprima è arrivata su Telegram. «⏭ Salta» nel bot la ferma; «📤 Pubblica ora» pubblica subito.
 - Anteprima, avvisi e tasti «Pubblica ora»/«Salta» (7/12 sera): nel bot della Squadra (Den, `bot/src/editoriale.js`),

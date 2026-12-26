@@ -1,19 +1,19 @@
 name: editoriale-pubblica
 
 # 📰 Editoriale: pubblica su Instagram il carosello di oggi (editoriale/pubblica-ig.mjs), alle 13:30 di Roma
-# (due cron UTC, uno per l'ora solare e uno per quella legale: passa solo quello che a Roma fa le 13), se è «pronto», l'anteprima è arrivata e Denis non ha premuto «Salta».
+# se è «pronto», l'anteprima è arrivata e Denis non ha premuto «Salta». Lo avvia il bot della Squadra (azione orario); il cron è la riserva:
+# GitHub lo fa partire anche 5 ore dopo, e fino al 26/12 valeva solo dalle 13 alle 14, quindi non usciva mai niente (34 giri su 34). Ora vale dalle 13 in poi.
 # Dal bot: «Pubblica ora» (azione pubblica) e «Salta» (azione salta) avviano questo workflow con la data o la cartella
 # (anche una «Prova editoriale»); «Programma» segna l'ora in stato.json (azione programma) e a quell'ora il bot lo pubblica.
 # Poi la cartella va in 05 · Archivio/_Editoriale. Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN (la chiave
 # di Instagram la custodisce il bot, IG_TOKEN su Cloudflare).
 on:
   schedule:
-    - cron: '30 11 * * *' # 13:30 a Roma con l'ora legale
-    - cron: '30 12 * * *' # 13:30 a Roma con l'ora solare
+    - cron: '45 12 * * *' # 13:45 a Roma con l'ora solare, 14:45 con l'ora legale
   workflow_dispatch:
     inputs:
       azione:
-        description: 'pubblica, salta o programma'
+        description: 'pubblica, salta, programma oppure orario (= il giro automatico delle 13:30, lo avvia il bot)'
         required: false
         default: 'pubblica'
       data:
@@ -49,12 +49,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      # due cron per le 13:30 di Roma: va avanti solo quello giusto (Europe/Rome, mai l'ora UTC del runner)
+      # il cron vale dalle 13 di Roma in poi, anche in ritardo (Europe/Rome, mai l'ora UTC del runner)
       - name: Ora di Roma
         id: ora
         run: |
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(TZ=Europe/Rome date +%H)" != 13 ]; then
-            echo "vai=no" >> "$GITHUB_OUTPUT"; echo "a Roma non sono le 13: salto"
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(TZ=Europe/Rome date +%-H)" -lt 13 ]; then
+            echo "vai=no" >> "$GITHUB_OUTPUT"; echo "a Roma non sono ancora le 13: salto"
           else echo "vai=si" >> "$GITHUB_OUTPUT"; fi
 
       - uses: actions/checkout@v5
@@ -77,11 +77,11 @@ jobs:
       - name: Pubblica
         if: steps.ora.outputs.vai == 'si'
         env:
-          AZIONE: ${{ inputs.azione || 'pubblica' }}
+          AZIONE: ${{ inputs.azione == 'orario' && 'pubblica' || inputs.azione || 'pubblica' }}
           DATA: ${{ inputs.data }}
           CARTELLA: ${{ inputs.cartella }}
           ORA: ${{ inputs.ora }}
-          MANUALE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+          MANUALE: ${{ github.event_name == 'workflow_dispatch' && inputs.azione != 'orario' && '1' || '' }}
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
           NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
           RISPOSTA: ${{ inputs.risposta || vars.SQUADRA_URL || 'https://den-squadra.denisnusinovic.workers.dev' }}

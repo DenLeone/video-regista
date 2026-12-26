@@ -5,7 +5,10 @@ import { dominio, estraiArticolo } from './estrai-articolo.mjs';
 import { radici } from './scrittura.mjs';
 
 const GDELT = 'https://api.gdeltproject.org/api/v2/doc/doc';
-const RITMO_MS = 6_000, ERRORI_DI_FILA = 3; // GDELT limita per indirizzo di rete: se rifiuta tre volte di fila si smette, il giro ha i minuti contati
+// GDELT limita per indirizzo di rete, e quelli di GitHub sono condivisi: rifiuta spesso anche la prima domanda, poi risponde. Fermarsi a tre rifiuti faceva saltare
+// ogni carosello col solo tema (3 giri su 3, 24 e 25/12): si insiste con pause più lunghe, finché c'è tempo. Il resto del giro dura 8–9 minuti su 25.
+const RITMO_MS = 6_000, PAUSA_MAX_MS = 30_000;
+export const TETTO_RICERCA_MS = 8 * 60_000;
 export const ARTICOLI_DA_LEGGERE = 4;
 const attendi = (ms) => new Promise((r) => setTimeout(r, ms));
 // parole che non distinguono una notizia dall'altra
@@ -43,19 +46,18 @@ async function interroga(query, fetchFn) {
  * Il tema → { articolo, esito }. `articolo` ha la stessa forma di estraiArticolo ed è letto per intero; null se niente regge.
  * Si cerca prima in italiano con 4 parole, poi con 3 e 2, infine in tutte le lingue. Vale solo un articolo che parla davvero del tema.
  */
-export async function cercaArticolo(tema, { fetchFn = globalThis.fetch, estrai = estraiArticolo, pausa = attendi, minimo = 0.6 } = {}) {
+export async function cercaArticolo(tema, { fetchFn = globalThis.fetch, estrai = estraiArticolo, pausa = attendi, minimo = 0.6, adesso = Date.now, tetto = TETTO_RICERCA_MS } = {}) {
   const parole = paroleDaCercare(tema), esito = { ricerche: 0, trovati: 0, letti: 0, errori: [] }, provati = new Set();
   if (parole.length < 2) return { articolo: null, esito: { ...esito, motivo: 'tema troppo generico' } };
   const giri = [...new Set([4, 3, 2].map((n) => parole.slice(0, n).join(' ')))].map((q) => `${q} sourcelang:italian`);
   giri.push(parole.slice(0, 3).join(' '));
-  let fila = 0;
+  const fine = adesso() + tetto;
   for (const q of giri) {
-    if (fila >= ERRORI_DI_FILA) break;
     let lista = [];
-    for (let t = 0; t < 2 && fila < ERRORI_DI_FILA; t++) {
-      if (esito.ricerche) await pausa(RITMO_MS * (t + 1));
+    for (let t = 0; adesso() < fine; t++) {
+      if (esito.ricerche) await pausa(Math.min(RITMO_MS * (t + 1), PAUSA_MAX_MS));
       esito.ricerche++;
-      try { lista = await interroga(q, fetchFn); fila = 0; break; } catch (e) { fila++; esito.errori.push(String(e?.name === 'TimeoutError' ? 'tempo scaduto' : e?.message || e).slice(0, 60)); }
+      try { lista = await interroga(q, fetchFn); break; } catch (e) { esito.errori.push(String(e?.name === 'TimeoutError' ? 'tempo scaduto' : e?.message || e).slice(0, 60)); }
     }
     esito.trovati += lista.length;
     const testate = new Set();

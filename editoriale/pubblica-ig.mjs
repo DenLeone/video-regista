@@ -1,6 +1,6 @@
 // 📰 Editoriale, pubblicazione (7/12): il carosello del giorno su Instagram, poi in archivio.
 //   node --experimental-strip-types editoriale/pubblica-ig.mjs [pubblica|salta] [AAAA-MM-GG]
-// Alle 13:30 (orario automatico) pubblica solo se la cartella di oggi in 03 · Da pubblicare ha stato «pronto»
+// Alle 13:30 (orario automatico; più tardi se GitHub avvia il giro in ritardo) pubblica solo se la cartella di oggi in 03 · Da pubblicare ha stato «pronto»
 // e l'anteprima è arrivata su Telegram (Denis ha potuto premere «Salta»). «Pubblica ora» dal bot passa di qui.
 // Carosello con le Graph API: un figlio per pagina (is_carousel_item), il contenitore CAROUSEL, media_publish.
 // Le pagine animate vanno come video (video/NN.mp4), le altre come JPG; tutte rese pubbliche su Drive solo per il tempo della pubblicazione.
@@ -118,6 +118,12 @@ async function main() {
       const s = leggi(c, 'stato.json'), q = leggi(c, 'qa.json');
       if (decidi(s, { manuale, qa: q }).fai) { cartella = c; stato = s; qa = q; }
     }
+  }
+  // il giro automatico passa due volte al giorno (il bot alle 13:30, poi il cron di GitHub di riserva): se quello di oggi è già uscito, basta così
+  if (azione === 'pubblica' && !manuale) {
+    let archivio = [];
+    try { archivio = rclone('lsf', remote(DIR_ARCHIVIO, DIR_EDITORIALE), '--dirs-only').split('\n').map((x) => x.replace(/\/$/, '')); } catch { /* archivio ancora vuoto */ }
+    if (cartelleDelGiorno(archivio, { data }).length) { log('quello di oggi è già uscito'); return; }
   }
   if (!cartella) {
     log(nome ? 'cartella non trovata' : 'nessun carosello per la data');
