@@ -208,7 +208,7 @@ ${bloccoArchetipi(archetipo)}
 - "data" (compare sopra il titolo): SOLO un riferimento preciso e utile («13 novembre 2026», «1989»). MAI l'anno corrente da solo («${oggi.slice(0, 4)}»), MAI la stessa data su più slide. Lo stesso fatto ha UNA data in tutto il carosello; se non sei sicuro del mese, scrivi solo l'anno.
 - Massimi in caratteri: titolo ${LIMITI.caratteriTitolo}, kicker ${LIMITI.caratteriKicker}, numero ${LIMITI.caratteriNumero}, data ${LIMITI.caratteriData}.
 - cerca: in inglese, 2–5 parole per trovare una foto vera di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo). Va su TUTTE le slide, anche "testo", "dato" e "chiusura", se la pagina o l'articolo nominano un'azienda, un ente, una persona, un prodotto o un luogo veri: anche quando il fatto è un numero, un software o un modello AI si cerca chi c'è dietro («Google DeepMind headquarters London», «Hiroki Totoki», «PlayStation 5 console»). Ogni slide un soggetto DIVERSO dalle altre, col nome scritto nella fonte.
-- cercaArchivio (non in copertina): in inglese, 2–4 parole, la situazione quotidiana che QUELLA pagina racconta, come la vedrebbe chi passa: un gesto con un oggetto, meglio mani e cose che volti («hand phone calendar», «reading email smartphone», «restaurant table reservation»). Serve se non si trova una foto vera del soggetto. Mai nomi, marchi, numeri o concetti («success», «artificial intelligence», «benchmark»), mai robot, codice, tastiere, server, grafici, riunioni. Se la pagina non racconta niente che si vede, niente campo.
+- cercaArchivio (tutte le slide tranne la copertina): in inglese, 2–4 parole, una situazione che si può fotografare, presa dai fatti di QUELLA pagina o da un esempio concreto dell'articolo: l'azione e l'oggetto precisi, meglio mani e cose che volti. Serve se non si trova una foto vera del soggetto. Prova: chi vede la foto accanto al titolo capisce perché è lì. Per capirsi, su altri temi: rincaro del latte = «milk cartons supermarket shelf», sciopero dei treni = «empty train platform». Una situazione DIVERSA per ogni slide. Mai nomi, marchi, numeri o concetti («success», «artificial intelligence», «benchmark»), mai robot, codice, tastiere, server, grafici, riunioni. Se non c'è niente che si vede, niente campo.
 - haFoto: false (mai in copertina) SOLO quando la pagina dà repo o comandi da copiare, o quando né la pagina né l'articolo nominano qualcosa che si può fotografare e la foto sarebbe generica (codice, tastiere, server qualsiasi). In quel caso niente "cerca".
 
 4. DIDASCALIA: la componiamo noi (massimo ${LIMITI.caratteriCaption} caratteri), dai solo i pezzi.
@@ -745,7 +745,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     const k = `${fonte} ${q}`;
     if (!cache.has(k)) cache.set(k, await (fonte === 'Stock' ? stock : cerca)(q).then((r) => ({ r: r || [] }), (e) => ({ r: [], errore: String(e?.message || e).slice(0, 80) })));
     const { r, errore } = cache.get(k);
-    const lista = fonte === 'Stock' ? r.slice(0, 4) : r;
+    const lista = fonte === 'Stock' ? r.slice(0, fase === 'archivio' ? 6 : 4) : r;
     ricerche.push({ slide: v.n, fase, fonte, query: q, risultati: errore ? null : lista.length, ...(errore ? { errore } : {}), ...(Number.isInteger(r.trovati) ? { trovati: r.trovati } : {}) });
     if (errore) { guasti[`${fonte}: ${errore}`] = (guasti[`${fonte}: ${errore}`] || 0) + 1; if (fonte === 'Commons') cache.delete(k); }
     return lista;

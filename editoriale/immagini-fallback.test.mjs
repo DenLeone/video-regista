@@ -505,6 +505,8 @@ test('foto d\'archivio: al massimo 2, mai in copertina, solo dove manca una foto
   assert.deepEqual(s.slide.map((x) => x.fotoFile || null), [null, null, 'colosseo.jpg', null, null, 'hand phone 6.jpg', 'hand phone 7.jpg'], 'lo sfondo della chiusura viene dopo le pagine con la foto in vista');
   assert.ok(!chieste.some((q) => /cover|google|phone 3|phone 5/.test(q)), chieste.join());
   assert.ok(viste.filter(([t]) => /[67]/.test(t)).every(([, a, g]) => a === true && g === SOGLIE_FOTO.archivio)); assert.equal(viste[0][1], false);
-  assert.match(promptControlloFoto({ slide: { cercaArchivio: 'hand phone calendar' }, archivio: true }), /«hand phone calendar»[\s\S]*Restano SEMPRE generici: robot/);
+  const pa = promptControlloFoto({ slide: { cercaArchivio: 'milk shelf' }, archivio: true }), pn = promptControlloFoto({ slide: {} });
+  assert.match(pa, /«milk shelf»[\s\S]*"generica": true SOLO[^\n]*robot[^\n]*codice/); assert.doesNotMatch(pa, /sono SEMPRE "generica"/, 'una regola sola: due in contrasto facevano scartare una foto da 8/7');
+  assert.match(pn, /sono SEMPRE "generica"[\s\S]*ECCEZIONE per le pagine interne/); for (const p of [pa, pn]) for (const c of ['generica', 'soggetto', 'contesto', 'pertinenza']) assert.equal(p.split(`- "${c}":`).length, 2, c);
   assert.doesNotMatch(promptControlloFoto({ slide: {} }), /foto d'archivio, cercate/);
 });
