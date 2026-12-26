@@ -164,7 +164,8 @@ test('video: fermo o senza Tiffany al fotogramma 0 non passa', () => {
   assert.match(difettiMoto(null), /non leggibili/);
 });
 
-const intera = (nome, cosa) => test(nome, { timeout: 110_000 }, async (t) => {
+// sulle macchine di GitHub ognuna dura 90–105 s, dipende dal carico: 110 s le fermava a caso (26/12)
+const intera = (nome, cosa) => test(nome, { timeout: 240_000 }, async (t) => {
   if (spawnSync('ffmpeg', ['-version']).status !== 0) { t.skip('niente ffmpeg'); return; }
   const b = await conBrowser(t); if (!b) return; await b.close();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-3d-'));
