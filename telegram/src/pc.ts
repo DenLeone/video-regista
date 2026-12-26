@@ -60,6 +60,8 @@ const K = {
 export const kAttesaChat = (chat: string) => `attesa:${chat}`; // la stessa delle altre procedure: una domanda per volta
 const LINEA = '━━━━━━━━━━━━━━━━━━';
 const DURATE = [30, 45, 60, 90];
+/** 0 = libera: il video dura quanto il discorso (Denis 26/12). */
+const durata = (s: number) => (s ? `${s} s` : 'Libera');
 const APERTI: Stato[] = ['attesa', 'cerco', 'in_coda', 'in_corso'];
 const MINUTO = 60_000, GIORNO = 86_400_000;
 const PC_ACCESO = 45_000, TABLET_ATTIVO = 2 * MINUTO; // chiedono ogni 10 e 15 secondi
@@ -151,13 +153,14 @@ function schermoVia(d: DepsPc, a: AttesaPc, info: InfoPc): Schermo {
       `🖥 <b>${esc(titoloDi(a.testo || ''))}</b>`, LINEA,
       ...(a.testo !== titoloDi(a.testo || '') ? [`✍️ ${esc(a.testo)}`] : []),
       `🎨 ${a.stile ? esc(nome(a.stile)) : base(esc(nome(info.stile)))}`,
-      `⏱ ${a.durata_s ? `${a.durata_s} s` : base(`${info.durata_s} s`)}`,
+      `⏱ ${a.durata_s === undefined ? base(durata(info.durata_s)) : durata(a.durata_s)}`,
       ...(a.nota ? [`📝 ${esc(a.nota)}`] : []),
       '', '<i>Per aggiungere un\'indicazione, scrivimela.</i>',
     ].join('\n'),
     tasti: [
       ...righe(info.stili.map((s, i) => tasto(`${s.id === a.stile ? '● ' : ''}${s.nome}`, `pc:s:${i}`)), 2),
-      DURATE.map((s) => tasto(`${s === a.durata_s ? '● ' : ''}${s} s`, `pc:d:${s}`)),
+      [tasto(`${a.durata_s === 0 ? '● ' : ''}Libera`, 'pc:d:0')],
+      DURATE.map((s) => tasto(`${s === a.durata_s ? '● ' : ''}${durata(s)}`, `pc:d:${s}`)),
       [tasto('🚀 Monta', 'pc:via')],
       [tasto('◀ Cartelle', 'pc'), tasto('✖️ Annulla', 'annulla')],
     ],
@@ -464,7 +467,7 @@ export async function gestisciPc(req: Request, d: DepsPc): Promise<Response> {
   if (strada === 'GET /pc/ordini') return Response.json({ ordini: giro.ordini, ferma: giro.ferma, sospendi: giro.sonno && giro.sonno.da !== 'resta' ? giro.sonno.da : null, resta: giro.sonno?.da === 'resta', sveglia: giro.sveglia?.quando || null });
   if (strada === 'POST /pc/info') {
     const i = (await req.json().catch(() => ({}))) as Partial<InfoPc>;
-    if (!Array.isArray(i.cartelle) || !Array.isArray(i.stili) || !i.stile || !i.durata_s) return new Response('informazioni incomplete', { status: 400 });
+    if (!Array.isArray(i.cartelle) || !Array.isArray(i.stili) || !i.stile || !(Number(i.durata_s ?? NaN) >= 0)) return new Response('informazioni incomplete', { status: 400 });
     await d.scrivi(K.info, { cartelle: i.cartelle.map(String).slice(0, 20), stili: i.stili.map((s) => ({ id: String(s.id), nome: String(s.nome) })).slice(0, 8), stile: String(i.stile), durata_s: Number(i.durata_s) } satisfies InfoPc);
     return Response.json({ ok: true });
   }

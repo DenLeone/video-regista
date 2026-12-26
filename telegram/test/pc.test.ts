@@ -352,3 +352,17 @@ test('/sveglia e /sospendi: vale l\'ultimo, e riacceso apposta non è un allarme
   await giroPc();
   assert.equal(chiamate.length, 0);
 });
+
+test('durata libera: lo 0 del PC non è un dato mancante, e il tasto vince su ciò che è scritto', async () => {
+  for (const zero of [0, '0']) assert.equal((await chiedi('/pc/info', pc, { ...INFO, durata_s: zero })).status, 200);
+  const { durata_s: _, ...senza } = INFO;
+  assert.equal((await chiedi('/pc/info', pc, senza)).status, 400);
+  await premi('pc');
+  const scheda = await premi('pc:f:0');
+  assert.match(testo(scheda), /⏱ Libera <i>/);
+  assert.ok(tasti(scheda).includes('pc:d:0'));
+  await premi('pc:d:45');
+  assert.match(testo(await premi('pc:d:0')), /⏱ Libera\n/);
+  await premi('pc:via');
+  assert.equal((await ordini(pc)).at(-1).durata_s, 0);
+});
