@@ -7,7 +7,7 @@ import { cercaTmdb, eTokenBearer, nomeCorto } from './tmdb.mjs';
 import { FILTRO_4_5, ritagliaCentrale } from './ritaglio-copertina.mjs';
 import { execFileSync } from 'node:child_process';
 import { eBandaPanoramica, eVerticale, ordinaPanoramici, BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, eTemaCinema, queryOpere, ordineDiProva, queryMirate, nomiCompleti } from './ricerca-foto.mjs';
-import { PROMPT_FOTO } from './genera.mjs';
+import { PROMPT_FOTO, PROMPT_SITUAZIONI, situazioniValide } from './genera.mjs';
 import { aggiungiImmagini } from './finte.fixture.mjs';
 
 const TEMA = 'Avengers: Doomsday';
@@ -494,19 +494,28 @@ test('foto perse per sbaglio (26/12): insegna su un edificio, possessivo inglese
 });
 
 test('foto d\'archivio: al massimo 2, mai in copertina, solo dove manca una foto vera, mai con un marchio nella ricerca (26/12)', async () => {
-  const pagina = (n, x = {}) => ({ layout: 'testo', titolo: `Pagina ${n}`, testo: 'Una frase.', cercaArchivio: `hand phone ${n}`, ...x });
-  const s = { tema: 'X', slide: [{ layout: 'copertina', titolo: 'T', cercaArchivio: 'cover scene' }, { ...pagina(2), layout: 'chiusura' }, pagina(3, { cerca: 'Colosseum' }), pagina(4, { cercaArchivio: 'google phone' }), pagina(5, { haFoto: false }), pagina(6), pagina(7)] };
-  const chieste = [], viste = [];
+  const pagina = (n, x = {}) => ({ layout: 'testo', titolo: `Pagina ${n}`, testo: 'Una frase.', ...x });
+  const s = { tema: 'X', slide: [{ layout: 'copertina', titolo: 'T' }, { ...pagina(2), layout: 'chiusura' }, pagina(3, { cerca: 'Colosseum' }), pagina(4), pagina(5, { haFoto: false }), pagina(6), pagina(7)] };
+  const chieste = [], viste = [], chiesti = [];
   await aggiungiImmagini(s, {
     cerca: async (q) => (q === 'Colosseum' ? [foto('colosseo.jpg')] : []), tmdb: null, scarica, scegli: async (v) => v.map(() => []),
-    stock: async (q) => { chieste.push(q); return /hand|cover|google/.test(q) ? [foto(`${q}.jpg`, { fonte: 'Pixabay' })] : []; },
-    controlla: async (img, o, ctx) => { viste.push([ctx.slide.titolo, ctx.archivio, ctx.soglia]); return punteggi({}, { pertinenza: 7, riconoscibile: 6 })(img, o, ctx); },
+    situazioni: async (voci) => { chiesti.push(...voci.map((v) => v.n)); return new Map([[2, ['closing scene']], [4, ['google phone']], [6, ['weak scene', 'dinner table']], [7, ['paper calendar']]]); },
+    stock: async (q) => { chieste.push(q); return /scene|table|calendar|phone/.test(q) ? [foto(`${q}.jpg`, { fonte: 'Pixabay' })] : []; },
+    controlla: async (img, o, ctx) => { viste.push([ctx.slide.titolo, ctx.archivio, ctx.soglia]); return punteggi({ 'weak scene.jpg': { pertinenza: 5, riconoscibile: 5 } }, { pertinenza: 7, riconoscibile: 6 })(img, o, ctx); },
   });
-  assert.deepEqual(s.slide.map((x) => x.fotoFile || null), [null, null, 'colosseo.jpg', null, null, 'hand phone 6.jpg', 'hand phone 7.jpg'], 'lo sfondo della chiusura viene dopo le pagine con la foto in vista');
-  assert.ok(!chieste.some((q) => /cover|google|phone 3|phone 5/.test(q)), chieste.join());
-  assert.ok(viste.filter(([t]) => /[67]/.test(t)).every(([, a, g]) => a === true && g === SOGLIE_FOTO.archivio)); assert.equal(viste[0][1], false);
-  const pa = promptControlloFoto({ slide: { cercaArchivio: 'milk shelf' }, archivio: true }), pn = promptControlloFoto({ slide: {} });
+  assert.deepEqual(chiesti, [4, 6, 7, 2], 'solo le pagine interne rimaste senza foto, gli sfondi per ultimi');
+  assert.deepEqual(s.slide.map((x) => x.fotoFile || null), [null, null, 'colosseo.jpg', null, null, 'dinner table.jpg', 'paper calendar.jpg'], 'la prima ricerca debole passa alla seconda');
+  assert.ok(!chieste.some((q) => /google|closing/.test(q)), chieste.join());
+  assert.deepEqual(viste.filter(([, a]) => a).map(([, a, g]) => [a, g === SOGLIE_FOTO.archivio]), [['weak scene', true], ['dinner table', true], ['paper calendar', true]]);
+  const pa = promptControlloFoto({ slide: {}, archivio: 'milk shelf' }), pn = promptControlloFoto({ slide: {} });
   assert.match(pa, /«milk shelf»[\s\S]*"generica": true SOLO[^\n]*robot[^\n]*codice/); assert.doesNotMatch(pa, /sono SEMPRE "generica"/, 'una regola sola: due in contrasto facevano scartare una foto da 8/7');
   assert.match(pn, /sono SEMPRE "generica"[\s\S]*ECCEZIONE per le pagine interne/); for (const p of [pa, pn]) for (const c of ['generica', 'soggetto', 'contesto', 'pertinenza']) assert.equal(p.split(`- "${c}":`).length, 2, c);
-  assert.doesNotMatch(promptControlloFoto({ slide: {} }), /foto d'archivio, cercate/);
+});
+
+test('scena d\'archivio: la parola di partenza dev\'essere scritta nella pagina o nell\'articolo', () => {
+  const voci = [{ n: 2, slide: { titolo: 'Manca un dato', testo: "L'orario di una **cena**." } }, { n: 3, slide: { titolo: 'Un terzo' } }, { n: 4, slide: { titolo: 'La media' } }, { n: 5, slide: { titolo: 'Fine' } }];
+  const j = { pagine: [{ slide: 2, parola: 'cena', ricerche: ['restaurant table', 'restaurant table', 'dinner', 'food', 'x'] }, { slide: 3, parola: 'caffè', ricerche: ['coffee cup'] }, { slide: '4', parola: 'Calendar', ricerche: ['paper calendar', '32%'] }, { slide: 5, parola: '', ricerche: ['desk'] }] };
+  assert.deepEqual([...situazioniValide(j, voci, 'It checks the calendar event.')], [[2, ['restaurant table', 'dinner', 'food']], [4, ['paper calendar']]]);
+  assert.equal(situazioniValide(null, voci).size, 0);
+  assert.match(PROMPT_SITUAZIONI(voci, { tema: 'T', fonte: 'Testo.' }), /PAGINA 2: Manca un dato\. L'orario di una cena\./);
 });

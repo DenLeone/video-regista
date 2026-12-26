@@ -208,7 +208,6 @@ ${bloccoArchetipi(archetipo)}
 - "data" (compare sopra il titolo): SOLO un riferimento preciso e utile («13 novembre 2026», «1989»). MAI l'anno corrente da solo («${oggi.slice(0, 4)}»), MAI la stessa data su più slide. Lo stesso fatto ha UNA data in tutto il carosello; se non sei sicuro del mese, scrivi solo l'anno.
 - Massimi in caratteri: titolo ${LIMITI.caratteriTitolo}, kicker ${LIMITI.caratteriKicker}, numero ${LIMITI.caratteriNumero}, data ${LIMITI.caratteriData}.
 - cerca: in inglese, 2–5 parole per trovare una foto vera di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo). Va su TUTTE le slide, anche "testo", "dato" e "chiusura", se la pagina o l'articolo nominano un'azienda, un ente, una persona, un prodotto o un luogo veri: anche quando il fatto è un numero, un software o un modello AI si cerca chi c'è dietro («Google DeepMind headquarters London», «Hiroki Totoki», «PlayStation 5 console»). Ogni slide un soggetto DIVERSO dalle altre, col nome scritto nella fonte.
-- cercaArchivio (tutte le slide tranne la copertina): in inglese, 2–4 parole, una situazione che si può fotografare, presa dai fatti di QUELLA pagina o da un esempio concreto dell'articolo: l'azione e l'oggetto precisi, meglio mani e cose che volti. Serve se non si trova una foto vera del soggetto. Prova: chi vede la foto accanto al titolo capisce perché è lì. Per capirsi, su altri temi: rincaro del latte = «milk cartons supermarket shelf», sciopero dei treni = «empty train platform». Una situazione DIVERSA per ogni slide. Mai nomi, marchi, numeri o concetti («success», «artificial intelligence», «benchmark»), mai robot, codice, tastiere, server, grafici, riunioni. Se non c'è niente che si vede, niente campo.
 - haFoto: false (mai in copertina) SOLO quando la pagina dà repo o comandi da copiare, o quando né la pagina né l'articolo nominano qualcosa che si può fotografare e la foto sarebbe generica (codice, tastiere, server qualsiasi). In quel caso niente "cerca".
 
 4. DIDASCALIA: la componiamo noi (massimo ${LIMITI.caratteriCaption} caratteri), dai solo i pezzi.
@@ -219,8 +218,8 @@ ${bloccoArchetipi(archetipo)}
 - "hashtag": al massimo ${HASHTAG_NEWS}, SPECIFICI (il prodotto, il tool, la persona, la serie); mai generici come #viral #fyp #tech #ai #novita, mai la stessa parola in più forme.
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `${bozza ? `\nLA TUA BOZZA:\n${JSON.stringify(bozza)}\n` : ''}\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI SENZA CREARNE ALTRI:\n- ${errori.join('\n- ')}\n${bozza ? `Parti dalla bozza e cambia SOLO ciò che gli errori contestano: le altre slide, la promessa e la copertina restano parola per parola. Slide «fuori filo»: NON toglierla e basta, SOSTITUISCILA con un altro fatto della fonte che risponde alla promessa: il numero di slide non scende. «Non è nella fonte»: togli quel fatto, non sostituirlo con uno a memoria.\n` : ''}` : ''}
-Rispondi SOLO con JSON: {"slug":"…","archetipo":"${archetipo || 'news'}","perche_fermarsi":"…","impatto":"…","promessa":"…","slide":[{"layout":"${archetipo === 'dati' ? 'copertinaDati' : 'copertina'}","titolo":"…","evidenzia":["…"],"cerca":"…","disegno":{"oggetto":"…"}},{"layout":"scena","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","passo":"…","titolo":"…","testo":"…","cerca":"…","cercaArchivio":"…"},{"layout":"chiusura","titolo":"…","testo":"…","cerca":"…","cercaArchivio":"…"}],"tesi":"…","fatti":"…","metodo":"","fonte":"…","hashtag":["#…","#…"]}
-Campi facoltativi delle slide (non in copertina): "kicker", "cercaArchivio"; per tutte: "marchio", "evidenzia":["…"], "data", "haFoto". Solo "copertina", "scena" e "testo": "disegno". Solo "copertinaDati": "grafico". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
+Rispondi SOLO con JSON: {"slug":"…","archetipo":"${archetipo || 'news'}","perche_fermarsi":"…","impatto":"…","promessa":"…","slide":[{"layout":"${archetipo === 'dati' ? 'copertinaDati' : 'copertina'}","titolo":"…","evidenzia":["…"],"cerca":"…","disegno":{"oggetto":"…"}},{"layout":"scena","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"chiusura","titolo":"…","testo":"…","cerca":"…"}],"tesi":"…","fatti":"…","metodo":"","fonte":"…","hashtag":["#…","#…"]}
+Campi facoltativi delle slide (non in copertina): "kicker"; per tutte: "marchio", "evidenzia":["…"], "data", "haFoto". Solo "copertina", "scena" e "testo": "disegno". Solo "copertinaDati": "grafico". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 /** Se le voci cominciano quasi tutte in maiuscolo, anche quella rimasta minuscola («fotovoltaico/solare»). Nomi come «iPhone» e comandi restano com'erano. */
@@ -252,7 +251,6 @@ export function normalizzaScaletta(j, tema, { archetipo: scelto = '' } = {}) {
       if (s?.etichetta) out.etichetta = taglia(s.etichetta, 60);
     }
     if (s?.cerca) out.cerca = taglia(s.cerca, 80);
-    if (!cop && s?.cercaArchivio) out.cercaArchivio = taglia(s.cercaArchivio, 80);
     if (senzaFoto) out.haFoto = false; // software, repo, comandi: pagina pulita, niente foto stock debole
     if (s?.domanda && out.layout === 'chiusura') out.domanda = taglia(s.domanda, 120);
     // in oro solo parole che ci sono davvero nel titolo
@@ -675,6 +673,33 @@ async function scegliConGemini(voci, opz) {
   });
 }
 
+// Foto d'archivio (26/12): quale scena cercare lo decide una richiesta a parte, a testi finiti. Chi scrive il carosello dava ricerche qualsiasi («mani con una tazza»)
+export const PROMPT_SITUAZIONI = (voci, { tema = '', fonte = '' } = {}) => `Un carosello Instagram su «${String(tema).slice(0, 160)}» ha pagine senza foto. Per ognuna trova la scena da cercare in un archivio di foto gratuite.
+COME SI SCEGLIE
+- Parti da una cosa CONCRETA scritta nella pagina o, se la pagina ha solo numeri e concetti, in un esempio dell'articolo: un oggetto, un gesto, un luogo di tutti i giorni. "parola" = quella parola, copiata identica dal testo.
+- "ricerche": 3 ricerche in inglese, 2–3 parole semplici, dalla più precisa alla più larga: la cosa stessa ben visibile, da sola o in mano a qualcuno. Come si taggano le foto, non frasi.
+- Per capirsi, su altri temi: pagina sul rincaro del latte, parola «latte» = «milk bottles shelf», «milk carton», «dairy aisle»; sciopero dei treni, parola «binari» = «empty railway platform», «train station», «railway tracks».
+- Ogni pagina una cosa DIVERSA. Mai nomi, marchi, numeri o concetti. Mai robot, codice, computer, tastiere, server, grafici, uffici, riunioni.
+- Se non c'è niente di concreto, "ricerche": [].
+${voci.map((v) => `\nPAGINA ${v.n}: ${[v.slide.titolo, v.slide.testo].filter(Boolean).join('. ').replace(/\*+/g, '')}`).join('')}
+
+ARTICOLO
+${String(fonte).slice(0, 6000)}
+
+Rispondi SOLO con JSON: {"pagine":[{"slide":3,"parola":"…","ricerche":["…","…","…"]}]}`;
+/** Le ricerche per pagina (Map numero → elenco): valgono solo se la parola di partenza è scritta davvero nella pagina o nell'articolo. */
+export function situazioniValide(j, voci, fonte = '') {
+  const fuori = new Map();
+  for (const v of voci) {
+    const x = (j?.pagine || []).find((y) => Number(y?.slide) === v.n), parola = norma(x?.parola || '');
+    if (parola.length < 3 || !norma([v.slide.titolo, v.slide.testo, fonte].filter(Boolean).join(' ')).includes(parola)) continue;
+    const q = (Array.isArray(x.ricerche) ? x.ricerche : []).map((r) => taglia(String(r ?? ''), 60)).filter((r) => /\p{L}{3}/u.test(r));
+    if (q.length) fuori.set(v.n, [...new Set(q)].slice(0, 3));
+  }
+  return fuori;
+}
+const situazioniConGemini = async (voci, contesto, opz) => situazioniValide(await (opz.gemini || gemini)(PROMPT_SITUAZIONI(voci, contesto), opz), voci, contesto.fonte);
+
 // per ogni pagina (7/12: anche dato e verdetto, foto scurita dietro il testo): candidati dalla sua ricerca
 // su Commons (intera, poi più corta) + foto stock (Pixabay o Pexels) + le foto della voce di Wikipedia; sceglie il modello, senza scelta resta la grafica
 // galleria = le foto di Denis (galleria.mjs): { foto, storico, oggi, prendi }. Vanno prima di tutto, senza credito, con gli stessi controlli per tutte
@@ -717,7 +742,7 @@ const daScelta = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
  * slide. Ogni fase ha il suo budget di richieste (BUDGET_CHIAMATE). `rapporto` riceve una riga per foto valutata, `ricerche` le query usate (con quanti
  * risultati per sorgente), `riepilogo` i conteggi (richieste, immagini, dalla cache): tutto va in stato.json.
  */
-export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, tmdb = cercaTmdb, scarica = scaricaDataUri, scegli = scegliConGemini, analizza = analizzaFoto, simili = coppieSimili, stima = taglioStimato, valuta = valutaFoto, controlla = null, ritaglia = ritagliaCentrale, soloScelte = false, fonte = '', pool = [], galleria = null, articolo = [], opz = {}, log = () => {}, rapporto = [], ricerche = [], riepilogo = {} } = {}) {
+export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock = cercaStock, tmdb = cercaTmdb, scarica = scaricaDataUri, scegli = scegliConGemini, situazioni = situazioniConGemini, analizza = analizzaFoto, simili = coppieSimili, stima = taglioStimato, valuta = valutaFoto, controlla = null, ritaglia = ritagliaCentrale, soloScelte = false, fonte = '', pool = [], galleria = null, articolo = [], opz = {}, log = () => {}, rapporto = [], ricerche = [], riepilogo = {} } = {}) {
   const valutaBatch = controlla ? (imgs, o, ctx) => Promise.all(imgs.map((i) => controlla(i, o, ctx))) : valuta; // `controlla` = una immagine alla volta (test)
   const voci = [], proprie = []; // proprie = le pagine da provare prima con le foto di Denis
   const pagine = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => PAGINE_FOTO.includes(s.layout) && !senzaFotoUtile(s)); // repo, comandi, software: pagina pulita
@@ -847,7 +872,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
       const tagli = cop && ritaglia ? lotto.map(({ img, taglio }) => ritaglia(img, { taglio })) : [];
       const daValutare = lotto.map(({ img }, i) => tagli[i] || img);
       const ritagliate = cop && tagli.length > 0 && tagli.every(Boolean);
-      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: pagina, copertina: cop, panoramica: pano, soglia: sua ? (cop ? REGOLE.copertina : REGOLE.interna) : fase === 'archivio' ? SOGLIE_FOTO.archivio : soglia(v), archivio: fase === 'archivio', ritagliate, volti: lotto.map((x) => x.volto), ...(sua ? { nomiFile: lotto.map((x) => x.c.percorso) } : {}) }).catch(() => []);
+      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: pagina, copertina: cop, panoramica: pano, soglia: sua ? (cop ? REGOLE.copertina : REGOLE.interna) : fase === 'archivio' ? SOGLIE_FOTO.archivio : soglia(v), archivio: fase === 'archivio' ? v.scena : '', ritagliate, volti: lotto.map((x) => x.volto), ...(sua ? { nomiFile: lotto.map((x) => x.c.percorso) } : {}) }).catch(() => []);
       lotto.forEach(({ c, img }, i) => {
         let e = esiti[i] || { ok: true, motivo: '', punteggio: null, senzaControllo: true };
         // senza il controllo visivo (Gemini giù) nessuno ha verificato soggetto e contesto: la foto non si mette alla cieca
@@ -919,9 +944,14 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   }
   // 3. foto d'archivio della situazione che la pagina racconta: ultima strada, al massimo ARCHIVIO_MAX, mai in copertina (Denis, 26/12). Prima le pagine con la foto in vista, poi gli sfondi
   let archivio = 0;
-  for (const v of voci.filter((x) => !x.slide.immagine && x.slide.layout !== 'copertina' && x.slide.cercaArchivio).sort((a, b) => sfondo({ s: a.slide }) - sfondo({ s: b.slide }))) {
+  const vuote = voci.filter((x) => !x.slide.immagine && x.slide.layout !== 'copertina').sort((a, b) => sfondo({ s: a.slide }) - sfondo({ s: b.slide }));
+  const scene = vuote.length ? await situazioni(vuote, { tema: scaletta.tema, fonte }, opz).catch(() => new Map()) : new Map();
+  for (const v of vuote) {
     if (archivio >= ARCHIVIO_MAX) break;
-    if (await prova(v, await interroga(v, 'archivio', 'Stock', v.slide.cercaArchivio), 'archivio', 'archivio')) archivio++;
+    for (const q of scene.get(v.n) || []) {
+      v.scena = q;
+      if (await prova(v, await interroga(v, 'archivio', 'Stock', q), 'archivio', 'archivio')) { archivio++; break; }
+    }
   }
   if (archivio) log(`foto d'archivio: ${archivio} (al massimo ${ARCHIVIO_MAX})`);
   const doppie = togliFotoRipetute(scaletta); // rete di sicurezza: lo stesso file mai su due pagine
