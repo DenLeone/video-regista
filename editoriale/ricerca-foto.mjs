@@ -67,7 +67,8 @@ export function queryMirate(slide, tema, { copertina = false, completi = new Map
   const intero = corta(soggettoDelTema(tema), 99), soggetto = intero ? (intero.split(' ').length <= 4 ? intero : '') : corta(parolePiene(s.titolo).join(' '), 3);
   const ordine = copertina ? [soggetto, cerca, ent] : [cerca, ent, soggetto];
   const viste = new Set();
-  return ordine.map((q) => corta(q)).filter((q) => q && !viste.has(senzaAccenti(q)) && viste.add(senzaAccenti(q))).slice(0, 3);
+  // solo cifre e simboli («32,9% 49,2%», 26/12) non cercano niente
+  return ordine.map((q) => corta(q)).filter((q) => /\p{L}{3}/u.test(q) && !viste.has(senzaAccenti(q)) && viste.add(senzaAccenti(q))).slice(0, 3);
 }
 
 /** Gli indici dei candidati in ordine di prova: prima le scelte del modello (la prima, poi le alternative), poi tutti gli altri in ordine di priorità. */

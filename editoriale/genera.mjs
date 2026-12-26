@@ -196,7 +196,7 @@ ${bloccoArchetipi(archetipo)}
      Per l'archetipo "dati", "copertinaDati": titolo da testata di giornale, da ${ARCHETIPI.dati.parole[0]} a ${ARCHETIPI.dati.parole[1]} parole (massimo ${ARCHETIPI.dati.parole[2]}), che dice il risultato del confronto, e "grafico": {"unita":"%","nota":"che cosa misurano, su chi, in che anno","voci":[{"etichetta":"Italia","valore":15.2,"forte":true},{"etichetta":"Svezia","valore":6.3}]}. Da ${VOCI_GRAFICO.min} a ${VOCI_GRAFICO.max} voci, tutte nella stessa unità, valori COPIATI dalla fonte (mai calcolati o arrotondati), etichette brevi. "forte": solo la voce di cui parla il titolo.
   in mezzo. Il layout lo decide il contenuto. Nessuno è obbligatorio, mai più di due uguali di fila (tranne nella "lista"):
      · "scena": un momento, una persona, un oggetto o un luogo che una foto vera può mostrare ("cerca"); titolo e testo.
-     · "testo": una spiegazione che non ha bisogno di foto; titolo e testo.
+     · "testo": una spiegazione; titolo e testo. Con "cerca", se si trova una foto vera diventa una "scena".
      · "dato": SOLO se c'è un numero forte che si capisce da solo. "numero" (una QUANTITÀ all'italiana: "150 $", "4 mln", "65.000"), titolo = che cosa conta, senza ripetere il numero, testo = da dove viene o che cosa comporta QUEL numero. Percentuale: "etichetta" = percentuale di che cosa. Il numero non compare in altre slide. Nessun numero forte = nessun "dato".
      · "elenco": da ${VOCI_ELENCO.min} a ${VOCI_ELENCO.max} voci vere, titolo e "elenco", senza testo. Una riga a voce, massimo ${LIMITI.caratteriVoceElenco} caratteri IN TUTTO, es. «Endgame · il punto di partenza», niente asterischi.
   ultima. "chiusura": la risposta alla copertina. "titolo" = la conclusione detta come a un amico: un soggetto concreto che fa una cosa. "testo" = UNA frase, massimo 20 parole, su che cosa cambia o che cosa farne. Niente tono da comunicato stampa: mai «rappresenta», «si conferma», «rimane il centro», «sul territorio», «volto a», «nell'ottica di», né nomi astratti in fila («la solidarietà cittadina», «il rito collettivo»). Non è un riassunto delle slide prima e non ne ripete la tesi con altre parole: tira UNA conseguenza nuova, che nelle altre slide non c'è e che risponde alla copertina. La conseguenza deve essere SCRITTA nella fonte. Se la fonte non ne riporta una concreta, tira le somme sulla tensione emersa nel carosello: che cosa sostiene l'azienda davanti alle critiche, chi resta su quale posizione, con parole nuove e senza ricopiare la slide 2. MAI inventare scenari, requisiti, scadenze o mosse future («dovranno», «serviranno», «a gennaio»): se non è nella fonte non esiste. Niente saluti, niente «salva», «segui», «commenta», «condividi».
@@ -207,8 +207,8 @@ ${bloccoArchetipi(archetipo)}
 - marchio: l'azienda di cui parla la pagina, solo se è una di queste: ${ELENCO_MARCHI.join(', ')}. Altrimenti niente campo.
 - "data" (compare sopra il titolo): SOLO un riferimento preciso e utile («13 novembre 2026», «1989»). MAI l'anno corrente da solo («${oggi.slice(0, 4)}»), MAI la stessa data su più slide. Lo stesso fatto ha UNA data in tutto il carosello; se non sei sicuro del mese, scrivi solo l'anno.
 - Massimi in caratteri: titolo ${LIMITI.caratteriTitolo}, kicker ${LIMITI.caratteriKicker}, numero ${LIMITI.caratteriNumero}, data ${LIMITI.caratteriData}.
-- cerca: in inglese, 2–5 parole per trovare una foto vera di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo).
-- haFoto: false (mai in copertina) quando una foto vera non esiste o sarebbe generica: software, repo, comandi, interfacce, modelli AI, dati astratti. La pagina di solo testo è meglio di una foto debole. In quel caso niente "cerca".
+- cerca: in inglese, 2–5 parole per trovare una foto vera di ciò che la slide nomina (la persona per nome, l'oggetto col modello, il luogo). Va su TUTTE le slide, anche "testo", "dato" e "chiusura", se la pagina o l'articolo nominano un'azienda, un ente, una persona, un prodotto o un luogo veri: anche quando il fatto è un numero, un software o un modello AI si cerca chi c'è dietro («Google DeepMind headquarters London», «Hiroki Totoki», «PlayStation 5 console»). Ogni slide un soggetto DIVERSO dalle altre, col nome scritto nella fonte.
+- haFoto: false (mai in copertina) SOLO quando la pagina dà repo o comandi da copiare, o quando né la pagina né l'articolo nominano qualcosa che si può fotografare e la foto sarebbe generica (codice, tastiere, server qualsiasi). In quel caso niente "cerca".
 
 4. DIDASCALIA: la componiamo noi (massimo ${LIMITI.caratteriCaption} caratteri), dai solo i pezzi.
 - "tesi": è la PRIMA RIGA, quella che si legge prima di «altro»: la tensione della copertina detta in una frase intera, massimo 140 caratteri, con un nome o un fatto che nel titolo non c'è. Mai il titolo ricopiato, mai attacchi fatti («Ieri il reel, oggi le prove», «Ecco», «Scopri», «Sapevi che»).
@@ -218,7 +218,7 @@ ${bloccoArchetipi(archetipo)}
 - "hashtag": al massimo ${HASHTAG_NEWS}, SPECIFICI (il prodotto, il tool, la persona, la serie); mai generici come #viral #fyp #tech #ai #novita, mai la stessa parola in più forme.
 - slug: il tema in 2–4 parole (per il nome della cartella).
 ${errori.length ? `${bozza ? `\nLA TUA BOZZA:\n${JSON.stringify(bozza)}\n` : ''}\nIL TENTATIVO PRIMA AVEVA QUESTI ERRORI, CORREGGILI SENZA CREARNE ALTRI:\n- ${errori.join('\n- ')}\n${bozza ? `Parti dalla bozza e cambia SOLO ciò che gli errori contestano: le altre slide, la promessa e la copertina restano parola per parola. Slide «fuori filo»: NON toglierla e basta, SOSTITUISCILA con un altro fatto della fonte che risponde alla promessa: il numero di slide non scende. «Non è nella fonte»: togli quel fatto, non sostituirlo con uno a memoria.\n` : ''}` : ''}
-Rispondi SOLO con JSON: {"slug":"…","archetipo":"${archetipo || 'news'}","perche_fermarsi":"…","impatto":"…","promessa":"…","slide":[{"layout":"${archetipo === 'dati' ? 'copertinaDati' : 'copertina'}","titolo":"…","evidenzia":["…"],"cerca":"…","disegno":{"oggetto":"…"}},{"layout":"scena","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","passo":"…","titolo":"…","testo":"…"},{"layout":"chiusura","titolo":"…","testo":"…"}],"tesi":"…","fatti":"…","metodo":"","fonte":"…","hashtag":["#…","#…"]}
+Rispondi SOLO con JSON: {"slug":"…","archetipo":"${archetipo || 'news'}","perche_fermarsi":"…","impatto":"…","promessa":"…","slide":[{"layout":"${archetipo === 'dati' ? 'copertinaDati' : 'copertina'}","titolo":"…","evidenzia":["…"],"cerca":"…","disegno":{"oggetto":"…"}},{"layout":"scena","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"testo","passo":"…","titolo":"…","testo":"…","cerca":"…"},{"layout":"chiusura","titolo":"…","testo":"…","cerca":"…"}],"tesi":"…","fatti":"…","metodo":"","fonte":"…","hashtag":["#…","#…"]}
 Campi facoltativi delle slide (non in copertina): "kicker"; per tutte: "marchio", "evidenzia":["…"], "data", "haFoto". Solo "copertina", "scena" e "testo": "disegno". Solo "copertinaDati": "grafico". Solo "dato": "numero", "etichetta". Solo "elenco": "elenco":["…","…","…"]. Solo "chiusura": "domanda".`;
 
 const taglia = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
@@ -646,6 +646,7 @@ export const PROMPT_FOTO = (voci) => `Scegli le foto per un carosello Instagram.
 REGOLE
 - Per film e serie preferisci [TMDB] (scene vere, senza testo). Una foto [Articolo] va bene per le slide che parlano di ciò che mostra (vedi descrizione) ma spesso sono locandine, title card o header di testata con testo dominante: diffida se la descrizione è vuota o generica.
 - Se la slide nomina una persona, un oggetto o modello preciso, un luogo preciso: solo una foto [Commons] che mostra ESATTAMENTE quello.
+- Se la slide parla di un'azienda o di un ente (anche per un dato, un software o un modello AI), dalla slide 2 in poi va bene anche la sua sede vera, la sua insegna su un edificio o un suo prodotto: il nome dev'essere nel file o nella descrizione.
 - Una persona va bene solo se il suo nome è nel nome del file o nella descrizione. Meglio da sola: mai accanto a qualcuno che la slide non nomina (un intervistatore, un collega), perché si scambierebbero.
 - Un luogo, un edificio o un'opera vanno bene anche per una slide su un fatto passato accaduto lì (es. il Colosseo di oggi per la sua inaugurazione), meglio se si vede il dettaglio di cui parla la slide.
 - Una foto [Pexels] o [Pixabay] va bene solo se mostra proprio la cosa concreta di cui parla la slide; mai al posto di una persona, un prodotto o un luogo preciso (un uomo qualsiasi per un nome, un telefono qualsiasi per un modello).
@@ -719,6 +720,8 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   const voci = [], proprie = []; // proprie = le pagine da provare prima con le foto di Denis
   const pagine = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => PAGINE_FOTO.includes(s.layout) && !senzaFotoUtile(s)); // repo, comandi, software: pagina pulita
   const sfondo = ({ s }) => ['dato', 'chiusura'].includes(s.layout);
+  // anche le pagine di testo si cercano online, dopo le altre: con una foto valida diventano «scena» (Denis, 26/12: «troppo poche immagini»)
+  const testiOnline = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => s.layout === 'testo' && !conQuota(s.disegno) && !senzaFotoUtile(s));
   if (galleria?.foto?.length) {
     // prima dove la foto è il soggetto (copertina, scena), poi le pagine di testo (con una foto buona diventano «scena»), poi gli sfondi di dato e chiusura
     const testi = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => s.layout === 'testo' && !conQuota(s.disegno) && !senzaFotoUtile({ ...s, haFoto: undefined }));
@@ -756,7 +759,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     return Boolean(c) && !motivo;
   };
   const cercaPerPagine = async () => { // la ricerca online, solo per le pagine che la galleria non ha riempito
-    for (const { s, i } of pagine) if (!s.immagine && !(s.layout === 'copertina' && conQuota(s.disegno))) voci.push({ n: i + 1, slide: s, candidati: [], provati: new Set() }); // la quota disegnata dice la notizia meglio di una foto trovata
+    for (const { s, i } of [...pagine, ...testiOnline]) if (!s.immagine && !(s.layout === 'copertina' && conQuota(s.disegno))) voci.push({ n: i + 1, slide: s, come: s.layout === 'testo' ? 'scena' : '', candidati: [], provati: new Set() }); // la quota disegnata dice la notizia meglio di una foto trovata
     await raccogli();
   };
   const cacheTmdb = new Map(); // query → candidati: un'opera si cerca una volta sola
@@ -789,7 +792,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     const specifici = [...tm.slice(0, 8), ...comm.slice(0, 7), ...stk, ...wiki].slice(0, 16);
     const prima = specifici.length + art.length;
     v.candidati = [...specifici, ...art].slice(0, 22).filter((c) => passa(v, c, 'candidati')); // anti-logo e anti-banner sui metadati, prima che il modello scelga
-    if (eBandaPanoramica(v.slide)) v.candidati = ordinaPanoramici(v.candidati); // banda stretta: prima le orizzontali (i backdrop TMDB 16:9), le verticali in fondo: se il volto ci sta lo dicono le misure
+    if (v.come || eBandaPanoramica(v.slide)) v.candidati = ordinaPanoramici(v.candidati); // banda stretta: prima le orizzontali (i backdrop TMDB 16:9), le verticali in fondo: se il volto ci sta lo dicono le misure
     v.scartati = Math.min(prima, 22) - v.candidati.length;
   } };
   const usate = new Set(), usateFile = new Set(); // per indirizzo e per file (fonte + nome): Pixabay cambia l'URL dello stesso file a ogni ricerca
@@ -898,7 +901,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     const k = conCandidati.indexOf(v);
     let ordine = k < 0 ? [] : ordineDiProva(v.candidati.length, daScelta(scelte[k])).map((i) => v.candidati[i]);
     // banda panoramica con TMDB attivo: i backdrop 16:9 vanno provati prima di tutto, anche se la slide cita un attore o un film e il modello ha scelto una foto di Commons
-    if (eBandaPanoramica(v.slide)) ordine = [...ordine.filter((c) => c?.fonte === 'TMDB'), ...ordine.filter((c) => c?.fonte !== 'TMDB')];
+    if (v.come || eBandaPanoramica(v.slide)) ordine = [...ordine.filter((c) => c?.fonte === 'TMDB'), ...ordine.filter((c) => c?.fonte !== 'TMDB')];
     const ok = await prova(v, ordine, 'candidati', 'candidati');
     log(`foto pagina ${v.n}: ${v.scartati ? `${v.scartati} fermate da nome o proporzioni, ` : ''}${v.tmdb ? `${v.tmdb} tmdb + ` : ''}${v.articolo ? `${v.articolo} articolo + ` : ''}${v.ricerca} ricerca + ${v.pexels} stock + ${v.voce} voce, ${ok ? 'foto messa' : 'nessuna passa i controlli'}`);
   }

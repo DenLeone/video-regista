@@ -261,6 +261,8 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   (chiave = fonte + nome, non l'URL: Pixabay lo cambia a ogni ricerca; rete di sicurezza `togliFotoRipetute`); soglie foto interne 6/5 e la quota
   minima non le allenta più; una foto stock non entra se il controllo visivo non c'è stato; pagine con repo/comandi o `haFoto: false`
   (`senzaFotoUtile`, mai la copertina) restano senza foto, pulite. Test: `editoriale/slop.test.mjs`.
+- Più foto (26/12, Denis: «troppo poche immagini»): `cerca` va su tutte le slide se pagina o articolo nominano un'azienda, una persona, un prodotto o un luogo veri; anche le pagine
+  `testo` si cercano online e con una foto valida diventano `scena`; nelle pagine interne la sede o l'insegna dell'azienda di cui si parla vale come soggetto. Soglie invariate, copertina com'era.
 - Qualità dei testi e delle foto (12/12, dal caso MCU): `editoriale/qualita.mjs` (puro): il numero gigante in copertina c'è SOLO se è nel titolo
   (elenco numerato coerente) o ha un'`etichetta` legata al titolo, altrimenti `normalizzaScaletta` lo toglie (`numeroTolto`); niente fatti ripetuti fra
   slide di mezzo (≥ 2 entità in comune), niente date diverse (mese) per lo stesso fatto, e se la copertina promette una «guida/selezione/elenco» una

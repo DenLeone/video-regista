@@ -456,3 +456,29 @@ test('24/12 · Commons: un errore non è «0 risultati»: riprova, poi resta scr
   assert.ok(ricerche.some((r) => r.fonte === 'Stock' && /nome proprio/.test(r.saltata)));
   assert.equal(s.slide[1].layout, 'testo', '«scena» senza foto = pagina di testo');
 });
+
+test('pagine di testo: si cercano online e con una foto valida diventano «scena»; repo, `haFoto: false` e quote disegnate no (26/12)', async () => {
+  const s = { tema: 'Il test di DeepMind', slide: [
+    { layout: 'copertina', titolo: 'Gli agenti sbagliano', cerca: 'smartphone apps' },
+    { layout: 'testo', titolo: 'Il test è di DeepMind', testo: 'Ha provato 12 modelli.', cerca: 'Google DeepMind headquarters London' },
+    { layout: 'testo', titolo: 'Come si installa', testo: 'Parti da `obra/superpowers`.', cerca: 'terminal code' },
+    { layout: 'testo', titolo: 'Nessuna foto', testo: 'Un concetto.', haFoto: false, cerca: 'ai brain' },
+    { layout: 'testo', titolo: 'La sede è vuota', testo: 'Una frase.', cerca: 'empty office' },
+    { layout: 'chiusura', titolo: 'Fine' }] };
+  const chieste = [], contesti = [];
+  await aggiungiImmagini(s, {
+    cerca: async (q) => { chieste.push(q); return /DeepMind|empty/.test(q) ? [foto(`${q}.jpg`)] : []; }, stock: async () => [], tmdb: null, scarica, scegli: async (v) => v.map(() => [0]),
+    controlla: async (img, o, ctx) => { contesti.push([ctx.slide.titolo, ctx.slide.layout, ctx.soglia]); return punteggi({ 'empty office.jpg': { pertinenza: 4, riconoscibile: 4 } }, { pertinenza: 8, riconoscibile: 7 })(img, o, ctx); },
+  });
+  assert.equal(s.slide[1].layout, 'scena'); assert.ok(s.slide[1].immagine && s.slide[1].credito);
+  assert.deepEqual([2, 3, 4].map((i) => [s.slide[i].layout, Boolean(s.slide[i].immagine)]), [['testo', false], ['testo', false], ['testo', false]], 'foto debole = resta pagina di testo');
+  assert.ok(!chieste.some((q) => /terminal|brain/.test(q)));
+  assert.deepEqual(contesti.find(([t]) => t === 'Il test è di DeepMind').slice(1), ['scena', SOGLIE_FOTO.interna], 'stesse soglie delle altre pagine');
+});
+
+test('ricerca mirata: una query di sole cifre non parte; la sede dell\'azienda vale solo nelle pagine interne', () => {
+  assert.deepEqual(queryMirate({ layout: 'dato', titolo: '', testo: 'Dal 49,2% al 32,9%.', cerca: '32,9% 49,2%' }, ''), []);
+  const slide = { layout: 'scena', titolo: 'Il test di DeepMind' };
+  assert.match(promptControlloFoto({ tema: 'AI', slide }), /ECCEZIONE per le pagine interne[\s\S]*la sua sede vera/);
+  assert.doesNotMatch(promptControlloFoto({ tema: 'AI', slide: { ...slide, layout: 'copertina' }, copertina: true }), /ECCEZIONE/);
+});
