@@ -289,3 +289,66 @@ test('✏️ Modifica: chiede cosa cambiare, e la risposta diventa un ordine', a
   assert.equal(dati.get('attesa:1'), undefined);
   assert.equal(errori().length, 0);
 });
+
+// ---------- /sveglia ----------
+const giroPc = async () => (await (await chiedi('/pc/ordini', pc)).json()) as { sveglia: number | null; sospendi: string | null };
+const pulito = async (pcVisto: number) => {
+  for (const o of await ordini(pc)) await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'annullato' });
+  dati.delete('pc:sonno'); dati.delete('pc:sveglia');
+  dati.set('pc:visto:tablet', Date.now()); dati.set('pc:visto:pc', pcVisto);
+};
+
+test('/sveglia: il tablet lo chiama finché il PC non risponde, poi la chat sa di Drive', async () => {
+  await pulito(Date.now() - 3_600_000);
+  assert.equal((await sveglia()).sveglia, false);
+  assert.ok(tasti(await premi('pc')).includes('pc:sveglia'));
+  assert.match(testo(await scrivi('/sveglia')), /tablet sveglia il PC/);
+  assert.equal(errori().length, 0);
+  assert.equal((await sveglia()).sveglia, true);
+  // una risposta persa non conta: lo richiede finché il PC non lo dice
+  const { sveglia: quale } = await giroPc();
+  assert.ok(quale && (await giroPc()).sveglia === quale);
+  await chiedi('/pc/sveglio', pc, { sveglia: quale, minuti: 15, drive: 'avvio' });
+  assert.deepEqual([chiamate[0].metodo, chiamate[0].corpo.disable_notification], ['sendMessage', false]);
+  assert.match(testo(chiamate), /per 15 minuti[\s\S]*lo sto riaccendendo/);
+  const messaggio = numero;
+  assert.deepEqual([(await sveglia()).sveglia, (await giroPc()).sveglia], [false, null]);
+  await chiedi('/pc/sveglio', pc, { sveglia: quale, minuti: 15, drive: 'riacceso' });
+  assert.deepEqual([chiamate[0].metodo, chiamate[0].corpo.message_id], ['editMessageText', messaggio]);
+  assert.match(testo(chiamate), /l'ho riacceso/);
+  assert.equal((await chiedi('/pc/sveglio', pc, { sveglia: quale, minuti: 15, drive: 'boh' })).status, 400);
+  assert.equal((await chiedi('/pc/sveglio', tablet, { sveglia: quale, minuti: 15, drive: 'acceso' })).status, 401);
+});
+
+test('/sveglia che non riesce: lo dice una volta, e dopo un quarto d\'ora smette', async () => {
+  await pulito(Date.now() - 3_600_000);
+  await scrivi('/sveglia');
+  const chiesta = dati.get('pc:sveglia') as object;
+  dati.set('pc:sveglia', { ...chiesta, quando: Date.now() - 4 * 60_000 });
+  assert.equal((await sveglia()).sveglia, true);
+  assert.match(testo(chiamate), /non si sveglia/);
+  await sveglia();
+  assert.equal(chiamate.length, 0);
+  dati.set('pc:sveglia', { ...chiesta, quando: Date.now() - 16 * 60_000 });
+  assert.equal((await sveglia()).sveglia, false);
+  assert.equal((await giroPc()).sveglia, null);
+  dati.set('pc:visto:pc', Date.now() - 3_600_000);
+  dati.set('pc:visto:tablet', Date.now() - 30 * 60_000);
+  assert.match(testo(await scrivi('/sveglia')), /tablet non risponde/);
+});
+
+test('/sveglia e /sospendi: vale l\'ultimo, e riacceso apposta non è un allarme', async () => {
+  await pulito(Date.now());
+  await scrivi('/sospendi');
+  assert.match(testo(await scrivi('/sveglia')), /gli chiedo di restarci/);
+  let g = await giroPc();
+  assert.ok(g.sveglia && !g.sospendi);
+  await scrivi('/sospendi');
+  g = await giroPc();
+  assert.deepEqual([g.sveglia, g.sospendi], [null, 'bot']);
+  await pulito(Date.now());
+  dati.set('pc:sonno', { quando: Date.now() - 120_000, da: 'bot', chat: '1', msg: 9, preso: true, esito: 'sospendo', detto: Date.now() - 100_000 });
+  await scrivi('/sveglia');
+  await giroPc();
+  assert.equal(chiamate.length, 0);
+});

@@ -32,7 +32,7 @@ import { commentiNuovi, controllaEsplosioni, K_RADAR, kCommento, nascondiComment
 import type { ChiaveTikTok } from './social';
 import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './squadra-stato';
 import { sha256Hex, timingSafeEqual } from './b64';
-import { comandoPc, comandoSospendi, controllo, gestisciPc, rispostaPc, tastoPc, testoPc, type AttesaPc, type DepsPc } from './pc';
+import { comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, rispostaPc, tastoPc, testoPc, type AttesaPc, type DepsPc } from './pc';
 import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
 
 export interface Env {
@@ -1368,6 +1368,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     if (nome === 'report') return reportOra(env, chat);
     if (nome === 'radar') return schermoRadar(env, chat, resto);
     if (nome === 'pc') return comandoPc(depsPc(env), chat, resto.trim());
+    if (nome === 'sveglia') return comandoSveglia(depsPc(env), chat);
     if (nome === 'sospendi') return comandoSospendi(depsPc(env), chat);
     if (nome === 'nuovo') return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} });
     if (nome === 'monta') {
@@ -2592,6 +2593,7 @@ const COMANDI = [
   { command: 'menu', description: 'Pannello di controllo' },
   { command: 'nuovo', description: 'Nuovo montaggio: cartella, stile, via' },
   { command: 'pc', description: 'Monta sul PC di casa, in DaVinci, anche mentre dorme' },
+  { command: 'sveglia', description: 'Accendi il PC di casa senza montare, per entrarci da remoto' },
   { command: 'sospendi', description: 'Sospendi il PC di casa, appena ha finito di lavorare' },
   { command: 'video', description: 'Ultimi video: pubblica, cambia stile, correggi' },
   { command: 'stato', description: 'Montaggi in corso e ultimi risultati' },

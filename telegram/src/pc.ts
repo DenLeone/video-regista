@@ -4,6 +4,7 @@
 //   il PC, sveglio, prende gli ordini con GET /pc/ordini e racconta come vanno (POST /pc/stato, POST /pc/video);
 //   ✅ Approva sotto il video, /sospendi, o il tasto del tablet (POST /pc/sospendi), chiede al PC di sospendersi: lo fa lui e lo dice (POST /pc/sospeso).
 //   Se il PC sta lavorando aspetta la fine, e intanto si può ripensarci (☀️ Resta acceso). Se poi risulta acceso lo stesso, la chat lo sa.
+//   /sveglia accende il PC senza montare niente: il PC lo dice (POST /pc/sveglio), resta acceso un po' e controlla che Drive ci sia.
 // Le chiavi nascono con un codice usato una volta sola (🔑 Collega il PC): il bot tiene solo la loro impronta.
 import { bytesToB64url, sha256Hex, timingSafeEqual } from './b64';
 
@@ -30,6 +31,8 @@ type Sonno = {
   detto?: number; avvisato?: boolean; // quando il PC ha risposto, e se ho già detto che qualcosa non torna
 };
 type Avviso = 'muto' | 'riacceso' | 'lungo';
+/** Chiesto di svegliare il PC senza un ordine. Resta da prendere finché il PC non risponde. */
+type Sveglia = { quando: number; chat: string; msg?: number; preso?: boolean; avvisato?: boolean };
 type NotiziaPc = {
   ordine?: string; stato?: Stato; titolo?: string; messaggio?: string; quota?: number; rimedio?: string;
   senza_video?: string; // il video è pronto ma l'anteprima non si può mandare: ecco cosa dire
@@ -52,7 +55,7 @@ export type DepsPc = {
 
 const K = {
   attesa: 'pc:attesa:', scheda: 'pc:scheda:', ferma: 'pc:ferma:', msg: 'pc:msg:',
-  info: 'pc:info', chiavi: 'pc:chiavi', codice: 'pc:codice', visto: 'pc:visto:', sonno: 'pc:sonno',
+  info: 'pc:info', chiavi: 'pc:chiavi', codice: 'pc:codice', visto: 'pc:visto:', sonno: 'pc:sonno', sveglia: 'pc:sveglia',
 };
 export const kAttesaChat = (chat: string) => `attesa:${chat}`; // la stessa delle altre procedure: una domanda per volta
 const LINEA = '━━━━━━━━━━━━━━━━━━';
@@ -62,6 +65,7 @@ const MINUTO = 60_000, GIORNO = 86_400_000;
 const PC_ACCESO = 45_000, TABLET_ATTIVO = 2 * MINUTO; // chiedono ogni 10 e 15 secondi
 const AVVISO_DOPO = 3 * MINUTO;
 const SONNO_VALE = MINUTO; // una richiesta vecchia non deve sospendere il PC al risveglio dopo
+const SVEGLIA_VALE = 15 * MINUTO; // dopo, il tablet smette di chiamarlo
 const RIACCESO = [30_000, 10 * MINUTO], LUNGO = 180 * MINUTO; // acceso subito dopo «sospeso»; ancora al lavoro dopo tre ore
 
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -78,7 +82,7 @@ const idNuovo = (ora: number) => `${ora.toString(36)}${[...crypto.getRandomValue
 
 // ---------- dentro la memoria del bot ----------
 type Magazzino = { get(k: string): Promise<unknown>; put(k: string, v: unknown): Promise<void>; list(o: { prefix: string }): Promise<Map<string, unknown>> };
-export type Controllo = { chi: 'pc' | 'tablet'; ordini: Ordine[]; ferma: string[]; sonno?: Sonno; pc: boolean; avviso?: Avviso };
+export type Controllo = { chi: 'pc' | 'tablet'; ordini: Ordine[]; ferma: string[]; sonno?: Sonno; sveglia?: Sveglia; pc: boolean; avviso?: Avviso };
 /** Chiesto di sospendersi, ma il PC è rimasto acceso: chi l'ha chiesto dalla chat deve saperlo, una volta. */
 function nonTorna(s: Sonno | undefined, chi: 'pc' | 'tablet', ordini: number, ora: number): Avviso | undefined {
   if (!s?.chat || s.avvisato || s.da === 'resta') return undefined;
@@ -98,12 +102,15 @@ export async function controllo(m: Magazzino, impronta: string, ora: number): Pr
   const ferma = chi === 'pc' ? [...(await m.list({ prefix: K.ferma })).keys()].map((k) => k.slice(K.ferma.length)) : [];
   // «resta acceso» vale anche in ritardo: non spegne niente
   const sonno = (await m.get(K.sonno)) as Sonno | undefined, fresco = sonno && (sonno.da === 'resta' || ora - sonno.quando < SONNO_VALE) ? sonno : undefined;
-  const avviso = nonTorna(sonno, chi, ordini.length, ora);
+  const chiesta = (await m.get(K.sveglia)) as Sveglia | undefined, sveglia = chiesta && !chiesta.preso && ora - chiesta.quando < SVEGLIA_VALE ? chiesta : undefined;
+  // riacceso con /sveglia: è quello che voleva
+  const voluto = chiesta && chiesta.quando > (sonno?.quando || 0) ? 1 : 0;
+  const avviso = nonTorna(sonno, chi, ordini.length + voluto, ora);
   // al PC si dice una volta sola
   const preso = chi === 'pc' && fresco && !fresco.preso;
   if (sonno && (preso || avviso)) await m.put(K.sonno, { ...sonno, ...(preso ? { preso } : {}), ...(avviso ? { avvisato: true } : {}) } satisfies Sonno);
   const visto = ((await m.get(`${K.visto}pc`)) as number | undefined) || 0;
-  return { chi, ordini: ordini.sort((a, b) => a.quando - b.quando), ferma, pc: ora - visto < PC_ACCESO, ...(fresco && (chi === 'tablet' || !fresco.preso) ? { sonno: fresco } : {}), ...(avviso ? { avviso } : {}) };
+  return { chi, ordini: ordini.sort((a, b) => a.quando - b.quando), ferma, pc: ora - visto < PC_ACCESO, ...(fresco && (chi === 'tablet' || !fresco.preso) ? { sonno: fresco } : {}), ...(sveglia ? { sveglia } : {}), ...(avviso ? { avviso } : {}) };
 }
 
 // ---------- schermate ----------
@@ -120,6 +127,7 @@ async function presenza(d: DepsPc) {
 const TASTI_VIDEO = (id: string) => [[tasto('✅ Approva', `pc:ok:${id}`), tasto('✏️ Modifica', `pc:m:${id}`)]];
 const TASTI_CARD = (id: string) => [[tasto('✖️ Ferma', `pc:x:${id}`)]];
 const DORMI = tasto('😴 Sospendi il PC', 'pc:dormi'), RESTA = tasto('☀️ Resta acceso', 'pc:resta'), SUBITO = tasto('😴 Sospendi subito', 'pc:subito');
+const SVEGLIA = tasto('⏰ Sveglia il PC', 'pc:sveglia');
 async function schermoPc(d: DepsPc, info: InfoPc): Promise<Schermo> {
   const p = await presenza(d);
   const aperti = Object.values(await d.elenco<Scheda>(K.scheda)).filter((s) => APERTI.includes(s.stato));
@@ -131,7 +139,7 @@ async function schermoPc(d: DepsPc, info: InfoPc): Promise<Schermo> {
       LINEA, 'Scegli la cartella di <code>05 · Archivio</code>, o scrivimi il nome.',
       '<i>Anche tutto insieme: <code>bottiglia, 45 secondi, punta sul prezzo</code></i>',
     ].join('\n'),
-    tasti: [...righe(info.cartelle.slice(0, 8).map((c, i) => tasto(`📁 ${c.slice(0, 40)}`, `pc:f:${i}`)), 2), ...(p.pc ? [[aspetta ? RESTA : DORMI]] : []), [tasto('🔄 Aggiorna', 'pc'), tasto('🔑 Ricollega', 'pc:collega')], [d.menu]],
+    tasti: [...righe(info.cartelle.slice(0, 8).map((c, i) => tasto(`📁 ${c.slice(0, 40)}`, `pc:f:${i}`)), 2), [!p.pc ? SVEGLIA : aspetta ? RESTA : DORMI], [tasto('🔄 Aggiorna', 'pc'), tasto('🔑 Ricollega', 'pc:collega')], [d.menu]],
   };
 }
 
@@ -196,9 +204,22 @@ export async function comandoPc(d: DepsPc, chat: string, testo: string) {
   return testo ? proponi(d, chat, { tipo: 'pc', elenco: [], testo }) : apri(d, chat);
 }
 
+/** /sveglia e ⏰: il PC si accende senza montare niente, per entrarci da remoto. */
+export async function comandoSveglia(d: DepsPc, chat: string) {
+  if (!(await d.leggi(K.info))) return d.invia(chat, NON_COLLEGATO(d));
+  // vale l'ultima cosa chiesta: un «sospendi» che il PC non ha ancora letto non conta più
+  const sonno = await d.leggi<Sonno>(K.sonno);
+  if (sonno && !sonno.preso) await d.cancella(K.sonno);
+  const p = await presenza(d);
+  const come = p.pc ? '🟢 Il PC è acceso: gli chiedo di restarci…' : p.tablet ? '⏰ Il tablet sveglia il PC…' : `${p.rigaTablet}\nSenza il tablet il PC non si sveglia: lo chiama se torna entro ${SVEGLIA_VALE / MINUTO} minuti.`;
+  const id = await d.invia(chat, { testo: come }, true);
+  return d.scrivi(K.sveglia, { quando: d.adesso(), chat, msg: id } satisfies Sveglia);
+}
+
 /** /sospendi e 😴: il PC si sospende, o lo fa appena ha finito. */
 export async function comandoSospendi(d: DepsPc, chat: string) {
   if (!(await d.leggi(K.info))) return d.invia(chat, NON_COLLEGATO(d));
+  await d.cancella(K.sveglia);
   const p = await presenza(d);
   if (!p.pc) return d.invia(chat, { testo: `${p.rigaPc}\nNon c'è niente da sospendere.` });
   const prima = await d.leggi<Sonno>(K.sonno);
@@ -270,6 +291,7 @@ export async function tastoPc(d: DepsPc, chat: string, data: string, msg: number
     return undefined;
   }
   if (cosa === 'dormi') { await avviso(); return comandoSospendi(d, chat); }
+  if (cosa === 'sveglia') { await avviso(); return comandoSveglia(d, chat); }
   // ripensamenti mentre il PC aspetta di aver finito
   if (cosa === 'resta' || cosa === 'subito') {
     const s = await d.leggi<Sonno>(K.sonno);
@@ -388,6 +410,27 @@ async function sospeso(d: DepsPc, esito: unknown, perche?: string): Promise<Resp
   return Response.json({ ok: true });
 }
 
+const DRIVE: Record<string, string> = {
+  acceso: '🟢 Google Drive acceso.', avvio: '⏳ Google Drive era spento: lo sto riaccendendo.',
+  riacceso: '🟢 Google Drive era spento: l\'ho riacceso.', no: '⚠️ Google Drive è spento e non si riaccende: aprilo da remoto.',
+};
+/** Il PC è sveglio e lo dice. Se ha dovuto riaccendere Drive, lo ridice alla fine. */
+async function sveglio(d: DepsPc, n: { sveglia?: number; minuti?: number; drive?: string }): Promise<Response> {
+  const s = await d.leggi<Sveglia>(K.sveglia), drive = DRIVE[String(n.drive)], minuti = Number(n.minuti);
+  if (!drive || !(minuti > 0)) return new Response('notizia incompleta', { status: 400 });
+  // nel frattempo l'ha chiesto di nuovo, o ha chiesto di sospenderlo
+  if (!s || s.quando !== n.sveglia) return Response.json({ ok: true });
+  await d.scrivi(K.sveglia, { ...s, preso: true } satisfies Sveglia);
+  const testo = `☀️ Il PC è acceso, e per ${minuti} minuti non si riaddormenta.\n${drive}\n\nAltro tempo: /sveglia. Finito: /sospendi.`;
+  // la prima risposta fa suonare il telefono: da adesso ci si può entrare
+  if (s.preso) await d.mostra(s.chat, { testo }, s.msg);
+  else {
+    const id = await d.invia(s.chat, { testo });
+    await d.scrivi(K.sveglia, { ...s, preso: true, msg: id } satisfies Sveglia);
+  }
+  return Response.json({ ok: true });
+}
+
 /** Le strade /pc/… del Worker. */
 export async function gestisciPc(req: Request, d: DepsPc): Promise<Response> {
   const url = new URL(req.url), strada = `${req.method} ${url.pathname}`;
@@ -405,7 +448,12 @@ export async function gestisciPc(req: Request, d: DepsPc): Promise<Response> {
       await d.scrivi(K.scheda + o.id, { ...s, avvisato: true } satisfies Scheda);
       await d.invia(s.chat, { testo: `⚠️ <b>${esc(s.titolo)}</b>\nIl PC non si sveglia: il tablet lo chiama da ${Math.round((d.adesso() - o.quando) / MINUTO)} minuti. Forse è spento, o fermo al PIN dopo un riavvio.\nL'ordine resta qui.`, tasti: TASTI_CARD(o.id) });
     }
-    return Response.json({ sveglia: giro.ordini.length > 0, pc: giro.pc, sonno: giro.sonno?.esito ? ESITI[giro.sonno.esito] : null });
+    const v = giro.sveglia;
+    if (v && !v.avvisato && d.adesso() - v.quando > AVVISO_DOPO) {
+      await d.scrivi(K.sveglia, { ...v, avvisato: true } satisfies Sveglia);
+      await d.invia(v.chat, { testo: `⚠️ Il PC non si sveglia: il tablet lo chiama da ${Math.round((d.adesso() - v.quando) / MINUTO)} minuti. Forse è spento, o fermo al PIN dopo un riavvio.` });
+    }
+    return Response.json({ sveglia: giro.ordini.length > 0 || !!v, pc: giro.pc, sonno: giro.sonno?.esito ? ESITI[giro.sonno.esito] : null });
   }
   if (strada === 'POST /pc/sospendi') {
     if (giro.pc) await d.scrivi(K.sonno, { quando: d.adesso(), da: 'tablet' } satisfies Sonno);
@@ -413,7 +461,7 @@ export async function gestisciPc(req: Request, d: DepsPc): Promise<Response> {
   }
   // il tablet può solo sapere se svegliare il PC, e chiedergli di sospendersi
   if (giro.chi !== 'pc') return no();
-  if (strada === 'GET /pc/ordini') return Response.json({ ordini: giro.ordini, ferma: giro.ferma, sospendi: giro.sonno && giro.sonno.da !== 'resta' ? giro.sonno.da : null, resta: giro.sonno?.da === 'resta' });
+  if (strada === 'GET /pc/ordini') return Response.json({ ordini: giro.ordini, ferma: giro.ferma, sospendi: giro.sonno && giro.sonno.da !== 'resta' ? giro.sonno.da : null, resta: giro.sonno?.da === 'resta', sveglia: giro.sveglia?.quando || null });
   if (strada === 'POST /pc/info') {
     const i = (await req.json().catch(() => ({}))) as Partial<InfoPc>;
     if (!Array.isArray(i.cartelle) || !Array.isArray(i.stili) || !i.stile || !i.durata_s) return new Response('informazioni incomplete', { status: 400 });
@@ -424,6 +472,7 @@ export async function gestisciPc(req: Request, d: DepsPc): Promise<Response> {
     const { esito, perche } = (await req.json().catch(() => ({}))) as { esito?: string; perche?: string };
     return sospeso(d, esito, perche);
   }
+  if (strada === 'POST /pc/sveglio') return sveglio(d, (await req.json().catch(() => ({}))) as { sveglia?: number; minuti?: number; drive?: string });
   if (strada === 'POST /pc/stato') return notizia(d, (await req.json().catch(() => ({}))) as NotiziaPc);
   if (strada === 'POST /pc/video') {
     const id = url.searchParams.get('ordine') || '', s = await d.leggi<Scheda>(K.scheda + id);

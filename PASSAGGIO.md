@@ -136,6 +136,7 @@ Variabili utili:
   Sotto il video «✅ Approva» sospende il PC (`/pc/sospeso`: se monta ancora aspetta, se qualcuno lo usa resta acceso) e «✏️ Modifica» chiede cosa cambiare.
   «😴 Sospendi il PC» o `/sospendi` lo chiedono in ogni momento: il PC aspetta anche gli edit fuori da Ultra, e intanto valgono «☀️ Resta acceso» e
   «😴 Sospendi subito». Se non risponde, si riaccende subito o lavora da più di 3 ore, arriva un avviso (`nonTorna`).
+  `/sveglia` accende il PC senza un ordine, per entrarci da remoto: il PC risponde con `POST /pc/sveglio`, resta acceso 15 minuti e riaccende Drive se è spento.
   Le chiavi nascono dal codice di «🔑 Collega il PC» (nessun secret da mettere): in memoria (`pc:…`) restano solo le impronte.
 - **Montaggio**: `.github/workflows/regista.yml` → `scripts/regista.mjs`.
   - La regia la fa Gemini Flash; ripiega su Claude se c'è la chiave.
