@@ -432,6 +432,26 @@ export function sostenuta(frase, fonte) {
   const r = [...radici(frase)], pezzi = String(fonte || '').split(/(?<=[.!?…])\s+|\n+/).filter(Boolean);
   return r.length >= 3 && pezzi.some((p, i) => { const q = radici(`${p} ${pezzi[i + 1] || ''}`); return r.filter((x) => q.has(x)).length / r.length >= 0.75; });
 }
+/**
+ * Due frasi citate insieme si controllano una per una. « | » separa le citazioni, ma anche le caselle di una tabella dell'articolo: una riga di prezzi citata
+ * esatta veniva bocciata casella per casella («+30%» è troppo corto) e fermava un carosello giusto (26/12). Le caselle valgono solo di fila e dall'inizio
+ * di una riga della tabella: mai il nome di una riga coi numeri di un'altra.
+ */
+export function citazioneTrovata(citata, fonte) {
+  const p = String(citata || '').split(/\s*(?:\||\[…\]|\[\.\.\.\])\s*/).filter(Boolean);
+  if (!p.length) return false;
+  if (p.every((f) => sostenuta(f, fonte))) return true;
+  const righe = String(fonte || '').split(/\n+|\|\s*\|/).filter((r) => r.includes('|')).map((r) => ` ${spiana(r)} `);
+  const riga = (celle) => celle.length > 1 && righe.some((r) => r.startsWith(` ${spiana(celle.join(' '))} `));
+  const frase = (f) => spiana(f).split(' ').length >= 5 && sostenuta(f, fonte);
+  for (let i = 0; i < p.length;) {
+    let j = p.length;
+    while (j > i && !(riga(p.slice(i, j)) || (j === i + 1 && frase(p[i])))) j--;
+    if (j === i) return false;
+    i = j;
+  }
+  return true;
+}
 const FRASI = /(?<=[.!?…])\s+(?=[\p{Lu}\d«"“])/u;
 /**
  * Le frasi da provare, una per riga e col loro codice («2b» = seconda frase della slide 2, «0a» = didascalia): [{ id, slide, testo, domanda }].
@@ -460,8 +480,7 @@ export function esaminaProve(j, frasi, fonte = '') {
     const x = p.get(id);
     if (typeof x?.regge !== 'boolean') continue;
     const dove = slide ? `slide ${slide}` : 'didascalia', coda = slide ? '' : campo ? `: correggi "${campo}"` : ': correggi "tesi" o "fatti"', citata = breve(x.fonte);
-    // due frasi citate insieme si controllano una per una
-    const c = Boolean(citata) && citata.split(/\s*(?:\||\[…\]|\[\.\.\.\])\s*/).filter(Boolean).every((f) => sostenuta(f, fonte));
+    const c = citazioneTrovata(citata, fonte);
     elenco.push({ slide, testo, fonte: citata || null, regge: x.regge, trovata: c }); // trovata = la frase citata nella fonte c'è davvero
     if (!citata && !x.regge) errori.push({ slide, testo, errore: `${dove}: non è nella fonte: «${breve(testo)}»: toglilo o correggilo${coda}` });
     else if (!c) dubbie.push(`${dove}: «${breve(testo)}»: ${citata ? `la frase citata nella fonte non si trova: «${citata}»` : 'nessuna frase citata'}`);

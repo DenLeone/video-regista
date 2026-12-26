@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { affermazioni, attribuzioniFuoriFonte, datiFuoriFonte, numeriSenzaRiscontro } from './scrittura.mjs';
+import { affermazioni, attribuzioniFuoriFonte, citazioneTrovata, datiFuoriFonte, numeriSenzaRiscontro } from './scrittura.mjs';
 import { avvisoNonVerificato, elencoMotivi, motivoBlocco, verificaFatti } from './verifica.mjs';
 import { decidi } from './pubblica-ig.mjs';
 import { nuovoQa, segnaVerifica } from './qa.mjs';
@@ -78,6 +78,13 @@ test('nessun articolo letto o letto a metà: mai verificato', async () => {
 test('etichetta, grafico, metodo e numero chiave passano dal controllo come le altre frasi', () => {
   const f = affermazioni({ slide: [{ titolo: 'T', numero: '26%', etichetta: 'degli italiani', grafico: { unita: '%', nota: 'Quota nel 2026', voci: [{ etichetta: 'Italia', valore: 15.2 }] } }], numero_chiave: 'Il 26% rinuncia.', metodo: 'Sondaggio su 1.000 persone.' });
   assert.deepEqual(f.map((x) => x.testo), ['26% T', '26% degli italiani', 'Italia: 15,2 %', 'Quota nel 2026', 'Il 26% rinuncia.', 'Sondaggio su 1.000 persone.']);
+});
+
+test('una riga di tabella citata esatta vale; caselle prese da righe diverse o cifre inventate no', () => {
+  const fonte = 'I prezzi di listino sono i seguenti:\n| Modello | Prima | Ora | Variazione |\n| --- | --- | --- | --- |\n| Console con lettore | 499,99 euro | 649,99 euro | +30% |\n| Console Digital | 399,99 euro | 599,99 euro | +50% |\nIl lancio della nuova console non è previsto prima del 2028.';
+  const riga = '| Console Digital | 399,99 euro | 599,99 euro | +50% |';
+  for (const si of [riga, `${riga} | Il lancio della nuova console non è previsto prima del 2028.`, 'Il lancio della nuova console non è previsto prima del 2028. | Console con lettore | 499,99 euro | 649,99 euro | +30%']) assert.equal(citazioneTrovata(si, fonte), true, si);
+  for (const no of ['', '+50%', '| Console Digital | 399,99 euro | 699,99 euro | +50% |', '| Console Digital | 499,99 euro | 649,99 euro | +30% |', '| Il lancio della nuova console non è previsto prima del 2028. | 499,99 euro | 649,99 euro | +30% |', `${riga} | Sony ha già fissato una data ufficiale di uscita.`]) assert.equal(citazioneTrovata(no, fonte), false, no);
 });
 
 test('publisher: senza «verificato» non esce niente, né col tasto né a orario né alle 13:30', async () => {
