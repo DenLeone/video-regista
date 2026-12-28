@@ -13,7 +13,9 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
+import { perLog } from '../scripts/log-pubblico.mjs';
 import { DIR_PREPARAZIONE, oggiRoma, prefissoCartella, avvisa } from './genera.mjs';
+import { inputEvento } from './accoda.mjs';
 import { salvaUso } from './galleria.mjs';
 import { elencoMotivi, motivoBlocco } from './verifica.mjs';
 
@@ -55,7 +57,7 @@ export async function pubblicaCarosello({ base, io, token, urls, caption, fetch 
   for (const [i, id] of figli.entries()) {
     if (!pagine[i].video) { await pronto(id, { base, token, fetch, attesa, cosa: `la pagina ${i + 1}` }); continue; }
     try { await pronto(id, { base, token, fetch, attesa, cosa: `il video della pagina ${i + 1}`, giri: 120 }); video++; continue; } catch (e) {
-      dì(`pagina ${i + 1}: video non accettato, va la foto (${e.message})`);
+      dì(`pagina ${i + 1}: video non accettato, va la foto (${perLog(e)})`);
     }
     figli[i] = await figlio({ image_url: pagine[i].foto }, i);
     await pronto(figli[i], { base, token, fetch, attesa, cosa: `la pagina ${i + 1}` });
@@ -99,7 +101,7 @@ async function main() {
   const [azione = 'pubblica', dataArg] = process.argv.slice(2).filter(Boolean);
   const manuale = process.env.MANUALE === '1'; // tasto «Pubblica ora» dal bot (o l'orario scelto con «Programma»)
   const data = dataArg || oggiRoma();
-  const nome = String(process.env.CARTELLA || '').trim(); // nome esatto della cartella (dal bot)
+  const nome = String(inputEvento('cartella') || process.env.CARTELLA || '').trim(); // nome esatto della cartella (dal bot), dall'evento: l'env si vede nel log pubblico
   const ora = String(process.env.ORA || '').trim(); // azione «programma»: HH:MM, vuoto = togli
   if (!['pubblica', 'salta', 'programma'].includes(azione)) throw new Error(`azione «${azione}» sconosciuta (pubblica, salta o programma)`);
   if (nome && /[\/]/.test(nome)) throw new Error('cartella: solo il nome, senza «/»');
@@ -178,7 +180,7 @@ async function main() {
     const urls = pagine.map((p) => (videoDi(p) ? { foto: ig.linkDrive(p.ID), video: ig.linkDrive(videoDi(p).ID) } : ig.linkDrive(p.ID)));
     fatto = await pubblicaCarosello({ base: ig.IG(), io: me.io, token: chiave.token, urls, caption });
   } finally {
-    for (const id of aperti) await ig.linkPubblico(id, false).catch((e) => log(e.message));
+    for (const id of aperti) await ig.linkPubblico(id, false).catch((e) => log(perLog(e)));
   }
   const link = fatto.link || `https://www.instagram.com/${me.username || ''}`;
   log(`pubblicato: ${pagine.length} pagine, ${fatto.video} video`);
@@ -201,7 +203,7 @@ async function main() {
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   main().catch(async (e) => {
-    console.error('[editoriale] errore:', e.message);
+    console.error('[editoriale] errore:', perLog(e));
     await avvisa(`📰 Carosello non pubblicato: ${String(e.message).replace(/[<>&]/g, '')}${process.env.RUN_URL ? `\n${process.env.RUN_URL}` : ''}`);
     process.exit(1);
   });

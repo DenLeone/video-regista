@@ -79,7 +79,6 @@ jobs:
         env:
           AZIONE: ${{ inputs.azione == 'orario' && 'pubblica' || inputs.azione || 'pubblica' }}
           DATA: ${{ inputs.data }}
-          CARTELLA: ${{ inputs.cartella }}
           ORA: ${{ inputs.ora }}
           MANUALE: ${{ github.event_name == 'workflow_dispatch' && inputs.azione != 'orario' && '1' || '' }}
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
