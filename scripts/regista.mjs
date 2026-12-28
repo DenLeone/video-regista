@@ -19,7 +19,7 @@
 // CORREZIONE=<testo>. Riparte dalla regia salvata in 02 · Fatti/<nome>/_regista/
 // e produce "<nome> - FINALE v2.mp4" (v3, ...) nella stessa cartella.
 
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
@@ -2165,7 +2165,9 @@ async function modelliGemini(headers) {
 // è sempre scaduto anche lui: 95 s buttati), si passa subito al modello dopo. Il retry resta solo per gli errori
 // di rete veloci (connessione caduta), che di solito al secondo giro passano.
 export const GEMINI_TIMEOUT_MS = 90_000;
-export const GEMINI_TENTATIVI = 2;
+// 28/12: due riprove con l'attesa che raddoppia (2 s, 4 s) invece di una dopo 5 s; un po' di caso evita che più macchine riprovino insieme
+export const GEMINI_TENTATIVI = 3;
+export const attesaRiprova = (tentativo, caso = Math.random()) => Math.round(2000 * 2 ** (tentativo - 1) * (1 + caso / 4));
 // budget dell'intera fase regia (tutti i modelli + rilettura): era 8 minuti (7:40 il 11/12 con un modello fermo)
 export const TETTO_REGIA_MS = 5 * 60 * 1000;
 // la rilettura parte solo se nel budget restano almeno 60 s, e ha un solo tentativo
@@ -2207,33 +2209,93 @@ export async function chiamaGemini(modello, body, headers, opzioni = {}) {
   for (let tentativo = 1; tentativo <= tentativi; tentativo++) {
     if (scadenza && Date.now() + 1000 >= scadenza) return { motivo: 'tempo massimo del giro finito' };
     const timeout = Math.min(opzioni.timeoutMs || GEMINI_TIMEOUT_MS, scadenza ? scadenza - Date.now() : GEMINI_TIMEOUT_MS);
-    let r;
+    let r, testo;
     const t = Date.now();
+    const limite = AbortSignal.timeout(timeout);
     try {
-      r = await fetch(url, { method: 'POST', headers: { connection: 'close', ...headers }, body, signal: AbortSignal.timeout(timeout) });
+      r = await fetch(url, { method: 'POST', headers: { connection: 'close', ...headers }, body, signal: opzioni.signal ? AbortSignal.any([opzioni.signal, limite]) : limite });
+      // il corpo si legge qui, dentro lo stesso limite: una risposta che si ferma a metà conta come timeout, non come regia sbagliata
+      testo = await r.text();
     } catch (e) {
+      if (opzioni.signal?.aborted) return { motivo: 'superata da un altro modello', superata: true };
       // timeout: il modello è lento, non instabile → niente secondo tentativo (fail-fast)
       if (e?.name === 'TimeoutError' || /timeout/i.test(e?.message || '')) return { motivo: `non risponde (timeout ${Math.round(timeout / 1000)} s)`, timeout: true, ms: Date.now() - t };
-      if (tentativo === tentativi) return { motivo: `non risponde (${e.message})` };
-      await attesa(5000); continue;
+      if (tentativo === tentativi) return { motivo: `non risponde (${e.message}${e.cause?.code ? ` ${e.cause.code}` : ''})` };
+      await attesa(attesaRiprova(tentativo)); continue;
     }
-    if (r.ok) return { risposta: r };
-    const testo = await r.text();
+    if (r.ok) return { risposta: new Response(testo, { status: r.status, headers: { 'content-type': 'application/json' } }) };
     if (r.status === 402 || (r.status === 429 && CREDITO_FINITO.test(testo))) { chiaviSenzaCredito.add(chiave); return { motivo: MOTIVO_CREDITO, credito: true }; }
     if (r.status === 429) {
       if (/PerDay/i.test(testo)) { segnaQuotaGiorno(modello); return { motivo: 'richieste del giorno finite' }; }
       const ritardo = Number((/"retryDelay":\s*"(\d+(?:\.\d+)?)s"/.exec(testo) || [])[1] || 20);
       const entro = !scadenza || Date.now() + ritardo * 1000 < scadenza;
-      if (tentativo < GEMINI_TENTATIVI && ritardo <= 65 && entro) { log(`Gemini ${modello}: limite al minuto, aspetto ${Math.ceil(ritardo)} s`); await attesa(ritardo * 1000 + 500); continue; }
+      if (tentativo === 1 && tentativi > 1 && ritardo <= 65 && entro) { log(`Gemini ${modello}: limite al minuto, aspetto ${Math.ceil(ritardo)} s`); await attesa(ritardo * 1000 + 500); continue; }
       return { motivo: 'limite al minuto' };
     }
     if (r.status >= 500) {
-      if (tentativo < GEMINI_TENTATIVI) { log(`Gemini ${modello}: ${r.status}, riprovo`); await attesa(5000); continue; }
+      if (tentativo < tentativi) { log(`Gemini ${modello}: ${r.status}, riprovo ${tentativo}/${tentativi - 1}`); await attesa(attesaRiprova(tentativo)); continue; }
       return { motivo: `sovraccarico (${r.status})` };
     }
     return { motivo: r.status === 404 ? 'modello non disponibile' : `errore ${r.status}: ${testo.slice(0, 200)}` };
   }
   return { motivo: 'non risponde' };
+}
+
+// 28/12: modelli «a scaletta». Dai log dal 10 al 28/12: 43 regie riuscite di 3.8 Flash in 16–81 s (metà entro 37, 9 su 10 entro 54) e 5 ferme fino al
+// timeout di 90 s; il secondo modello, chiamato dopo, rispondeva in 20–30 s. Se il primo tarda oltre la soglia si chiede anche al secondo SENZA
+// chiudere il primo: vince chi arriva prima, l'altro si annulla. Un errore (503, limite) fa partire subito il prossimo.
+// Nota: dall'8/10/2026 Google gira le richieste di gemini-3.7-flash a 3.8 Flash (pagina «deprecations»): il secondo è un altro tentativo dello
+// stesso modello, il primo modello davvero diverso è 3.6. Quale ha risposto lo dice modelVersion.
+export async function chiamaAScaletta(modelli, body, headers, { soglia, alProssimo = () => {}, ...opzioni }) {
+  const persi = [], corse = [];
+  let i = 0, chiuso = false, timer = null;
+  return new Promise((ok) => {
+    const chiudi = (r) => { chiuso = true; clearTimeout(timer); for (const c of corse) if (c.viva) c.ferma.abort(); ok({ ...r, persi, provati: i }); };
+    const parti = () => {
+      clearTimeout(timer);
+      const c = { modello: modelli[i++], ferma: new AbortController(), t: Date.now(), viva: true };
+      corse.push(c);
+      if (i < modelli.length) timer = setTimeout(() => { alProssimo({ da: c.modello, a: modelli[i], motivo: `ancora niente dopo ${Math.round(soglia / 1000)} s`, insieme: true }); parti(); }, soglia);
+      chiamaGemini(c.modello, body, headers, { ...opzioni, signal: c.ferma.signal }).catch((e) => ({ motivo: `non risponde (${e.message})` })).then((esito) => {
+        if (chiuso) return;
+        c.viva = false;
+        const ms = Date.now() - c.t;
+        if (esito.risposta) {
+          for (const x of corse) if (x.viva) persi.push({ modello: x.modello, esito: 'superata', ms: Date.now() - x.t, motivo: `lenta, ha risposto prima ${c.modello}`, poi: c.modello });
+          return chiudi({ modello: c.modello, esito, ms });
+        }
+        const dopo = esito.credito ? null : modelli[i] || null;
+        persi.push({ modello: c.modello, esito: esitoDaMotivo(esito.motivo), ms, motivo: esito.motivo, poi: dopo || corse.find((x) => x.viva)?.modello || null });
+        if (esito.credito) return chiudi({ modello: c.modello, esito, ms });
+        if (dopo) { alProssimo({ da: c.modello, a: dopo, motivo: esito.motivo }); parti(); } else if (!corse.some((x) => x.viva)) chiudi({ modello: c.modello, esito, ms });
+      });
+    };
+    parti();
+  });
+}
+// la soglia si adatta: 85% delle ultime regie di quel modello + 10%, tra 40 e 70 s; con meno di 8 misure 55 s
+export const SOGLIA_BASE_MS = 55_000;
+export function sogliaRiserva(secondi = []) {
+  const v = secondi.filter((x) => x > 0).sort((a, b) => a - b);
+  if (v.length < 8) return SOGLIA_BASE_MS;
+  return Math.round(Math.min(70, Math.max(40, v[Math.floor((v.length - 1) * 0.85)] * 1.1)) * 1000);
+}
+// secondi delle ultime 30 regie per modello, su Drive accanto ai registri (solo numeri). Se Drive non risponde vale la soglia di base
+const FILE_LATENZE = ['12 · Risorse', '_registri', 'latenze-gemini.json'];
+const leggiLatenze = () => new Promise((ok) => execFile('rclone', ['cat', remote(...FILE_LATENZE)], { timeout: 10_000 }, (e, out) => { try { ok(e ? {} : JSON.parse(out) || {}); } catch { ok({}); } }));
+// contano anche le corse superate e i timeout (coi secondi aspettati): senza, resterebbero solo le veloci e la soglia scenderebbe da sola
+export function aggiungiLatenze(latenze, corse) {
+  const nuove = { ...latenze };
+  for (const { modello, ms } of corse) nuove[modello] = [...(nuove[modello] || []), Math.round(ms / 1000)].slice(-30);
+  return nuove;
+}
+function salvaLatenze(latenze, corse) {
+  if (!process.env.GITHUB_ACTIONS) return;
+  try {
+    const f = path.join(WORK, 'latenze-gemini.json');
+    fs.writeFileSync(f, JSON.stringify(aggiungiLatenze(latenze, corse)));
+    inSottofondo('rclone', ['copyto', f, remote(...FILE_LATENZE)]);
+  } catch (e) { log('tempi di Gemini non salvati', String(e.message).split('\n')[0]); }
 }
 
 async function regiaConGemini(prompt, fogli, valida, chiave = process.env.GEMINI_API_KEY) {
@@ -2246,6 +2308,7 @@ async function regiaConGemini(prompt, fogli, valida, chiave = process.env.GEMINI
   const headers = { 'content-type': 'application/json', 'x-goog-api-key': chiave };
   const modelli = await modelliGemini(headers);
   log(`Gemini: modelli in ordine ${modelli.join(', ')}`);
+  const latenzeP = leggiLatenze();
   // conteggio esatto prima dell'invio: countTokens non consuma le richieste di generazione
   try {
     const c = await fetchRiprova(`${GEMINI_BASE()}/models/${modelli[0]}:countTokens`, { method: 'POST', headers, body: JSON.stringify({ contents }) }, 2);
@@ -2267,6 +2330,7 @@ async function regiaConGemini(prompt, fogli, valida, chiave = process.env.GEMINI
   const difetti = (r) => (r.avvisi || []).filter((a) => (CORREZIONE ? /staccata|lasciata a metà|apertura|finisce a metà|finisce senza punto/ : /ordine del discorso|staccata|lasciata a metà|apertura|finisce a metà|finisce senza punto/).test(a));
   const scadenza = Date.now() + TETTO_REGIA_MS;
   let motivo = 'nessun modello';
+  const latenze = await latenzeP;
   // Flash Lite sceglie le clip molto peggio (CapCut, 27/10: tutti i Flash in 503, regia fatta dal
   // Lite, clip sballate). Se i Flash pieni sono solo sovraccarichi, prima del Lite si aspetta un
   // minuto e si riprova il migliore, una volta sola
@@ -2289,19 +2353,33 @@ async function regiaConGemini(prompt, fogli, valida, chiave = process.env.GEMINI
       log(`Gemini ${modello}: richieste del giorno finite, salto`);
       continue;
     }
-    const tChiamata = Date.now();
-    const esito = await chiamaGemini(modello, JSON.stringify({ contents, generationConfig }), headers, { scadenza });
+    // solo i Flash pieni in fila stanno sulla scaletta: Pro pensa più a lungo (si chiederebbe sempre anche a Flash), i Lite restano l'ultima riserva
+    const pieno = (m) => /flash/.test(m) && !/lite/i.test(m);
+    let fino = i + 1;
+    if (pieno(modello)) while (fino < coda.length && pieno(coda[fino]) && !quotaGiornoFinita(coda[fino])) fino++;
+    const scala = await chiamaAScaletta(coda.slice(i, fino), JSON.stringify({ contents, generationConfig }), headers, {
+      scadenza, soglia: sogliaRiserva(latenze[modello]),
+      alProssimo: ({ da, a, motivo: perche, insieme }) => {
+        log(`Gemini ${da}: ${perche} → ${insieme ? 'chiedo anche a' : 'provo'} ${a}`);
+        fase(job.nome, `⏳ Gemini ${nomeBreveGemini(da)}: ${perche}, ${insieme ? 'chiedo anche a' : 'uso'} ${nomeBreveGemini(a)}`, 'regia');
+      },
+    });
+    const { esito, modello: chi } = scala;
+    const persi = esito.risposta ? scala.persi : scala.persi.slice(0, -1); // l'ultimo errore si scrive sotto, col modello che viene dopo
+    for (const p of persi) segnaAttesaAI({ fase: 'regia', ...p });
+    i += scala.provati - 1;
     if (esito.risposta) {
       try {
-        let { testo, regia } = await leggi(esito.risposta, modello);
-        segnaAttesaAI({ fase: 'regia', modello, esito: 'ok', ms: Date.now() - tChiamata });
+        let { testo, regia } = await leggi(esito.risposta, chi);
+        segnaAttesaAI({ fase: 'regia', modello: chi, esito: 'ok', ms: scala.ms });
+        salvaLatenze(latenze, [{ modello: chi, ms: scala.ms }, ...scala.persi.filter((p) => p.esito !== 'errore')]);
         let risultato = valida(regia);
         // discorso: la sequenza è fissa (la decide lo script), una rilettura sprecherebbe una richiesta
         const problemi = discorso ? [] : difetti(risultato);
         if (problemi.length && !riletturaAccesa()) {
           // Denis 11/12 (Step 2): in 6 giri su 6 la rilettura non ha mai tolto un difetto (4 timeout, 2 risposte con gli
           // stessi difetti) e costava 60–185 s. Spenta di base, nessuna chiamata AI; REGISTA_RILETTURA=1 la riaccende
-          segnaAttesaAI({ fase: 'rilettura', modello, esito: 'spenta', motivo: `spenta di base (REGISTA_RILETTURA=1 la riaccende), difetti tenuti: ${problemi.length}` });
+          segnaAttesaAI({ fase: 'rilettura', modello: chi, esito: 'spenta', motivo: `spenta di base (REGISTA_RILETTURA=1 la riaccende), difetti tenuti: ${problemi.length}` });
         } else if (problemi.length) {
           log(`Gemini: rilettura della regia (${problemi.join(' | ')})`);
           await fase(job.nome, `✍️ Rileggo la regia: ${problemi.length} punt${problemi.length === 1 ? 'o' : 'i'} da sistemare nel racconto`, 'regia');
@@ -2314,20 +2392,20 @@ async function regiaConGemini(prompt, fogli, valida, chiave = process.env.GEMINI
           // com'è, e lo si scrive (niente salti silenziosi)
           const resta = scadenza - Date.now();
           if (resta < RILETTURA_MIN_MS) {
-            segnaAttesaAI({ fase: 'rilettura', modello, esito: 'saltata', motivo: `budget regia: restano ${Math.round(resta / 1000)} s (servono ${RILETTURA_MIN_MS / 1000})` });
+            segnaAttesaAI({ fase: 'rilettura', modello: chi, esito: 'saltata', motivo: `budget regia: restano ${Math.round(resta / 1000)} s (servono ${RILETTURA_MIN_MS / 1000})` });
           } else {
             const tRil = Date.now();
-            const esito2 = await chiamaGemini(modello, JSON.stringify({ contents: correzione, generationConfig }), headers, { scadenza, tentativi: 1 });
+            const esito2 = await chiamaGemini(chi, JSON.stringify({ contents: correzione, generationConfig }), headers, { scadenza, tentativi: 1 });
             if (esito2.risposta) {
               try {
-                const nuova = await leggi(esito2.risposta, modello);
+                const nuova = await leggi(esito2.risposta, chi);
                 const r2 = valida(nuova.regia);
-                segnaAttesaAI({ fase: 'rilettura', modello, esito: 'ok', ms: Date.now() - tRil });
+                segnaAttesaAI({ fase: 'rilettura', modello: chi, esito: 'ok', ms: Date.now() - tRil });
                 log(`Gemini: dopo la rilettura ${difetti(r2).length} difetti (prima ${problemi.length})`);
                 if (difetti(r2).length < problemi.length) ({ regia, risultato } = { regia: nuova.regia, risultato: r2 });
-              } catch (e) { segnaAttesaAI({ fase: 'rilettura', modello, esito: 'errore', ms: Date.now() - tRil, motivo: `non usabile: ${e.message}` }); }
+              } catch (e) { segnaAttesaAI({ fase: 'rilettura', modello: chi, esito: 'errore', ms: Date.now() - tRil, motivo: `non usabile: ${e.message}` }); }
             } else {
-              segnaAttesaAI({ fase: 'rilettura', modello, esito: esitoDaMotivo(esito2.motivo), ms: Date.now() - tRil, motivo: esito2.motivo });
+              segnaAttesaAI({ fase: 'rilettura', modello: chi, esito: esitoDaMotivo(esito2.motivo), ms: Date.now() - tRil, motivo: esito2.motivo });
               log(`rilettura non riuscita: ${esito2.motivo} · tengo la regia del primo giro`);
             }
           }
@@ -2338,10 +2416,10 @@ async function regiaConGemini(prompt, fogli, valida, chiave = process.env.GEMINI
     }
     motivo = esito.motivo;
     const dopo = coda[i + 1];
-    segnaAttesaAI({ fase: 'regia', modello, esito: esitoDaMotivo(motivo), ms: Date.now() - tChiamata, motivo, poi: esito.credito ? null : dopo || null });
+    segnaAttesaAI({ fase: 'regia', modello: chi, esito: esitoDaMotivo(motivo), ms: scala.ms, motivo, poi: esito.credito ? null : dopo || null });
     if (esito.credito) { log(`Gemini: ${motivo}, salto tutti i modelli`); break; }
-    log(`Gemini ${modello}: ${motivo}${dopo ? ` → provo ${dopo}` : ''}`);
-    if (dopo) await fase(job.nome, `⏳ Gemini ${nomeBreveGemini(modello)}: ${motivo}, uso ${nomeBreveGemini(dopo)}`, 'regia');
+    log(`Gemini ${chi}: ${motivo}${dopo ? ` → provo ${dopo}` : ''}`);
+    if (dopo) await fase(job.nome, `⏳ Gemini ${nomeBreveGemini(chi)}: ${motivo}, uso ${nomeBreveGemini(dopo)}`, 'regia');
   }
   throw new Error(`Gemini: ${motivo} su tutti i modelli (${modelli.map(nomeBreveGemini).join(', ')})`);
 }
