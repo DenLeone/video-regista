@@ -5,7 +5,7 @@
 // - `percorso` = relativo ad Assets e sempre con «/» («Sfondi e B-roll/9-16/x.mp4»): così com'è lo legge anche Ultra su Windows.
 // - `oggetti` = cose che si VEDONO, `metafore` = cosa può voler dire per simbolo: mai la stessa parola in tutti e due.
 // - `manuale` = le correzioni di Denis: vincono sui campi dell'AI e nessuno script le riscrive.
-// - Un campo che non c'è vuol dire «non lo so ancora» (lo riempie l'indicizzatore, Passo 3), mai un valore inventato.
+// - Un campo che non c'è vuol dire «non lo so ancora» (lo riempie scripts/indicizza-media.mjs), mai un valore inventato.
 // Uso: un file per montaggio in `00 · Preparazione/_media-usi/`, così due montaggi insieme non si cancellano i dati a vicenda.
 import { z } from 'zod';
 
