@@ -399,12 +399,12 @@ async function giri(env: Env): Promise<Run[] | string> {
 
 // ---------- scheda di avanzamento ----------
 const FASI = [
-  { id: 'scarico', nome: 'Download', emoji: '📥' },
+  { id: 'scarico', nome: 'Scarico', emoji: '📥' },
   { id: 'prepara', nome: 'Analisi', emoji: '🎞' },
   { id: 'regia', nome: 'Regia AI', emoji: '🧠' },
   { id: 'tagli', nome: 'Tagli', emoji: '✂️' },
   { id: 'render', nome: 'Render', emoji: '🎬' },
-  { id: 'carico', nome: 'Upload', emoji: '📤' },
+  { id: 'carico', nome: 'Invio', emoji: '📤' },
 ] as const;
 type IdFase = (typeof FASI)[number]['id'];
 type Card = {
@@ -436,29 +436,30 @@ function faseDaTesto(t: string): IdFase | undefined {
 }
 const pulisci = (t: string) => t.replace(/^(✏️ Correzione · )?\s*[\p{Extended_Pictographic}️‍]+\s*/u, '').replace(/\s*\(\d+ min\)\s*$/, '').trim();
 
+// prima la fase di adesso con quanto manca e il tempo; quello già fatto sta chiuso nei dettagli
 function scheda(c: Card): string {
   const idx = c.corrente ? FASI.findIndex((f) => f.id === c.corrente) : -1;
   const fatte = c.fine === 'ok' ? FASI.length : Math.max(0, idx);
-  const barra = '▰'.repeat(fatte) + '▱'.repeat(FASI.length - fatte);
-  const titolo = c.fine === 'ok' ? `✅ <b>${esc(c.nome)}</b> · completato`
-    : c.fine === 'ko' ? `⚠️ <b>${esc(c.nome)}</b> · interrotto`
-    : c.inCoda ? `🚀 <b>${esc(c.nome)}</b> · in coda` : `⚙️ <b>${esc(c.nome)}</b> · in lavorazione`;
-  const sotto = c.inCoda ? 'avvio del server GitHub (1–3 min)' : `${fatte}/${FASI.length} · ${c.minuti} min`;
-  const righe = [titolo, `<code>${barra}</code>  ${sotto}${c.versione ? ` · ${esc(c.versione)}` : ''}`];
-  if (c.prova) righe.push(`🧪 <i>render di prova: solo i primi ${c.prova} s</i>`);
-  else if (c.soloRender) righe.push('🔄 <i>solo render: stessa regia, grafica e colore rifatti</i>');
+  const adesso = idx >= 0 && c.fine !== 'ok' ? FASI[idx] : undefined;
+  const righe = [c.fine === 'ok' ? `✅ <b>${esc(c.nome)}</b> · finito in ${c.minuti} min`
+    : c.fine === 'ko' ? `⚠️ <b>${esc(c.nome)}</b> · fermo dopo ${c.minuti} min`
+    : c.inCoda ? `🚀 <b>${esc(c.nome)}</b> · in partenza` : `⚙️ <b>${esc(c.nome)}</b> · ${c.minuti} min`];
+  if (c.inCoda) righe.push('Accendo il server: 1–3 minuti, poi vedi qui a che punto è.');
+  else if (c.fine !== 'ok') {
+    righe.push(`${'▰'.repeat(fatte)}${'▱'.repeat(FASI.length - fatte)} ${fatte} di ${FASI.length}`);
+    if (adesso) righe.push(`${c.fine === 'ko' ? '❌ Si è fermato qui' : `${adesso.emoji} Adesso`}: <b>${adesso.nome}</b>${c.fasi[adesso.id] ? ` — <i>${esc(tronca(c.fasi[adesso.id] as string, 110))}</i>` : ''}`);
+    const poi = FASI.slice(idx + 1).map((f) => f.nome);
+    if (!c.fine && poi.length) righe.push(`Poi: ${poi.join(' · ')}`);
+  }
+  if (c.prova) righe.push(`🧪 <i>Prova: solo i primi ${c.prova} s</i>`);
+  else if (c.soloRender) righe.push('🔄 <i>Stessa regia: rifaccio solo grafica e colori</i>');
   if (c.correzione) righe.push(`✏️ <i>${esc(tronca(c.correzione, 120))}</i>`);
   else if (c.brief) righe.push(`📝 <i>${esc(tronca(c.brief, 120))}</i>`);
-  righe.push('');
-  FASI.forEach((f, i) => {
-    const icona = c.fine === 'ok' || i < idx ? '✅' : i === idx ? (c.fine === 'ko' ? '❌' : '⏳') : '▫️';
-    const attiva = c.fine === 'ok' || i <= idx;
-    const dettaglio = c.fasi[f.id] ? ` — <i>${esc(tronca(c.fasi[f.id] as string, 110))}</i>` : '';
-    righe.push(`${icona} ${attiva ? `<b>${f.nome}</b>` : f.nome}${dettaglio}`);
-  });
+  const chiuse = FASI.slice(0, fatte).map((f) => `✅ ${f.nome}${c.fasi[f.id] ? ` — ${esc(tronca(c.fasi[f.id] as string, 110))}` : ''}`);
+  if (chiuse.length) righe.push(dettagli([...chiuse, ...(c.versione ? [`Versione: ${esc(c.versione)}`] : [])]));
   return righe.join('\n');
 }
-const tastiScheda = (runUrl?: string): Kb => [[tasto('📊 Stato', 'stato'), ...(runUrl ? [link('🔧 Log', runUrl)] : [])]];
+const tastiScheda = (runUrl?: string): Kb => [[tasto('📊 Stato', 'stato'), ...(runUrl ? [link('🔧 Dettagli tecnici', runUrl)] : [])]];
 
 async function aggiornaCard(env: Env, runId: string, c: Card, runUrl?: string) {
   for (const chat of autorizzati(env)) c.msg[chat] = (await mostra(env, chat, { testo: scheda(c), tasti: tastiScheda(runUrl) }, c.msg[chat], true)) ?? c.msg[chat];
@@ -544,26 +545,27 @@ async function pannello(env: Env, chat: string): Promise<Schermo> {
 
 async function schermoStato(env: Env): Promise<Schermo> {
   const g = await giri(env);
-  const righe = ['📊 <b>Stato</b>', LINEA];
-  if (typeof g === 'string') righe.push(`⚠️ ${g}`);
+  const righe = [titolo('📊', 'Stato')];
+  if (typeof g === 'string') righe.push(errore('Non riesco a leggere i montaggi', g));
   else {
     righe.push(await adesso(env));
     const pendenti = ((await leggi<Pendente[]>(env, 'pendenti')) || []).filter((p) => Date.now() - p.quando < 40 * 60000);
-    if (pendenti.length) righe.push(`🚀 ${pendenti.length} ${pendenti.length === 1 ? 'avvio' : 'avvii'} in attesa del server GitHub`);
+    if (pendenti.length) righe.push(`🚀 ${pendenti.length === 1 ? 'Un montaggio sta partendo' : `${pendenti.length} montaggi stanno partendo`}`);
     // i giri "a vuoto" (nessuna cartella da montare) durano ~1 min: non sono video, li nascondo
     const veri = g.filter((w) => w.status === 'completed' && (w.conclusion !== 'success' || minuti(w.run_started_at || w.created_at, w.updated_at) >= 3));
     if (veri.length) {
-      righe.push('', '<b>Ultimi montaggi</b>');
+      const fatti: string[] = [];
       for (const w of veri.slice(0, 10)) {
         const m = await leggi<RunMemo | string>(env, `run:${w.id}`);
         const nome = typeof m === 'string' ? m : m?.nome;
         const icona = w.conclusion === 'success' ? '✅' : w.conclusion === 'cancelled' ? '⏹' : '⚠️';
-        righe.push(`${icona} ${ora(w.created_at)} · <b>${esc(nome || '—')}</b> · ${minuti(w.run_started_at || w.created_at, w.updated_at)} min`);
+        fatti.push(`${icona} <b>${esc(nome || 'Senza nome')}</b> · ${ora(w.created_at)} · ${minuti(w.run_started_at || w.created_at, w.updated_at)} min`);
       }
+      righe.push('', '<b>Ultimi montaggi</b>', ...fatti.slice(0, 5), ...(fatti.length > 5 ? [dettagli(fatti.slice(5))] : []), '<i>✅ riuscito · ⚠️ non riuscito · ⏹ fermato</i>');
     }
   }
-  righe.push('', `<i>aggiornato alle ${ora(Date.now()).split(', ')[1] || ''}</i>`);
-  return { testo: righe.join('\n'), tasti: [[tasto('🔄 Aggiorna', 'stato'), MENU]] };
+  righe.push('', `<i>Aggiornato alle ${ora(Date.now()).split(', ')[1] || ''}</i>`);
+  return { testo: righe.join('\n'), tasti: [[tasto('🔄 Aggiorna', 'stato', 'primary')], [tasto('📼 Ultimi video', 'video')], [MENU]] };
 }
 
 const sel = (on: boolean, t: string) => `${on ? '● ' : '○ '}${t}`;
@@ -687,27 +689,29 @@ async function ricordaVideo(env: Env, v: VideoFatto) {
   if (v.runId) await mem(env).inCima('video', v, MAX_VIDEO);
 }
 
-async function schermoVideo(env: Env): Promise<Schermo> {
+async function schermoVideo(env: Env, quale = 0): Promise<Schermo> {
   const elenco = (await leggi<VideoFatto[]>(env, 'video')) || [];
   if (!elenco.length) {
     return {
-      testo: ['📼 <b>Ultimi video</b>', LINEA, 'Ancora nessuno: i video finiti compaiono qui da adesso in poi.', '<i>Quelli di prima sono su Drive in 02 · Fatti.</i>'].join('\n'),
-      tasti: [[link('✅ 02 · Fatti', URL_98), MENU]],
+      testo: vuoto('📼', 'Ultimi video', 'Ogni video finito compare qui, pronto da pubblicare o da correggere.\n<i>Quelli vecchi sono su Drive.</i>'),
+      tasti: [[tasto('🆕 Nuovo video', 'nuovo', 'primary')], [link('📂 Fatti', URL_98)], [MENU]],
     };
   }
+  const p = pagina(elenco, quale, 'video:', 6);
   const righe: string[] = [];
   const tasti: Kb = [];
-  for (const v of elenco) {
+  for (const v of p.voci) {
     const memo = await leggi<RunMemo | string>(env, `run:${v.runId}`);
-    const pubblicato = typeof memo === 'object' && Boolean(memo.pubblicato) && memo.pubblicato !== 'in corso';
+    const uscito = typeof memo === 'object' ? memo.pubblicato : undefined;
     const icona = v.prova ? '🧪' : '🎬';
     const versione = versioneDi(v.nome, v.file, v.prova);
-    righe.push(`${icona} <b>${esc(v.nome)}</b> · ${esc(versione)}${v.stile ? ` · ${esc(v.stile)}` : ''} · ${ora(v.quando)}${pubblicato ? ' · 📤' : ''}`);
+    const stato = v.prova ? 'prova' : uscito === 'in corso' ? '⏳ in pubblicazione' : uscito ? '✅ pubblicato' : 'non pubblicato';
+    righe.push(`${icona} <b>${esc(v.nome)}</b> · ${stato}\n<i>${v.prova ? '' : `${esc(versione)} · `}${v.stile ? `${esc(v.stile)} · ` : ''}${ora(v.quando)}</i>`);
     tasti.push([tasto(`${icona} ${tronca(`${v.nome} · ${versione}`, 42)}`, `vid:${v.runId}`)]);
   }
   return {
-    testo: ['📼 <b>Ultimi video</b>', LINEA, ...righe, '', '<i>Tocca un video: te lo rimando qui sotto con i suoi tasti (📤 Pubblica, 🎨 Cambia stile, ✏️ Correggi…). 🧪 = prova, 📤 = pubblicato.</i>'].join('\n'),
-    tasti: [...tasti, [link('✅ 02 · Fatti', URL_98), MENU]],
+    testo: [titolo('📼', 'Ultimi video', `${p.dove ? `${elenco.length} video, ${p.dove}. ` : ''}Tocca un video: te lo rimando qui sotto con i suoi tasti.`), '', ...righe].join('\n'),
+    tasti: [...tasti, p.tasti, [link('📂 Fatti', URL_98)], [MENU]],
   };
 }
 
@@ -1547,7 +1551,7 @@ async function onCallback(env: Env, cb: Callback) {
   if (data === 'pc' || data.startsWith('pc:')) return tastoPc(depsPc(env), chat, data, msgId, avviso);
   if (data === 'nuovo') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} }, msgId); }
   if (data === 'lotto') { await avviso(); return mostraLotto(env, chat, { tipo: 'lotto', scelte: [] }, msgId); }
-  if (data === 'video') { await avviso(); return mostra(env, chat, await schermoVideo(env), msgId); }
+  if (data === 'video' || data.startsWith('video:')) { await avviso(); return mostra(env, chat, await schermoVideo(env, Number(data.slice(6))), msgId); }
   // 🎞 Documentario (motore Rotolo, documentario.yml): cartella → risoluzione → via
   if (data === 'doc' || data === 'doc:aggiorna') {
     await avviso(data === 'doc:aggiorna' ? 'Aggiorno l\'elenco…' : undefined);
