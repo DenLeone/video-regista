@@ -569,10 +569,10 @@ jobs:
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
           # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
           REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
-          # QA che corregge prima del render, accesa di base (28/12); la variabile REGISTA_QA_FIX=0 la spegne
-          REGISTA_QA_FIX: ${{ vars.REGISTA_QA_FIX }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
+          # QA che corregge prima del render, accesa di base (28/12); la variabile REGISTA_QA_FIX=0 la spegne
+          REGISTA_QA_FIX: ${{ vars.REGISTA_QA_FIX }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
           REGISTA_SCARICO: /mnt/regista/in
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
@@ -878,10 +878,10 @@ jobs:
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
           # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
           REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
-          # QA che corregge prima del render, accesa di base (28/12); la variabile REGISTA_QA_FIX=0 la spegne
-          REGISTA_QA_FIX: ${{ vars.REGISTA_QA_FIX }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
+          # QA che corregge prima del render, accesa di base (28/12); la variabile REGISTA_QA_FIX=0 la spegne
+          REGISTA_QA_FIX: ${{ vars.REGISTA_QA_FIX }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
           REGISTA_SCARICO: /mnt/regista/in
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
@@ -1010,10 +1010,10 @@ jobs:
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
           # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
           REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
-          # QA che corregge prima del render, accesa di base (28/12); la variabile REGISTA_QA_FIX=0 la spegne
-          REGISTA_QA_FIX: ${{ vars.REGISTA_QA_FIX }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
+          # QA che corregge prima del render, accesa di base (28/12); la variabile REGISTA_QA_FIX=0 la spegne
+          REGISTA_QA_FIX: ${{ vars.REGISTA_QA_FIX }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
           REGISTA_SCARICO: /mnt/regista/in
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
