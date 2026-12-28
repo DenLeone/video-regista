@@ -18,8 +18,8 @@ test('lo spazio in fondo non è un\'altra cartella, un nome inesistente non si i
   assert.equal(scegliCartella('Foo', ['Foo', 'Foo ']), 'Foo');
 });
 
-test('la quota del giorno si ricorda e il giro di Gemini ha un solo retry', async () => {
-  assert.equal(GEMINI_TENTATIVI, 2);
+test('la quota del giorno si ricorda e il giro di Gemini ha due riprove brevi (28/12: erano una)', async () => {
+  assert.equal(GEMINI_TENTATIVI, 3);
   assert.equal(GEMINI_TIMEOUT_MS, 90_000);
   assert.equal(DIDASCALIE_MODELLI, 4);
   azzeraQuoteGiorno();

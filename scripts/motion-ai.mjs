@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { apri } from './motion-chrome.mjs';
+import { registra, tokenGemini, voceClaude } from './telemetria.mjs';
 
 const MOTION = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'motion');
 const log = (...a) => console.log('motion-ai:', ...a);
@@ -88,22 +89,24 @@ function giri() {
   // Denis 19/11: per le motion graphic prima la chiave a pagamento (Pro), poi quella gratuita (spesso esaurita), poi Flash-Lite
   return process.env.MOTION_PAGAMENTO_PRIMA === '1' ? [...pagati, ...gratis, ...lite] : [...gratis, ...pagati, ...lite];
 }
-export async function gemini(parti, sistema, json = false) {
+export async function gemini(parti, sistema, json = false, fase = 'ultron') {
   const base = process.env.GEMINI_URL || 'https://generativelanguage.googleapis.com/v1beta';
   for (const [chiave, mod] of giri()) {
     // nel log anche QUALE chiave (mai la chiave): «gemini-pro-latest · pagamento» o «· gratis»
     const modello = `${mod} · ${chiave === process.env.GEMINI_API_KEY ? 'pagamento' : 'gratis'}`;
+    const t = Date.now(), voce = { fase, servizio: 'gemini', modello: mod, chiesto: mod, gratis: chiave !== process.env.GEMINI_API_KEY };
     try {
       const r = await fetch(`${base}/models/${mod}:generateContent`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chiave }, signal: AbortSignal.timeout(240_000),
         body: JSON.stringify({ systemInstruction: { parts: [{ text: sistema }] }, contents: [{ role: 'user', parts: parti }], generationConfig: { temperature: 0.6, ...(json ? { responseMimeType: 'application/json' } : {}) } }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { log(`${modello}: HTTP ${r.status}`); continue; }
+      if (!r.ok) { log(`${modello}: HTTP ${r.status}`); registra({ ...voce, esito: 'errore', ms: Date.now() - t, motivo: `HTTP ${r.status}` }); continue; }
       const testo = (j.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('');
+      registra({ ...voce, modello: j.modelVersion || mod, ms: Date.now() - t, ...tokenGemini(j.usageMetadata), ...(testo ? {} : { esito: 'scartata', motivo: 'risposta vuota' }) });
       if (testo) return { testo, modello };
       log(`${modello}: risposta vuota`);
-    } catch (e) { log(`${modello}: ${e.message}`); }
+    } catch (e) { log(`${modello}: ${e.message}`); registra({ ...voce, esito: e.name === 'TimeoutError' ? 'timeout' : 'errore', ms: Date.now() - t, motivo: e.name }); }
   }
   throw new Error('nessun modello Gemini ha risposto');
 }
@@ -117,7 +120,7 @@ export function claudePronto() {
   const i = spawnSync('npm', ['install', '-g', '@anthropic-ai/claude-code'], { encoding: 'utf8', timeout: 180_000 });
   return i.status === 0;
 }
-export async function claude(parti, sistema) {
+export async function claude(parti, sistema, fase = 'ultron') {
   const modello = process.env.MOTION_CLAUDE || 'sonnet';
   const testo = `${sistema}\n\n---\n\n${parti.map((x) => x.text || '').join('\n')}`;
   const r = spawnSync('claude', ['-p', 'Follow the instructions received in input. Answer with the program only, do not use tools.', '--model', modello, '--output-format', 'json'],
@@ -125,6 +128,7 @@ export async function claude(parti, sistema) {
   let j = {};
   try { j = JSON.parse(r.stdout || '{}'); } catch { /* non JSON */ }
   if (r.status !== 0 || j.is_error || !j.result) throw new Error(`Claude non ha risposto (${r.status})`);
+  registra({ fase, ...voceClaude(j, modello), ms: j.duration_ms || 0 });
   return { testo: String(j.result), modello: `claude-${modello}` };
 }
 

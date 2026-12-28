@@ -151,8 +151,9 @@ jobs:
       pezzi_t0: ${{ steps.monta.outputs.pezzi_t0 }}
     # versione fissa: ubuntu-latest passa a Ubuntu 26 dal 19/10/2026 (ffmpeg, font, dipendenze di Chrome)
     runs-on: ubuntu-24.04
-    # un giro fermo (mirror, modello che non risponde) non tiene il runner per 4 ore
-    timeout-minutes: 45
+    # un giro fermo (mirror, modello che non risponde) non tiene il runner per 4 ore. Il tetto vero è quello dello step «Monta»
+    # (44): se scade il job GitHub lo segna «annullato», non «fallito», e il bot non lo diceva a nessuno (4 giri tra l'1 e il 15/12)
+    timeout-minutes: 60
     # bash anche dentro l'immagine: gli step usano mapfile. Sulla macchina è già bash.
     defaults:
       run:
@@ -221,7 +222,7 @@ jobs:
           if [ -n "$NOTIFY_URL" ]; then
             jq -n --arg n "${CARTELLA:-—}" --arg u "$RUN_URL" --arg id "$GITHUB_RUN_ID" --arg t "$testo" \
               '{tipo:"esito", esito:"⚠️ non montato", nome:$n, ok:false, run_url:$u, run_id:$id, testo:("Errore: "+$t), info:{errore:$t}}' \
-              | curl -s -X POST "$NOTIFY_URL" -H 'content-type: application/json' -H "x-regista-token: $NOTIFY_TOKEN" -d @- > /dev/null || true
+              | bash scripts/avvisa-bot.sh
           fi
           exit 1
 
@@ -379,6 +380,14 @@ jobs:
           if [ -n "$trovato" ]; then echo "Da montare: una cartella"
           elif [ "${ferma:-}" = "manca" ]; then echo "cartella assente: mi fermo prima di apt"
           else echo "Niente da fare"; fi
+          # cartella chiesta e assente: prima l'errore, poi l'elenco (28/12: il 10/12 Denis l'ha saputo 2 minuti dopo, a elenco finito)
+          if [ "${ferma:-}" = "manca" ]; then
+            if [ -n "$NOTIFY_URL" ]; then
+              jq -n --arg n "$CARTELLA" --arg u "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --arg id "$GITHUB_RUN_ID" --arg t "$testo_manca" \
+                '{tipo:"esito", esito:"⚠️ non montato", nome:$n, richiesto:$n, ok:false, run_url:$u, run_id:$id, testo:("Errore: "+$t), info:{errore:$t}}' \
+                | bash scripts/avvisa-bot.sh
+            fi
+          fi
           # il bot tiene l'elenco delle cartelle per i tasti di "Nuovo montaggio" e degli stili su Drive.
           # 11/12 (Step 2): costava ~2 minuti (05 · Archivio letto tutto + stile.txt) prima di ogni montaggio, che non lo
           # usa. Se c'è da montare va in sottofondo (lo step dopo «Monta» aspetta e scrive quanto è durato e com'è andato);
@@ -430,19 +439,12 @@ jobs:
           else
             manda_elenco
           fi
-          # cartella chiesta e assente: l'elenco dei tasti è già partito, ora l'errore. Niente apt.
-          if [ "${ferma:-}" = "manca" ]; then
-            if [ -n "$NOTIFY_URL" ]; then
-              jq -n --arg n "$CARTELLA" --arg u "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --arg id "$GITHUB_RUN_ID" --arg t "$testo_manca" \
-                '{tipo:"esito", esito:"⚠️ non montato", nome:$n, richiesto:$n, ok:false, run_url:$u, run_id:$id, testo:("Errore: "+$t), info:{errore:$t}}' \
-                | curl -s -X POST "$NOTIFY_URL" -H 'content-type: application/json' -H "x-regista-token: $NOTIFY_TOKEN" -d @- > /dev/null || true
-            fi
-            exit 1
-          fi
+          # cartella chiesta e assente: l'errore è già partito, l'elenco dei tasti anche. Niente apt.
+          if [ "${ferma:-}" = "manca" ]; then exit 1; fi
           # avvio manuale/dal bot senza niente da montare: avvisa, così non sembra un video fatto
           if [ -z "$trovato" ] && [ "$AZIONE" != "elenco" ] && [ "$EVENTO" = "workflow_dispatch" ] && [ -n "$NOTIFY_URL" ]; then
             jq -n --arg t "Nessuna cartella con VAI in $DIR_EDITARE: non ho montato niente." '{tipo: "vuoto", nome: "—", testo: $t}' \
-              | curl -s -X POST "$NOTIFY_URL" -H 'content-type: application/json' -H "x-regista-token: $NOTIFY_TOKEN" -d @- > /dev/null
+              | bash scripts/avvisa-bot.sh
           fi
 
       - uses: actions/setup-node@v5
@@ -555,6 +557,7 @@ jobs:
       - name: Monta
         id: monta
         if: steps.check.outputs.cartella != ''
+        timeout-minutes: 44
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
@@ -603,6 +606,16 @@ jobs:
           sudo mkdir -p /mnt/regista && sudo chown "$USER" /mnt/regista
           export REGISTA_PACCHETTO_DIR="$HOME/.cache/regista-pacchetto"
           bash scripts/muto.sh node scripts/regista.mjs
+
+      # 28/12: lo script si è fermato senza poter avvisare (tempo dello step finito, memoria finita). Nel log del giro niente testi:
+      # l'ultima fase scritta nel registro va solo al bot. Il registro, che muto.sh non ha fatto in tempo a caricare, va su Drive
+      - name: Avvisa il bot se il montaggio si è interrotto
+        if: failure() && steps.monta.outcome == 'failure'
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/montaggio-interrotto.sh
 
       # Chiavi mancanti e cartella inesistente hanno già avvisato e non si rilanciano.
       # Lo script, se parte e fallisce, avvisa lui. Qui resta il resto: apt, Drive, immagine.
@@ -686,7 +699,7 @@ jobs:
           fi
           jq -n --arg n "${CARTELLA:-${RICHIESTO:-—}}" --arg r "${RICHIESTO:-}" --arg u "$RUN_URL" --arg id "$GITHUB_RUN_ID" --arg c "$causa" \
             '{tipo: "esito", esito: "⚠️ non montato", nome: $n, richiesto: $r, ok: false, run_url: $u, run_id: $id, testo: ("Errore: " + $c), info: {errore: $c}}' \
-            | curl -s -X POST "$NOTIFY_URL" -H 'content-type: application/json' -H "x-regista-token: $NOTIFY_TOKEN" -d @- > /dev/null || true
+            | bash scripts/avvisa-bot.sh
 
       # niente pezzi (prova, correzione, ripiego su una macchina, errore): le macchine dei pezzi, partite
       # insieme a questa, smettono di aspettare
@@ -914,8 +927,8 @@ jobs:
     needs: [monta]
     if: ${{ !cancelled() && needs.monta.outputs.pezzi_giro != '' }}
     runs-on: ubuntu-24.04
-    # 45 di lavoro come prima + l'attesa dei pezzi (al massimo 55 minuti, poi riunisce quello che c'è)
-    timeout-minutes: 75
+    # 45 di lavoro come prima + l'attesa dei pezzi (al massimo 55 minuti, poi riunisce quello che c'è). Lo step si ferma a 70, prima del job
+    timeout-minutes: 80
     # nell'immagine come «monta» quando USA_IMMAGINE=1 (4/12); bash anche dentro l'immagine
     defaults:
       run:
@@ -1005,6 +1018,8 @@ jobs:
           jq -e '.cartella // empty' /tmp/cartella.json > /dev/null
           jq -j .cartella /tmp/cartella.json | node scripts/richiesta.mjs annota CARTELLA
       - name: Riunisce, copertina, descrizione e carico
+        id: riunisce
+        timeout-minutes: 70
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
@@ -1050,6 +1065,16 @@ jobs:
           export REGISTA_PACCHETTO_DIR="$HOME/.cache/regista-pacchetto"
           bash scripts/muto.sh node scripts/regista.mjs
 
+      # 28/12: lo script si è fermato senza poter avvisare (tempo dello step finito, memoria finita). Nel log del giro niente testi:
+      # l'ultima fase scritta nel registro va solo al bot. Il registro, che muto.sh non ha fatto in tempo a caricare, va su Drive
+      - name: Avvisa il bot se il montaggio si è interrotto
+        if: failure() && steps.riunisce.outcome == 'failure'
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/montaggio-interrotto.sh
+
       # senza dati o nome del video regista.mjs non parte e nessuno avviserebbe Denis (22/12)
       - name: Avvisa il bot se non si sa quale video riunire
         if: failure() && (steps.richiesta.outcome == 'failure' || steps.quale.outcome == 'failure')
@@ -1062,7 +1087,7 @@ jobs:
           [ ! -f "$RUNNER_TEMP/richiesta.env" ] || . "$RUNNER_TEMP/richiesta.env"
           jq -n --arg n "${CARTELLA:-—}" --arg u "$RUN_URL" --arg id "$GITHUB_RUN_ID" --arg c "il montaggio non si è riunito: dati del giro non letti dal bot o da Drive. Rilancialo" \
             '{tipo: "esito", esito: "⚠️ non montato", nome: $n, ok: false, run_url: $u, run_id: $id, testo: ("Errore: " + $c), info: {errore: $c}}' \
-            | curl -s -X POST "$NOTIFY_URL" -H 'content-type: application/json' -H "x-regista-token: $NOTIFY_TOKEN" -d @- > /dev/null || true
+            | bash scripts/avvisa-bot.sh
 
       # 🎣 «3 ganci»: il Regista lascia in out/ganci.json la prossima variante (render con un'altra apertura, una macchina)
       - name: Varianti del gancio
