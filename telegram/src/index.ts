@@ -33,6 +33,7 @@ import type { ChiaveTikTok } from './social';
 import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './squadra-stato';
 import { sha256Hex, timingSafeEqual } from './b64';
 import { comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
+import { ANNULLA, aCoppie, dettagli, errore, esc, fondo, link, MENU, pagina, tasto, titolo, tronca, vuoto, type Button, type Kb, type Schermo } from './ui';
 import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
 
 export interface Env {
@@ -289,10 +290,6 @@ const motore = (i: Imp) => {
 };
 
 // ---------- Telegram ----------
-type Button = { text: string; callback_data?: string; url?: string; web_app?: { url: string } };
-type Kb = Button[][];
-// anteprima: URL di un'immagine mostrata grande sopra il testo (anteprima del link)
-type Schermo = { testo: string; tasti?: Kb; anteprima?: string };
 const opzioniAnteprima = (s: Schermo) => (s.anteprima
   ? { url: s.anteprima, prefer_large_media: true, show_above_text: true }
   : { is_disabled: true });
@@ -327,25 +324,13 @@ async function mostra(env: Env, chat: string, s: Schermo, msgId?: number, silenz
 }
 const togliTasti = (env: Env, chat: string, msgId?: number) =>
   msgId ? tg(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: msgId, reply_markup: { inline_keyboard: [] } }) : null;
-const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const tronca = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const kTok = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 // durata leggibile: "38.5 s", oltre il minuto "4:32 min" (i discorsi)
 const durataTesto = (s: number) => { const t = Math.round(s); return t >= 60 ? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} min` : `${s} s`; };
 const ora = (iso: string | number) => new Date(iso).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const minuti = (from: string, to = new Date().toISOString()) => Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60000));
-// callback_data: al massimo 64 byte (non caratteri), altrimenti Telegram rifiuta tutto il messaggio
-const byte = (s: string) => new TextEncoder().encode(s).length;
-function corto(s: string, n = 64) {
-  let t = s;
-  while (byte(t) > n) t = t.slice(0, -1);
-  return t;
-}
-const tasto = (text: string, callback_data: string): Button => ({ text, callback_data: corto(callback_data) });
-const link = (text: string, url: string): Button => ({ text, url });
 // 📱 la Mini App dentro Telegram (solo in chat private): l'accesso lo dà la firma di Telegram (tg-login.ts)
 const appInTelegram = (text: string): Button => ({ text, web_app: { url: `${origineBot()}/` } });
-const MENU_TASTO = tasto('◀ Menu', 'menu');
 
 // ---------- GitHub ----------
 async function gh(env: Env, path: string, init: RequestInit = {}) {
@@ -569,7 +554,7 @@ async function schermoStato(env: Env): Promise<Schermo> {
     }
   }
   righe.push('', `<i>aggiornato alle ${ora(Date.now()).split(', ')[1] || ''}</i>`);
-  return { testo: righe.join('\n'), tasti: [[tasto('🔄 Aggiorna', 'stato'), MENU_TASTO]] };
+  return { testo: righe.join('\n'), tasti: [[tasto('🔄 Aggiorna', 'stato'), MENU]] };
 }
 
 const sel = (on: boolean, t: string) => `${on ? '● ' : '○ '}${t}`;
@@ -603,7 +588,7 @@ async function schermoImpostazioni(env: Env): Promise<Schermo> {
       [tasto(sel(i.gemini === 'flash', 'Gemini Flash'), 'i:gemini:flash'), tasto(sel(i.gemini === 'pro', 'Gemini Pro'), 'i:gemini:pro')],
       [tasto(sel(i.prova === 'no', 'Reel normale'), 'i:prova:no'), tasto(sel(i.prova === 'manuale', 'Prova: decido io'), 'i:prova:manuale'), tasto(sel(i.prova === 'auto', 'Prova: automatica'), 'i:prova:auto')],
       [tasto('🔗 Instagram e YouTube', 'col'), tasto('🔧 Avanzate', 'i:avanzate')],
-      [MENU_TASTO],
+      [MENU],
     ],
   };
 }
@@ -674,7 +659,7 @@ async function schermoStili(env: Env): Promise<Schermo> {
         return [tasto(sel(x.nome === imp.stile, x.tasto), `st:def:${x.nome}`), ...(id ? [link('📂 Drive', cartellaDrive(id))] : [])];
       }),
       [link('📂 Cartella Stili', URL_STILI), tasto('🔄 Aggiorna', 'st:agg')],
-      [MENU_TASTO],
+      [MENU],
     ],
   };
 }
@@ -698,7 +683,7 @@ async function schermoVideo(env: Env): Promise<Schermo> {
   if (!elenco.length) {
     return {
       testo: ['📼 <b>Ultimi video</b>', LINEA, 'Ancora nessuno: i video finiti compaiono qui da adesso in poi.', '<i>Quelli di prima sono su Drive in 02 · Fatti.</i>'].join('\n'),
-      tasti: [[link('✅ 02 · Fatti', URL_98), MENU_TASTO]],
+      tasti: [[link('✅ 02 · Fatti', URL_98), MENU]],
     };
   }
   const righe: string[] = [];
@@ -713,7 +698,7 @@ async function schermoVideo(env: Env): Promise<Schermo> {
   }
   return {
     testo: ['📼 <b>Ultimi video</b>', LINEA, ...righe, '', '<i>Tocca un video: te lo rimando qui sotto con i suoi tasti (📤 Pubblica, 🎨 Cambia stile, ✏️ Correggi…). 🧪 = prova, 📤 = pubblicato.</i>'].join('\n'),
-    tasti: [...tasti, [link('✅ 02 · Fatti', URL_98), MENU_TASTO]],
+    tasti: [...tasti, [link('✅ 02 · Fatti', URL_98), MENU]],
   };
 }
 
@@ -781,7 +766,7 @@ const GUIDA: Schermo = {
     '<b>Comandi</b> · /menu · /nuovo · /video · /stato · /stili · /impostazioni · /annulla',
     '<code>/monta Nome | indicazioni</code> avvio rapido (stile predefinito, o <code>Stile: blackden-v1</code> nelle indicazioni)',
   ].join('\n'),
-  tasti: [[tasto('🆕 Nuovo montaggio', 'nuovo'), tasto('📼 Ultimi video', 'video')], [MENU_TASTO]],
+  tasti: [[tasto('🆕 Nuovo montaggio', 'nuovo'), tasto('📼 Ultimi video', 'video')], [MENU]],
 };
 
 // ---------- nuovo montaggio: passi ----------
@@ -851,7 +836,7 @@ const SCHERMO_MOTION: Schermo = {
     [tasto('💻 Dal codice', 'mo:m:codice'), tasto('⚡ subito', 'mo:q:codice')],
     [tasto('🔤 Titolo animato', 'mo:m:titolo')],
     [tasto('✍️ Descrivi tu (AI gratis)', 'mo:m:idea')],
-    [MENU_TASTO],
+    [MENU],
   ],
 };
 // 🧰 Altro (25/11): tutto quello che prima era nel pannello o solo a comando, in un posto solo
@@ -870,7 +855,7 @@ const SCHERMO_ALTRO: Schermo = {
     [tasto('✨ Motion', 'mo'), tasto('💬 Commenti', 'commenti')],
     [tasto('📈 Report', 'report'), tasto('🕵️ Radar', 'radar')],
     [tasto('🔗 TikTok', 'tiktok'), tasto('⚙️ Impostazioni', 'imp')],
-    [MENU_TASTO],
+    [MENU],
   ],
 };
 function schermoTestiMotion(modello: ModelloMotion): Schermo {
@@ -1020,7 +1005,7 @@ async function schermoDoc(env: Env): Promise<Schermo> {
   const elenco = (c?.elenco || []).slice(0, 16);
   const righe: Kb = [];
   for (let i = 0; i < elenco.length; i += 2) righe.push(elenco.slice(i, i + 2).map((n, j) => tasto(`📁 ${tronca(n, 22)}`, `doc:c:${i + j}`)));
-  righe.push([tasto('🔄 Aggiorna elenco', 'doc:aggiorna'), link('📂 01 · Da editare', URL_97)], [MENU_TASTO]);
+  righe.push([tasto('🔄 Aggiorna elenco', 'doc:aggiorna'), link('📂 01 · Da editare', URL_97)], [MENU]);
   return {
     testo: [
       '🎞 <b>Documentario</b> · piano sequenza 9:16 · stili 📜 Rotolo e 💻 Tech', LINEA,
@@ -1194,7 +1179,7 @@ async function lancia(env: Env, chat: string, i: Inputs, msgId?: number): Promis
   const imp = await impostazioni(env);
   const err = await avvia(env, i, imp);
   if (err) {
-    await mostra(env, chat, { testo: `⚠️ <b>Non sono riuscito ad avviare</b>\n<code>${esc(tronca(err, 500))}</code>`, tasti: [[MENU_TASTO]] }, msgId);
+    await mostra(env, chat, { testo: `⚠️ <b>Non sono riuscito ad avviare</b>\n<code>${esc(tronca(err, 500))}</code>`, tasti: [[MENU]] }, msgId);
     return err;
   }
   const card: Card = {
@@ -1203,7 +1188,7 @@ async function lancia(env: Env, chat: string, i: Inputs, msgId?: number): Promis
     brief: i.stili ? `${i.brief || ''} · confronto: ${i.stili.split('|').join(', ')}`.trim() : i.brief, correzione: i.correzione,
     prova: i.secondi, soloRender: i.azione === 'render',
   };
-  const id = await mostra(env, chat, { testo: scheda(card), tasti: [[tasto('📊 Stato', 'stato'), MENU_TASTO]] }, msgId);
+  const id = await mostra(env, chat, { testo: scheda(card), tasti: [[tasto('📊 Stato', 'stato'), MENU]] }, msgId);
   const pendenti = ((await leggi<Pendente[]>(env, 'pendenti')) || []).filter((p) => Date.now() - p.quando < 40 * 60000);
   pendenti.push({ nome: i.cartella || '', chat, msg: id, quando: Date.now(), card, origine: i.origine || '97', azione: i.azione, secondi: i.secondi });
   await mem(env).scrivi('pendenti', pendenti);
@@ -1222,7 +1207,7 @@ async function proponiCartella(env: Env, chat: string, testo: string): Promise<b
   if (!sim.length) return false;
   await invia(env, chat, {
     testo: `📁 <b>Non trovo «${esc(testo)}»</b> in 01 · Da editare. Intendevi:`,
-    tasti: [...sim.map((x) => [tasto(`👉 ${tronca(x, 40)}`, `q:c:${elenco.indexOf(x)}`)]), [MENU_TASTO]],
+    tasti: [...sim.map((x) => [tasto(`👉 ${tronca(x, 40)}`, `q:c:${elenco.indexOf(x)}`)]), [MENU]],
   });
   return true;
 }
@@ -1333,7 +1318,7 @@ async function svuotaRaccolta(env: Env, chat: string) {
 
 async function lanciaRaccolta(env: Env, chat: string, nome: string, brief: string, msgId?: number, stili?: string, formato?: string) {
   const files = (await leggi<FileTg[]>(env, kR(chat).file)) || [];
-  if (!files.length) return mostra(env, chat, { testo: '📥 Non ho file in attesa: mandameli qui e poi premi Monta.', tasti: [[MENU_TASTO]] }, msgId);
+  if (!files.length) return mostra(env, chat, { testo: '📥 Non ho file in attesa: mandameli qui e poi premi Monta.', tasti: [[MENU]] }, msgId);
   const telegram = JSON.stringify(files.map((f) => ({ m: f.m, n: f.n })));
   const vecchia = await leggi<number>(env, kR(chat).msg);
   await svuotaRaccolta(env, chat);
@@ -1362,7 +1347,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     if (nome === 'stili') return invia(env, chat, await schermoStili(env));
     if (nome === 'impostazioni') return invia(env, chat, await schermoImpostazioni(env));
     if (nome === 'aiuto' || nome === 'guida') return invia(env, chat, GUIDA);
-    if (nome === 'app') return invia(env, chat, { testo: '📱 <b>La app</b>: montaggi, video e stili in un posto solo.', tasti: [[appInTelegram('📱 Apri la app')], [MENU_TASTO]] });
+    if (nome === 'app') return invia(env, chat, { testo: '📱 <b>La app</b>: montaggi, video e stili in un posto solo.', tasti: [[appInTelegram('📱 Apri la app')], [MENU]] });
     if (nome === 'altro') return invia(env, chat, SCHERMO_ALTRO);
     if (nome === 'motion') return invia(env, chat, SCHERMO_MOTION);
     if (nome === 'social') return social(env, chat);
@@ -1394,7 +1379,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     await togliTasti(env, chat, attesa.msg);
     await mem(env).cancella(kAttesa(chat));
     const memo = await leggi<RunMemo>(env, `run:${attesa.runId}`);
-    if (!memo?.pubblica) return invia(env, chat, { testo: 'Non trovo più questo video.', tasti: [[MENU_TASTO]] });
+    if (!memo?.pubblica) return invia(env, chat, { testo: 'Non trovo più questo video.', tasti: [[MENU]] });
     const pubblica = attesa.campo === 'titolo'
       ? { ...memo.pubblica, youtube: { ...(memo.pubblica.youtube || {}), titolo: text.replace(/\s+/g, ' ').slice(0, 100) } }
       : { ...memo.pubblica, didascalia: text.slice(0, 2200) };
@@ -1457,8 +1442,8 @@ async function eseguiVocale(env: Env, chat: string, v: VocaleInAttesa, msgId?: n
     : ['doc169.yml', { sorgente: `01 · Da editare/${nome}`, uscita: `02 · Fatti/${nome}`, ...(c.azione === 'youtube' ? { archivio: 'sì' } : {}) }];
   const r = await gh(env, `/actions/workflows/${wf}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs }) });
   return mostra(env, chat, r.status === 204
-    ? { testo: `${riepilogoVocale(c, '', esc)}\n\n🚀 Partito. La scheda con la barra arriva sul bot della Squadra.`, tasti: [[MENU_TASTO]] }
-    : { testo: `⚠️ Non parte: GitHub ${r.status}\n<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[MENU_TASTO]] }, msgId);
+    ? { testo: `${riepilogoVocale(c, '', esc)}\n\n🚀 Partito. La scheda con la barra arriva sul bot della Squadra.`, tasti: [[MENU]] }
+    : { testo: `⚠️ Non parte: GitHub ${r.status}\n<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[MENU]] }, msgId);
 }
 
 // ---------- tasti ----------
@@ -1481,7 +1466,7 @@ async function onCallback(env: Env, cb: Callback) {
     if (!stile) return avviso('Stile non trovato');
     await mem(env).scrivi(`scegli:${runId}`, { ...slot, scelta: stile });
     await avviso(`Monto in ${stile}`);
-    return mostra(env, chat, { testo: `✅ <b>${esc(slot.nome)}</b>\nStile scelto: <b>${esc(stile)}</b>\nIl video intero parte adesso, senza riscaricare il girato.`, tasti: [[tasto('📊 Stato', 'stato'), MENU_TASTO]] }, msgId);
+    return mostra(env, chat, { testo: `✅ <b>${esc(slot.nome)}</b>\nStile scelto: <b>${esc(stile)}</b>\nIl video intero parte adesso, senza riscaricare il girato.`, tasti: [[tasto('📊 Stato', 'stato'), MENU]] }, msgId);
   }
 
   // 📰 Editoriale (7/12): «Pubblica ora» / «Salta» sotto l'anteprima del carosello → workflow editoriale-pubblica
@@ -1562,22 +1547,22 @@ async function onCallback(env: Env, cb: Callback) {
     if (doc[1] === 'r') {
       // ✂️ Video lungo → 3 reel (workflow tre-reel, 16/11): un reel per stile, li monta il Regista
       const r = await gh(env, '/actions/workflows/tre-reel.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { sorgente: `01 · Da editare/${nome}` } }) });
-      if (r.status !== 204) { await avviso(); return mostra(env, chat, { testo: `⚠️ Non parte: GitHub ${r.status}\n<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[tasto('◀ Cartelle', 'doc'), MENU_TASTO]] }, msgId); }
+      if (r.status !== 204) { await avviso(); return mostra(env, chat, { testo: `⚠️ Non parte: GitHub ${r.status}\n<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[tasto('◀ Cartelle', 'doc'), MENU]] }, msgId); }
       await avviso('Partito');
       return mostra(env, chat, {
         testo: `✂️ <b>3 reel</b> · ${esc(nome)}\n\n🚀 Partito: trascrivo, scelgo i 3 momenti più forti e li taglio (5–10 minuti). Poi il Regista li monta, tutti in blackden-v1: ti arrivano qui come ogni montaggio.`,
-        tasti: [[MENU_TASTO]],
+        tasti: [[MENU]],
       }, msgId);
     }
     if (doc[1] === 'n' || doc[1] === 'y') {
       // 🎬 Documentario 16:9 (workflow doc169, 16/11): il video più grande della cartella, la musica se c'è;
       // 🎬 YouTube = in più capitoli, immagini d'archivio libere e date (archivio: sì)
       const r = await gh(env, '/actions/workflows/doc169.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { sorgente: `01 · Da editare/${nome}`, uscita: `02 · Fatti/${nome}`, ...(doc[1] === 'y' ? { archivio: 'sì' } : {}) } }) });
-      if (r.status !== 204) { await avviso(); return mostra(env, chat, { testo: `⚠️ Non parte: GitHub ${r.status}\n<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[tasto('◀ Cartelle', 'doc'), MENU_TASTO]] }, msgId); }
+      if (r.status !== 204) { await avviso(); return mostra(env, chat, { testo: `⚠️ Non parte: GitHub ${r.status}\n<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[tasto('◀ Cartelle', 'doc'), MENU]] }, msgId); }
       await avviso('Partito');
       return mostra(env, chat, {
         testo: `🎬 <b>${doc[1] === 'y' ? 'YouTube' : 'Netflix 16:9'}</b> · ${esc(nome)}\n\n🚀 Partito: colore → voce e titoli → video. Circa 15 minuti, di più per i video lunghi.\nLa scheda con la barra arriva sul bot della Squadra; il video va in <b>02 · Fatti/${esc(nome)}</b>.`,
-        tasti: [[link('📂 02 · Fatti', URL_98), MENU_TASTO]],
+        tasti: [[link('📂 02 · Fatti', URL_98), MENU]],
       }, msgId);
     }
     if (doc[1] === 's') {
@@ -1589,14 +1574,14 @@ async function onCallback(env: Env, cb: Callback) {
     }
     const r = await gh(env, '/actions/workflows/documentario.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { cartella: nome, mondo: doc[3] || 'rotolo', risoluzione: doc[4] || '1080' } }) });
     if (r.status !== 204) { await avviso(); return mostra(env, chat, { testo: `⚠️ Non parte: GitHub ${r.status}
-<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[tasto('◀ Cartelle', 'doc'), MENU_TASTO]] }, msgId); }
+<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[tasto('◀ Cartelle', 'doc'), MENU]] }, msgId); }
     await avviso('Partito');
     return mostra(env, chat, {
       testo: `🎞 <b>Documentario</b> · ${esc(nome)} · ${doc[3] === 'tech' ? '💻 Tech' : '📜 Rotolo'} · ${doc[4] === '4k' ? '4K' : '1080'}
 
 🚀 Partito. Trascrizione → regia → suoni → render.
 Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${esc(nome)}</b>.`,
-      tasti: [[link('📂 02 · Fatti', URL_98), MENU_TASTO]],
+      tasti: [[link('📂 02 · Fatti', URL_98), MENU]],
     }, msgId);
   }
   // ✨ Motion (workflow motion.yml, 17/11): modello → testi scritti → formato → video in chat e su Drive
@@ -1634,11 +1619,11 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
     await mem(env).scrivi(`motion-testi:${codice}`, { testi: scelta.testi, quando: Date.now() });
     if (scelta.modello === 'idea') await mem(env).scrivi(`motion-lavoro:${codice}`, { chat, prompt: scelta.testi.testo, formato, quando: Date.now() });
     const r = await gh(env, '/actions/workflows/motion.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { modello: scelta.modello, testi: `id:${codice}`, formato, qualita } }) });
-    if (r.status !== 204) { await avviso(); return mostra(env, chat, { testo: `⚠️ Non parte: GitHub ${r.status}\n<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[tasto('◀ Motion', 'mo'), MENU_TASTO]] }, msgId); }
+    if (r.status !== 204) { await avviso(); return mostra(env, chat, { testo: `⚠️ Non parte: GitHub ${r.status}\n<code>${esc(tronca(await r.text(), 300))}</code>`, tasti: [[tasto('◀ Motion', 'mo'), MENU]] }, msgId); }
     await avviso('Partito');
     return mostra(env, chat, {
       testo: `${MODELLI_MOTION[scelta.modello].nome} · ${formato} · ${qualita === '4k' ? '4K' : '1080'}\n\n🚀 Partito: ${scelta.modello === 'idea' ? '5–10 minuti (l\'AI scrive, prova, controlla e renderizza)' : `${qualita === '4k' ? '10–25' : '3–6'} minuti`}. Il video arriva qui; il file intero va in <b>02 · Fatti/Motion</b>.`,
-      tasti: [[tasto('✨ Un altro', 'mo'), link('📂 02 · Fatti', URL_98)], [MENU_TASTO]],
+      tasti: [[tasto('✨ Un altro', 'mo'), link('📂 02 · Fatti', URL_98)], [MENU]],
     }, msgId);
   }
   if (data === 'stili') { await avviso(); return mostra(env, chat, await schermoStili(env), msgId); }
@@ -1700,7 +1685,7 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
     if (azione === 'svuota') {
       await avviso('Annullato');
       await svuotaRaccolta(env, chat);
-      return mostra(env, chat, { testo: '🗑 Raccolta annullata. I file restano nella chat: rimandameli quando vuoi.', tasti: [[MENU_TASTO]] }, msgId);
+      return mostra(env, chat, { testo: '🗑 Raccolta annullata. I file restano nella chat: rimandameli quando vuoi.', tasti: [[MENU]] }, msgId);
     }
     if (azione === 'nomeauto') {
       await avviso();
@@ -1738,7 +1723,7 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
       await avviso(`Avvio ${a.scelte.length}…`);
       const scelte = [...a.scelte];
       const stile = a.stile || (await impostazioni(env)).stile;
-      await mostra(env, chat, { testo: `📦 <b>Avviati ${scelte.length} montaggi in parallelo</b> · ${esc(stile)}\n${scelte.map((n) => `• ${esc(n)}`).join('\n')}\n\n<i>Ognuno ha la sua scheda qui sotto; il video arriva appena è pronto.</i>`, tasti: [[tasto('📊 Stato', 'stato'), MENU_TASTO]] }, msgId);
+      await mostra(env, chat, { testo: `📦 <b>Avviati ${scelte.length} montaggi in parallelo</b> · ${esc(stile)}\n${scelte.map((n) => `• ${esc(n)}`).join('\n')}\n\n<i>Ognuno ha la sua scheda qui sotto; il video arriva appena è pronto.</i>`, tasti: [[tasto('📊 Stato', 'stato'), MENU]] }, msgId);
       for (const n of scelte) await lancia(env, chat, { cartella: n, brief: `Stile: ${stile}` });
       return;
     }
@@ -1957,7 +1942,7 @@ async function tastoPubblica(env: Env, chat: string, azione: string, runId: stri
   }
   if (memo.pubblicato) {
     await avviso(memo.pubblicato === 'in corso' ? 'Pubblicazione già in corso' : 'Già pubblicato');
-    return memo.pubblicato === 'in corso' ? undefined : invia(env, chat, { testo: `✅ <b>${esc(memo.nome)}</b> è già pubblicato.\n${memo.pubblicato}`, tasti: [[MENU_TASTO]] });
+    return memo.pubblicato === 'in corso' ? undefined : invia(env, chat, { testo: `✅ <b>${esc(memo.nome)}</b> è già pubblicato.\n${memo.pubblicato}`, tasti: [[MENU]] });
   }
   const imp = await impostazioni(env);
   if (azione === 'pub') { await avviso(); return invia(env, chat, await schermoPubblica(env, runId, memo)); }
@@ -1983,7 +1968,7 @@ async function tastoPubblica(env: Env, chat: string, azione: string, runId: stri
   if (azione !== 'pub!') return avviso();
   await avviso('Avvio la pubblicazione…');
   const err = await confermaPubblicazione(env, chat, runId, memo, msgId);
-  if (err) return mostra(env, chat, { testo: `⚠️ <b>Non sono riuscito ad avviare la pubblicazione</b>\n<code>${esc(tronca(err, 400))}</code>`, tasti: [[tasto('🔁 Riprova', `pub!:${runId}`), MENU_TASTO]] }, msgId);
+  if (err) return mostra(env, chat, { testo: `⚠️ <b>Non sono riuscito ad avviare la pubblicazione</b>\n<code>${esc(tronca(err, 400))}</code>`, tasti: [[tasto('🔁 Riprova', `pub!:${runId}`), MENU]] }, msgId);
 }
 
 type EsitoPiattaforma = { ok: boolean; link?: string; errore?: string; saltato?: boolean; prova?: boolean; privato?: boolean; bozza?: boolean; inAttesa?: boolean };
@@ -2018,7 +2003,7 @@ async function onPubblicato(env: Env, n: { nonce?: string; nome?: string; instag
     testo: `${riuscito ? '✅' : '❌'} <b>${esc(nome)}</b>\n${righe.join('\n')}${n.tiktok?.ok && memo?.pubblica?.didascalia ? `\n\n🎵 <b>Testo per la bozza TikTok</b> (tocca per copiare):\n<pre>${esc(tronca(memo.pubblica.didascalia, 2000))}</pre>` : ''}`,
     tasti: [
       ...(links.length ? [links] : []),
-      [...(!riuscito ? [tasto('🔁 Riprova', `pub!:${p.runId}`)] : []), ...(n.run_url ? [link('🔧 Log', n.run_url)] : []), MENU_TASTO],
+      [...(!riuscito ? [tasto('🔁 Riprova', `pub!:${p.runId}`)] : []), ...(n.run_url ? [link('🔧 Log', n.run_url)] : []), MENU],
     ],
   }, p.msg);
 }
@@ -2044,7 +2029,7 @@ async function rinnovaChiaveInstagram(env: Env) {
   const j = (await r.json().catch(() => ({}))) as { access_token?: string; error?: { message?: string } };
   if (r.ok && j.access_token) { await mem(env).scrivi('ig_token', { token: j.access_token, rinnovata: Date.now(), base: pulisciChiave(env.IG_TOKEN) } satisfies ChiaveIg); return; }
   for (const chat of autorizzati(env)) {
-    await invia(env, chat, { testo: `⚠️ <b>Chiave di Instagram non rinnovata</b>\n<code>${esc(tronca(j.error?.message || `HTTP ${r.status}`, 300))}</code>\nSe è scaduta, generane una nuova (Meta for Developers) e aggiorna il secret IG_TOKEN su Cloudflare.`, tasti: [[MENU_TASTO]] }, true);
+    await invia(env, chat, { testo: `⚠️ <b>Chiave di Instagram non rinnovata</b>\n<code>${esc(tronca(j.error?.message || `HTTP ${r.status}`, 300))}</code>\nSe è scaduta, generane una nuova (Meta for Developers) e aggiorna il secret IG_TOKEN su Cloudflare.`, tasti: [[MENU]] }, true);
   }
 }
 
@@ -2150,7 +2135,7 @@ async function onNotify(env: Env, n: Notify) {
   if (n.tipo === 'avviso') {
     // l'intestazione dice chi scrive: 🛡️ Guardia (allarmi) o 🎬 Vetrina (video pronto), mai confusi
     const chi = n.nome === 'Vetrina' ? '🎬 <b>Vetrina</b>' : n.nome === 'Editoriale' ? '📰 <b>Editoriale</b>' : '🛡️ <b>Guardia</b>';
-    for (const chat of chats) await invia(env, chat, { testo: `${chi}\n${esc(tronca(String(n.testo || ''), 3000))}`, tasti: [[MENU_TASTO]] });
+    for (const chat of chats) await invia(env, chat, { testo: `${chi}\n${esc(tronca(String(n.testo || ''), 3000))}`, tasti: [[MENU]] });
     return;
   }
   if (n.tipo === 'vuoto') {
@@ -2167,9 +2152,9 @@ async function onNotify(env: Env, n: Notify) {
     if (n.tipo === 'fase') return;
     const s: Schermo = n.ok
       ? { testo: `👥 <b>Girato alla Squadra</b> · ${esc(n.nome)}
-${esc(tronca(n.testo, 500))}`, tasti: [[MENU_TASTO]] }
+${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
       : { testo: `⚠️ <b>Girato non arrivato alla Squadra</b> — ${esc(n.nome)}
-<blockquote>${esc(tronca(n.testo, 500))}</blockquote>`, tasti: [[MENU_TASTO]] };
+<blockquote>${esc(tronca(n.testo, 500))}</blockquote>`, tasti: [[MENU]] };
     for (const chat of chats) await invia(env, chat, s, true);
     await avvisaApp(env, { tipo: 'archivio', titolo: n.ok ? 'Girato alla Squadra' : 'Copia non riuscita', corpo: n.nome, url: '/' });
     return;
@@ -2178,8 +2163,8 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU_TASTO]] }
     if (n.azione === 'prepara') {
       if (n.tipo === 'fase') return;
       const s: Schermo = n.ok
-        ? { testo: `🎞 <b>Analisi pronta</b> · ${esc(n.nome)}\nQuando monti, parto dalla trascrizione già fatta. Il video non è ancora montato.`, tasti: [[MENU_TASTO]] }
-        : { testo: `⚠️ <b>Analisi anticipata non riuscita</b> — ${esc(n.nome)}\nIl montaggio la rifà da solo.\n<blockquote>${esc(tronca(n.testo, 400))}</blockquote>`, tasti: [[MENU_TASTO]] };
+        ? { testo: `🎞 <b>Analisi pronta</b> · ${esc(n.nome)}\nQuando monti, parto dalla trascrizione già fatta. Il video non è ancora montato.`, tasti: [[MENU]] }
+        : { testo: `⚠️ <b>Analisi anticipata non riuscita</b> — ${esc(n.nome)}\nIl montaggio la rifà da solo.\n<blockquote>${esc(tronca(n.testo, 400))}</blockquote>`, tasti: [[MENU]] };
       for (const chat of chats) await invia(env, chat, s, true);
       return;
     }
@@ -2191,7 +2176,7 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU_TASTO]] }
       if (n.tipo === 'fase') return;
       const s: Schermo = n.ok
         ? { testo: `📥 <b>Originali su Drive</b> · ${esc(n.nome)}\n${esc(tronca(n.testo, 500))}`, tasti: [[link('📂 01 · Da editare', URL_97)]] }
-        : { testo: `⚠️ <b>Copia su Drive non riuscita</b> — ${esc(n.nome)}\n<blockquote>${esc(tronca(n.testo, 500))}</blockquote>`, tasti: [[MENU_TASTO]] };
+        : { testo: `⚠️ <b>Copia su Drive non riuscita</b> — ${esc(n.nome)}\n<blockquote>${esc(tronca(n.testo, 500))}</blockquote>`, tasti: [[MENU]] };
       for (const chat of chats) await invia(env, chat, s, true);
       await avvisaApp(env, { tipo: 'archivio', titolo: n.ok ? 'Originali su Drive' : 'Copia non riuscita', corpo: n.nome, url: '/' });
       return;
@@ -2199,10 +2184,10 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU_TASTO]] }
     if (n.tipo === 'fase') return;
     const log = n.run_url ? [link('🔧 Log', n.run_url)] : [];
     const s: Schermo = !n.ok
-      ? { testo: `⚠️ <b>${n.azione === 'esempi' ? 'Analisi degli esempi' : 'Prova della regia'} non riuscita</b> — ${esc(n.nome)}\n<blockquote>${esc(tronca(n.testo.replace(/^Errore:\s*/, ''), 700))}</blockquote>`, tasti: [[...log, MENU_TASTO]] }
+      ? { testo: `⚠️ <b>${n.azione === 'esempi' ? 'Analisi degli esempi' : 'Prova della regia'} non riuscita</b> — ${esc(n.nome)}\n<blockquote>${esc(tronca(n.testo.replace(/^Errore:\s*/, ''), 700))}</blockquote>`, tasti: [[...log, MENU]] }
       : n.azione === 'esempi'
         ? { testo: `🔎 <b>Esempi di ${esc(n.nome)} analizzati</b>\n${n.info?.esempi ?? 'I'} video di riferimento: fogli di fotogrammi in <code>Stili/${esc(n.nome)}/esempi/_analisi</code>, pronti da studiare per lo stile.`, tasti: [[...(n.info?.link ? [link('📂 Apri su Drive', n.info.link)] : []), ...log]] }
-        : { testo: `📝 <b>Prova della regia</b> · ${esc(n.nome)}\n<blockquote expandable>${esc(tronca(n.testo, 3500))}</blockquote>`, tasti: [[...log, MENU_TASTO]] };
+        : { testo: `📝 <b>Prova della regia</b> · ${esc(n.nome)}\n<blockquote expandable>${esc(tronca(n.testo, 3500))}</blockquote>`, tasti: [[...log, MENU]] };
     for (const chat of chats) await invia(env, chat, s, true);
     return;
   }
@@ -2248,7 +2233,7 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU_TASTO]] }
       tasti: [
         // documentario: 🔁 rimanda alla scelta della cartella del documentario, non al montaggio classico (regista.yml)
         [...(doc ? [tasto('🔁 Riprova', 'doc')] : n.run_id ? [tasto('🔁 Riprova', `retry:${n.run_id}`)] : []), ...(n.run_url ? [link('🔧 Log', n.run_url)] : [])],
-        [...(/non trovo la cartella/i.test(causa) ? [tasto('🆕 Scegli la cartella', 'nuovo')] : []), MENU_TASTO],
+        [...(/non trovo la cartella/i.test(causa) ? [tasto('🆕 Scegli la cartella', 'nuovo')] : []), MENU],
       ],
     };
     for (const chat of chats) await invia(env, chat, s);
@@ -2461,7 +2446,7 @@ async function social(env: Env, chat: string) {
   const msg = await invia(env, chat, { testo: '⏳ Leggo Instagram e TikTok e preparo il piano… (circa un minuto)' }, true);
   await mem(env).socialDopo(chat, msg);
 }
-const TASTI_SOCIAL = () => [[tasto('🔄 Aggiorna', 'social'), tasto('💬 Commenti', 'commenti')], [tasto('📈 Report settimana', 'report'), MENU_TASTO]];
+const TASTI_SOCIAL = () => [[tasto('🔄 Aggiorna', 'social'), tasto('💬 Commenti', 'commenti')], [tasto('📈 Report settimana', 'report'), MENU]];
 async function completaSocial(env: Env, chat: string, msg?: number) {
   const testo = await pianoDelGiorno(await depsSocial(env));
   const tasti = TASTI_SOCIAL();
@@ -2512,7 +2497,7 @@ async function inviaCommenti(env: Env, chats: string[], silenzioso: boolean): Pr
 }
 async function completaCommenti(env: Env, chat: string, msg?: number) {
   const quanti = await inviaCommenti(env, [chat], false);
-  await mostra(env, chat, { testo: quanti ? `💬 ${quanti} commenti nuovi qui sotto.` : '💬 Nessun commento nuovo dall’ultima volta.', tasti: quanti ? undefined : [[MENU_TASTO]] }, msg);
+  await mostra(env, chat, { testo: quanti ? `💬 ${quanti} commenti nuovi qui sotto.` : '💬 Nessun commento nuovo dall’ultima volta.', tasti: quanti ? undefined : [[MENU]] }, msg);
 }
 async function pubblicaRisposta(env: Env, chat: string, id: string, testo: string, msgId?: number) {
   const c = await leggi<CommentoSalvato>(env, kCommento(id));
@@ -2529,7 +2514,7 @@ async function pubblicaRisposta(env: Env, chat: string, id: string, testo: strin
 // /radar nome1 nome2 … : account Instagram da tenere d'occhio nel report del lunedì (/radar via = svuota)
 async function schermoRadar(env: Env, chat: string, resto: string) {
   const nomi = [...new Set((resto.match(/@?[\w.]{2,30}/g) || []).map((x) => x.replace(/^@/, '').toLowerCase()))];
-  if (nomi.length === 1 && nomi[0] === 'via') { await mem(env).cancella(K_RADAR); return invia(env, chat, { testo: '🛰 Radar svuotato.', tasti: [[MENU_TASTO]] }); }
+  if (nomi.length === 1 && nomi[0] === 'via') { await mem(env).cancella(K_RADAR); return invia(env, chat, { testo: '🛰 Radar svuotato.', tasti: [[MENU]] }); }
   if (nomi.length) await mem(env).scrivi(K_RADAR, nomi.slice(0, 10));
   const att = (await leggi<string[]>(env, K_RADAR)) || [];
   return invia(env, chat, {
@@ -2538,7 +2523,7 @@ ${att.length ? att.map((x) => `• @${esc(x)}`).join('\n') : '<i>nessun account<
 
 Ogni lunedì nel report: i loro post andati meglio negli ultimi 14 giorni.
 Per cambiarli: <code>/radar nome1 nome2 …</code> (max 10, account creator o business). <code>/radar via</code> li toglie.`,
-    tasti: [[tasto('📈 Report adesso', 'report'), MENU_TASTO]],
+    tasti: [[tasto('📈 Report adesso', 'report'), MENU]],
   });
 }
 // i lavori del cron (uno per allarme della Memoria, vedi accoda)
@@ -2553,7 +2538,7 @@ async function eseguiLavoro(env: Env, lavoro: LavoroSocial) {
     return;
   }
   const avvisi = await controllaEsplosioni(await depsSocial(env));
-  for (const a of avvisi) for (const chat of chats) await invia(env, chat, { testo: a, tasti: [[tasto('💬 Commenti', 'commenti'), MENU_TASTO]] });
+  for (const a of avvisi) for (const chat of chats) await invia(env, chat, { testo: a, tasti: [[tasto('💬 Commenti', 'commenti'), MENU]] });
 }
 async function schermoTikTok(env: Env): Promise<Schermo> {
   const d = await depsSocial(env);
@@ -2562,7 +2547,7 @@ async function schermoTikTok(env: Env): Promise<Schermo> {
     return {
       testo: '🎵 <b>TikTok</b>\nManca l’app TikTok for Developers. Su Cloudflare → <code>regista-telegram</code> → Variables and Secrets: <code>TIKTOK_CLIENT_KEY</code> e <code>TIKTOK_CLIENT_SECRET</code>.\n'
         + `Redirect URI nell’app: <code>${esc(origineBot())}/tiktok/callback</code>`,
-      tasti: [[MENU_TASTO]],
+      tasti: [[MENU]],
     };
   }
   const scade = s.scade ? new Date(s.scade).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome' }) : '';
@@ -2570,7 +2555,7 @@ async function schermoTikTok(env: Env): Promise<Schermo> {
     testo: s.collegato
       ? `🎵 <b>TikTok collegato</b>\nIl bot rinnova l’accesso da solo fino al ${esc(scade)}. Ricollega solo se /social dà errore.`
       : '🎵 <b>TikTok non collegato</b>\nApri il link, accedi con @itsblackden e autorizza (statistiche e caricamento delle bozze). Il link vale 15 minuti.',
-    tasti: [[link(s.collegato ? '🔗 Ricollega' : '🔗 Collega TikTok', await linkLoginTikTok(d, origineBot()))], [MENU_TASTO]],
+    tasti: [[link(s.collegato ? '🔗 Ricollega' : '🔗 Collega TikTok', await linkLoginTikTok(d, origineBot()))], [MENU]],
   };
 }
 
@@ -2589,7 +2574,7 @@ const depsPc = (env: Env): DepsPc => ({
     } as RequestInit);
     return r.json();
   },
-  chats: autorizzati(env), menu: MENU_TASTO, adesso: () => Date.now(),
+  chats: autorizzati(env), menu: MENU, adesso: () => Date.now(),
 });
 
 const COMANDI = [
@@ -2623,7 +2608,7 @@ async function aggiornaComandi(env: Env, forza = false) {
 async function segnalaErrore(env: Env, chat: string | undefined, e: unknown) {
   console.error(e);
   if (chat && ok(env, chat)) {
-    await invia(env, chat, { testo: `⚠️ <b>Errore del bot</b>\n<code>${esc(tronca(String((e as Error)?.message || e), 300))}</code>\nRiprova; se si ripete, dimmelo.`, tasti: [[MENU_TASTO]] }).catch(() => undefined);
+    await invia(env, chat, { testo: `⚠️ <b>Errore del bot</b>\n<code>${esc(tronca(String((e as Error)?.message || e), 300))}</code>\nRiprova; se si ripete, dimmelo.`, tasti: [[MENU]] }).catch(() => undefined);
   }
 }
 
@@ -2890,7 +2875,7 @@ export default {
       try {
         if (!code) throw new Error(url.searchParams.get('error_description') || 'TikTok non ha dato l’autorizzazione.');
         await completaLoginTikTok(await depsSocial(env), url.origin, code, state);
-        ctx.waitUntil(Promise.all(autorizzati(env).map((c) => invia(env, c, { testo: '✅ <b>TikTok collegato</b>\nDa domattina i suoi numeri entrano nel piano. Subito: /social', tasti: [[MENU_TASTO]] }))));
+        ctx.waitUntil(Promise.all(autorizzati(env).map((c) => invia(env, c, { testo: '✅ <b>TikTok collegato</b>\nDa domattina i suoi numeri entrano nel piano. Subito: /social', tasti: [[MENU]] }))));
       } catch (e) {
         esito = `❌ ${String((e as Error)?.message || e).slice(0, 300)}`;
       }
