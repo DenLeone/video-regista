@@ -308,6 +308,12 @@ export function cartellaSimile(cercata, cartelle) {
   return { trovata: null, quante: 0 };
 }
 
+// il prodotto di 05 · Archivio di un video: scritto nella mappa se è partito da 05, se no dal nome della cartella
+export function prodottoDelVideo({ rclone, R, nome, dir }) {
+  if (dir) try { const p = JSON.parse(rclone('cat', `${R}:${dir}/${nome}/${MAPPA}`)).prodotto; if (p) return p; } catch { /* non lanciato da 05 */ }
+  return prodottoEsistente(rclone, R, nome);
+}
+
 // Prima del montaggio: tutti i B-roll del prodotto (anche dei video vecchi) entrano nel materiale; l'AI sceglie.
 // Si saltano quelli che ci sono già (stesso nome nella cartella del video).
 // prodotto: dalla mappa del lancio da 05 (<dir>/<nome>/_regista/archivio.json), se c'è; se no dal nome del video
@@ -325,9 +331,7 @@ export function limitaBroll(file, { max = Number(process.env.BROLL_MAX) || 30, m
   return tenuti;
 }
 export function scaricaBrollProdotto({ rclone, R, nome, dest, isMedia, dir, ids = null, log = () => {} }) {
-  let prodotto = null;
-  if (dir) try { prodotto = JSON.parse(rclone('cat', `${R}:${dir}/${nome}/${MAPPA}`)).prodotto || null; } catch { /* non lanciato da 05 */ }
-  prodotto ||= prodottoEsistente(rclone, R, nome);
+  const prodotto = prodottoDelVideo({ rclone, R, nome, dir });
   if (!prodotto) return 0;
   const dove = `${R}:${DIR_ARCHIVIO}/${prodotto}/${BROLL}`;
   let file;
