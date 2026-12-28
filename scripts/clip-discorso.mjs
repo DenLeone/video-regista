@@ -76,8 +76,14 @@ export function mettiNellaRegia(regia, scelte) {
   }) };
 }
 
-export async function clipNelDiscorso({ regia, pezzi, catalogo = {}, percorsi = [], registro = {}, chiedi, log = () => {} }) {
-  const coppie = coppieClip(pezzi, catalogo, percorsi, { registro }), giuste = await clipGiuste(coppie, chiedi), scelte = mettiInFila(giuste, pezzi, frasiPiene(regia));
-  log(`clip nel discorso: ${coppie.length} coppie, ${giuste.length} giuste, ${scelte.length} montate`);
+/** Le clip giudicate giuste, senza decidere ancora dove: il posto lo danno mettiInFila o il mix (scripts/mix-creativo.mjs) */
+export async function proponiClip({ pezzi, catalogo = {}, percorsi = [], registro = {}, chiedi, log = () => {} }) {
+  const coppie = coppieClip(pezzi, catalogo, percorsi, { registro }), giuste = await clipGiuste(coppie, chiedi);
+  log(`clip nel discorso: ${coppie.length} coppie, ${giuste.length} giuste`);
+  return giuste.map((g) => ({ ...g, tipo: 'clip' }));
+}
+export async function clipNelDiscorso({ regia, pezzi, log = () => {}, ...opz }) {
+  const scelte = mettiInFila(await proponiClip({ pezzi, log, ...opz }), pezzi, frasiPiene(regia));
+  log(`clip nel discorso: ${scelte.length} montate`);
   return mettiNellaRegia(regia, scelte);
 }

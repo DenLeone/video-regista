@@ -577,6 +577,9 @@ jobs:
           # foto della libreria sopra il parlato, spente di base: REGISTA_GALLERIA=1 le accende; MEDIA_RIPOSO_GIORNI (30) = giorni senza rivedere la stessa
           REGISTA_GALLERIA: ${{ vars.REGISTA_GALLERIA }}
           MEDIA_RIPOSO_GIORNI: ${{ vars.MEDIA_RIPOSO_GIORNI }}
+          # mix creativo (chi va a schermo tra prove, loghi, clip e foto) e foto simboliche, spenti di base: REGISTA_MIX=1, METAFORE_ATTIVE=true
+          REGISTA_MIX: ${{ vars.REGISTA_MIX }}
+          METAFORE_ATTIVE: ${{ vars.METAFORE_ATTIVE }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
@@ -899,6 +902,9 @@ jobs:
           # foto della libreria sopra il parlato, spente di base: REGISTA_GALLERIA=1 le accende; MEDIA_RIPOSO_GIORNI (30) = giorni senza rivedere la stessa
           REGISTA_GALLERIA: ${{ vars.REGISTA_GALLERIA }}
           MEDIA_RIPOSO_GIORNI: ${{ vars.MEDIA_RIPOSO_GIORNI }}
+          # mix creativo (chi va a schermo tra prove, loghi, clip e foto) e foto simboliche, spenti di base: REGISTA_MIX=1, METAFORE_ATTIVE=true
+          REGISTA_MIX: ${{ vars.REGISTA_MIX }}
+          METAFORE_ATTIVE: ${{ vars.METAFORE_ATTIVE }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
@@ -1036,6 +1042,9 @@ jobs:
           # foto della libreria sopra il parlato, spente di base: REGISTA_GALLERIA=1 le accende; MEDIA_RIPOSO_GIORNI (30) = giorni senza rivedere la stessa
           REGISTA_GALLERIA: ${{ vars.REGISTA_GALLERIA }}
           MEDIA_RIPOSO_GIORNI: ${{ vars.MEDIA_RIPOSO_GIORNI }}
+          # mix creativo (chi va a schermo tra prove, loghi, clip e foto) e foto simboliche, spenti di base: REGISTA_MIX=1, METAFORE_ATTIVE=true
+          REGISTA_MIX: ${{ vars.REGISTA_MIX }}
+          METAFORE_ATTIVE: ${{ vars.METAFORE_ATTIVE }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}

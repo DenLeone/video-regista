@@ -31,8 +31,9 @@ import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } 
 import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
-import { clipDelCatalogo, clipDiscorsoAccese, clipNelDiscorso, mettiNellaRegia, soloFaccia } from './clip-discorso.mjs';
-import { fotoNelDiscorso, galleriaAccesa, indiceFoto } from './galleria-discorso.mjs';
+import { clipDelCatalogo, clipDiscorsoAccese, clipNelDiscorso, mettiNellaRegia, proponiClip, soloFaccia } from './clip-discorso.mjs';
+import { fotoNelDiscorso, galleriaAccesa, indiceFoto, proponiFoto } from './galleria-discorso.mjs';
+import { metaforeAttive, mixAcceso, mixNelVideo } from './mix-creativo.mjs';
 import { aggiornaUso, orientaStock, perFormato, promptLibreria, REGISTRO_STOCK, sceltaPerAI } from './libreria-broll.mjs';
 import { HDR, curvaChiara, curvaEsposizione, filtroTecnico, misuraPezzo, perFiltro, probe, riconosciLog } from './colore.mjs';
 import { bloccaClip, chiaveStock, chiusuraScoperta, conSequenzaDi, correzioneSoloGrafica, materialePerAI, normFrase, RIMANDO, risolviRegia, senzaBuchi, sequenzaDiscorso, successiva, usaTuttoIlMateriale } from './regia.mjs';
@@ -2046,34 +2047,39 @@ const pezziDetti = (regia, analisi) => conSequenza(regia).sequenza.filter((it) =
   const f = analisi.frasi.find((x) => x.id === normFrase(it.frase)), testo = f && testoPezzo(it, analisi.frasi);
   return f && { frase: f.id, testo, dur: (f.fine - f.inizio) * Math.min(1, testo.length / Math.max(1, f.testo.trim().length)) };
 }).filter(Boolean);
-async function aggiungiClip(out, analisi, valida, chiedi) {
-  const t = Date.now(), scadenza = t + 60_000; let esito = 'ok';
-  try {
-    chiedi ||= (await import('./lib/gemini-veloce.mjs')).chiediVeloce;
-    const percorsi = Object.values(sceltaPerAI(libreriaStock(), registroStockLetto(), { formato: formatoGiro(), seme: String(process.env.CARTELLA || ''), conShop: conShop(), perGruppo: Infinity, totale: Infinity })).flat();
-    const nuova = await clipNelDiscorso({ regia: out.regia, pezzi: pezziDetti(out.regia, analisi), catalogo: clipLibreria, percorsi, registro: registroStockLetto(), log, chiedi: (parts) => chiedi(parts, { scadenza, timeoutMs: 30_000 }) });
-    // si aggiungono solo le clip: frasi e ordine non cambiano
-    if (nuova !== out.regia) { const risultato = valida(nuova); out.regia = nuova; out.risultato = risultato; }
-  } catch (e) { esito = 'errore'; log('clip nel discorso non aggiunte', String(e.message).split('\n')[0]); }
-  segnaAttesaAI({ fase: 'clip', modello: 'gemini-flash-latest', esito, ms: Date.now() - t });
-  return out;
+// una domanda all'AI dopo la regia, al massimo 60 s; se non risponde resta quello che c'era, mai un montaggio fermo
+async function passaggio(faseAI, cosa, lavoro, chiedi) {
+  const t = Date.now(), scadenza = t + 60_000; let esito = 'ok', r = null;
+  try { chiedi ||= (await import('./lib/gemini-veloce.mjs')).chiediVeloce; r = await lavoro((parts) => chiedi(parts, { scadenza, timeoutMs: 30_000 })); } catch (e) { esito = 'errore'; log(`${cosa} nel discorso non aggiunte`, String(e.message).split('\n')[0]); }
+  segnaAttesaAI({ fase: faseAI, modello: 'gemini-flash-latest', esito, ms: Date.now() - t });
+  return r;
 }
-async function aggiungiFoto(out, analisi, valida, chiedi) {
-  const t = Date.now(), scadenza = t + 60_000; let esito = 'ok';
-  try {
-    chiedi ||= (await import('./lib/gemini-veloce.mjs')).chiediVeloce;
-    const scelte = await fotoNelDiscorso({ regia: out.regia, pezzi: pezziDetti(out.regia, analisi), indice: indiceGalleria, log, chiedi: (parts) => chiedi(parts, { scadenza, timeoutMs: 30_000 }),
-      usi: await usiMediaLetti(), riposo: (await import('./usi-media.mjs')).giorniRiposo(), verticale: formatoGiro() === '9:16', nomi: [...nomiDelBrief(BRIEF_PIENO), ...nomiDellaCartella(job.nome || process.env.CARTELLA)], immagini: analisi.immagini || [] });
-    if (scelte.length) { const nuova = mettiNellaRegia(out.regia, scelte), risultato = valida(nuova); out.regia = nuova; out.risultato = risultato; }
-  } catch (e) { esito = 'errore'; log('foto nel discorso non aggiunte', String(e.message).split('\n')[0]); }
-  segnaAttesaAI({ fase: 'galleria', modello: 'gemini-flash-latest', esito, ms: Date.now() - t });
-  return out;
-}
-// dopo la regia: prima le clip, poi le foto dove è rimasto posto
+// dopo la regia si aggiungono solo clip e foto: frasi e ordine non cambiano. Senza mix prima le clip, poi le foto dove è rimasto posto;
+// col mix (scripts/mix-creativo.mjs) si propongono insieme e il posto lo dà la gerarchia, sui tempi veri
 async function aggiungiMedia(out, analisi, valida, chiedi) {
-  if (clipAParte()) await aggiungiClip(out, analisi, valida, chiedi);
-  if (galleriaAParte()) await aggiungiFoto(out, analisi, valida, chiedi);
+  const conClip = clipAParte(), conFoto = galleriaAParte();
+  if (!conClip && !conFoto) return out;
+  const opzClip = () => ({ regia: out.regia, pezzi: pezziDetti(out.regia, analisi), catalogo: clipLibreria, registro: registroStockLetto(), log,
+    percorsi: Object.values(sceltaPerAI(libreriaStock(), registroStockLetto(), { formato: formatoGiro(), seme: String(process.env.CARTELLA || ''), conShop: conShop(), perGruppo: Infinity, totale: Infinity })).flat() });
+  const opzFoto = async () => ({ regia: out.regia, pezzi: pezziDetti(out.regia, analisi), indice: indiceGalleria, log, usi: await usiMediaLetti(), riposo: (await import('./usi-media.mjs')).giorniRiposo(), verticale: formatoGiro() === '9:16', metafore: metaforeAttive(),
+    nomi: [...nomiDelBrief(BRIEF_PIENO), ...nomiDellaCartella(job.nome || process.env.CARTELLA)], immagini: analisi.immagini || [] });
+  const monta = (nuova) => { if (nuova && nuova !== out.regia) { const risultato = valida(nuova); out.regia = nuova; out.risultato = risultato; } };
+  try {
+    if (mixAcceso()) {
+      const proposte = (await Promise.all([conClip && passaggio('clip', 'clip', (ai) => proponiClip({ ...opzClip(), chiedi: ai }), chiedi), conFoto && passaggio('galleria', 'foto', async (ai) => proponiFoto({ ...(await opzFoto()), chiedi: ai }), chiedi)])).flatMap((x) => x || []);
+      monta(mettiNellaRegia(out.regia, mixNelVideo({ proposte, pezzi: pezziDetti(out.regia, analisi), regia: out.regia, log, prova: (p) => risolviRegia(perRegia(mettiNellaRegia(out.regia, p)), conFinti(analisi, p)).piano })));
+      return out;
+    }
+    if (conClip) monta(await passaggio('clip', 'clip', (ai) => clipNelDiscorso({ ...opzClip(), chiedi: ai }), chiedi));
+    if (conFoto) { const scelte = await passaggio('galleria', 'foto', async (ai) => fotoNelDiscorso({ ...(await opzFoto()), chiedi: ai }), chiedi); if (scelte?.length) monta(mettiNellaRegia(out.regia, scelte)); }
+  } catch (e) { log('clip e foto della libreria non aggiunte', String(e.message).split('\n')[0]); }
   return out;
+}
+// clip e foto non sono ancora scaricate: per sapere dove cadono bastano segnaposto con la loro durata
+function conFinti(analisi, proposte) {
+  const durate = new Map(Object.values(catalogoMedia?.media || {}).map((s) => [chiaveLib(path.parse(s.percorso).name), s.video?.durata]));
+  const finti = proposte.map((p, i) => ({ id: `finto${i}`, file: `finto${i}.mp4`, tipo: 'video', stock: true, soloImmagini: 'repertorio', durata: durate.get(chiaveLib(p.nome)) || 6, orient: 'v', ...(p.tipo === 'foto' ? { foto: { file: `finto${i}.jpg`, orient: 'v' } } : {}) }));
+  return { ...analisi, fotoInserto: true, sorgenti: [...analisi.sorgenti, ...finti], stock: { ...analisi.stock, ...Object.fromEntries(proposte.map((p, i) => [chiaveStock(p.nome), `finto${i}`])) } };
 }
 
 // per i test (scripts/clip-discorso.test.mjs): il passaggio vero su un discorso, con libreria, catalogo e AI finti
