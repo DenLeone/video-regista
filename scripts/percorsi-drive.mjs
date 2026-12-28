@@ -3,8 +3,10 @@
 // Il percorso del PC si calcola solo all'ultimo: base («G:/Il mio Drive», DRIVE_LOCALE) + percorso.
 import { DIR_ARCHIVIO, BROLL, PREFISSO_BROLL, idVero } from './archivio.mjs';
 import { DIR_ASSETS } from './cartelle.mjs';
-import { normalizzaPercorso } from './catalogo-media.mjs';
 
+// niente zod qui: regista.mjs lo importa e il check del bot gira senza node_modules
+/** «Sfondi e B-roll\\9-16\\x.mp4», «./a//b.jpg» → con «/», senza barre in testa, in coda o doppie. Il nome resta quello di Drive, lettera per lettera. */
+export const normalizzaPercorso = (p) => String(p ?? '').replace(/\\/g, '/').split('/').filter((x) => x && x !== '.').join('/');
 export const BASE_PC = () => process.env.DRIVE_LOCALE || 'G:/Il mio Drive';
 const LIBRERIA = 'Sfondi e B-roll';
 const nomeFile = (p) => String(p ?? '').split(/[\\/]/).pop();
