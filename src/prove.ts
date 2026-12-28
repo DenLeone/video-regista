@@ -28,11 +28,13 @@ export function postoProva(viso: Punto[] | undefined, at: number, dur: number, a
 // scuro (Style Guide 4.3: «se non ci stanno, a tutto schermo, intere e sopra i sottotitoli»): 960 px sopra la riga dei tasti, se è alta 860 e fino a y 1180
 export const LARGA_MIN = 700;
 export const AR_GRAFICO_SCHERMO = 960 / 730;
-// `scala` < 1 per il documento, che è inclinato e si ingrandisce del 5%: anche così resta nella zona
-export function postoSchermo(ar: number, scala = 1): Riquadro {
-  const { x0, x1, y0 } = ZONA.sicura, giu = ZONA.tasti.y0;
+// `scala` < 1 per il documento, che è inclinato e si ingrandisce del 5%: anche così resta nella zona. `daY`: da dove parte (sotto il titolo del gancio);
+// `riempi`: tutta la larghezza anche se in basso si taglia (pagina verticale da leggere)
+export function postoSchermo(ar: number, scala = 1, daY = ZONA.sicura.y0, riempi = false): Riquadro {
+  const { x0, x1 } = ZONA.sicura, y0 = daY, giu = ZONA.tasti.y0;
   const basso = (x1 - x0) / ar > giu - y0; // non ci sta sopra la riga dei tasti: scende, ma sta a sinistra dei tasti
   const larg = (basso ? ZONA.tasti.x0 : x1) - x0, alt = (basso ? 1180 : giu) - y0;
+  if (riempi && larg / ar > alt) return { left: x0, top: y0, w: larg, h: alt };
   const w = Math.floor(Math.min(larg, alt * ar) * scala), h = Math.floor(w / ar);
   return { left: Math.round(x0 + (larg - w) / 2), top: Math.round(y0 + (alt - h) / 2), w, h };
 }

@@ -106,6 +106,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   era quasi nero). Pagine di testo orizzontali (`eTesto`/`zoomTesto`, riconosciute dai pixel, mai dal nome): zoom al massimo 106%
   (`ZOOM_TESTO`) ma le righe restano sempre intere con il 2% di margine (larghezza del testo misurata dai pixel), leggero pan
   dall'alto verso il centro. Denis: il 120% tagliava pallini e fine riga, no. Cache dei render inserti: `v4`.
+- **Foto e inserti del motore unico (Denis 28/12; `scripts/stili/inserti-reel.mjs` decide, `src/stili/InsertoReel.tsx` disegna)**: supera la regola 3D qui sopra per
+  `ParametricReel` (blackden-v1 e stili collegati): niente scena 3D, che finiva in una scheda storta da 620 px sulla faccia. Due modi soli: `pieno` = a tutto schermo
+  tagliata sul soggetto, solo se il taglio è sicuro (volti interi, almeno l'80% dei dettagli dentro, 60% con un volto, mai una pagina di testo, ingrandita al massimo 1,1×
+  zoom compreso); `schermo` = intera, larga fino a 960 px, su fondo scuro: tutte le altre. Mai la scheda piccola sopra la testa (scelta di Denis: coerenza e dettagli
+  leggibili). Movimento 100→105% lineare, zero rotazioni, velo sotto i sottotitoli, saturazione −8% solo alle foto della libreria. Senza misure (`misuraInserti`,
+  `analizza-foto.py`): niente tagli. Una foto della libreria sta sopra il parlato come quelle della cartella (non più video ritagliato al centro), tranne con
+  gerarchia-3 e tahrima. Card, moduli, loghi e punch-in non si sovrappongono a una foto.
 - **Sottotitoli sempre nella fascia bassa** (`fondoSottotitoli` in src/viso.ts, `mentoSottotitoli` in src/comune.tsx): centro a y ≈ 1250,
   sotto il mento misurato (`piano.mento`, se no `piano.viso`) con 40 px d'aria, nello split-screen il volto scende di 480 px, mai oltre
   y 1530. Vale per le righe piccole degli strati (`BloccoUltra`) e per i sottotitoli dello stile in basso/centro (`Sottotitolo`); le

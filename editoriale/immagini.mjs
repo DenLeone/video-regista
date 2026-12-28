@@ -17,8 +17,8 @@ const EST = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 // o un falso «manca foto prodotto». Una singola foto illeggibile invece vale null e si scarta da sola.
 export const SENZA_OPENCV = 'OpenCV non disponibile';
 const GUASTI = { 3: `${SENZA_OPENCV}: installa con «python -m pip install numpy opencv-python-headless»`, 4: `${SENZA_OPENCV}: manca il modello dei volti (pc/rotolo/modelli/face_detection_yunet_2023mar.onnx, oppure VISO_MODELLO)` };
-const lancia = (args) => new Promise((ok, ko) => {
-  execFile(python(), [SCRIPT, ...args], { encoding: 'utf8', timeout: 120_000, maxBuffer: 1 << 26, windowsHide: true }, (e, out) => {
+const lancia = (args, py = python()) => new Promise((ok, ko) => {
+  execFile(py, [SCRIPT, ...args], { encoding: 'utf8', timeout: 120_000, maxBuffer: 1 << 26, windowsHide: true }, (e, out) => {
     if (e?.code === 'ENOENT') return ko(new Error(`${SENZA_OPENCV}: Python non trovato (EDITORIALE_PYTHON per indicarlo)`));
     if (e) return ko(new Error(GUASTI[e.code] || 'analisi delle foto non riuscita'));
     try { ok(JSON.parse(out)); } catch { ko(new Error('analisi delle foto non riuscita')); }
@@ -42,10 +42,10 @@ async function conFile(foto, fn) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-/** Una analisi per foto (null = non misurata: la foto non è utilizzabile). */
-export async function analizzaFoto(foto) {
+/** Una analisi per foto (null = non misurata: la foto non è utilizzabile). `python`: l'interprete, se non è quello di sistema. */
+export async function analizzaFoto(foto, { python: py } = {}) {
   if (!foto.length) return [];
-  const r = await conFile(foto, lancia);
+  const r = await conFile(foto, (f) => lancia(f, py));
   return foto.map((_, i) => r?.[i] || null);
 }
 

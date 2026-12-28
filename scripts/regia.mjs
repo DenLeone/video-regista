@@ -372,7 +372,7 @@ export function risolviRegia(regia, analisi) {
   const ultimaVoce = sequenza.map((it) => Boolean(it.frase)).lastIndexOf(true);
 
   sequenza.forEach((it, idx) => {
-    let clip = null;
+    let clip = null, fotoStock = null; // fotoStock = foto della libreria da mettere sopra il parlato
     let paroleF = []; // parole della frase (per lo stacco dentro la frase)
     if (it.frase) {
       const intera = frasi.get(normFrase(it.frase));
@@ -402,10 +402,12 @@ export function risolviRegia(regia, analisi) {
       const audio = { file: voce.voce, start: +f.inizio.toFixed(3) };
       // B-roll di repertorio (Pixabay/Pexels) chiesto dall'AI con una ricerca: scaricato prima (regista.mjs
       // scaricaStock) e aggiunto alle sorgenti; se non c'è resta l'inquadratura della voce
+      // Una FOTO della libreria nel motore unico sta sopra il parlato come le foto della cartella; senza una camera sotto resta il video della foto
       if (it.stock && !it.broll) {
         const id = (analisi.stock || {})[chiaveStock(it.stock)];
         const b = id ? trovaSorgente(id) : null;
-        if (b && b.durata >= dur) {
+        if (analisi.fotoInserto && b?.foto && sorgenti.some((s) => offsetCamera(s, f) != null)) fotoStock = { ...b.foto, tipo: 'immagine', stock: true };
+        else if (b && b.durata >= dur) {
           // un pezzo diverso per ogni frase sullo stesso video
           const usato = clips.filter((c) => c.file === b.file).reduce((m, c) => Math.max(m, c.end), 0);
           const da = usato + dur <= b.durata ? usato : Math.max(0, (b.durata - dur) / 2);
@@ -476,6 +478,7 @@ export function risolviRegia(regia, analisi) {
     clip.punch = typeof it.punch === 'boolean' ? it.punch : attaccata ? Boolean(prev.punch) : Boolean(prev && prev.file === clip.file && !prev.punch);
     if (it.bn === true) clip.bn = true; // stili su misura con il bianco e nero nei momenti di racconto
     if (it.fumo === true && clips.length) clip.fumo = true; // transizione a fumo all'inizio (Motion)
+    if (fotoStock && !clip.broll) clip.inserto = fotoStock;
     if (it.luce === true && clips.length) clip.luce = true; // 2/12: transizione di luce calda (light leak) sul taglio prima
     // inserto: scheda arrotondata sopra l'inquadratura mentre Denis parla di quello che mostra
     if (it.inserto) {

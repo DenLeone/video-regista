@@ -74,6 +74,15 @@ def fuoco(grigio):
     return [0.5, 0.5] if s <= 0 else [round(float((peso * xx).sum() / s / w), 4), round(float((peso * yy).sum() / s / h), 4)]
 
 
+# quanti dettagli stanno in ognuna delle 20 fasce verticali (x) e orizzontali (y) della foto, somma 1: dice se un ritaglio tiene il soggetto
+def fasce(grigio, n=20):
+    e = cv2.GaussianBlur(np.abs(cv2.Laplacian(grigio, cv2.CV_32F, ksize=3)), (0, 0), 25)
+    peso = np.maximum(e - np.percentile(e, 60), 0)
+    s = float(peso.sum())
+    quote = lambda v: [round(float(p.sum()) / s, 4) if s > 0 else round(1 / n, 4) for p in np.array_split(v, n)]
+    return {'x': quote(peso.sum(axis=0)), 'y': quote(peso.sum(axis=1))}
+
+
 def bordo(img):
     h, w = img.shape[:2]
     k = max(2, round(min(h, w) * 0.02))
@@ -110,7 +119,7 @@ def analizza(f):
     p = riduci(img)
     g = cv2.cvtColor(p, cv2.COLOR_BGR2GRAY)
     righe = righe_testo(g)
-    return {'w': w, 'h': h, 'volti': volti(p), 'fuoco': fuoco(g), 'hash': dhash(g), 'bordo': bordo(p), 'barraStato': barra_stato(g),
+    return {'w': w, 'h': h, 'volti': volti(p), 'fuoco': fuoco(g), 'fasce': fasce(g), 'hash': dhash(g), 'bordo': bordo(p), 'barraStato': barra_stato(g),
             'righe': [[round(v, 4) for v in r] for r in righe[:200]],
             'testo': {'righe': len(righe), 'area': round(sum(r[2] * r[3] for r in righe), 4), 'piccole': sum(1 for r in righe if r[3] * g.shape[0] <= 22),
                       'bordi': sum(1 for r in righe if r[1] < .08 or r[1] + r[3] > .92)},

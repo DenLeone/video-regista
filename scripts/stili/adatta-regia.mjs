@@ -14,6 +14,7 @@ import { costruisciLockups, paroleDopoLockups } from '../../src/motion/lockup.ts
 import { adattaFormato, boxCard, cropX43, dimensioni, eOrizzontale, formatoDalBrief, formatoValido, xNelCrop, zonaDelFormato } from '../../stili/formato.ts';
 import { ZONA } from '../zone.mjs';
 import { visoNelTempo } from '../viso-zone.mjs';
+import { insertiDelReel } from './inserti-reel.mjs';
 import { costruisciGerarchia, dividiInBlocchi, validaClassificazioneAI } from '../../stili/gerarchia.ts';
 import { COLORI as COLORI_TAHRIMA, costruisciTahrima, finestrePersona as finestrePersonaTahrima } from '../../stili/tahrima.ts';
 
@@ -798,11 +799,19 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   for (const c of clips) delete c.crop43; // d'appoggio: nei props restano solo `cropX` e `fuoco`
   const pianoVisoCanvas = { ...piano, viso: visoCanvas };
   const { moduli: tuttiModuli, scartati: moduliScartati } = moduliDelPiano(pianoVisoCanvas, durationSec, formato);
-  // una cosa alla volta: la prova che Denis cita (documento, mappa, grafico) vince su moduli e card; il logo cede ai moduli e alle card
+  // una cosa alla volta: la prova che Denis cita (documento, mappa, grafico) e la foto inserita vincono su moduli e card; il logo cede a tutti
   const provePiano = conProve(style, formato) ? proveDelPiano(piano, durationSec, { fineGancio: hookGrezzo?.endSec ?? 0 }) : null;
   const proveTempi = provePiano ? [...provePiano.documenti, ...provePiano.mappe, ...provePiano.grafici].map((x) => ({ startSec: x.at, endSec: x.at + x.dur })) : [];
+  // 🖼️ foto e video inseriti (28/12): con le parole giganti (gerarchia-3, tahrima) la foto finisce con la sua clip, sulla dopo c'è la persona ritagliata
+  const inserti = insertiDelReel(clips, {
+    durationSec, formato, fineGancio: hookGrezzo?.endSec ?? 0, sottotitoliY: validatedStyle.subtitles.y,
+    stop: proveTempi.map((x) => x.startSec), allunga: !eStileGerarchia(validatedStyle) && !eStileTahrima(validatedStyle),
+    salta: (c) => eStileTahrima(validatedStyle) && eOrizzontale(formato) && c.inserto.tipo === 'video' && c.inserto.orient === 'v', // la card verticale
+  });
+  const insertiTempi = inserti.map((x) => ({ startSec: x.fromSec, endSec: x.fromSec + x.durSec }));
+  const occupati = [...proveTempi, ...insertiTempi];
   const libero = (x, altri) => !altri.some((m) => x.startSec < m.endSec + 0.2 && x.endSec > m.startSec - 0.2);
-  const moduli = tuttiModuli.filter((m) => libero(m, proveTempi));
+  const moduli = tuttiModuli.filter((m) => libero(m, occupati));
   const { hook, words, cards: tutteCard, lockups } = applicaRegoleRegia(regole, {
     hook: hookGrezzo,
     words: estraiParole(piano, durationSec),
@@ -812,9 +821,9 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   });
   // una cosa alla volta (Style Guide 1.2): le card dello stile che cadono su un modulo escono
   const { cards, scartate: cardScartate } = posizionaCard(
-    tutteCard.filter((c) => libero(c, [...moduli, ...proveTempi])), piano.viso, formato, validatedStyle);
-  const prove = provePiano && { ...provePiano, icone: provePiano.icone.filter((i) => libero({ startSec: i.at, endSec: i.at + i.dur }, [...moduli, ...cards])) };
-  const punchIns = estraiPunchIns(clips, validatedStyle, durationSec, piano.keywords, [...cards, ...moduli, ...proveTempi], piano.parole);
+    tutteCard.filter((c) => libero(c, [...moduli, ...occupati])), piano.viso, formato, validatedStyle);
+  const prove = provePiano && { ...provePiano, icone: provePiano.icone.filter((i) => libero({ startSec: i.at, endSec: i.at + i.dur }, [...moduli, ...cards, ...insertiTempi])) };
+  const punchIns = estraiPunchIns(clips, validatedStyle, durationSec, piano.keywords, [...cards, ...moduli, ...occupati], piano.parole);
 
   const sfxEnabled = piano.sfx !== false;
   const sfxVolumeScale =
@@ -852,6 +861,7 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
         return viso ? { ...l, viso } : l;
       }) } : {}),
       punchIns,
+      ...(inserti.length ? { inserti } : {}),
       sfxEnabled,
       sfxVolumeScale,
       // solo con displayMode «gerarchia-3» nel 9:16: blocchi a 3 livelli già impaginati (gli altri stili non hanno la chiave)
