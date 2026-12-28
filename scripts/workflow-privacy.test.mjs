@@ -12,17 +12,50 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = path.join(ROOT, '.github/workflows');
 const leggi = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
 
+// gli input dentro una ${{ }} (titolo, coda, env, condizioni, comandi): tutto quello che GitHub espande lo può leggere chiunque
+const espressioni = (yml) => [...yml.split('\n').filter((r) => !/^\s*#/.test(r)).join('\n').matchAll(/\$\{\{([\s\S]*?)\}\}/g)].map((m) => m[1]);
+const esposti = (yml) => [...new Set(espressioni(yml).flatMap((x) => [...x.matchAll(/\binputs(?:\.(\w+)|\[\s*'(\w+)')/g)].map((m) => m[1] || m[2])))];
+
 const RISERVATI = { 'documentario.yml': ['cartella', 'brief'], 'rinomina.yml': ['cartella', 'mappa'], 'stile-correggi.yml': ['nome', 'campi', 'note', 'testo'] };
 
-test('i campi liberi non passano da nessuna ${{ }}: titolo, coda, env, condizioni', () => {
+test('documentario, rinomina e stile-correggi: i campi liberi non passano da nessuna ${{ }}', () => {
   for (const [f, campi] of Object.entries(RISERVATI)) {
     const yml = leggi(f);
-    assert.doesNotMatch(yml, new RegExp(`\\$\\{\\{[^}]*inputs\\.(?:${campi.join('|')})\\b`), f);
-    assert.doesNotMatch(yml, /toJSON\((github|inputs)/i, f);
+    assert.deepEqual(esposti(yml).filter((x) => campi.includes(x)), [], f);
     for (const c of campi) assert.match(yml, new RegExp(`^      ${c}:$`, 'm'), `${f}: il nome dell'input «${c}» lo usano i bot`);
   }
   // una coda con nome fisso tiene un solo giro in attesa e annulla gli altri, se non c'è `queue: max`
   assert.match(leggi('documentario.yml'), /\n {2}group: documentario\b.*\n {2}cancel-in-progress: false\n {2}queue: max\b/);
+});
+
+// Input che non possono contenere un testo di Denis: scelte chiuse, numeri, codici a caso, date, indirizzi del bot, file di questo repo
+const INNOCUI = new Set(['action', 'ai', 'archivio', 'azione', 'chi', 'coda', 'completa', 'da_zero', 'data', 'formato', 'id', 'macchine', 'max_file', 'max_spesa', 'modello', 'modello_gemini', 'modo', 'mondo',
+  'nonce', 'ora', 'origine', 'passo', 'prova', 'qualita', 'quanti', 'r2', 'ricetta', 'richiesta', 'risoluzione', 'risposta', 'ritmo', 'scena', 'secondi', 'solo_sottotitoli', 'stili', 'style_id']);
+// Quello che c'era già il 28/12 e resta, col perché. Una voce che non serve più non fa fallire niente: si può togliere
+const ECCEZIONI = {
+  'doc169.yml': [['sorgente', 'uscita', 'brief', 'musica', 'titoli', 'redazione'], 'li toglie la PR 113'],
+  'tre-reel.yml': [['sorgente', 'brief'], 'li toglie la PR 113'],
+  'regista.yml': [['cartella', 'brief'], 'vecchi input, finché Den non usa solo il codice (il brief sta solo nella coda dei render di prova)'],
+  'veloce.yml': [['cartella', 'brief'], 'da decidere: sistemarlo come documentario.yml o toglierlo'],
+  'stile.yml': [['drive', 'salva'], 'solo prove a mano; dal bot arriva `r2`, un codice'],
+  'fogli-video.yml': [['percorso'], 'solo a mano: da sistemare'],
+  'motion.yml': [['testi'], 'dal bot arriva un codice; il JSON coi testi solo a mano'],
+  'vetrina.yml': [['prompt'], 'testo di una scena che sta già nel repo'],
+  'catalogo-media.yml': [['salva'], 'è un sì/no'],
+};
+
+test('tutti i workflow: nessun input libero nuovo in titolo, coda, env o comandi', () => {
+  const fuori = [];
+  for (const f of fs.readdirSync(DIR).filter((x) => /\.ya?ml$/.test(x))) {
+    const yml = leggi(f);
+    if (espressioni(yml).some((x) => /toJSON\(\s*(github|inputs)(\.event(\.inputs)?)?\s*\)/i.test(x))) fuori.push(`${f}: evento intero`);
+    for (const i of esposti(yml)) if (!INNOCUI.has(i) && !ECCEZIONI[f]?.[0].includes(i)) fuori.push(`${f}: ${i}`);
+  }
+  assert.deepEqual(fuori, [], 'si legge dal file dell\'evento, come in documentario.yml: jq -r \'.inputs.nome // ""\' "$GITHUB_EVENT_PATH"');
+});
+
+test('la guardia vede titolo con format, github.event.inputs e parentesi quadre; non i commenti né la lettura con jq', () => {
+  assert.deepEqual(esposti("run-name: ${{ format('x · {0}', inputs.cartella) }}\nenv:\n  A: ${{ github.event.inputs.brief }}\n  B: ${{ inputs['nota'] }}\n# C: ${{ inputs.commento }}\nrun: jq -r '.inputs.testo' f"), ['cartella', 'brief', 'nota']);
 });
 
 // ---------- gli step veri ----------
