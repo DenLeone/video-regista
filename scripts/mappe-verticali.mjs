@@ -71,7 +71,8 @@ async function cerca(luogo, cache) {
   try {
     const q = new URLSearchParams({ q: luogo, format: 'jsonv2', limit: '1', 'accept-language': 'it' });
     const j = await (await fetch(`https://nominatim.openstreetmap.org/search?${q}`, { headers: UA, signal: AbortSignal.timeout(15_000) })).json();
-    r = j[0] ? { nome: luogo, lat: Number(j[0].lat), lon: Number(j[0].lon) } : null;
+    // un continente (rango < 4) è un punto in mezzo al niente: nella prova «Europa» era un rettangolo vuoto (23/12)
+    r = j[0] && !(Number(j[0].place_rank) < 4) ? { nome: luogo, lat: Number(j[0].lat), lon: Number(j[0].lon) } : null;
   } catch { /* rete giù: niente mappa */ }
   cache.set(luogo, r);
   return r;
