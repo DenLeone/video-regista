@@ -437,7 +437,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   interruttori qui sotto; spenti, la regia sceglie come nella sezione qui sopra. Schema e controlli: `scripts/catalogo-media.mjs` (Zod, `schemaVersion: 1`; test `catalogo-media.test.mjs`).
 - Chiave = MD5 del file; `percorso` relativo ad `Assets`, sempre con `/` (così lo legge anche Ultra su Windows), nome identico a Drive. `oggetti` = quello che si vede, `metafore` = il
   simbolo: mai la stessa parola in tutti e due. `manuale` = correzioni di Denis, vincono e nessuno script le riscrive. Campo assente = «non lo so ancora».
-- Uso: un file per montaggio in `00 · Preparazione/_media-usi/` (`percorsoUso`), non un registro unico: due montaggi insieme non si cancellano i dati. Lo scriverà il Passo 5.
+- Uso: un file per montaggio in `00 · Preparazione/_media-usi/` (`percorsoUso`), non un registro unico: due montaggi insieme non si cancellano i dati.
 - **Indicizzatore (Passo 3)**: `scripts/indicizza-media.mjs`, workflow `indicizza-media.yml` solo a mano, test `indicizza-media.test.mjs`. Lavora solo sugli MD5 che il catalogo non conosce, a gruppi di 8
   (foto a 1.024 px, video in un foglio di 4–6 fotogrammi), salva ogni 5 richieste e riparte da lì. Di base è una **prova** (`DRY_RUN`, niente AI e niente scritto); da vero ha due tetti, `MAX_FILE` (40, mai oltre 500) e
   `MAX_SPESA_USD` (1). `gemini-3.5-flash-lite` con la chiave a pagamento; in locale `MOTORE=ollama` (gemma4), stesso prompt e stessa forma. Prima di salvare rilegge il catalogo: una correzione fatta intanto resta.
@@ -445,5 +445,9 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Clip nei discorsi (Passo 4)**: `scripts/clip-discorso.mjs` dopo la regia, al massimo 60 s, test `clip-discorso.test.mjs`. Spente di base: le accende la variabile di repo `REGISTA_CLIP_DISCORSO=1`. Il codice cerca le frasi che nominano
   una cosa che una clip fa vedere (`oggetti`), l'AI dice solo «giusta» o «no»; senza risposta resta il viso. La clip entra 5 fotogrammi prima della parola, 1,2–4,3 s (`finestraStock` in regia.mjs), poi si torna al viso; mai sul gancio, sull'ultima
   frase o vicino a una scheda, 3 s tra due clip, velo sotto i sottotitoli (`clip.stock`). «Solo faccia» o «senza B-roll» le spengono. Accese, la regia del discorso non riceve più i nomi della libreria e Kal Orizzontale prende le clip 16:9.
+- **Foto della libreria sopra il parlato (Passo 5)**: `scripts/galleria-discorso.mjs`, test `galleria-discorso.test.mjs`, spente di base: `REGISTA_GALLERIA=1`. Il codice prepara 4–6 candidate per frase (oggetti, argomenti, ritaglio 9:16, formato,
+  uso recente; una parola comune a mezzo catalogo pesa quasi zero), l'AI risponde una lettera o «nessuna». Il catalogo intero non va mai in un prompt: tetto di 5.000 token anche con 2.000 file. **Confine**: su una frase di prodotto
+  (nome nel brief o nella cartella, prezzo, «guardate qui», cosa mostrata da un'immagine della cartella) mai una foto di galleria. Con la galleria accesa la regia non riceve più i nomi delle foto. Due file con lo stesso nome: nessuno dei due.
+- **Registro d'uso**: `scripts/usi-media.mjs`, scritto a montaggio vero se clip o galleria sono accese, un file per montaggio (`idGiro`). Una foto riposa `MEDIA_RIPOSO_GIORNI` (30); rimontare lo stesso video non conta. `_stock-usati.json` resta per le clip.
 - Import delle descrizioni B-roll del 23/12 (`_broll-catalogo.json`, che resta com'è): `scripts/importa-broll.mjs`, workflow `catalogo-media.yml` solo a mano (prova di base,
   «salva» per scrivere). Riconosce il file dall'ID di Drive e dal peso, non tocca le schede che ci sono già, si ferma se il catalogo su Drive non è valido o non si legge.
