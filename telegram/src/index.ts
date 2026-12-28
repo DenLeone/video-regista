@@ -32,7 +32,7 @@ import { commentiNuovi, controllaEsplosioni, K_RADAR, kCommento, nascondiComment
 import type { ChiaveTikTok } from './social';
 import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './squadra-stato';
 import { sha256Hex, timingSafeEqual } from './b64';
-import { comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, rispostaPc, tastoPc, testoPc, type AttesaPc, type DepsPc } from './pc';
+import { comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
 import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
 
 export interface Env {
@@ -106,6 +106,9 @@ export class Memoria extends DurableObject {
   async elenco(prefisso: string): Promise<Record<string, unknown>> { return Object.fromEntries(await this.ctx.storage.list({ prefix: prefisso })); }
   // 🖥 il PC e il tablet chiedono di continuo se c'è un ordine: tutto in una chiamata
   async pcControllo(impronta: string) { return controllo(this.ctx.storage, impronta, Date.now()); }
+  // la sorveglianza del cron: cosa dire, e poi cosa è arrivato
+  async pcGuardia() { return guardia(this.ctx.storage, autorizzati(this.env as Env), Date.now()); }
+  async pcSegna(a: Allarme) { await segna(this.ctx.storage, a); }
   // 🔒 i dati di un giro del Regista (22/12): si tengono 14 giorni, per i rilanci dello stesso giro
   async salvaRichiesta(id: string, dati: Record<string, string>) {
     const tutte = (await this.ctx.storage.list({ prefix: 'richiesta:' })) as Map<string, { quando: number }>;
@@ -2575,7 +2578,7 @@ async function schermoTikTok(env: Env): Promise<Schermo> {
 const depsPc = (env: Env): DepsPc => ({
   leggi: (k) => leggi(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), cancella: (k) => mem(env).cancella(k),
   elenco: async <T>(prefisso: string) => (await mem(env).elenco(prefisso)) as Record<string, T>,
-  controllo: (impronta) => mem(env).pcControllo(impronta),
+  controllo: (impronta) => mem(env).pcControllo(impronta), guardia: () => mem(env).pcGuardia(), segna: (a) => mem(env).pcSegna(a),
   invia: (chat, s, silenzioso) => invia(env, chat, s, silenzioso), mostra: (chat, s, msg) => mostra(env, chat, s, msg),
   // l'anteprima arriva già pronta per Telegram e passa di qui senza fermarsi: in memoria non ci starebbe
   togliTasti: (chat, msg) => togliTasti(env, chat, msg),
@@ -2921,12 +2924,15 @@ export default {
     return new Response('regista bot', { status: 200 });
   },
 
-  // cron di wrangler.toml, ogni 3 ore (un solo cron: il piano gratuito di Cloudflare ne ha pochi per
-  // account). Alle 6:17 UTC il piano del mattino (il lunedì anche rinnovo della chiave Instagram e report
+  // cron di wrangler.toml, ogni minuto (un solo cron: il piano gratuito di Cloudflare ne ha pochi per
+  // account): sorveglia il tablet e il PC di casa (pc.ts). I lavori social partono come prima, ogni 3 ore al
+  // minuto 17. Alle 6:17 UTC il piano del mattino (il lunedì anche rinnovo della chiave Instagram e report
   // della settimana); negli altri giri, tra le 9 e le 23 italiane, "sta esplodendo". I commenti nuovi non
   // arrivano più da soli (Denis, 09/11: troppi messaggi, non li usava): restano /commenti e il tasto 💬
   async scheduled(evento: { scheduledTime?: number }, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
+    ctx.waitUntil(sorveglia(depsPc(env)).catch((e) => console.error(e)));
     const quando = new Date(evento?.scheduledTime || Date.now());
+    if (quando.getUTCMinutes() !== 17 || quando.getUTCHours() % 3) return;
     const lunedi = quando.getUTCDay() === 1;
     const oraIt = Number(new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', hourCycle: 'h23' }).format(quando));
     const lavori: LavoroSocial[] = quando.getUTCHours() === 6

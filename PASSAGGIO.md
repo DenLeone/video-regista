@@ -137,6 +137,9 @@ Variabili utili:
   «😴 Sospendi il PC» o `/sospendi` lo chiedono in ogni momento: il PC aspetta anche gli edit fuori da Ultra, e intanto valgono «☀️ Resta acceso» e
   «😴 Sospendi subito». Se non risponde, si riaccende subito o lavora da più di 3 ore, arriva un avviso (`nonTorna`).
   `/sveglia` accende il PC senza un ordine, per entrarci da remoto: il PC risponde con `POST /pc/sveglio`, resta acceso 15 minuti e riaccende Drive se è spento.
+  Sorveglianza (28/12, `guardia` in pc.ts, cron ogni minuto, non dipende dal tablet): tablet muto da 5 minuti = un messaggio, un altro quando si fa sentire di
+  continuo da 5; dopo 4 minuti senza risposta a `/sveglia` o a un ordine dice se il segnale non è partito (tablet muto) o se il PC non si sveglia.
+  Un PC a riposo da solo non fa scattare niente. In memoria `pc:silenzio`, scritto solo quando cambia qualcosa.
   Le chiavi nascono dal codice di «🔑 Collega il PC» (nessun secret da mettere): in memoria (`pc:…`) restano solo le impronte.
 - **Montaggio**: `.github/workflows/regista.yml` → `scripts/regista.mjs`.
   - La regia la fa Gemini Flash; ripiega su Claude se c'è la chiave.
@@ -178,7 +181,7 @@ Montaggio a tempo di musica (`scripts/beat.mjs`, `src/Beat.tsx`), tagli a battut
 - **Allarme esplosione**: un video che cresce molto più del solito.
 - **/report**: report settimanale il lunedì.
 - **/radar**: account simili (business_discovery).
-- **Cron**: `17 */3 * * *`. Il piano gratuito di Cloudflare dà circa 50 sottorichieste a giro, quindi i lavori si mettono in coda nel Durable Object e ne parte uno per allarme.
+- **Cron**: `* * * * *` per la sorveglianza del PC; i lavori social partono solo ogni 3 ore al minuto 17 UTC (`scheduled` in index.ts). Il piano gratuito di Cloudflare dà circa 50 sottorichieste a giro, quindi i lavori si mettono in coda nel Durable Object e ne parte uno per allarme.
 - **Instagram**: login unificato Meta con chiave **EAA** di un "system user" chiamato **Regista**, nel portfolio business "Denis Nusinovic". Account IG id `17841405472411941`. Segreti `IG_TOKEN` e `IG_USER_ID` sul Worker. **Funziona.** Per rispondere ai commenti potrebbe servire rigenerare la chiave con il permesso `instagram_manage_comments`.
 - **TikTok**: Display API in Sandbox, app `blackden-stats`, segreti `TIKTOK_CLIENT_KEY` e `TIKTOK_CLIENT_SECRET`. Funziona.
 - **Test del bot**: `npm run -s app:check` (39/39 passano).
