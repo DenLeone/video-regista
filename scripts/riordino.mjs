@@ -19,6 +19,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { DIR_EDITARE } from './cartelle.mjs';
 import { giaMontati, REGISTRO } from './archivio.mjs';
+import { perLog } from './log-pubblico.mjs';
 
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
 export const ARCHIVIO = process.env.DIR_ARCHIVIO || '05 · Archivio';
@@ -87,7 +88,7 @@ export async function riconosci(clips, cache, deps, { lotto = 6, scadenza = Infi
     const ok = [], corpo = [];
     for (const c of gruppo) {
       let e = null;
-      try { e = await deps.estrai(c); } catch (err) { deps.log(`clip non letta (${c.path}): ${String(err.message).split('\n')[0]}`); }
+      try { e = await deps.estrai(c); } catch (err) { deps.log(`una clip non letta: ${perLog(err)}`); }
       if (!e?.jpg) continue;
       ok.push(c);
       // numeri continui tra le clip davvero mandate: la risposta di Gemini si aggancia per numero
@@ -98,7 +99,7 @@ export async function riconosci(clips, cache, deps, { lotto = 6, scadenza = Infi
     const parts = [{ text: PROMPT_LOTTO(ok.length) }, ...corpo];
     let r = null;
     try { r = await deps.chiedi(parts); } catch (err) {
-      deps.log(`Gemini non ha risposto (${String(err.message).split('\n')[0]}): riprovo al prossimo giro`);
+      deps.log(`Gemini non ha risposto (${perLog(err)}): riprovo al prossimo giro`);
       if (err.credito || ++falliti >= LOTTI_FALLITI_DI_FILA) return { fatti, finito: false, gemini: err.credito ? 'credito' : 'fermo' };
       continue;
     }
@@ -143,7 +144,7 @@ export async function raggruppa(conteggi, deps) {
   let r = null;
   try {
     r = await deps.chiedi([{ text: `Sono i nomi di prodotto che l'Ispettore ha dato alle clip del girato di Denis (recensioni di gadget), con quante clip ha ciascuno:\n${canonici.map((n) => `- ${n} (${conteggi[n] || 0})`).join('\n')}\nRaggruppa i nomi che sono lo STESSO prodotto (stessa marca e stessa linea o modello; un nome generico come «Anker powerbank» e uno più preciso della stessa marca e dello stesso tipo di prodotto sono lo stesso). Prodotti diversi della stessa marca (un powerbank e un caricatore a muro) restano separati: nel dubbio, NON unire.\nRispondi SOLO con JSON: {"gruppi":[{"canonico":"nome da usare","nomi":["nome A","nome B"]}]} (solo i gruppi con almeno due nomi)` }]);
-  } catch (err) { deps.log(`raggruppamento non riuscito (${String(err.message).split('\n')[0]}): resta ogni nome com'è`); return mappa; }
+  } catch (err) { deps.log(`raggruppamento non riuscito (${perLog(err)}): resta ogni nome com'è`); return mappa; }
   for (const g of r?.gruppi || []) {
     const dentro = (g.nomi || []).filter((n) => canonici.includes(n));
     if (dentro.length < 2) continue;
@@ -230,8 +231,8 @@ export async function esegui(mosse, giornale, deps, { scadenza = Infinity, stop 
   for (const m of mosse) {
     if (deps.adesso() > scadenza || ((fatte + saltate) % 10 === 0 && (await stop()))) return { fatte, saltate, interrotto: true };
     if (!(await deps.esiste(m.da))) { saltate++; continue; } // già spostato o sparito
-    if (await deps.esiste(m.a)) { saltate++; deps.log(`destinazione già occupata, salto: ${m.a}`); continue; }
-    try { await deps.sposta(m.da, m.a); } catch (err) { saltate++; deps.log(`spostamento non riuscito (${m.da}): ${String(err.message).split('\n')[0]}`); continue; }
+    if (await deps.esiste(m.a)) { saltate++; deps.log('destinazione già occupata: file saltato'); continue; }
+    try { await deps.sposta(m.da, m.a); } catch (err) { saltate++; deps.log(`uno spostamento non riuscito: ${perLog(err)}`); continue; }
     giornale.push({ da: m.da, a: m.a, quando: new Date(deps.adesso()).toISOString() });
     fatte++;
     if (fatte % 25 === 0) await deps.salvaGiornale(giornale);
@@ -439,4 +440,4 @@ export async function main() {
   await avvisa(`🔎 Ispettore: finito. ${fine.fatte} file riordinati in ${prodotti.length} prodotti, ${vecchie.rimosse.length} cartelle vecchie tolte (erano vuote, sono nel cestino di Drive)${vecchie.restano.length ? `, ${vecchie.restano.length} lasciate perché dentro c'è ancora qualcosa` : ''}.\n${righe.join('\n')}${piano.dubbie.length ? `\n${piano.dubbie.length} clip dal prodotto non chiaro restano dove sono (elenco in 00 · Preparazione/_riordino/piano.json).` : ''}\nProssimo controllo tra un giorno, da solo.`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) main().catch(async (e) => { console.error(e); await avvisa(`⚠️ Ispettore fermo: ${String(e.message).split('\n')[0]}`); process.exit(1); });
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) main().catch(async (e) => { console.error(`[riordino] errore: ${perLog(e)}`); await avvisa(`⚠️ Ispettore fermo: ${String(e.message).split('\n')[0]}`); process.exit(1); });
