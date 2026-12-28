@@ -2964,6 +2964,8 @@ function rigaConsumi() {
 }
 const trascorso = () => `${Math.round((Date.now() - T0) / 60000)} min`;
 
+// 28/12: l'esito è arrivato al bot. Senza questo file lo step «Avvisa il bot se il montaggio si è interrotto» lo dice lui (tempo finito, memoria finita)
+const segnaAvvisato = () => { if (process.env.RUNNER_TEMP) fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'regista-avvisato'), ''); };
 async function invia(payload) {
   if (!process.env.NOTIFY_URL) return;
   // render a pezzi: al bot parla solo la prima macchina (le fasi) e quella che riunisce (dal carico in poi)
@@ -2980,6 +2982,7 @@ async function invia(payload) {
       body: JSON.stringify({ run_url: RUN_URL, run_id: process.env.GITHUB_RUN_ID, origine: SRC_DIR === OUT_DIR ? '98' : '97', richiesto: process.env.CARTELLA || '', tgFile: CHIAVI_TELEGRAM,
         azione: process.env.AZIONE_DETTA || process.env.AZIONE || 'monta', ...(PROVA_SECONDI ? { prova: PROVA_SECONDI } : {}), ...payload }),
     });
+    if (payload.tipo === 'esito') segnaAvvisato();
   } catch (e) { log('notifica fallita', e.message); }
 }
 
@@ -4098,7 +4101,7 @@ async function confrontaStili(nome, analisi, testoMateriale, fogliUsati) {
   log(`consiglio AI: ${consiglio.nomeStile} · ${consiglio.motivo}`);
   const url = process.env.NOTIFY_URL.replace(/\/notify$/, '/scegli');
   const token = process.env.NOTIFY_TOKEN || '';
-  const apri = await fetch(url, {
+  const apri = await fetchRiprova(url, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': token },
     body: JSON.stringify({ run_id: process.env.GITHUB_RUN_ID || '', nome, stili: pronti.map((p) => p.nomeStile), consigliato: consiglio.nomeStile, motivo: consiglio.motivo }),
   });
