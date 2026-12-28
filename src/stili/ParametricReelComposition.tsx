@@ -64,6 +64,8 @@ import type { BloccoOut } from '../../stili/gerarchia.ts';
 import { InsertoReel, type ReelInserto } from './InsertoReel.tsx';
 
 export type ReelClip = {
+  /** fondo troppo chiaro sotto i sottotitoli, misurato prima del render (scripts/stili/qa-correzioni.mjs): ombra più forte solo sulle parole (il girato non si tocca). */
+  fondoChiaro?: boolean;
   index: number;
   file: string;
   start: number;
@@ -75,8 +77,6 @@ export type ReelClip = {
   audio: { file: string; start: number } | null;
   muto: boolean;
   broll: boolean;
-  /** fondo troppo chiaro sotto i sottotitoli, misurato prima del render (scripts/stili/qa-correzioni.mjs): ombra più forte solo sulle parole (il girato non si tocca). */
-  fondoChiaro?: boolean;
   volume: number;
   jl: { inizio: number; fine: number } | null;
   /** 11/12: punto degli occhi (frazioni x, y della clip) su cui si ancora lo zoom; senza, FUOCO_DI_BASE. */
