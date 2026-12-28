@@ -452,7 +452,7 @@ function preparaDiscorso(analisi) {
 // la sequenza del discorso vince su quella dell'AI (tiene solo le sue aggiunte di stile: "bn", e nel
 // Motion "fumo", "stock" e gli inserti); `discorso: true` dice a risolviRegia di alternare lo zoom solo
 // dove c'è un salto. Anche per correzioni e "Solo render" di un discorso (DISCORSO senza la sequenza nuova)
-const AGGIUNTE_DISCORSO = ['bn', 'fumo', 'stock', 'inserto', 'inserto_da', 'broll', 'broll_perche', 'da', 'lento', 'zoom', 'telefono', 'guarda', 'guarda_da', 'da_parola', 'fino_a'];
+const AGGIUNTE_DISCORSO = ['bn', 'fumo', 'stock', 'inserto', 'inserto_da', 'broll', 'broll_perche', 'da', 'lento', 'zoom', 'telefono', 'guarda', 'guarda_da', 'da_parola', 'fino_a', 'evidenzia', 'mappa', 'grafico'];
 const aggiunteDi = (x) => Object.fromEntries(AGGIUNTE_DISCORSO.filter((k) => (k === 'bn' || k === 'fumo' || k === 'lento' || k === 'zoom' || k === 'telefono' ? x[k] === true : x[k] != null && x[k] !== '')).map((k) => [k, x[k]]));
 // Dal 10/11 l'AI può anche TOGLIERE frasi dal discorso (ripetizioni, autocorrezioni, giri a vuoto: nel
 // mouse Ajazz «nel receiver, nel ricevitore» era rimasto tutto), mai riordinare o aggiungere. Se ne
@@ -619,9 +619,19 @@ const conFilo = (r) => {
   if (tolti.length || spostati.length) logUnaVolta(`filo del discorso:${spostati.length ? ` spostati ${spostati.join(', ')} prima della loro continuazione;` : ''}${tolti.length ? ` tolti ${tolti.join(', ')} (appesi)` : ''}`);
   return { ...r, sequenza: seq };
 };
-const perRegia = (r) => usaTuttoIlMateriale(DISCORSO ? { ...conFilo(conSequenza(r)), discorso: true, ...(SENZA_TAGLI ? { senzaTagli: true } : {}) } : r, analisiCorrente);
+// 23/12: dove il motore unico non disegna le prove (16:9, gerarchia, tahrima) non si chiedono; se la regia ne ha (stile cambiato, correzione) si
+// tolgono dalla sequenza, così l'immagine resta un inserto normale invece di sparire (regia.mjs toglie la scheda sotto una prova)
+// (stessa regola di `conProve` in stili/adatta-regia.mjs, che qui non si può caricare: vedi MOD_ADATTA; un test controlla che dicano lo stesso)
+export function proveNelloStile(slug, formato = '9:16') {
+  if (formato !== '9:16') return false;
+  try { return !/^(gerarchia-3|tahrima)$/.test(JSON.parse(fs.readFileSync(path.join(ROOT, 'stili', slug || STILE_PREDEFINITO, 'style.json'), 'utf8')).subtitles?.displayMode); } catch { return true; }
+}
+const proveNelVideo = () => stileConProve(motoreRegia(stileCorrente), stileSuMisura) && (stileCorrente !== 'ParametricReel' || proveNelloStile(stileParametrico, formatoGiro()));
+const senzaProve = (r) => (proveNelVideo() || !Array.isArray(r?.sequenza) ? r : { ...r, sequenza: r.sequenza.map(({ evidenzia, mappa, grafico, ...it }) => it) });
+const perRegia = (r0) => { const r = senzaProve(r0); return usaTuttoIlMateriale(DISCORSO ? { ...conFilo(conSequenza(r)), discorso: true, ...(SENZA_TAGLI ? { senzaTagli: true } : {}) } : r, analisiCorrente); };
 // per i test (scripts/discorso.test.mjs): un discorso risolto come nel giro vero, dalla sequenza di partenza alla regia
-export function _discorsoPerTest(analisi, regia, { brief = '', modello = 'gemini-3.8-flash', nuova = true, correzione = false } = {}) {
+export function _discorsoPerTest(analisi, regia, { brief = '', modello = 'gemini-3.8-flash', nuova = true, correzione = false, parametrico = null } = {}) {
+  if (parametrico) { stileCorrente = 'ParametricReel'; stileParametrico = parametrico; }
   analisiCorrente = analisi; DISCORSO = true; SENZA_TAGLI = senzaTagli(brief); DURATA_BRIEF = durataChiesta(brief); REGIA_NUOVA = nuova;
   consumi.ai = { chi: 'Gemini', modello };
   // correzioni e "Solo render" non hanno la sequenza di partenza (come nel giro vero)
@@ -1981,7 +1991,7 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   // 12/12: la libreria di Denis in ogni motore (blackden, Kal Orizzontale…), non solo negli stili su misura con «B-roll stock: sì»
   if (!stileSuMisura?.grafica.stock) { const lib = promptLibreria(libreriaPerAI(), { conShop: /\bshop\b/i.test(BRIEF_PIENO) }); if (lib) p += `\n\n${lib}`; }
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
-  if (stileConProve(motoreRegia(stileCorrente), stileSuMisura)) p += `\n\n${PROMPT_PROVE}`;
+  if (proveNelVideo()) p += `\n\n${PROMPT_PROVE}`;
   // 🧩 motore unico (11/12): le 4 grafiche di ParametricReel (stili/moduli.ts), con le regole anti-spam
   if (stileCorrente === 'ParametricReel') p += `\n\n${PROMPT_MODULI}`;
   if (vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) p += '\n\n## 3 GANCI (Hook Matrix)\nDenis vuole tre aperture visive dello stesso video: la cifra (il tuo gancio), una prova visiva e una domanda. Scrivi in cima alla regia `"gancio_domanda": "<domanda o contrasto, al massimo 6 parole, con le parole di Denis>"` (es. «Vale davvero 40 €?»). Se puoi, metti almeno una prova visiva (vedi PROVE VISIVE) nel video.';

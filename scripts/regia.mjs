@@ -73,7 +73,9 @@ export function risolviRegia(regia, analisi) {
       const im = it.inserto && immagini.find((x) => baseNome(x.id) === baseNome(String(it.inserto)));
       const f = im && frasi.get(normFrase(it.frase));
       if (!f) continue;
-      if (!immaginePertinente(im.id, f.testo, { brief: analisi.brief, comuni })) { avvisi.push(`🖼️ ${f.id}: immagine «${im.id}» tolta, la frase non parla di quello che mostra`); cardTolte.push(`${f.id} ${im.id}`); delete it.inserto; delete it.inserto_da; }
+      // 23/12: un documento con le parole evidenziate dette in questa frase è la sua prova, anche se il nome del file non dice niente («IMG_2231»)
+      const letta = it.evidenzia && [it.evidenzia].flat().some((e) => brollPertinente(typeof e === 'string' ? e : e?.parole, f.testo));
+      if (!letta && !immaginePertinente(im.id, f.testo, { brief: analisi.brief, comuni })) { avvisi.push(`🖼️ ${f.id}: immagine «${im.id}» tolta, la frase non parla di quello che mostra`); cardTolte.push(`${f.id} ${im.id}`); delete it.inserto; delete it.inserto_da; }
       else cardMantenute.push(`${f.id} ${im.id}`);
     }
   }
