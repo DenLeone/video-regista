@@ -1332,7 +1332,7 @@ const RITAGLI_INSIEME = Math.max(1, Math.min(3, os.availableParallelism() - 1));
 // 🔠 Sottotitoli a 3 livelli (gerarchia-3, 16/12): stile con `subtitles.displayMode: "gerarchia-3"` nel 9:16.
 // Prima del ritaglio: viso (dove sta la persona), luce dei B-roll (parola gigante nella zona più scura) e, se c'è una
 // chiave Gemini, la classificazione delle parole per blocco (se no o se sbaglia: quella deterministica di stili/gerarchia.ts).
-const MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts', MOD_INSERTI = './stili/inserti-reel.mjs', MOD_FOTO = '../editoriale/immagini.mjs';
+const MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts', MOD_INSERTI = './stili/inserti-reel.mjs', MOD_FOTO = '../editoriale/immagini.mjs', MOD_QA_FIX = './stili/qa-correzioni.mjs';
 const visoGiaMisurato = new WeakSet();
 let gerarchiaCache = { slug: undefined, attiva: false };
 async function gerarchiaAttiva() {
@@ -3024,16 +3024,37 @@ process.on('exit', () => {
 
 // ParametricReel legge i props dell'adattatore (adatta-regia), mai il piano grezzo: le clip senza `fromSec` danno
 // «The "from" prop of a sequence must be finite, but got NaN» (confronto stili del 21/12). Un posto solo per montaggio e confronto.
-export async function propsParametrici(piano, regia, slug = stileParametrico) {
+// `conFile` = false: chi riunisce i pezzi non ha tutti i file, i controlli sulle immagini li ha fatti chi rendeva
+export async function propsParametrici(piano, regia, slug = stileParametrico, { conFile = true } = {}) {
   const { adattaRegiaAParametricReel, caricaStileProduzione } = await import(MOD_ADATTA);
   const { style: stylePack, modifiche } = caricaStileProduzione(slug);
   const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia, formato: formatoGiro() });
   for (const a of adapted.cropAvvisi || []) log(`⚠️ 4:3: ${a}`);
   if (adapted.props.formato === '4:3') log(`4:3 da 16:9: ${adapted.props.clips.filter((c) => c.cropX != null).length} clip ritagliate sul viso (1440×1080)`);
+  // 🛠️ difetti che si possono correggere da soli, prima di 15 minuti di render (28/12, scripts/stili/qa-correzioni.mjs)
+  let correzioni = [];
+  if (!SOLO_SOTTOTITOLI) try {
+    const qa = await import(MOD_QA_FIX);
+    if (qa.qaFixAcceso()) correzioni = await misura('QA correzioni', () => qa.correggiProps(adapted.props, { media: conFile ? MEDIA : null }));
+    if (correzioni.length) log(`QA prima del render: ${correzioni.length} correzioni (${qa.rigaCorrezioni(correzioni)})`);
+  } catch (e) { log('QA prima del render saltata:', e.name); }
   const file = path.join(WORK, 'parametric-props.json');
   fs.writeFileSync(file, JSON.stringify(adapted.props, null, 1));
   log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${adapted.cardScartate?.length ? ` (${adapted.cardScartate.length} fuori dal viso: scartate)` : ''}, ${adapted.props.moduli.length} moduli${adapted.moduliScartati.length ? ` (${adapted.moduliScartati.length} scartati)` : ''}, ${adapted.props.formato}${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
-  return { file, adapted };
+  return { file, adapted, correzioni };
+}
+// un fotogramma vero per mappa, grafico, documento, foto e logo (nel mio tratto, se siamo in più macchine): un riquadro vuoto esce dai props
+async function qaFotogrammi(pp, tratto = null) {
+  if (SOLO_SOTTOTITOLI) return;
+  try {
+    const qa = await import(MOD_QA_FIX);
+    if (!qa.qaFixAcceso()) return;
+    const r = await misura('QA fotogrammi', () => qa.controllaFotogrammi(pp.adapted.props, { entryPoint: ingressoRemotion(), propsPath: pp.file, dir: path.join(WORK, 'qa'), tratto }));
+    if (r.guardati) log(`QA fotogrammi: ${r.guardati} guardati, ${r.correzioni.length} tolti${r.correzioni.length ? ` (${qa.rigaCorrezioni(r.correzioni)})` : ''}`);
+    if (!r.correzioni.length) return;
+    pp.correzioni.push(...r.correzioni);
+    fs.writeFileSync(pp.file, JSON.stringify(pp.adapted.props, null, 1));
+  } catch (e) { log('QA fotogrammi saltata: fotogrammi non resi,', e.name); }
 }
 
 function renderizza(out, stile = STILI[0], { props = path.join(WORK, 'piano.json'), frames = null } = {}) {
@@ -4979,11 +5000,12 @@ async function main() {
     validaPiano(piano, solo);
     let propsRender = path.join(WORK, 'piano.json');
     let qaMod = null;
+    let pp = null;
     let tahrimaProps = null; // blackden-tahrima-v1: blocchi dei beat, per il foglio contatti di debug
     if (stile === 'ParametricReel' && stileParametrico) {
       const modQa = './stili/qa-visivo.mjs';
       qaMod = await import(modQa);
-      const pp = await propsParametrici(piano, regia);
+      pp = await propsParametrici(piano, regia, stileParametrico, { conFile: !pezzi });
       propsRender = pp.file;
       tahrimaProps = pp.adapted.props.tahrima?.blocchi?.length ? pp.adapted.props.tahrima : null;
     }
@@ -4992,6 +5014,7 @@ async function main() {
       await fase(nome, `🎬 Render su più macchine: ${mio.quanti} pezzi insieme`, 'render');
       await pacchettoPronto;
       if (!PACCHETTO) throw new Error('pacchetto Remotion non pronto');
+      if (pp) await qaFotogrammi(pp, [mio.tratto[0] / mio.fps, (mio.tratto[1] + 1) / mio.fps]);
       for (const i of mio.copertina || []) {
         const c = piano.clips[i];
         fs.mkdirSync(path.join(DIR_PEZZO, 'copertina'), { recursive: true });
@@ -5004,6 +5027,7 @@ async function main() {
         String(mio.tratto[0]), String(mio.tratto[1]), path.join(DIR_PEZZO, 'v.ts'), path.join(DIR_PEZZO, 'a.aac'), String(os.availableParallelism())], { cwd: ROOT, stdio: 'inherit' });
       // 🙂 il viso misurato qui (solo il mio tratto) torna a chi riunisce: il piano salvato (guarda, controlli) lo deve avere (Gita, 4/12)
       const visoMio = (piano.viso || []).filter(([t]) => t >= mio.tratto[0] / mio.fps && t < (mio.tratto[1] + 1) / mio.fps);
+      if (pp?.correzioni.length) mio.qa = pp.correzioni.filter((c) => c.at >= mio.tratto[0] / mio.fps && c.at < (mio.tratto[1] + 1) / mio.fps);
       fs.writeFileSync(path.join(DIR_PEZZO, 'pezzo.json'), JSON.stringify({ ...mio, fatto: true, ...(visoMio.length ? { viso: visoMio } : {}) }));
       if (caricaPezzoSuR2(DIR_PEZZO, mio.i)) log(`pezzo ${mio.i + 1}/${mio.quanti} pronto su R2`);
       else {
@@ -5023,6 +5047,8 @@ async function main() {
     await fase(nome, `🎬 Render: ${durataPiano.toFixed(0)} s, ${piano.clips.length} tagli da ${camereUsate} sorgenti, ${piano.keywords.length} parole chiave`, 'render');
     if (pezzi) {
       await unisciPezzi(pezzi, outFile);
+      // le correzioni le hanno fatte i pezzi, ognuno nel suo tratto
+      if (pp && pezzi.some((x) => x.qa)) pp.correzioni = pezzi.flatMap((x) => x.qa || []).sort((a, b) => a.at - b.at);
       cancellaPezziDelGiro(nome);
       try { rclone('purge', remoteGiro()); } catch { /* già tolti */ }
       // segnali vecchi lasciati da giri finiti male
@@ -5030,6 +5056,7 @@ async function main() {
     } else {
       await pacchettoPronto;
       if (stile === 'ParametricReel' && stileParametrico && qaMod) {
+        await qaFotogrammi(pp);
         try {
           const qa = await misura('QA visivo', () => qaMod.eseguiQaVisivoPreRender({
             entryPoint: ingressoRemotion(),
@@ -5059,6 +5086,7 @@ async function main() {
       }
       await misura('Remotion', () => renderizza(outFile, stile, { props: propsRender }));
     }
+    if (pp?.correzioni.length) piano.note = [`🛠️ QA: ${pp.correzioni.map((c) => `${c.tipo} a ${c.at} s ${c.azione} (${c.motivo})`).join(', ')}`, piano.note].filter(Boolean).join(' · ');
     // ✨ Ultron (17/11): con «Motion graphic: sì» nello stile (o nel brief) le motion graphic si creano sul parlato
     // del video montato e si sovrappongono sulle parole giuste. Se non riesce, il video resta com'era
     // 7/12: Ultron prima del mix finale; gli SFX delle grafiche (ElevenLabs o della scena) escono in una traccia a parte,
