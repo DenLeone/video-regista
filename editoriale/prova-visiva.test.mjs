@@ -14,7 +14,7 @@ test('prova visiva: 5 pagine, controlli a posto, soggetti mai tagliati, niente f
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prova-visiva-')), r = await provaVisiva(dir);
   assert.equal(r.qa, 'ok');
   assert.deepEqual(r.pagine.map((p) => [p.layout, p.foto]), [['copertina', 'faro-scogliera-tramonto.jpg'], ['scena', 'IMG_0412.jpg'], ['dato', 'lanterna-vetro-faro.jpg'], ['elenco', null], ['chiusura', 'porto-notte-luci.jpg']]);
-  for (const p of r.pagine.slice(0, 3)) assert.equal(p.soggetto, 1, `pagina ${p.pagina}: soggetto tagliato`); // la 5 è un panorama di sfondo: ai lati si taglia per forza
+  for (const p of r.pagine.filter((x) => x.foto)) assert.equal(p.soggetto, 1, `pagina ${p.pagina}: soggetto tagliato`); // anche il panorama dell'ultima pagina (Denis, 28/12)
   for (const p of r.pagine.filter((x) => x.foto)) assert.ok(p.scala <= 1.1, 'mai sgranata');
   assert.ok(fs.statSync(path.join(dir, 'foglio.jpg')).size > 20_000);
   fs.rmSync(dir, { recursive: true, force: true });

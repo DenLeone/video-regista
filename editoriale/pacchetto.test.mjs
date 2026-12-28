@@ -275,3 +275,14 @@ test('sconosciuti: contano solo i volti in primo piano, non i passanti sullo sfo
   // si misurano solo i volti che restano nel taglio
   assert.equal(voltoMaggiore({ h: 1000, volti: [[0.1, 0.1, 0.05, 0.1], [0.8, 0.8, 0.1, 0.3]] }, { x: 0, y: 0, w: 0.5, h: 0.5, scala: 0.5 }), 50);
 });
+
+test('ultima pagina: la foto orizzontale resta intera in alto; se un volto finirebbe sotto il testo si torna a tutta pagina', () => {
+  const foto = { w: 2000, h: 1125, volti: [], fuoco: [0.5, 0.5], testo: { righe: 0, area: 0 } }, testo = [{ x: 0, y: 840, w: NEWS.w, h: 400 }];
+  const t = taglioFoto('chiusura', foto, testo, { cima: 840, testa: 110 });
+  assert.deepEqual([t.fotoAlta, t.taglio.x, t.taglio.w], [607, 0, 1]);
+  assert.equal(taglioFoto('dato', foto, testo, { cima: 840, testa: 110 }).fotoAlta, undefined, 'solo l\'ultima pagina');
+  assert.equal(taglioFoto('chiusura', { ...foto, w: 1000, h: 1500 }, testo, { cima: 840, testa: 110 }).fotoAlta, undefined, 'una verticale resta a tutta pagina');
+  const volto = { ...foto, w: 1400, h: 1300, volti: [[0.45, 0.72, 0.08, 0.1, 0.95]] };
+  assert.equal(taglioFoto('chiusura', volto, testo, { cima: 840, testa: 110 })?.fotoAlta, undefined);
+  assert.equal(togliFoto({ layout: 'chiusura', immagine: 'x', fotoAlta: 608 }).fotoAlta, undefined);
+});

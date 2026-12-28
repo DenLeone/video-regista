@@ -41,7 +41,7 @@ export async function provaVisiva(dir, { log = () => {} } = {}) {
     valuta: async (l) => l.map(() => ({ ok: true, motivo: '', punteggio: { pertinenza: 9, riconoscibile: 9 } })) });
   const file = await renderizza(s, dir, { log });
   const pagine = s.slide.map((x, i) => {
-    const f = FOTO.find((y) => `${y.nome}.jpg` === x.fotoFile), box = boxFoto(layoutNews(x), x.fotoLarga);
+    const f = FOTO.find((y) => `${y.nome}.jpg` === x.fotoFile), box = boxFoto(layoutNews(x), x.fotoLarga, x.fotoAlta);
     return { pagina: i + 1, layout: layoutNews(x), foto: x.immagine ? x.fotoFile : null, ...(x.immagine && f ? { soggetto: +visibile(f.soggetto, x.taglio).toFixed(2), scala: +(box.w / (x.taglio.w * f.w)).toFixed(2) } : {}) };
   });
   const L = 432, A = 540, G = 24;
