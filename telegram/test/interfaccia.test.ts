@@ -32,3 +32,33 @@ test('ultimi video: 6 per pagina, con Precedenti e Altri, e per ognuno se è pub
   memoria.delete('video');
   assert.ok(dati(await uno(premi('video'))).includes('nuovo'), 'elenco vuoto: il tasto giusto');
 });
+
+test('nuovo video: passi numerati, cartelle a pagine da 10, Indietro in ogni passo, riepilogo prima dell\'avvio', async () => {
+  azzera();
+  const uno1 = await uno(premi('nuovo'));
+  assert.match(testoDi(uno1), /Passo 1 di 3/);
+  assert.equal(dati(uno1).filter((d) => /^w:c:\d/.test(d)).length, 10);
+  assert.deepEqual(dati(await uno(premi('w:p:1'))).filter((d) => /^w:c:\d/.test(d)), ['w:c:10', 'w:c:11'], 'il numero resta quello dell\'elenco intero');
+  assert.match(testoDi(await uno(premi('w:c:11'))), /Passo 2 di 3 · Penna Grafite/);
+  let m = await uno(premi('w:v:stile:blackden-v1'));
+  assert.ok(dati(m).includes('w:indietro'));
+  m = await uno(premi('w:v:serie:'));
+  assert.deepEqual([righeDi(m)[0].length, righeDi(m)[0][0].callback_data, righeDi(m)[0][0].style], [1, 'w:avvia', 'primary']);
+  assert.ok(dati(m).includes('w:indietro'));
+  m = await uno(premi('w:opz'));
+  assert.deepEqual(dati(m), ['w:mod:durata', 'w:mod:tono', 'w:mod:sponsor', 'w:mod:giudizio', 'w:mod:note', 'w:st', 'w:riepilogo', 'annulla']);
+  assert.match(testoDi(await uno(premi('w:st'))), /senza tagli/);
+  memoria.set('attesa:1', { tipo: 'nuovo', passo: 'formato', dati: { cartella: 'Penna Grafite', stile: 'KalOrizzontale' }, msg: 5 });
+  assert.match(testoDi(await uno(premi('w:indietro'))), /Che serie/);
+});
+
+test('video finito: Pubblica in cima, il resto dietro «Altre azioni», e si torna indietro', async () => {
+  azzera();
+  const v = await uno(premi('vid:902'));
+  assert.deepEqual(dati(v), ['pub:902', 'fix:902', 'stl:902', 'ok:902', 'piu:902']);
+  assert.equal(bottoni(v)[0].style, 'primary');
+  const piu = (await premi('piu:902')).chiamate.find((c: Chiamata) => c.metodo === 'editMessageReplyMarkup')!;
+  assert.deepEqual(dati(piu), ['ren:902', 'redo:902', 'meno:902', 'menu']);
+  assert.ok(bottoni(piu).some((b) => b.url?.includes('/runs/902')));
+  assert.deepEqual(dati((await premi('meno:902')).chiamate.find((c: Chiamata) => c.metodo === 'editMessageReplyMarkup')!), dati(v));
+});
