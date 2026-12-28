@@ -31,6 +31,7 @@ import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } 
 import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
+import { clipDelCatalogo, clipDiscorsoAccese, clipNelDiscorso, soloFaccia } from './clip-discorso.mjs';
 import { aggiornaUso, orientaStock, perFormato, promptLibreria, REGISTRO_STOCK, sceltaPerAI } from './libreria-broll.mjs';
 import { HDR, curvaChiara, curvaEsposizione, filtroTecnico, misuraPezzo, perFiltro, probe, riconosciLog } from './colore.mjs';
 import { bloccaClip, chiaveStock, chiusuraScoperta, conSequenzaDi, correzioneSoloGrafica, materialePerAI, normFrase, RIMANDO, risolviRegia, senzaBuchi, sequenzaDiscorso, successiva, usaTuttoIlMateriale } from './regia.mjs';
@@ -453,7 +454,7 @@ function preparaDiscorso(analisi) {
 // la sequenza del discorso vince su quella dell'AI (tiene solo le sue aggiunte di stile: "bn", e nel
 // Motion "fumo", "stock" e gli inserti); `discorso: true` dice a risolviRegia di alternare lo zoom solo
 // dove c'è un salto. Anche per correzioni e "Solo render" di un discorso (DISCORSO senza la sequenza nuova)
-const AGGIUNTE_DISCORSO = ['bn', 'fumo', 'stock', 'inserto', 'inserto_da', 'broll', 'broll_perche', 'da', 'lento', 'zoom', 'telefono', 'guarda', 'guarda_da', 'da_parola', 'fino_a', 'evidenzia', 'mappa', 'grafico'];
+const AGGIUNTE_DISCORSO = ['bn', 'fumo', 'stock', 'inserto', 'inserto_da', 'broll', 'broll_perche', 'da', 'lento', 'zoom', 'telefono', 'guarda', 'guarda_da', 'da_parola', 'fino_a', 'stock_perche', 'evidenzia', 'mappa', 'grafico'];
 const aggiunteDi = (x) => Object.fromEntries(AGGIUNTE_DISCORSO.filter((k) => (k === 'bn' || k === 'fumo' || k === 'lento' || k === 'zoom' || k === 'telefono' ? x[k] === true : x[k] != null && x[k] !== '')).map((k) => [k, x[k]]));
 // Dal 10/11 l'AI può anche TOGLIERE frasi dal discorso (ripetizioni, autocorrezioni, giri a vuoto: nel
 // mouse Ajazz «nel receiver, nel ricevitore» era rimasto tutto), mai riordinare o aggiungere. Se ne
@@ -915,7 +916,8 @@ export const libreriaStock = () => (process.env.REGISTA_LIBRERIA_STOCK === '0' ?
 const chiaveLib = (q) => chiaveStock(String(q || '').replace(/^\s*libreria\s*:\s*/i, '').replace(/\.[a-z0-9]{2,4}$/i, ''));
 // 12/12: sottocartelle 9-16/ e 16-9/ (scripts/libreria-broll.mjs); la libreria si SOMMA alle riprese di Denis, ruotata per uso
 // (00 · Preparazione/_stock-usati.json, letto una volta per giro, aggiornato solo a montaggio finito)
-const formatoGiro = () => (formatoDalBrief ? formatoDalBrief(BRIEF_PIENO) : '9:16');
+// Kal Orizzontale è sempre 16:9, anche senza «Formato:» nel brief: con le clip nei discorsi accese prende dalla libreria quelle orizzontali
+const formatoGiro = () => (stileCorrente === 'KalOrizzontale' && clipDiscorsoAccese() ? '16:9' : formatoDalBrief ? formatoDalBrief(BRIEF_PIENO) : '9:16');
 let registroStock = null;
 function registroStockLetto() {
   if (!registroStock) {
@@ -924,6 +926,18 @@ function registroStockLetto() {
   return registroStock;
 }
 const libreriaPerAI = () => sceltaPerAI(libreriaStock(), registroStockLetto(), { formato: formatoGiro(), seme: String(process.env.CARTELLA || ''), conShop: /\bshop\b/i.test(BRIEF_PIENO) });
+// 🗂 il catalogo media (scripts/catalogo-media.mjs), letto una volta per giro e solo se una funzione che lo usa è accesa; {} = non c'è o non si legge
+let catalogoMedia = null;
+async function catalogoMediaLetto() {
+  if (!catalogoMedia) {
+    try {
+      const { CATALOGO_MEDIA, CatalogoSchema, errori } = await import('./catalogo-media.mjs'), c = JSON.parse(rclone('cat', remote(CATALOGO_MEDIA))), rotti = errori(CatalogoSchema, c);
+      if (rotti.length) log(`catalogo media non valido (${rotti.length} errori), non lo uso`);
+      catalogoMedia = rotti.length ? {} : c;
+    } catch { log('catalogo media non letto da Drive, non lo uso'); catalogoMedia = {}; }
+  }
+  return catalogoMedia;
+}
 // una foto diventa un video di 6 s con una lenta panoramica dall'alto in basso (colori com'è: niente filtri)
 function fotoInVideo(foto, dest) {
   run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-t', '6', '-i', foto, '-vf',
@@ -1999,6 +2013,40 @@ function formulaStile() {
   return formule.get(chiave);
 }
 
+// 🎞 Clip della libreria nei discorsi (scripts/clip-discorso.mjs), spente di base. Solo discorsi senza B-roll di Denis; «solo faccia», «senza B-roll» e
+// «senza tagli» le spengono, e senza le descrizioni del catalogo tutto resta com'era. Quando lavorano, la regia non riceve più i nomi dei file
+let clipLibreria = {};
+const clipAParte = () => Boolean(Object.keys(clipLibreria).length && discorso && !discorso.conBroll && !SENZA_TAGLI && !stileSuMisura && !soloFaccia(BRIEF_PIENO));
+async function preparaClipLibreria() { clipLibreria = clipDiscorsoAccese() ? clipDelCatalogo(await catalogoMediaLetto(), { verticale: formatoGiro() === '9:16' }) : {}; }
+const conShop = () => /\bshop\b/i.test(BRIEF_PIENO);
+// i pezzi del discorso come si sentiranno: { frase, testo, dur }
+const pezziDetti = (regia, analisi) => conSequenza(regia).sequenza.filter((it) => it.frase).map((it) => {
+  const f = analisi.frasi.find((x) => x.id === normFrase(it.frase)), testo = f && testoPezzo(it, analisi.frasi);
+  return f && { frase: f.id, testo, dur: (f.fine - f.inizio) * Math.min(1, testo.length / Math.max(1, f.testo.trim().length)) };
+}).filter(Boolean);
+async function aggiungiMedia(out, analisi, valida, chiedi) {
+  const t = Date.now(), scadenza = t + 60_000; let esito = 'ok';
+  try {
+    chiedi ||= (await import('./lib/gemini-veloce.mjs')).chiediVeloce;
+    const percorsi = Object.values(sceltaPerAI(libreriaStock(), registroStockLetto(), { formato: formatoGiro(), seme: String(process.env.CARTELLA || ''), conShop: conShop(), perGruppo: Infinity, totale: Infinity })).flat();
+    const nuova = await clipNelDiscorso({ regia: out.regia, pezzi: pezziDetti(out.regia, analisi), catalogo: clipLibreria, percorsi, registro: registroStockLetto(), log, chiedi: (parts) => chiedi(parts, { scadenza, timeoutMs: 30_000 }) });
+    // si aggiungono solo le clip: frasi e ordine non cambiano
+    if (nuova !== out.regia) { const risultato = valida(nuova); out.regia = nuova; out.risultato = risultato; }
+  } catch (e) { esito = 'errore'; log('clip nel discorso non aggiunte', String(e.message).split('\n')[0]); }
+  segnaAttesaAI({ fase: 'clip', modello: 'gemini-flash-latest', esito, ms: Date.now() - t });
+  return out;
+}
+
+// per i test (scripts/clip-discorso.test.mjs): il passaggio vero su un discorso, con libreria, catalogo e AI finti
+export async function _mediaPerTest(analisi, regia, { catalogo, libreria, registro = {}, chiedi, brief = '', stile = 'blackden-v1' }) {
+  await caricaMotoreUnico();
+  elenchiLibreria.set(LIB_STOCK, libreria); registroStock = registro; catalogoMedia = catalogo; stileSuMisura = null; BRIEF_PIENO = brief;
+  _discorsoPerTest(analisi, regia, { brief, parametrico: stile });
+  await preparaClipLibreria();
+  const valida = (r) => risolviRegia(perRegia(r), analisi), out = { regia, risultato: valida(regia) };
+  return clipAParte() ? aggiungiMedia(out, analisi, valida, chiedi) : out;
+}
+export function _formatoPerTest(stile, brief = '') { const prima = [stileCorrente, BRIEF_PIENO]; [stileCorrente, BRIEF_PIENO] = [stile, brief]; try { return formatoGiro(); } finally { [stileCorrente, BRIEF_PIENO] = prima; } }
 // per i test: il prompt di regia vero, con Drive finto (scripts/analista-regia.test.mjs)
 export const _promptPerTest = (o) => promptRegia(o);
 // blackden-v1 (10/12): la serie scelta nel brief («Serie: GOD MODE») nel prompt di regia, con struttura, durata e chiusura
@@ -2017,7 +2065,7 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
       libreria: Object.values(libreriaPerAI()).flat().map((p) => path.parse(p).name) })
       : fs.readFileSync(path.join(ROOT, 'scripts', 'stili', `${motoreRegia(stileCorrente)}.md`), 'utf8').trim());
   // 12/12: la libreria di Denis in ogni motore (blackden, Kal Orizzontale…), non solo negli stili su misura con «B-roll stock: sì»
-  if (!stileSuMisura?.grafica.stock) { const lib = promptLibreria(libreriaPerAI(), { conShop: /\bshop\b/i.test(BRIEF_PIENO) }); if (lib) p += `\n\n${lib}`; }
+  if (!stileSuMisura?.grafica.stock && (regiaPrecedente || !clipAParte())) { const lib = promptLibreria(libreriaPerAI(), { conShop: conShop() }); if (lib) p += `\n\n${lib}`; }
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
   if (proveNelVideo()) p += `\n\n${PROMPT_PROVE}`;
   // 🧩 motore unico (11/12): le 4 grafiche di ParametricReel (stili/moduli.ts), con le regole anti-spam
@@ -2446,7 +2494,9 @@ export const serveChiaveGratuita = (messaggio = '') => /credito|limite al minuto
 // Elaborato («Schermate: sì» + «Parole sul petto»): un secondo passaggio dedicato (Claude Opus, o Gemini) aggiunge le schermate informative alla regia,
 // che ne mette poche (4 in 230 s). Finiscono in regia.schermate, quindi in regia.json: tutte le macchine del render vedono le stesse.
 async function chiediRegia(testoMateriale, fogli, regiaPrecedente, valida = (r) => r) {
+  if (!regiaPrecedente) await preparaClipLibreria();
   const out = await chiediRegiaBase(testoMateriale, fogli, regiaPrecedente, valida);
+  if (out?.regia && !regiaPrecedente && clipAParte()) await aggiungiMedia(out, analisiCorrente, valida);
   const g = stileSuMisura?.grafica;
   if (!g || g.schermate !== 'sopra' || !g.sulPetto || regiaPrecedente || process.env.REGISTA_SCHERMATE_AI === '0' || !out?.regia) return out;
   try {
