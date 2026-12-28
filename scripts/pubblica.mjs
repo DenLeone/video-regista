@@ -20,6 +20,7 @@ import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import { DIR_FATTI, DIR_PUBBLICARE } from './cartelle.mjs';
+import { perLog } from './log-pubblico.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const WORK = path.join(ROOT, 'work');
@@ -39,7 +40,7 @@ const OAUTH = () => process.env.OAUTH_URL || 'https://oauth2.googleapis.com/toke
 export const provaIg = (p) => (p === 'MANUAL' || p === 'SS_PERFORMANCE' ? p : '');
 const log = (...a) => console.log('[pubblica]', ...a);
 const attesa = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const rclone = (...args) => String(execFileSync('rclone', args, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 26 }));
+const rclone = (...args) => String(execFileSync('rclone', args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }));
 const remote = (...parti) => `${REMOTE}:${parti.join('/')}`;
 
 export async function json(r, cosa) {
@@ -66,7 +67,7 @@ export async function linkPubblico(fileId, attiva) {
     for (let i = 0; i < 6; i++) {
       const r = await fetch(`${base}/anyoneWithLink?supportsAllDrives=true`, { method: 'DELETE', headers: { ...h, authorization: `Bearer ${tokenDrive()}` } });
       if (r.ok || r.status === 404) return;
-      log(`link pubblico non tolto (${r.status}), riprovo`, (await r.text()).slice(0, 200));
+      log(`link pubblico non tolto (${r.status}), riprovo`);
       await attesa(5000 * 2 ** i);
     }
     throw new Error('link pubblico di Drive non tolto: toglilo a mano dal file');
@@ -111,7 +112,7 @@ async function instagram(d) {
   const io = me.io;
   await linkPubblico(d.fileId, true);
   // la copertina su Drive va resa pubblica come il video, per il tempo della pubblicazione
-  const conCopertina = Boolean(d.copertinaId) && await linkPubblico(d.copertinaId, true).then(() => true, (e) => { log(`copertina non usata: ${e.message}`); return false; });
+  const conCopertina = Boolean(d.copertinaId) && await linkPubblico(d.copertinaId, true).then(() => true, (e) => { log(`copertina non usata: ${perLog(e)}`); return false; });
   try {
     const campi = new URLSearchParams({
       media_type: 'REELS', video_url: linkDrive(d.fileId), caption: d.didascalia || '',
@@ -120,7 +121,7 @@ async function instagram(d) {
       ...(provaIg(d.prova) ? { trial_params: JSON.stringify({ graduation_strategy: provaIg(d.prova) }) } : { share_to_feed: 'true' }),
     });
     const contenitore = await json(await fetch(`${IG()}/${io}/media`, { method: 'POST', body: campi }), 'caricamento Instagram');
-    log(`Instagram: contenitore ${contenitore.id}, elaborazione…`);
+    log('Instagram: elaborazione…');
     // Instagram scarica ed elabora il video: di solito 30 s – 2 min
     for (let i = 0; ; i++) {
       await attesa(i ? 10000 : 15000);
@@ -131,10 +132,10 @@ async function instagram(d) {
     }
     const media = await json(await fetch(`${IG()}/${io}/media_publish`, { method: 'POST', body: new URLSearchParams({ creation_id: contenitore.id, access_token: token }) }), 'pubblicazione Instagram');
     const info = await json(await fetch(`${IG()}/${media.id}?fields=permalink&access_token=${encodeURIComponent(token)}`), 'link del Reel').catch(() => ({}));
-    log(`Instagram: pubblicato ${media.id}${provaIg(d.prova) ? ` come reel di prova (${provaIg(d.prova)})` : ' come Reel normale'}`);
+    log(`Instagram: pubblicato${provaIg(d.prova) ? ` come reel di prova (${provaIg(d.prova)})` : ' come Reel normale'}`);
     return { ok: true, link: info.permalink || `https://www.instagram.com/${me.username || ''}`, prova: Boolean(provaIg(d.prova)) };
   } finally {
-    await Promise.all([linkPubblico(d.fileId, false), conCopertina ? linkPubblico(d.copertinaId, false) : null].map((p) => Promise.resolve(p).catch((e) => log(e.message))));
+    await Promise.all([linkPubblico(d.fileId, false), conCopertina ? linkPubblico(d.copertinaId, false) : null].map((p) => Promise.resolve(p).catch((e) => log(perLog(e)))));
   }
 }
 
@@ -187,7 +188,7 @@ async function youtube(d, video) {
   const dove = avvio.headers.get('location');
   if (!dove) throw new Error('YouTube non ha dato l\'indirizzo di caricamento');
   const v = await json(await fetch(dove, { method: 'PUT', headers: { 'content-type': 'video/mp4' }, body: dati }), 'caricamento YouTube');
-  log(`YouTube: caricato ${v.id} (${v.status?.privacyStatus})`);
+  log(`YouTube: caricato (${v.status?.privacyStatus})`);
   return { ok: true, link: short ? `https://youtube.com/shorts/${v.id}` : `https://youtu.be/${v.id}`, privato: v.status?.privacyStatus !== 'public' };
 }
 
@@ -232,7 +233,7 @@ export async function tiktok(d, video) {
     await attesa(i ? 10000 : 5000);
     let s;
     try { s = await json(await fetch(`${TT()}/v2/post/publish/status/fetch/`, { method: 'POST', headers: h, body: JSON.stringify({ publish_id: id }) }), 'stato TikTok'); }
-    catch (e) { log(`TikTok: stato non letto (${String(e.message).slice(0, 80)}), riprovo`); continue; }
+    catch (e) { log(`TikTok: stato non letto (${perLog(e).slice(0, 80)}), riprovo`); continue; }
     const st = s.data?.status || s.error?.code || '?';
     if (st !== ultimo) { log(`TikTok: stato ${st}${s.data?.uploaded_bytes ? ` (${(s.data.uploaded_bytes / 1e6).toFixed(0)} MB ricevuti)` : ''} dopo ${Math.round(i * 10)} s`); ultimo = st; }
     if (st === 'SEND_TO_USER_INBOX' || st === 'PUBLISH_COMPLETE') { log(`TikTok: bozza pronta (${st})`); return { ok: true, bozza: true }; }
@@ -249,8 +250,13 @@ async function avvisaBot(esito) {
   log(`bot: ${r.status}`);
 }
 
+// i dati del bot dal file dell'evento: dall'env finirebbero nell'intestazione del passo, nel log pubblico
+export function leggiDati(env = process.env) {
+  try { return JSON.parse(env.DATI || JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8')).inputs.dati); } catch { return {}; } // vuoto = «dati incompleti dal bot»
+}
+
 async function main() {
-  const d = JSON.parse(process.env.DATI || '{}');
+  const d = leggiDati();
   const esito = { tipo: 'pubblicato', nonce: d.nonce, nome: d.nome, run_url: process.env.RUN_URL || '' };
   const errore = (e) => ({ ok: false, errore: String(e.message || e).slice(0, 300) });
   try {
@@ -259,7 +265,7 @@ async function main() {
     const sorgente = d.percorso ? `${REMOTE}:${d.percorso}` : remote(OUT_DIR, d.nome, d.file);
     rclone('lsjson', sorgente); // il video c'è ancora? (e rinnova l'accesso a Drive)
     if (d.ig) {
-      try { esito.instagram = await instagram(d); } catch (e) { log('Instagram:', e.message); esito.instagram = errore(e); }
+      try { esito.instagram = await instagram(d); } catch (e) { log('Instagram:', perLog(e)); esito.instagram = errore(e); }
     }
     // il file originale serve a YouTube e a TikTok: si scarica una volta sola
     let video = null;
@@ -268,24 +274,24 @@ async function main() {
       return video;
     };
     if (d.yt) {
-      try { esito.youtube = await youtube(d, process.env.YT_REFRESH_TOKEN ? scarica() : null); } catch (e) { log('YouTube:', e.message); esito.youtube = errore(e); }
+      try { esito.youtube = await youtube(d, process.env.YT_REFRESH_TOKEN ? scarica() : null); } catch (e) { log('YouTube:', perLog(e)); esito.youtube = errore(e); }
     }
     if (d.tt) {
-      try { esito.tiktok = await tiktok(d, scarica()); } catch (e) { log('TikTok:', e.message); esito.tiktok = errore(e); }
+      try { esito.tiktok = await tiktok(d, scarica()); } catch (e) { log('TikTok:', perLog(e)); esito.tiktok = errore(e); }
     }
     // il video passa in 03 · Da pubblicare solo quando TUTTE le piattaforme chieste sono andate (o saltate):
     // se una fallisce resta in 02, così si può ritentare (12/11: Anker, Instagram e TikTok falliti)
     const chieste = [d.ig && esito.instagram, d.yt && esito.youtube, d.tt && esito.tiktok].filter(Boolean);
     const giaIn03 = String(d.percorso || '').startsWith(`${PUB_DIR}/`);
     if (!giaIn03 && chieste.some((x) => x.ok) && chieste.every((x) => x.ok || x.saltato)) {
-      try { rclone('moveto', sorgente, remote(PUB_DIR, d.file)); esito.spostato = true; } catch (e) { log('video non spostato in 99', e.message); }
+      try { rclone('moveto', sorgente, remote(PUB_DIR, d.file)); esito.spostato = true; } catch (e) { log('video non spostato in 99', perLog(e)); }
     }
   } catch (e) {
     esito.errore = String(e.message || e).slice(0, 300);
   }
   // anche dal bot Regista (17/11): l'📊 Analista della squadra abbina i numeri ai montaggi dai link qui dentro
   if (d.squadra || chiesteOk(esito)) {
-    try { execFileSync('rclone', ['rcat', remote(OUT_DIR, d.nome, '_squadra', 'pubblicato.json')], { input: JSON.stringify({ ...esito, quando: new Date().toISOString() }) }); } catch (e) { log('esito per la Squadra non scritto', e.message); }
+    try { execFileSync('rclone', ['rcat', remote(OUT_DIR, d.nome, '_squadra', 'pubblicato.json')], { input: JSON.stringify({ ...esito, quando: new Date().toISOString() }), stdio: 'pipe' }); } catch (e) { log('esito per la Squadra non scritto', perLog(e)); }
   }
   await avvisaBot(esito);
   if (esito.errore || [esito.instagram, esito.youtube, esito.tiktok].some((x) => x && !x.ok && !x.saltato)) process.exitCode = 1;

@@ -13,6 +13,7 @@ import { ANIMATE, COLORI, NEWS, eCopertina, layoutNews } from './design.ts';
 import { tracciato } from './loghi.mjs';
 import { posti, tracciatoOggetto } from './oggetti.mjs';
 import { due } from './pagina.mjs';
+import { perLog } from '../scripts/log-pubblico.mjs';
 import { segnaVideo } from './qa.mjs';
 import { curve, misuraContrasto, sfondoDi } from './sfondi.mjs';
 import { BARRA, barra, boxFoto, htmlSlide, apriBrowser, numeroDaContare } from './render.mjs';
@@ -282,7 +283,7 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
           } catch (e) {
             fs.rmSync(uscita, { force: true });
             esito = { dove: `${nome}.mp4`, esito: 'degradato', motore: 'SVG', errore: `Three.js non riuscito: ${riga(e)}`, secondi3d: secondi(), rimedio: 'fondo SVG animato' };
-            log(`ATTENZIONE ${nome}.mp4 DEGRADATO: Three.js non riuscito dopo ${secondi()} s (${riga(e)}), uso il fondo SVG animato`);
+            log(`ATTENZIONE ${nome}.mp4 DEGRADATO: Three.js non riuscito dopo ${secondi()} s (${perLog(e)}), uso il fondo SVG animato`);
           }
         }
         if (!r) { r = await gira(browser, url(nome), uscita, s, { tre: false, codec, tempo: TEMPO_3D }); esito.secondi = secondi(); if (r.moto) esito.moto = r.moto; }
@@ -292,7 +293,7 @@ export async function animaPagine(scaletta, dir, { log = () => {}, browser: dato
       } catch (e) {
         fs.rmSync(uscita, { force: true });
         esito = { ...esito, esito: 'immagine', errore: [esito.errore, riga(e)].filter(Boolean).join('; '), rimedio: 'resta immagine', secondi: secondi() };
-        log(`pagina ${nome}: resta immagine (${riga(e)})`);
+        log(`pagina ${nome}: resta immagine (${perLog(e)})`);
       }
       esiti.push(esito); resoconto.push(esito);
     }

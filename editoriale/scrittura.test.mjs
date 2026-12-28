@@ -95,14 +95,16 @@ test('revisore: i suoi no tornano al modello, una risposta illeggibile non blocc
   assert.equal(s.revisore, 'ok');
   assert.deepEqual(s.tentativi.map((x) => [x.tentativo, x.revisore, x.rilievi.length]), [[1, 'rilievi', 1], [2, 'ok', 0]]);
   await assert.rejects(chiediScaletta('Walkman', '', { env: {}, tentativi: 5, gemini: async () => ({ slide: [] }) }), (e) => /dopo 5 tentativi/.test(e.message) && e.tentativi.length === 5);
-  // bocciata 3 volte: l'errore porta i 3 tentativi coi rilievi; il testo privato di Denis resta fuori dal log
+  // bocciata 3 volte: l'errore porta i 3 tentativi coi rilievi; i testi restano fuori dal log, sempre (28/12): lì solo slide e tipo
   const no = { promessa_mantenuta: true, fuori_filo: [{ slide: 2, motivo: 'segreto' }] }, righe = [], vero = console.log;
   console.log = (...x) => righe.push(x.join(' '));
   try {
     for (const testo of [false, true]) {
       const giri = [grezza, no, grezza, no, grezza, no];
       await assert.rejects(chiediScaletta('Walkman', '', { env: {}, testo, gemini: async () => giri.shift() }), (e) => e.tentativi.length === 3 && e.tentativi.every((x) => /segreto/.test(x.rilievi[0]) && x.slide.length === 4));
-      assert.equal(righe.splice(0).filter((x) => x.includes('segreto')).length, testo ? 0 : 3);
+      const uscite = righe.splice(0);
+      assert.equal(uscite.filter((x) => x.includes('segreto')).length, 0);
+      assert.equal(uscite.filter((x) => /rilievo: slide 2 fuori filo$/.test(x)).length, 3);
     }
   } finally { console.log = vero; }
   assert.deepEqual(durataGiro(1_000_000 + 90_000, { GIRO_INIZIO: '1000', GIRO_LIMITE_MIN: '25' }), { minuti: 1.5, limite: 25 });

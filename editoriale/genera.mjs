@@ -28,6 +28,7 @@ import { DIR_GALLERIA, GALLERIA, REGOLE, TEMA, avvisoScartate, candidate, elenco
 import { VERIFICATO, NON_VERIFICATO, avvisoNonVerificato, verificaFatti } from './verifica.mjs';
 import { ELENCO_MARCHI, marchioInQuery } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
+import { perLog } from '../scripts/log-pubblico.mjs';
 import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
 import { cercaArticolo } from './cerca-articolo.mjs';
 import { inputEvento } from './accoda.mjs';
@@ -415,9 +416,9 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   const visti = new Set(); // tipi di rilievo già usciti in questo giro
   let buona = null; const chiesti = new Set(); // ogni ritocco di stile (titoli, verbo, didascalia) si chiede una volta sola: se va storto resta la versione già approvata
   const tentativi = []; // cosa è stato contestato a ogni giro: va in stato.json
-  // il testo privato incollato da Denis non finisce nel log (repo pubblico): lì solo il tipo di rilievo
-  const inLog = (e) => (opz.testo ? tipoRilievo(e) : String(e).replace(/\s+/g, ' '));
-  const avvisi = (s) => { for (const a of avvisiScrittura(s)) log(`avviso, ${opz.testo ? a.split(':')[0] : a}`); };
+  // i testi delle slide non finiscono mai nel log (repo pubblico): lì solo la slide e il tipo di rilievo, il resto sta in stato.json
+  const inLog = (e) => { const dove = String(e).match(/^slide \d+/)?.[0] || ''; return /^(?:didascalia|la promessa)/.test(e) ? tipoRilievo(e) : `${dove} ${tipoRilievo(`:${e}`).trim()}`.trim(); };
+  const avvisi = (s) => { for (const a of avvisiScrittura(s)) log(`avviso, ${a.split(':')[0]}`); };
   const giri = opz.tentativi || 3;
   let mirata = null; // la scaletta con una sola slide riscritta: un giro in più, dopo l'ultimo tentativo
   for (let t = 1; t <= giri || mirata; t++) {
@@ -466,7 +467,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     const daRitoccare = ritocchi(s).filter(([k]) => !chiesti.has(k)), approvata = !errori.length, aperti = errori;
     if (approvata && (!daRitoccare.length || t >= giri)) { avvisi(s); s.tentativi = tentativi; return s; }
     if (approvata) buona = s;
-    for (const [k, testo] of daRitoccare) { chiesti.add(k); errori = [...errori, testo]; giro.consiglio = [giro.consiglio, testo].filter(Boolean).join(' · '); log(`tentativo ${t}, consiglio: ${opz.testo ? k : inLog(testo)}`); }
+    for (const [k, testo] of daRitoccare) { chiesti.add(k); errori = [...errori, testo]; giro.consiglio = [giro.consiglio, testo].filter(Boolean).join(' · '); log(`tentativo ${t}, consiglio: ${k}`); }
     bozza = { archetipo: s.archetipo, perche_fermarsi: s.perche_fermarsi, impatto: s.impatto, promessa: s.promessa, slide: s.slide, tesi: s.tesi, fatti: s.fatti, metodo: s.metodo, fonte: s.fonte, hashtag: s.hashtag };
     log(`scaletta: tentativo ${t}, ${errori.length} errori`);
     // ultimo tentativo fermo su una slide sola: si riscrive quella, il resto non si tocca, e la rilegge il revisore (28/12: due giri su 21 persi così)
@@ -1220,7 +1221,7 @@ async function main() {
   // solo copertina e dato in movimento; se qualcosa non va restano immagini
   let video = [];
   const render3d = []; // per ogni pagina animata: motore, secondi, se è degradata e perché
-  try { video = await animaPagine(scaletta, dir, { log, resoconto: render3d }); } catch (e) { const errore = String(e.message).split('\n')[0].slice(0, 160); render3d.push({ esito: 'saltate', errore }); log(`ATTENZIONE animazioni saltate: ${errore}`); }
+  try { video = await animaPagine(scaletta, dir, { log, resoconto: render3d }); } catch (e) { const errore = String(e.message).split('\n')[0].slice(0, 160); render3d.push({ esito: 'saltate', errore }); log(`ATTENZIONE animazioni saltate: ${perLog(e)}`); }
   const caption = captionFinale(scaletta, articolo);
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
   telemetria.fase('verifica e invio');
@@ -1289,7 +1290,7 @@ async function main() {
 export { main };
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   main().then(logDurata, async (e) => {
-    console.error('[editoriale] errore:', e.message);
+    console.error('[editoriale] errore:', perLog(e));
     salvaProvaFallita(e);
     logDurata();
     await avvisa(`📰 Carosello di oggi non fatto: ${[e.message, ...(e.errori || []).slice(0, 5)].map((x) => String(x).replace(/[<>&]/g, '')).join('\n• ')}${process.env.RUN_URL ? `\n${process.env.RUN_URL}` : ''}`);
