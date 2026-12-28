@@ -5066,6 +5066,7 @@ async function main() {
     }
     await inviaCopertina(fileCopertina, nome, PROVA_SECONDI ? null : didascalie);
     salvaTempi(OUT_DIR, nome);
+    pulisciCheckpoint(nome);
     // 📦 per ultimo: legge i costi dalla telemetria del giro, se c'è (scripts/consegna.mjs)
     if (!PROVA_SECONDI) try {
       const { consegna, NOME_CONSEGNA } = await import(MOD_CONSEGNA);
@@ -5076,7 +5077,6 @@ async function main() {
       rclone('copyto', f, remote(OUT_DIR, nome, path.basename(f)));
       log(`consegna: ${foglio.asset.length} asset, ${foglio.correzioni.length} correzioni, costi ${foglio.costi.totaleUsd == null ? 'non misurati' : 'presenti'}`);
     } catch (e) { log('consegna.json non scritto:', e.name); }
-    pulisciCheckpoint(nome);
   } catch (e) {
     if (PEZZO) { log(`pezzo ${PEZZO.i + 1} non riuscito: ${e.message}`); process.exitCode = 1; return; }
     const testo = `Errore: ${e.message}\n\n` + (CORREZIONE ? 'Puoi riprovare la correzione dal bot (✏️) o scrivermi una richiesta diversa.'
