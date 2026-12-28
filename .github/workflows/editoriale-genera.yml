@@ -40,6 +40,7 @@ env:
 concurrency:
   group: editoriale
   cancel-in-progress: false
+  queue: max # senza, un secondo giro in attesa (es. «Pubblica ora» mentre si genera) verrebbe annullato dal terzo in silenzio
 
 permissions:
   contents: read

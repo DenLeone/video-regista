@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { disegnoInterno, misuraContrasto, sfondoDi, sfondoHtml } from './sfondi.mjs';
+import { perLog } from '../scripts/log-pubblico.mjs';
+import { DETTAGLIO_MINIMO, dettaglioVisibile, disegnoInterno, misuraContrasto, sfondoDi, sfondoHtml } from './sfondi.mjs';
 import { COLORI, FONT, LAYOUT_NEWS, NEWS, VOCI_GRAFICO, distribuisciAccento, enfasiHtml, layoutNews, titoloOro } from './design.ts';
 import { GRANA, adatta, carica, comeDataUri, cssBase, documento, due, esc, fontFace, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
 import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
@@ -212,6 +213,12 @@ export function scritteSottoTesto(slide, analisi, taglio) {
   return r ? `scritta della foto sotto il testo (alta ${Math.round(r.h)} px, a y ${Math.round(r.y)})` : '';
 }
 
+/** Ultima pagina, foto orizzontale intera in alto: finisce prima del testo, quindi una scritta nella foto (un'insegna) non ci va sotto. */
+export function fotoSopraTesto(slide, analisi, taglio) {
+  if (layoutNews(slide, true) !== 'chiusura' || !analisi?.w || !taglio || taglio.w < 0.999) return false;
+  return (NEWS.w * analisi.h * taglio.h) / analisi.w <= cimaTesto(slide, 'chiusura');
+}
+
 /** Il corpo delle pagine senza foto: 50 px solo per una frase breve, poi scende con la lunghezza fino a 38 px (paragrafo pieno, ~40 parole). */
 export const corpoAmpio = (testo) => Math.round(Math.min(50, Math.max(38, 50 - (String(testo || '').replace(/\*+/g, '').trim().length - 70) * 0.08)));
 
@@ -359,7 +366,7 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
         }
         if (!r.problemi.length || tentativo >= 2 || !compatta) break;
         let nuova = null;
-        try { nuova = await compatta(slides[i], r.problemi); } catch (e) { log?.(`pagina ${due(i + 1)}: compattazione non riuscita (${String(e.message).split('\n')[0].slice(0, 120)})`); }
+        try { nuova = await compatta(slides[i], r.problemi); } catch (e) { log?.(`pagina ${due(i + 1)}: compattazione non riuscita (${perLog(e)})`); }
         if (!nuova) break;
         if (qaTesti(campiNews(nuova, i), tema).length) { log?.(`pagina ${due(i + 1)}: testo accorciato male (lingua), resta quello di prima`); break; }
         slides[i] = nuova;
@@ -369,6 +376,8 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
       if (!r.problemi.length && slides[i].immagine) { // la foto non deve costare leggibilità a titolo, header o crediti
         const prima = await debole({ punta: 0.95 });
         if (prima.length) { qa.corretto(prima.map((x) => ({ ...x, rimedio: 'foto tolta' }))); senzaFoto(`scritte poco leggibili sulla foto (${prima[0].errore})`); r = await apri(); }
+        // e deve vedersi: se il soggetto sta tutto sotto il testo resta una fascia sfocata (28/12, la sede di Nvidia coperta dalla cifra)
+        else if (['dato', 'chiusura'].includes(layoutNews(slides[i])) && await dettaglioVisibile(pagina, r.misure.cima) < DETTAGLIO_MINIMO) { senzaFoto('la foto non si capisce: il soggetto finisce tutto sotto il testo'); r = await apri(); }
       }
       qa.blocca(qaPagina(r.problemi, due(i + 1)));
       if (!slides[i].immagine) { // logo e linee non devono mai costare leggibilità: se il contrasto scende il fondo torna pulito

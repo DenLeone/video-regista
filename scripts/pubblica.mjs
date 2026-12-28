@@ -15,11 +15,15 @@
 // Instagram da un link pubblico temporaneo di Drive, tolto alla fine in ogni caso.
 // YouTube: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN (secret GitHub). Con un progetto
 // Google non ancora verificato da YouTube i video restano privati (li rende pubblici Denis).
+// Doppi post (28/12): 02 · Fatti/<nome>/_squadra/registro-pubblicazione.json ricorda per ogni piattaforma il file (fileId), il
+// contenitore di Instagram o il caricamento di TikTok già avviati, e l'esito. Lo stesso file non esce due volte sulla stessa
+// piattaforma: né con due tocchi, né rilanciando il giro, né se il giro muore a metà. pubblicato.json resta l'esito per la Squadra.
 
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import { DIR_FATTI, DIR_PUBBLICARE } from './cartelle.mjs';
+import { ORE_CONTENITORE, conRiprove, dorme as attesa, linkDelPost, pubblicaContenitore, statoContenitore } from './ig-pubblica.mjs';
 import { perLog } from './log-pubblico.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
@@ -39,7 +43,8 @@ const OAUTH = () => process.env.OAUTH_URL || 'https://oauth2.googleapis.com/toke
 // reel di prova solo con una strategia valida scelta apposta (opt-in); tutto il resto = Reel normale (10/12)
 export const provaIg = (p) => (p === 'MANUAL' || p === 'SS_PERFORMANCE' ? p : '');
 const log = (...a) => console.log('[pubblica]', ...a);
-const attesa = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// nessuna richiesta resta appesa: senza un limite il giro moriva col job, e il bot non lo sapeva
+const rete = (url, opz = {}, ms = 60_000) => fetch(url, { ...opz, signal: AbortSignal.timeout(ms) });
 const rclone = (...args) => String(execFileSync('rclone', args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }));
 const remote = (...parti) => `${REMOTE}:${parti.join('/')}`;
 
@@ -49,6 +54,25 @@ export async function json(r, cosa) {
   if (!r.ok) throw new Error(`${cosa}: ${r.status} ${j?.error?.message || j?.error?.error_user_msg || t.slice(0, 300)}`);
   return j;
 }
+
+// ---------- registro: cosa è già partito o uscito, per file e per piattaforma ----------
+const fileRegistro = (d) => remote(OUT_DIR, d.nome, '_squadra', 'registro-pubblicazione.json');
+function leggiRegistro(d) {
+  try { return JSON.parse(rclone('cat', fileRegistro(d))) || {}; } catch (e) {
+    if (e instanceof SyntaxError || e.status === 3 || e.status === 4) return {}; // 3 e 4 = non c'è ancora
+    throw new Error('il registro delle pubblicazioni su Drive non si legge: mi fermo, per non rischiare un doppione. Riprova tra poco');
+  }
+}
+function segna(d, registro, chi, voce) {
+  registro[chi] = { fileId: d.fileId, quando: new Date().toISOString(), ...voce };
+  execFileSync('rclone', ['rcat', fileRegistro(d)], { input: JSON.stringify(registro, null, 1), stdio: 'pipe' });
+}
+// a cosa fatta: se Drive non risponde il post è comunque fuori, l'esito non diventa un errore
+function segnaFatto(d, registro, chi, esito) {
+  try { segna(d, registro, chi, esito); } catch (e) { log('registro non aggiornato:', perLog(e)); }
+  return esito;
+}
+const recente = (v, ore) => Date.now() - Date.parse(v?.quando) < ore * 3_600_000;
 
 // accesso a Drive con lo stesso account di rclone: rclone rinnova il token a ogni comando
 // e lo riscrive nella configurazione, da cui lo si legge
@@ -60,12 +84,12 @@ function tokenDrive() {
 export async function linkPubblico(fileId, attiva) {
   const h = { authorization: `Bearer ${tokenDrive()}`, 'content-type': 'application/json' };
   const base = `${DRIVE()}/drive/v3/files/${fileId}/permissions`;
-  if (attiva) await json(await fetch(`${base}?supportsAllDrives=true`, { method: 'POST', headers: h, body: JSON.stringify({ role: 'reader', type: 'anyone' }) }), 'link Drive');
+  if (attiva) await conRiprove(`${base}?supportsAllDrives=true`, { method: 'POST', headers: h, body: JSON.stringify({ role: 'reader', type: 'anyone' }) }, 'link Drive');
   else {
     // Drive a volte rifiuta per troppe richieste (403 rateLimitExceeded, 11/11): si riprova con attese
     // crescenti, perché il file non deve restare aperto a chiunque abbia il link
     for (let i = 0; i < 6; i++) {
-      const r = await fetch(`${base}/anyoneWithLink?supportsAllDrives=true`, { method: 'DELETE', headers: { ...h, authorization: `Bearer ${tokenDrive()}` } });
+      const r = await rete(`${base}/anyoneWithLink?supportsAllDrives=true`, { method: 'DELETE', headers: { ...h, authorization: `Bearer ${tokenDrive()}` } }).catch(() => ({ status: 'rete' }));
       if (r.ok || r.status === 404) return;
       log(`link pubblico non tolto (${r.status}), riprovo`);
       await attesa(5000 * 2 ** i);
@@ -76,8 +100,7 @@ export async function linkPubblico(fileId, attiva) {
 
 export async function chiaveInstagram() {
   if (!process.env.NOTIFY_URL) throw new Error('manca NOTIFY_URL');
-  const r = await fetch(process.env.NOTIFY_URL.replace(/\/notify$/, '/ig-token'), { headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, signal: AbortSignal.timeout(30_000) });
-  const j = await json(r, 'chiave Instagram dal bot');
+  const j = await conRiprove(process.env.NOTIFY_URL.replace(/\/notify$/, '/ig-token'), { headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' } }, 'chiave Instagram dal bot');
   if (!j.token) throw new Error('Instagram non collegato: manca la chiave (IG_TOKEN)');
   return j;
 }
@@ -86,17 +109,17 @@ export async function chiaveInstagram() {
 export async function accountIg(token, utente) {
   const t = encodeURIComponent(token);
   if (!IG_FB) {
-    const me = await json(await fetch(`${IG()}/me?fields=user_id,username&access_token=${t}`), 'account Instagram');
+    const me = await conRiprove(`${IG()}/me?fields=user_id,username&access_token=${t}`, {}, 'account Instagram');
     return { io: me.user_id || me.id, username: me.username };
   }
   // l'id messo a mano, se la chiave lo vede; se no lo si cerca tra le pagine Facebook della chiave
-  let io = utente && (await fetch(`${IG()}/${utente}?fields=username&access_token=${t}`)).ok ? utente : null;
+  let io = utente && (await rete(`${IG()}/${utente}?fields=username&access_token=${t}`)).ok ? utente : null;
   if (!io) {
-    const p = await json(await fetch(`${IG()}/me/accounts?fields=instagram_business_account&access_token=${t}`), 'pagine Facebook');
+    const p = await conRiprove(`${IG()}/me/accounts?fields=instagram_business_account&access_token=${t}`, {}, 'pagine Facebook');
     io = (p.data || []).map((x) => x.instagram_business_account?.id).find(Boolean);
     if (!io) throw new Error(`Instagram: la chiave di Facebook non vede ${utente ? `l'account ${utente}` : 'nessun account Instagram'} (serve un Instagram collegato a una tua pagina Facebook)`);
   }
-  const me = await json(await fetch(`${IG()}/${io}?fields=username&access_token=${t}`), 'account Instagram').catch(() => ({}));
+  const me = await conRiprove(`${IG()}/${io}?fields=username&access_token=${t}`, {}, 'account Instagram').catch(() => ({}));
   return { io, username: me.username };
 }
 
@@ -104,38 +127,48 @@ export async function accountIg(token, utente) {
 // cercare virus» e Instagram rifiuta il video (12/11, Anker 105 MB: errore 2207082); con confirm=t no
 export const linkDrive = (id) => `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
 
-async function instagram(d) {
+async function instagram(d, registro, avvisi) {
+  const gia = registro.instagram?.fileId === d.fileId ? registro.instagram : null;
+  if (gia?.ok) { log('Instagram: questo video è già uscito, non lo ripeto'); return { ok: true, link: gia.link, prova: gia.prova, gia: true }; }
   const chiave = await chiaveInstagram();
   const token = chiave.token;
   IG_FB = /^EA/.test(token);
   const me = await accountIg(token, chiave.utente);
-  const io = me.io;
-  await linkPubblico(d.fileId, true);
-  // la copertina su Drive va resa pubblica come il video, per il tempo della pubblicazione
-  const conCopertina = Boolean(d.copertinaId) && await linkPubblico(d.copertinaId, true).then(() => true, (e) => { log(`copertina non usata: ${perLog(e)}`); return false; });
+  const io = me.io, base = IG(), prova = Boolean(provaIg(d.prova));
+  const fatto = async (id, da, inProva) => segnaFatto(d, registro, 'instagram', { ok: true, link: await linkDelPost({ base, io, token, id, didascalia: d.didascalia, da }) || `https://www.instagram.com/${me.username || ''}`, prova: inProva });
+  // un giro di prima si è fermato proprio mentre pubblicava: il suo contenitore dice se il post è uscito
+  if (gia?.contenitore && recente(gia, ORE_CONTENITORE)) {
+    const s = await statoContenitore(gia.contenitore, { base, token }).catch((e) => { throw new Error(`c'è una pubblicazione iniziata prima e non riesco a sapere se è uscita (${e.message}): guarda su Instagram e riprova tra poco`); });
+    if (s.status_code === 'PUBLISHED') { log('Instagram: era già uscito nel giro di prima, non lo ripeto'); return fatto('', Date.parse(gia.quando), Boolean(gia.prova)); }
+  }
+  let conCopertina = false;
   try {
+    await linkPubblico(d.fileId, true);
+    // la copertina su Drive va resa pubblica come il video, per il tempo della pubblicazione
+    conCopertina = Boolean(d.copertinaId) && await linkPubblico(d.copertinaId, true).then(() => true, (e) => { log(`copertina non usata: ${perLog(e)}`); return false; });
     const campi = new URLSearchParams({
       media_type: 'REELS', video_url: linkDrive(d.fileId), caption: d.didascalia || '',
       ...(conCopertina ? { cover_url: linkDrive(d.copertinaId) } : { thumb_offset: String(Math.max(0, Math.round(d.copertina || 0))) }),
       access_token: token,
-      ...(provaIg(d.prova) ? { trial_params: JSON.stringify({ graduation_strategy: provaIg(d.prova) }) } : { share_to_feed: 'true' }),
+      ...(prova ? { trial_params: JSON.stringify({ graduation_strategy: provaIg(d.prova) }) } : { share_to_feed: 'true' }),
     });
-    const contenitore = await json(await fetch(`${IG()}/${io}/media`, { method: 'POST', body: campi }), 'caricamento Instagram');
+    const contenitore = await conRiprove(`${base}/${io}/media`, { method: 'POST', body: campi }, 'caricamento Instagram');
     log('Instagram: elaborazione…');
     // Instagram scarica ed elabora il video: di solito 30 s – 2 min
     for (let i = 0; ; i++) {
       await attesa(i ? 10000 : 15000);
-      const s = await json(await fetch(`${IG()}/${contenitore.id}?fields=status_code,status&access_token=${encodeURIComponent(token)}`), 'stato Instagram');
+      const s = await statoContenitore(contenitore.id, { base, token });
       if (s.status_code === 'FINISHED') break;
       if (s.status_code === 'ERROR' || s.status_code === 'EXPIRED') throw new Error(`Instagram ha rifiutato il video: ${s.status || s.status_code}`);
       if (i > 60) throw new Error('Instagram non ha finito di elaborare il video in 10 minuti');
     }
-    const media = await json(await fetch(`${IG()}/${io}/media_publish`, { method: 'POST', body: new URLSearchParams({ creation_id: contenitore.id, access_token: token }) }), 'pubblicazione Instagram');
-    const info = await json(await fetch(`${IG()}/${media.id}?fields=permalink&access_token=${encodeURIComponent(token)}`), 'link del Reel').catch(() => ({}));
-    log(`Instagram: pubblicato${provaIg(d.prova) ? ` come reel di prova (${provaIg(d.prova)})` : ' come Reel normale'}`);
-    return { ok: true, link: info.permalink || `https://www.instagram.com/${me.username || ''}`, prova: Boolean(provaIg(d.prova)) };
+    const da = Date.now();
+    segna(d, registro, 'instagram', { contenitore: contenitore.id, prova }); // prima di pubblicare: se il giro muore qui, il prossimo lo sa
+    const media = await pubblicaContenitore({ base, io, token, contenitore: contenitore.id, log });
+    log(`Instagram: pubblicato${prova ? ` come reel di prova (${provaIg(d.prova)})` : ' come Reel normale'}`);
+    return await fatto(media.id, da, prova);
   } finally {
-    await Promise.all([linkPubblico(d.fileId, false), conCopertina ? linkPubblico(d.copertinaId, false) : null].map((p) => Promise.resolve(p).catch((e) => log(perLog(e)))));
+    await Promise.all([linkPubblico(d.fileId, false), conCopertina ? linkPubblico(d.copertinaId, false) : null].map((p) => Promise.resolve(p).catch((e) => { log(perLog(e)); avvisi.push('il link pubblico del video o della copertina su Drive è rimasto aperto: toglilo a mano (Condividi → Con limitazioni)'); })));
   }
 }
 
@@ -166,17 +199,36 @@ export function durataMp4(b) {
   } catch { return 0; }
 }
 
-async function youtube(d, video) {
+// Il file in un caricamento «resumable»: se la rete cade si chiede a YouTube che cosa ha ricevuto e si riparte da lì.
+// Mai un secondo caricamento da capo: se il primo era arrivato, i video sarebbero due.
+async function caricaYoutube(dove, dati) {
+  const n = dati.length, tipo = { 'content-type': 'video/mp4' };
+  let da = 0;
+  for (let i = 0; ; i++) {
+    let r = await rete(dove, { method: 'PUT', headers: { ...tipo, ...(da ? { 'content-range': `bytes ${da}-${n - 1}/${n}` } : {}) }, body: da ? dati.subarray(da) : dati }, 10 * 60_000).catch(() => null);
+    if (r?.ok || (r && r.status < 500 && r.status !== 308 && r.status !== 429)) return json(r, 'caricamento YouTube');
+    if (i >= 3) throw new Error(`caricamento YouTube interrotto (${r?.status || 'rete'}): guarda su YouTube Studio prima di riprovare`);
+    log(`YouTube: caricamento interrotto (${r?.status || 'rete'}), riprendo`);
+    await attesa(10_000 * (i + 1));
+    r = await rete(dove, { method: 'PUT', headers: { 'content-range': `bytes */${n}` } }).catch(() => null);
+    if (r?.ok) return json(r, 'caricamento YouTube'); // era arrivato tutto
+    if (r?.status === 308) da = Number(/-(\d+)$/.exec(r.headers.get('range') || '')?.[1] ?? -1) + 1;
+  }
+}
+
+async function youtube(d, scarica, registro) {
   const { YT_CLIENT_ID: id, YT_CLIENT_SECRET: segreto, YT_REFRESH_TOKEN: rinnovo } = process.env;
   if (!id || !segreto || !rinnovo) return { ok: false, saltato: true, errore: 'YouTube non ancora collegato' };
-  const t = await json(await fetch(OAUTH(), { method: 'POST', body: new URLSearchParams({ client_id: id, client_secret: segreto, refresh_token: rinnovo, grant_type: 'refresh_token' }) }), 'accesso YouTube');
-  const dati = fs.readFileSync(video);
+  const gia = registro.youtube;
+  if (gia?.ok && gia.fileId === d.fileId) { log('YouTube: questo video è già caricato, non lo ripeto'); return { ok: true, link: gia.link, privato: gia.privato, gia: true }; }
+  const dati = fs.readFileSync(scarica());
+  const t = await conRiprove(OAUTH(), { method: 'POST', body: new URLSearchParams({ client_id: id, client_secret: segreto, refresh_token: rinnovo, grant_type: 'refresh_token' }) }, 'accesso YouTube');
   const durata = durataMp4(dati);
   const short = !durata || durata <= 180;
   if (!short) log(`YouTube: ${Math.round(durata)} s, oltre i 3 minuti degli Shorts: video normale`);
   const base = d.descrizioneYt || d.didascalia || '';
   const descrizione = !short || /#shorts/i.test(base) ? base : `${base}\n\n#shorts`;
-  const avvio = await fetch(`${YT_UPLOAD()}/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status`, {
+  const avvio = await rete(`${YT_UPLOAD()}/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status`, {
     method: 'POST',
     headers: { authorization: `Bearer ${t.access_token}`, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(dati.length), 'x-upload-content-type': 'video/mp4' },
     body: JSON.stringify({
@@ -187,9 +239,9 @@ async function youtube(d, video) {
   if (!avvio.ok) await json(avvio, 'avvio caricamento YouTube');
   const dove = avvio.headers.get('location');
   if (!dove) throw new Error('YouTube non ha dato l\'indirizzo di caricamento');
-  const v = await json(await fetch(dove, { method: 'PUT', headers: { 'content-type': 'video/mp4' }, body: dati }), 'caricamento YouTube');
+  const v = await caricaYoutube(dove, dati);
   log(`YouTube: caricato (${v.status?.privacyStatus})`);
-  return { ok: true, link: short ? `https://youtube.com/shorts/${v.id}` : `https://youtu.be/${v.id}`, privato: v.status?.privacyStatus !== 'public' };
+  return segnaFatto(d, registro, 'youtube', { ok: true, link: short ? `https://youtube.com/shorts/${v.id}` : `https://youtu.be/${v.id}`, privato: v.status?.privacyStatus !== 'public' });
 }
 
 // ---------- TikTok: bozza nella casella dell'app, file originale (nessuna ricompressione) ----------
@@ -200,14 +252,22 @@ export function pezziTikTok(dim) {
   const chunk = 10 * 1024 * 1024;
   return { chunk, totale: Math.floor(dim / chunk) };
 }
-export async function tiktok(d, video) {
+export async function tiktok(d, scarica, registro = {}) {
   if (!process.env.NOTIFY_URL) throw new Error('manca NOTIFY_URL');
-  const c = await json(await fetch(process.env.NOTIFY_URL.replace(/\/notify$/, '/tt-token'), { headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' } }), 'chiave TikTok dal bot');
+  const gia = registro.tiktok?.fileId === d.fileId ? registro.tiktok : null;
+  if (gia?.ok) { log('TikTok: la bozza di questo video c\'è già, non la ripeto'); return { ok: true, bozza: true, gia: true }; }
+  const c = await conRiprove(process.env.NOTIFY_URL.replace(/\/notify$/, '/tt-token'), { headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' } }, 'chiave TikTok dal bot');
   if (!c.token) return { ok: false, saltato: true, errore: c.motivo || 'TikTok non collegato' };
   const h = { authorization: `Bearer ${c.token}`, 'content-type': 'application/json; charset=UTF-8' };
-  const dati = fs.readFileSync(video);
+  const stato = (id) => conRiprove(`${TT()}/v2/post/publish/status/fetch/`, { method: 'POST', headers: h, body: JSON.stringify({ publish_id: id }) }, 'stato TikTok', { pause: [] });
+  // un caricamento di prima che TikTok sta ancora elaborando: si aspetta quello, un altro farebbe due bozze
+  if (gia?.publishId && recente(gia, 24)) {
+    const st = (await stato(gia.publishId).catch(() => null))?.data?.status;
+    if (st && st !== 'FAILED') { log('TikTok: c\'è già un caricamento di questo video, aspetto quello'); return attendiBozza(d, registro, gia.publishId, stato); }
+  }
+  const dati = fs.readFileSync(scarica());
   const { chunk, totale } = pezziTikTok(dati.length);
-  const init = await json(await fetch(`${TT()}/v2/post/publish/inbox/video/init/`, {
+  const init = await json(await rete(`${TT()}/v2/post/publish/inbox/video/init/`, {
     method: 'POST', headers: h,
     body: JSON.stringify({ source_info: { source: 'FILE_UPLOAD', video_size: dati.length, chunk_size: chunk, total_chunk_count: totale } }),
   }), 'avvio caricamento TikTok');
@@ -216,27 +276,33 @@ export async function tiktok(d, video) {
   if (!id || !dove) throw new Error('TikTok non ha dato l\'indirizzo di caricamento');
   for (let i = 0; i < totale; i++) {
     const da = i * chunk, a = i === totale - 1 ? dati.length : da + chunk;
-    // TikTok a volte risponde 500 su un pezzo (12/11): si riprova lo stesso pezzo fino a 3 volte
+    // TikTok a volte risponde 500 su un pezzo (12/11): si riprova lo stesso pezzo fino a 3 volte, anche se cade la rete
     let r;
     for (const pausa of [0, 5000, 15000]) {
       if (pausa) { log(`TikTok: pezzo ${i + 1} rifiutato (${r.status}), riprovo tra ${pausa / 1000} s`); await attesa(pausa); }
-      r = await fetch(dove, { method: 'PUT', headers: { 'content-type': 'video/mp4', 'content-length': String(a - da), 'content-range': `bytes ${da}-${a - 1}/${dati.length}` }, body: dati.subarray(da, a) });
+      r = await rete(dove, { method: 'PUT', headers: { 'content-type': 'video/mp4', 'content-length': String(a - da), 'content-range': `bytes ${da}-${a - 1}/${dati.length}` }, body: dati.subarray(da, a) }, 5 * 60_000)
+        .catch(() => new Response('rete', { status: 599 }));
       if (r.ok || r.status < 500) break;
     }
     if (!r.ok) throw new Error(`caricamento TikTok, pezzo ${i + 1}/${totale}: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
   }
+  segnaFatto(d, registro, 'tiktok', { publishId: id });
   log(`TikTok: caricato (${(dati.length / 1e6).toFixed(0)} MB, ${totale} pezzi), attendo la bozza…`);
+  return attendiBozza(d, registro, id, stato);
+}
+
+async function attendiBozza(d, registro, id, stato) {
   // TikTok a volte elabora un video grande per più di 7 minuti (13/11, 116 MB): si aspetta fino a 15, si scrive
   // nel log ogni cambio di stato e, se sta ancora elaborando, non è un errore: la bozza di solito arriva dopo
   let ultimo = '';
   for (let i = 0; i < 90; i++) {
     await attesa(i ? 10000 : 5000);
     let s;
-    try { s = await json(await fetch(`${TT()}/v2/post/publish/status/fetch/`, { method: 'POST', headers: h, body: JSON.stringify({ publish_id: id }) }), 'stato TikTok'); }
+    try { s = await stato(id); }
     catch (e) { log(`TikTok: stato non letto (${perLog(e).slice(0, 80)}), riprovo`); continue; }
     const st = s.data?.status || s.error?.code || '?';
     if (st !== ultimo) { log(`TikTok: stato ${st}${s.data?.uploaded_bytes ? ` (${(s.data.uploaded_bytes / 1e6).toFixed(0)} MB ricevuti)` : ''} dopo ${Math.round(i * 10)} s`); ultimo = st; }
-    if (st === 'SEND_TO_USER_INBOX' || st === 'PUBLISH_COMPLETE') { log(`TikTok: bozza pronta (${st})`); return { ok: true, bozza: true }; }
+    if (st === 'SEND_TO_USER_INBOX' || st === 'PUBLISH_COMPLETE') { log(`TikTok: bozza pronta (${st})`); return segnaFatto(d, registro, 'tiktok', { ok: true, bozza: true }); }
     if (st === 'FAILED') throw new Error(`TikTok ha rifiutato il video: ${s.data?.fail_reason || 'motivo non indicato'}`);
   }
   return { ok: false, inAttesa: true, stato: ultimo, errore: `TikTok sta ancora elaborando il video dopo 15 minuti (stato ${ultimo}): la bozza di solito arriva lo stesso nella posta di TikTok. Se tra un'ora non c'è, ritenta solo TikTok.` };
@@ -246,8 +312,14 @@ async function avvisaBot(esito) {
   fs.mkdirSync(WORK, { recursive: true });
   fs.writeFileSync(path.join(WORK, 'pubblicato.json'), JSON.stringify(esito));
   if (!process.env.NOTIFY_URL) return;
-  const r = await fetch(process.env.NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: JSON.stringify(esito) });
-  log(`bot: ${r.status}`);
+  // se il bot non risponde l'esito resta in work/pubblicato.json e lo manda lo step «Avvisa il bot» del workflow
+  for (const pausa of [0, 3000, 10000]) {
+    if (pausa) await attesa(pausa);
+    const r = await rete(process.env.NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: JSON.stringify(esito) }, 30_000).catch(() => null);
+    log(`bot: ${r?.status || 'non risponde'}`);
+    if (r?.ok) { fs.writeFileSync(path.join(WORK, 'avvisato'), ''); return; }
+  }
+  process.exitCode = 1;
 }
 
 // i dati del bot dal file dell'evento: dall'env finirebbero nell'intestazione del passo, nel log pubblico
@@ -259,13 +331,15 @@ async function main() {
   const d = leggiDati();
   const esito = { tipo: 'pubblicato', nonce: d.nonce, nome: d.nome, run_url: process.env.RUN_URL || '' };
   const errore = (e) => ({ ok: false, errore: String(e.message || e).slice(0, 300) });
+  const avvisi = []; // cose da dire a Denis anche se il post è uscito
   try {
     if (!d.fileId || !d.file || !d.nome) throw new Error('dati incompleti dal bot');
     // percorso: il video è già altrove (es. 03 · Da pubblicare, quando si ritenta una piattaforma)
     const sorgente = d.percorso ? `${REMOTE}:${d.percorso}` : remote(OUT_DIR, d.nome, d.file);
     rclone('lsjson', sorgente); // il video c'è ancora? (e rinnova l'accesso a Drive)
+    const registro = leggiRegistro(d);
     if (d.ig) {
-      try { esito.instagram = await instagram(d); } catch (e) { log('Instagram:', perLog(e)); esito.instagram = errore(e); }
+      try { esito.instagram = await instagram(d, registro, avvisi); } catch (e) { log('Instagram:', perLog(e)); esito.instagram = errore(e); }
     }
     // il file originale serve a YouTube e a TikTok: si scarica una volta sola
     let video = null;
@@ -274,10 +348,10 @@ async function main() {
       return video;
     };
     if (d.yt) {
-      try { esito.youtube = await youtube(d, process.env.YT_REFRESH_TOKEN ? scarica() : null); } catch (e) { log('YouTube:', perLog(e)); esito.youtube = errore(e); }
+      try { esito.youtube = await youtube(d, scarica, registro); } catch (e) { log('YouTube:', perLog(e)); esito.youtube = errore(e); }
     }
     if (d.tt) {
-      try { esito.tiktok = await tiktok(d, scarica()); } catch (e) { log('TikTok:', perLog(e)); esito.tiktok = errore(e); }
+      try { esito.tiktok = await tiktok(d, scarica, registro); } catch (e) { log('TikTok:', perLog(e)); esito.tiktok = errore(e); }
     }
     // il video passa in 03 · Da pubblicare solo quando TUTTE le piattaforme chieste sono andate (o saltate):
     // se una fallisce resta in 02, così si può ritentare (12/11: Anker, Instagram e TikTok falliti)
@@ -289,6 +363,7 @@ async function main() {
   } catch (e) {
     esito.errore = String(e.message || e).slice(0, 300);
   }
+  if (avvisi.length && !d.squadra) esito.errore = [esito.errore, ...avvisi].filter(Boolean).join(' · '); // la Squadra toglie il link da sola
   // anche dal bot Regista (17/11): l'📊 Analista della squadra abbina i numeri ai montaggi dai link qui dentro
   if (d.squadra || chiesteOk(esito)) {
     try { execFileSync('rclone', ['rcat', remote(OUT_DIR, d.nome, '_squadra', 'pubblicato.json')], { input: JSON.stringify({ ...esito, quando: new Date().toISOString() }), stdio: 'pipe' }); } catch (e) { log('esito per la Squadra non scritto', perLog(e)); }

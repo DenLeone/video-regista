@@ -65,6 +65,10 @@ test('pubblica: l\'avviso di errore del workflow legge i dati dall\'evento', asy
   pulito(r.log);
   assert.equal(r.codice, 0);
   assert.deepEqual([JSON.parse(r.avvisi).nonce, JSON.parse(r.avvisi).nome], ['n1', NOME]);
+  // il bot non rispondeva allo script: arriva l'esito vero, non «si è fermato»; se l'aveva già ricevuto, niente
+  const vero = await gira(['bash', '-ec', `mkdir work; echo '{"nonce":"n1","instagram":{"ok":true}}' > work/pubblicato.json\n${run}`], { dati });
+  assert.equal(JSON.parse(vero.avvisi).instagram.ok, true);
+  assert.equal((await gira(['bash', '-ec', `mkdir work; touch work/avvisato\n${run}`], { dati })).avvisi, '');
 });
 
 test('editoriale-pubblica: la cartella si legge dall\'evento e non finisce nel log', async () => {

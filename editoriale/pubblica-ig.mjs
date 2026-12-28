@@ -5,6 +5,8 @@
 // Carosello con le Graph API: un figlio per pagina (is_carousel_item), il contenitore CAROUSEL, media_publish.
 // Le pagine animate vanno come video (video/NN.mp4), le altre come JPG; tutte rese pubbliche su Drive solo per il tempo della pubblicazione.
 // 🔒 Prima di tutto qa.json: senza «verifica: verificato» non pubblica niente, né col tasto né a orario né alle 13:30 (verifica.mjs).
+// Doppi post (28/12): il contenitore si segna in stato.json («in_corso») PRIMA di pubblicarlo. Se il giro muore o la risposta si perde, il giro dopo chiede
+// a Instagram se quel contenitore è uscito e, se sì, chiude i conti senza ripubblicare.
 // Dopo: stato.json con il link, cartella in 05 · Archivio/_Editoriale, avviso su Telegram.
 
 import fs from 'node:fs';
@@ -13,6 +15,7 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
+import { ORE_CONTENITORE, conRiprove, dorme, linkDelPost, pubblicaContenitore, statoContenitore } from '../scripts/ig-pubblica.mjs';
 import { perLog } from '../scripts/log-pubblico.mjs';
 import { DIR_PREPARAZIONE, oggiRoma, prefissoCartella, avvisa } from './genera.mjs';
 import { inputEvento } from './accoda.mjs';
@@ -24,22 +27,17 @@ const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
 const DIR_ARCHIVIO = process.env.DIR_ARCHIVIO || '05 · Archivio';
 export const DIR_EDITORIALE = '_Editoriale'; // il «_» lo fa saltare a Ispettore, Archivista e Fabbrica
 const log = (...a) => console.log('[editoriale]', ...a);
-const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const rclone = (...args) => String(execFileSync('rclone', args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }));
 const remote = (...parti) => `${REMOTE}:${parti.join('/')}`;
 
-async function risposta(r, cosa) {
-  const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { j = null; }
-  if (!r.ok) throw new Error(`${cosa}: ${r.status} ${j?.error?.message || t.slice(0, 200)}`);
-  return j;
-}
+// le sottocartelle; vuoto solo se la cartella non c'è (rclone esce con 3). Un Drive che non risponde non è «nessun carosello»: ci si ferma
+const sottocartelle = (dove) => { try { return JSON.parse(rclone('lsjson', dove, '--dirs-only')).map((d) => d.Name); } catch (e) { if (e.status === 3) return []; throw e; } };
 
 // aspetta che Instagram abbia scaricato ed elaborato il contenitore
 async function pronto(id, { base, token, fetch, attesa, cosa, giri = 60 }) {
   for (let i = 0; ; i++) {
-    const s = await risposta(await fetch(`${base}/${id}?fields=status_code,status&access_token=${encodeURIComponent(token)}`), `stato ${cosa}`);
-    if (s.status_code === 'FINISHED' || !s.status_code) return;
+    const s = await statoContenitore(id, { base, token, fetch, attesa, cosa: `stato ${cosa}` });
+    if (s.status_code === 'FINISHED') return;
     if (s.status_code === 'ERROR' || s.status_code === 'EXPIRED') throw new Error(`Instagram ha rifiutato ${cosa}: ${s.status || s.status_code}`);
     if (i >= giri) throw new Error(`Instagram non ha finito ${cosa} in tempo`);
     await attesa(5000);
@@ -48,9 +46,10 @@ async function pronto(id, { base, token, fetch, attesa, cosa, giri = 60 }) {
 
 // i tre passi del carosello; restituisce { id, link, video } (video = pagine andate su come video).
 // Ogni pagina è l'URL di un'immagine o { foto, video }: il video se Instagram lo accetta, se no la foto.
-export async function pubblicaCarosello({ base, io, token, urls, caption, fetch = globalThis.fetch, attesa = dorme, log: dì = log }) {
+// `segna(contenitore)` si chiama un attimo prima di pubblicare; se lancia non si pubblica.
+export async function pubblicaCarosello({ base, io, token, urls, caption, fetch = globalThis.fetch, attesa = dorme, log: dì = log, segna = () => {} }) {
   if (urls.length < 2 || urls.length > 10) throw new Error(`un carosello vuole da 2 a 10 immagini, sono ${urls.length}`);
-  const figlio = async (campi, i) => (await risposta(await fetch(`${base}/${io}/media`, { method: 'POST', body: new URLSearchParams({ ...campi, is_carousel_item: 'true', access_token: token }) }), `pagina ${i + 1}`)).id;
+  const figlio = async (campi, i) => (await conRiprove(`${base}/${io}/media`, { method: 'POST', body: new URLSearchParams({ ...campi, is_carousel_item: 'true', access_token: token }) }, `pagina ${i + 1}`, { fetch, attesa })).id;
   const pagine = urls.map((u) => (typeof u === 'string' ? { foto: u } : u));
   const figli = [];
   for (const [i, p] of pagine.entries()) figli.push(await figlio(p.video ? { media_type: 'VIDEO', video_url: p.video } : { image_url: p.foto }, i));
@@ -63,11 +62,12 @@ export async function pubblicaCarosello({ base, io, token, urls, caption, fetch 
     figli[i] = await figlio({ image_url: pagine[i].foto }, i);
     await pronto(figli[i], { base, token, fetch, attesa, cosa: `la pagina ${i + 1}` });
   }
-  const c = await risposta(await fetch(`${base}/${io}/media`, { method: 'POST', body: new URLSearchParams({ media_type: 'CAROUSEL', children: figli.join(','), caption, access_token: token }) }), 'contenitore del carosello');
+  const c = await conRiprove(`${base}/${io}/media`, { method: 'POST', body: new URLSearchParams({ media_type: 'CAROUSEL', children: figli.join(','), caption, access_token: token }) }, 'contenitore del carosello', { fetch, attesa });
   await pronto(c.id, { base, token, fetch, attesa, cosa: 'il carosello' });
-  const m = await risposta(await fetch(`${base}/${io}/media_publish`, { method: 'POST', body: new URLSearchParams({ creation_id: c.id, access_token: token }) }), 'pubblicazione');
-  const info = await fetch(`${base}/${m.id}?fields=permalink&access_token=${encodeURIComponent(token)}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-  return { id: m.id, link: info.permalink || '', video };
+  const da = Date.now();
+  await segna(c.id);
+  const m = await pubblicaContenitore({ base, io, token, contenitore: c.id, fetch, attesa, log: dì });
+  return { id: m.id, link: await linkDelPost({ base, io, token, id: m.id, didascalia: caption, da, fetch }), video };
 }
 
 // cosa fare con la cartella di oggi: 'pubblica' | 'aspetta' (motivo) — l'orario automatico è più prudente del tasto
@@ -108,8 +108,7 @@ async function main() {
   if (nome && /[\/]/.test(nome)) throw new Error('cartella: solo il nome, senza «/»');
   if (ora && !/^\d{1,2}:\d{2}$/.test(ora)) throw new Error('ora: HH:MM');
 
-  let cartelle = [];
-  try { cartelle = JSON.parse(rclone('lsjson', remote(DIR_PUBBLICARE), '--dirs-only')).map((d) => d.Name); } catch { /* vuota */ }
+  const cartelle = sottocartelle(remote(DIR_PUBBLICARE));
   const candidate = cartelleDelGiorno(cartelle, { data, cartella: nome });
   const leggi = (c, file) => { try { return JSON.parse(rclone('cat', `${remote(DIR_PUBBLICARE, c)}/${file}`)); } catch { return null; } };
   let cartella = candidate[0] || null;
@@ -124,9 +123,7 @@ async function main() {
   }
   // il giro automatico passa due volte al giorno (il bot alle 13:30, poi il cron di GitHub di riserva): se quello di oggi è già uscito, basta così
   if (azione === 'pubblica' && !manuale) {
-    let archivio = [];
-    try { archivio = rclone('lsf', remote(DIR_ARCHIVIO, DIR_EDITORIALE), '--dirs-only').split('\n').map((x) => x.replace(/\/$/, '')); } catch { /* archivio ancora vuoto */ }
-    if (cartelleDelGiorno(archivio, { data }).length) { log('quello di oggi è già uscito'); return; }
+    if (cartelleDelGiorno(sottocartelle(remote(DIR_ARCHIVIO, DIR_EDITORIALE)), { data }).length) { log('quello di oggi è già uscito'); return; }
   }
   if (!cartella) {
     log(nome ? 'cartella non trovata' : 'nessun carosello per la data');
@@ -174,39 +171,52 @@ async function main() {
   const chiave = await ig.chiaveInstagram();
   ig.usaChiave(chiave.token);
   const me = await ig.accountIg(chiave.token, chiave.utente);
+  // un giro di prima si è fermato proprio mentre pubblicava: se il suo contenitore è uscito non si ripubblica, si chiudono solo i conti
+  let fatto = null;
+  const prima = stato.in_corso;
+  if (prima?.contenitore && Date.now() - Date.parse(prima.quando) < ORE_CONTENITORE * 3_600_000) {
+    const s = await statoContenitore(prima.contenitore, { base: ig.IG(), token: chiave.token }).catch((e) => { throw new Error(`c'è una pubblicazione iniziata prima e non riesco a sapere se è uscita (${e.message}): guarda su Instagram e riprova tra poco`); });
+    if (s.status_code === 'PUBLISHED') {
+      log('era già uscito nel giro di prima: non lo ripeto');
+      fatto = { id: '', video: 0, link: await linkDelPost({ base: ig.IG(), io: me.io, token: chiave.token, didascalia: caption, da: Date.parse(prima.quando) }) };
+    }
+  }
   const aperti = [];
-  let fatto;
-  try {
+  let restaAperto = false;
+  if (!fatto) try {
     for (const f of [...pagine, ...pagine.map(videoDi).filter(Boolean)]) { await ig.linkPubblico(f.ID, true); aperti.push(f.ID); }
     const urls = pagine.map((p) => (videoDi(p) ? { foto: ig.linkDrive(p.ID), video: ig.linkDrive(videoDi(p).ID) } : ig.linkDrive(p.ID)));
-    fatto = await pubblicaCarosello({ base: ig.IG(), io: me.io, token: chiave.token, urls, caption });
+    fatto = await pubblicaCarosello({ base: ig.IG(), io: me.io, token: chiave.token, urls, caption,
+      segna: (contenitore) => { stato = { ...stato, in_corso: { contenitore, quando: new Date().toISOString() } }; salvaStato(); } });
   } finally {
-    for (const id of aperti) await ig.linkPubblico(id, false).catch((e) => log(perLog(e)));
+    for (const id of aperti) await ig.linkPubblico(id, false).catch((e) => { restaAperto = true; log(perLog(e)); });
   }
   const link = fatto.link || `https://www.instagram.com/${me.username || ''}`;
   log(`pubblicato: ${pagine.length} pagine, ${fatto.video} video`);
 
-  // prima lo stato (se lo spostamento fallisce, il giro dopo non ripubblica), poi l'archivio
-  stato = { ...stato, stato: 'pubblicato', pubblicato: { id: fatto.id, link, quando: new Date().toISOString() } };
-  salvaStato();
+  // da qui in poi il post è fuori: niente può più diventare «non pubblicato» (Denis ripremerebbe). Prima lo stato, poi l'archivio
+  stato = { ...stato, stato: 'pubblicato', in_corso: undefined, pubblicato: { id: fatto.id, link, quando: new Date().toISOString() } };
+  let note = restaAperto ? '\n⚠️ Qualche foto su Drive è rimasta col link pubblico: toglilo a mano (Condividi → Con limitazioni).' : '';
+  try { salvaStato(); } catch (e) { log(`ATTENZIONE stato.json non aggiornato: ${perLog(e)}`); note += '\n⚠️ Non sono riuscito a segnarlo su Drive come pubblicato: <b>non ripremere «Pubblica ora»</b>.'; }
   // le foto della galleria pubblicate restano ferme 30 giorni. Se non riesce il post è già fuori: si avvisa e basta
   let storico = '';
-  try { salvaUso(rclone, remote(DIR_PREPARAZIONE), tmp, stato.galleria, oggiRoma(), true); } catch (e) { log(`ATTENZIONE storico delle foto non aggiornato: ${String(e.message).split('\n')[0].slice(0, 60)}`); storico = '\n⚠️ Storico delle foto non aggiornato: le foto di questo carosello possono tornare presto.'; }
+  try { salvaUso(rclone, remote(DIR_PREPARAZIONE), tmp, stato.galleria, oggiRoma(), true); } catch (e) { log(`ATTENZIONE storico delle foto non aggiornato: ${perLog(e)}`); storico = '\n⚠️ Storico delle foto non aggiornato: le foto di questo carosello possono tornare presto.'; }
   // e nel registro comune, così nemmeno i video le riprendono subito (media.mjs)
   try { scriviUso(rclone, remote(DIR_PREPARAZIONE), tmp, usoCarosello({ usate: stato.galleria, cartella, giro: `${process.env.GITHUB_RUN_ID || `pc${Date.now()}`}-${process.env.GITHUB_RUN_ATTEMPT || 1}`, data: new Date().toISOString() })); } catch { log('ATTENZIONE registro d\'uso dei media non aggiornato'); }
-  const arch = remote(DIR_ARCHIVIO, DIR_EDITORIALE, cartella);
   let spostato = false;
   try {
-    const c = rclone('lsf', remote(DIR_ARCHIVIO, DIR_EDITORIALE), '--dirs-only').split('\n').map((x) => x.replace(/\/$/, ''));
-    if (c.includes(cartella)) log('in archivio c\'è già una cartella con questo nome: la lascio dov\'è');
-    else { rclone('moveto', dir, arch); spostato = true; }
-  } catch { rclone('moveto', dir, arch); spostato = true; }
-  await avvisa(`📰 Carosello pubblicato su Instagram (${pagine.length} pagine).\n${link}${spostato ? `\nCartella in <b>${DIR_ARCHIVIO}/${DIR_EDITORIALE}</b>.` : ''}${storico}`);
+    if (sottocartelle(remote(DIR_ARCHIVIO, DIR_EDITORIALE)).includes(cartella)) log('in archivio c\'è già una cartella con questo nome: la lascio dov\'è');
+    else { rclone('moveto', dir, remote(DIR_ARCHIVIO, DIR_EDITORIALE, cartella)); spostato = true; }
+  } catch (e) { log(`ATTENZIONE cartella non archiviata: ${perLog(e)}`); note += `\n⚠️ La cartella è rimasta in ${DIR_PUBBLICARE}: spostala tu in archivio.`; }
+  await avvisa(`📰 Carosello pubblicato su Instagram (${pagine.length} pagine).\n${link}${spostato ? `\nCartella in <b>${DIR_ARCHIVIO}/${DIR_EDITORIALE}</b>.` : ''}${storico}${note}`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  main().catch(async (e) => {
+  // il segno per lo step «Avvisa se il giro si ferma»: se manca, questo script è stato interrotto e Denis non sa niente
+  const detto = () => { if (process.env.RUNNER_TEMP) fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'editoriale-avvisato'), ''); };
+  main().then(detto).catch(async (e) => {
     console.error('[editoriale] errore:', perLog(e));
+    detto();
     await avvisa(`📰 Carosello non pubblicato: ${String(e.message).replace(/[<>&]/g, '')}${process.env.RUN_URL ? `\n${process.env.RUN_URL}` : ''}`);
     process.exit(1);
   });

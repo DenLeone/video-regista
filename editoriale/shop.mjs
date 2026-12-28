@@ -30,6 +30,7 @@ import { chiediSquadra, allaSquadra } from './squadra.mjs';
 import { smista } from './smista-shop.mjs';
 import { frameShop } from './estrai-frame-shop.mjs';
 import { inputEvento } from './accoda.mjs';
+import { perLog } from '../scripts/log-pubblico.mjs';
 import { ZONA } from '../scripts/zone.mjs';
 import { probe, filtroTecnico } from '../scripts/colore.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
@@ -647,7 +648,7 @@ async function generaShop({ schermate, cartellaVideo = '', nota = '', tmp, prova
 export { main };
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   main().catch(async (e) => {
-    console.error('[shop] errore:', e.message);
+    console.error('[shop] errore:', perLog(e));
     await avvisaShop(`🛍 Editoriale Shop non fatto: ${String(e.message).replace(/[<>&]/g, '')}${process.env.RUN_URL ? `\n${process.env.RUN_URL}` : ''}`);
     process.exit(1);
   });

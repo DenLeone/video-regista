@@ -19,7 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LIMITI, PAROLE_VIETATE, paroleVietate, pulisciHashtag, senzaMarkdown } from './tema.ts';
 import { ARCHETIPI, FONT, LAYOUT_NEWS, MAX_AUTOMATICO, SLIDE_NEWS, VOCI_ELENCO, VOCI_GRAFICO, archetipoDi, eCopertina, layoutNews } from './design.ts';
-import { boxStretto, datoForte, graficoPulito, renderizza, scritteSottoTesto, senzaNumero, taglioStimato } from './render.mjs';
+import { boxStretto, datoForte, fotoSopraTesto, graficoPulito, renderizza, scritteSottoTesto, senzaNumero, taglioStimato } from './render.mjs';
 import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure, voltoMaggiore } from './immagini.mjs';
 import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, affermazioni, ritocchi, senzaProva } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
@@ -689,7 +689,7 @@ export async function fontiWikipedia(tema, fetchFn) {
       if (pag?.extract) testo += `\n[Wikipedia ${lingua}]\n${pag.extract.replace(/\n{2,}/g, '\n').slice(0, max)}\n`;
       const img = await api(base, { action: 'query', generator: 'images', titles: titolo, gimlimit: '40', ...PARAM_IMG }, fetchFn);
       foto.push(...fotoLibere(img?.query?.pages || []));
-    } catch (e) { log(`Wikipedia ${lingua}: ${String(e.message).slice(0, 80)}`); }
+    } catch (e) { log(`Wikipedia ${lingua}: ${perLog(e)}`); }
   }
   return { testo: testo.trim(), foto };
 }
@@ -766,8 +766,8 @@ export async function valutaFoto(dataUris, opz = {}, contesto = {}) {
   const valide = imgs.filter(Boolean);
   if (!valide.length) return dataUris.map(senza);
   try {
-    const volti = (contesto.volti || []).filter((_, i) => imgs[i]);
-    const guarda = async (foto, quali = foto.map((_, i) => i)) => esitiDaBatch(await (opz.gemini || gemini)(promptControlloFoto({ ...contesto, n: foto.length }), { ...opz, immagini: foto }), foto.length, { soglia: contesto.soglia, copertina: contesto.copertina, volti: quali.map((i) => volti[i]) });
+    const volti = (contesto.volti || []).filter((_, i) => imgs[i]), sopra = (contesto.sopra || []).filter((_, i) => imgs[i]);
+    const guarda = async (foto, quali = foto.map((_, i) => i)) => esitiDaBatch(await (opz.gemini || gemini)(promptControlloFoto({ ...contesto, n: foto.length }), { ...opz, immagini: foto }), foto.length, { soglia: contesto.soglia, copertina: contesto.copertina, volti: quali.map((i) => volti[i]), sopra: quali.map((i) => sopra[i]) });
     const esiti = await guarda(valide), mute = esiti.flatMap((e, i) => (e.senzaControllo ? [i] : []));
     if (mute.length) { // ha risposto ma senza il giudizio di qualche foto (24/12: due foto buone perse così): si richiede una volta, solo per quelle
       log(`controllo visivo: ${mute.length} foto senza giudizio su ${valide.length}, richiesto di nuovo`);
@@ -914,7 +914,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
           const taglio = fermo ? null : stima(pagina, misure[i]);
           const box = boxStretto(layout), volto = voltoMaggiore(misure[i], taglio), nomi = nomiIn(pagina, cop);
           const motivo = fermo || (sua && motivoFormato(g.c, misure[i], taglio, { nomi, sfondo: ['dato', 'chiusura'].includes(layout) })) || (taglio && (voltoEstraneo(g.c, volto, nomi, usaTmdb ? null : [...completi.values()]) || scritteSottoTesto(pagina, misure[i], taglio))) || (taglio ? '' : `non regge il taglio di «${pagina.layout}» senza tagliare o coprire un volto${box && misure[i]?.w ? ` (foto ${misure[i].w}×${misure[i].h}: ${confiniSuperati(misure[i], box, { giaTagliata: ['scena', 'copertina'].includes(layout) }).join(', ')})` : ''}`);
-          if (!motivo) { lotto.push({ ...g, taglio, volto }); return; }
+          if (!motivo) { lotto.push({ ...g, taglio, volto, sopra: fotoSopraTesto(pagina, misure[i], taglio) }); return; }
           if (fermo) scartiIntrinseci.set(g.c.url, fermo);
           conteggi.misure++;
           rapporto.push({ slide: v.n, layout: v.slide.layout, file: g.c.titolo, fonte: g.c.fonte || 'Commons', origine, fase, punteggio: null, scelta: false, motivo });
@@ -926,7 +926,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
       const tagli = cop && ritaglia ? lotto.map(({ img, taglio }) => ritaglia(img, { taglio })) : [];
       const daValutare = lotto.map(({ img }, i) => tagli[i] || img);
       const ritagliate = cop && tagli.length > 0 && tagli.every(Boolean);
-      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: pagina, copertina: cop, panoramica: pano, soglia: sua ? (cop ? REGOLE.copertina : REGOLE.sede) : fase === 'archivio' ? SOGLIE_FOTO.archivio : soglia(v), archivio: fase === 'archivio' ? v.scena : '', ritagliate, volti: lotto.map((x) => x.volto), ...(sua ? { nomiFile: lotto.map((x) => x.c.percorso) } : {}) }).catch(() => []);
+      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: pagina, copertina: cop, panoramica: pano, soglia: sua ? (cop ? REGOLE.copertina : REGOLE.sede) : fase === 'archivio' ? SOGLIE_FOTO.archivio : soglia(v), archivio: fase === 'archivio' ? v.scena : '', ritagliate, volti: lotto.map((x) => x.volto), sopra: lotto.map((x) => x.sopra), ...(sua ? { nomiFile: lotto.map((x) => x.c.percorso) } : {}) }).catch(() => []);
       lotto.forEach(({ c, img }, i) => {
         let e = esiti[i] || { ok: true, motivo: '', punteggio: null, senzaControllo: true };
         // senza il controllo visivo (Gemini giù) nessuno ha verificato soggetto e contesto: la foto non si mette alla cieca
@@ -1076,7 +1076,7 @@ export function cartellaFoto(tema, cartelle) {
 /** Le foto di Denis per il giro: la cartella del tema più la galleria, con lo storico d'uso. null = storico illeggibile, allora si saltano: meglio nessuna foto che la stessa ogni giorno. */
 export function galleriaDiDenis(tema, tmp, { oggi = oggiRoma(), rc = rclone } = {}) {
   let storico;
-  try { storico = leggiStorico(rc, remote(DIR_PREPARAZIONE)); } catch (e) { log(`ATTENZIONE galleria saltata: lo storico delle foto non si legge (${String(e.message).split('\n')[0].slice(0, 60)})`); return null; }
+  try { storico = leggiStorico(rc, remote(DIR_PREPARAZIONE)); } catch (e) { log(`ATTENZIONE galleria saltata: lo storico delle foto non si legge (${perLog(e)})`); return null; }
   const leggi = (cartella, fonte, ...opz) => { try { return elenco(JSON.parse(rc('lsjson', cartella, '--files-only', '--hash', ...opz)), fonte, cartella); } catch (e) { if (e.status !== 3) log(`ATTENZIONE cartella delle foto non letta (${fonte})`); return { foto: [], illeggibili: 0 }; } }; // 3 = la cartella non c'è
   const base = remote(DIR_PREPARAZIONE, DIR_FOTO);
   let c = null;
@@ -1247,7 +1247,7 @@ async function main() {
 
   rclone('copy', dir, remote(DIR_PUBBLICARE, cartella));
   // le foto di Denis in anteprima scendono in fondo all'ordine; il fermo di 30 giorni parte solo alla pubblicazione (pubblica-ig.mjs)
-  try { salvaUso(rclone, remote(DIR_PREPARAZIONE), path.join(ROOT, 'work', 'editoriale-foto'), stato.galleria, oggi, false); } catch (e) { log(`ATTENZIONE storico delle foto non aggiornato: ${String(e.message).split('\n')[0].slice(0, 60)}`); }
+  try { salvaUso(rclone, remote(DIR_PREPARAZIONE), path.join(ROOT, 'work', 'editoriale-foto'), stato.galleria, oggi, false); } catch (e) { log(`ATTENZIONE storico delle foto non aggiornato: ${perLog(e)}`); }
   const scartate = avvisoScartate(rapporto, titolo);
   if (scartate) await avvisa(scartate);
   if (!verificato) { // si vede e si capisce perché, ma non si pubblica; il piano resta com'è, così col link giusto si rifà

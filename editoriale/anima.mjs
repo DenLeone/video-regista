@@ -247,7 +247,8 @@ async function gira(browser, url, uscita, s, { tre, codec, tempo }) {
     if (fermo) throw new Error(fermo);
     // a conto finito il testo è quello della slide, parola per parola (mai un valore arrotondato o formattato diverso)
     const fine = await p.evaluate(() => document.querySelector('.numero')?.textContent ?? null);
-    if (layoutNews(s) === 'dato' && fine !== null && fine.trim() !== String(s.numero || '').trim()) throw new Error(`cifra finale «${fine}» diversa da «${s.numero}»`);
+    const uguale = (x) => String(x || '').replace(/\s+/g, ' ').trim(); // la pagina mette uno spazio che non va a capo prima di «$», «€» e delle unità
+    if (layoutNews(s) === 'dato' && fine !== null && uguale(fine) !== uguale(s.numero)) throw new Error(`cifra finale «${fine}» diversa da «${s.numero}»`);
     return { ultimo, png: await p.screenshot({ type: 'png' }), motore: stato.motore, moto };
   } finally { await p.close().catch(() => {}); }
 }

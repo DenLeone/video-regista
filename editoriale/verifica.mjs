@@ -2,7 +2,7 @@
 // compresa) e si chiede: ogni frase, numero, nome e fonte citata ha un riscontro nell'articolo letto? L'esito sta in qa.json («verifica») e pubblica-ig.mjs lo pretende:
 // senza «verificato» non esce niente, né col tasto né a orario. Nato dal post del 24/12: un «91%» mai scritto da nessuno e una fonte mai aperta.
 // Nel log pubblico vanno solo i conteggi; frasi e motivi stanno su Drive e su Telegram.
-import { PROMPT_PROVE, affermazioni, attribuzioniFuoriFonte, esaminaProve, nomiFuoriFonte, numeriSenzaRiscontro, testiPubblici } from './scrittura.mjs';
+import { PROMPT_PROVE, affermazioni, attribuzioniFuoriFonte, bersaglioCambiato, esaminaProve, nomiFuoriFonte, numeriSenzaRiscontro, testiPubblici } from './scrittura.mjs';
 
 export const VERIFICATO = 'verificato', NON_VERIFICATO = 'non verificato';
 const breve = (t, n) => { const x = String(t ?? '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1).trim()}…` : x; };
@@ -27,6 +27,7 @@ export async function verificaFatti({ scaletta, caption = '', fonti = '', fonteL
   // 2. numeri, nomi e fonti citate nei testi: li controlla il codice, senza Gemini
   for (const [dove, t] of [...testiPubblici(scaletta).map(([d, x]) => [d.replace('slide', 'pagina'), x]), ['didascalia', caption.replace(/^\s*fonte:.*$/gim, '').replace(/#\S+/g, '')]]) {
     for (const n of numeriSenzaRiscontro(t, fonti)) aggiungi('numero', dove, n, 'nell\'articolo questo numero non c\'è');
+    for (const x of bersaglioCambiato(t, fonti)) aggiungi('frase', dove, x.testo, `cambia il senso: l'articolo dice «${x.fonte}»`);
     for (const n of attribuzioniFuoriFonte(t, fonti)) aggiungi('attribuzione', dove, n, 'citato come fonte, ma l\'articolo letto non lo nomina');
   }
   for (const e of nomiFuoriFonte(scaletta, fonti)) { const m = /^(?:slide (\d+)|didascalia): «(.+?)»/.exec(e); if (m) aggiungi('nome', luogo(m[1]), m[2], 'l\'articolo non lo nomina'); }

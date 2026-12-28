@@ -296,6 +296,8 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Più foto (26/12, Denis: «troppo poche immagini»): `cerca` va su tutte le slide se pagina o articolo nominano un'azienda, una persona, un prodotto o un luogo veri; anche le pagine
   `testo` si cercano online e con una foto valida diventano `scena`; nelle pagine interne la sede o l'insegna dell'azienda di cui si parla vale come soggetto. Soglie invariate, copertina com'era.
   Ultima strada, dalle foto stock: la scena la sceglie una richiesta a parte a testi finiti (`PROMPT_SITUAZIONI`), da una parola scritta nella pagina o nell'articolo; al massimo `ARCHIVIO_MAX` = 2 a carosello, mai in copertina, soglia 7/6; robot, codice, tastiere, server e riunioni restano vietati.
+- **Dopo il primo carosello vero (28/12, test `editoriale/prova-vera.test.mjs`)**: «fermare la Cina» se la fonte dice «fermare il traffico verso la Cina» blocca il deck (`bersaglioCambiato`); in ultima
+  pagina le scritte di una foto orizzontale non la bocciano, perché finisce sopra il testo (`fotoSopraTesto`); in `dato` e `chiusura` una foto che sopra il testo lascia solo una fascia sfocata si toglie (`dettaglioVisibile`).
 - **Galleria di Denis, catalogo e telemetria (28/12)**: la galleria (`Foto stock`, piena dal 26/12) si sceglie dal nome del file e, quando c'è, dalla scheda di `catalogo-media.json`
   (`editoriale/media.mjs`; senza schede si va avanti coi nomi). Servono 2 punti: una parola del titolo o un nome proprio; mai il file di un marchio che la pagina non nomina. Una verticale va bene
   a tutta pagina (`dato`, `chiusura`); in `chiusura` una orizzontale resta intera in alto e sfuma nel fondo (`fotoAlta`). La sede di chi la pagina nomina passa con 7 invece di 8, una volta a carosello. Una foto uscita in un video (`_media-usi/`) riposa 30 giorni, e viceversa.
@@ -471,6 +473,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   finale restano sul viso. Foto simboliche solo con `METAFORE_ATTIVE=true` e il mix acceso: una a video, solo dove nessuna foto è letterale, mai su prezzi, fatti, nomi o prodotti (`diFatti`).
 - Import delle descrizioni B-roll del 23/12 (`_broll-catalogo.json`, che resta com'è): `scripts/importa-broll.mjs`, workflow `catalogo-media.yml` solo a mano (prova di base,
   «salva» per scrivere). Riconosce il file dall'ID di Drive e dal peso, non tocca le schede che ci sono già, si ferma se il catalogo su Drive non è valido o non si legge.
+
+## Pubblicatore: mai due volte lo stesso post (28/12, test `scripts/pubblicatore.test.mjs`)
+- Reel, YouTube e TikTok (`scripts/pubblica.mjs`): `02 · Fatti/<video>/_squadra/registro-pubblicazione.json` ricorda per piattaforma il file (ID di Drive), il contenitore o il caricamento già
+  avviato e l'esito. Lo stesso file non esce due volte. Per ripubblicarlo apposta: via la voce di quella piattaforma dal registro. Registro illeggibile = ci si ferma prima di pubblicare.
+- Instagram (`scripts/ig-pubblica.mjs`, comune col carosello): il contenitore si segna PRIMA di `media_publish`; dopo un errore si chiede il suo stato e si riprova solo con lo STESSO contenitore.
+  Carosello: `in_corso` in `stato.json`. Quando il post è fuori, un guasto di Drive o del bot è un avviso, mai «non pubblicato».
+- I giri in attesa non si annullano fra loro (`queue: max`) e lo step finisce prima del job, così l'avviso parte sempre. Le prove usano servizi finti: mai un giro vero per provare.
 
 ## Percorsi verso DaVinci e Ultra (28/12)
 - `scripts/percorsi-drive.mjs` (test in `davinci.test.mjs`): un percorso si scrive sempre come su Drive, con «/» e senza disco; quello del PC si calcola alla fine
