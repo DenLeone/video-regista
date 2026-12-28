@@ -229,14 +229,16 @@ function rifinisci(a, url, via) {
   return { url, titolo: a.titolo, testata, data: a.data, testo: [sommario, a.testo].filter(Boolean).join('\n').slice(0, TESTO_MAX), immagini, lettura: { ...letturaDi(a), sommario: Boolean(sommario), tolte: a.tolte || 0 }, via };
 }
 
-// null se non si legge in nessuno dei due modi
-export async function estraiArticolo(url, { fetchFn = globalThis.fetch, attesa = 30_000 } = {}) {
+// null se non si legge in nessuno dei due modi; `perche.motivo` dice che cosa ha risposto il sito, senza indirizzi
+export async function estraiArticolo(url, { fetchFn = globalThis.fetch, attesa = 30_000, perche = {} } = {}) {
   let diretto = null;
   try {
     const r = await fetchFn(url, { headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml', 'accept-language': 'it-IT,it;q=0.9,en;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(attesa) });
     if (r.ok && /html|xml/i.test(r.headers.get('content-type') || 'text/html')) diretto = daHtml(await r.text(), r.url || url);
-  } catch { /* bloccato o lento: si prova Jina */ }
-  if (diretto && diretto.testo.length < 2500 && BLOCCO.test(diretto.testo)) diretto = null;
+    else perche.motivo = r.ok ? 'non è una pagina web' : [401, 402, 403, 429, 451].includes(r.status) ? `il sito blocca la lettura, HTTP ${r.status}` : [404, 410].includes(r.status) ? `la pagina non esiste, HTTP ${r.status}` : `il sito risponde HTTP ${r.status}`;
+  } catch (e) { perche.motivo = e?.name === 'TimeoutError' ? 'il sito non risponde' : 'il sito non si raggiunge'; } // si prova Jina
+  if (diretto && diretto.testo.length < 2500 && BLOCCO.test(diretto.testo)) { diretto = null; perche.motivo = 'blocco anti-bot o pagina riservata agli abbonati'; }
+  if (diretto) perche.motivo = `troppo poco testo: ${diretto.testo.length} caratteri, ne servono ${TESTO_MINIMO}`;
   if (diretto && diretto.testo.length >= TESTO_MINIMO && letturaDi(diretto).completa) return rifinisci(diretto, url, 'diretto');
   try {
     const r = await fetchFn(`https://r.jina.ai/${url}`, { headers: { accept: 'text/plain', 'x-with-images-summary': 'false' }, signal: AbortSignal.timeout(attesa * 2) });

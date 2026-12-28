@@ -296,6 +296,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Più foto (26/12, Denis: «troppo poche immagini»): `cerca` va su tutte le slide se pagina o articolo nominano un'azienda, una persona, un prodotto o un luogo veri; anche le pagine
   `testo` si cercano online e con una foto valida diventano `scena`; nelle pagine interne la sede o l'insegna dell'azienda di cui si parla vale come soggetto. Soglie invariate, copertina com'era.
   Ultima strada, dalle foto stock: la scena la sceglie una richiesta a parte a testi finiti (`PROMPT_SITUAZIONI`), da una parola scritta nella pagina o nell'articolo; al massimo `ARCHIVIO_MAX` = 2 a carosello, mai in copertina, soglia 7/6; robot, codice, tastiere, server e riunioni restano vietati.
+- **Galleria di Denis, catalogo e telemetria (28/12)**: la galleria (`Foto stock`, piena dal 26/12) si sceglie dal nome del file e, quando c'è, dalla scheda di `catalogo-media.json`
+  (`editoriale/media.mjs`; senza schede si va avanti coi nomi). Servono 2 punti: una parola del titolo o un nome proprio; mai il file di un marchio che la pagina non nomina. Una verticale va bene
+  a tutta pagina (`dato`, `chiusura`); in `chiusura` una orizzontale resta intera in alto e sfuma nel fondo (`fotoAlta`). La sede di chi la pagina nomina passa con 7 invece di 8, una volta a carosello. Una foto uscita in un video (`_media-usi/`) riposa 30 giorni, e viceversa.
+  Modelli fissi con `EDITORIALE_MODELLI`; righe `[ai]`, `tempi:` e costi in `editoriale/telemetria.mjs`, riassunto in `stato.json`. Prova visiva senza AI né Drive: `editoriale/prova-visiva.mjs`.
+- **Meno giri persi (28/12; prima 8 su 21, test `editoriale/recupero.test.mjs`)**: se l'unico errore è il testo oltre 40 parole si accorcia solo quella pagina e si ricontrolla (`accorciaLunghe`);
+  se l'ultimo tentativo si ferma su una slide sola si riscrive quella e il revisore la rilegge, una volta (`correggiSlide`); GDELT riprova dopo 12 e 24 s, poi ci si ferma con un errore chiaro
+  (niente feed di Bing o Google News: solo per uso personale e non commerciale, Denis 28/12); il link si legge prima di Drive e Gemini e il messaggio dice che cosa ha risposto il sito (`leggiLink`). I controlli restano gli stessi: niente esce senza passarli.
 - Qualità dei testi e delle foto (12/12, dal caso MCU): `editoriale/qualita.mjs` (puro): il numero gigante in copertina c'è SOLO se è nel titolo
   (elenco numerato coerente) o ha un'`etichetta` legata al titolo, altrimenti `normalizzaScaletta` lo toglie (`numeroTolto`); niente fatti ripetuti fra
   slide di mezzo (≥ 2 entità in comune), niente date diverse (mese) per lo stesso fatto, e se la copertina promette una «guida/selezione/elenco» una
