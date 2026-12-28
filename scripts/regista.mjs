@@ -29,7 +29,6 @@ import path from 'node:path';
 import { audioMuto, frasi, inviluppo, limitaParoleAlSuono, silenziSorgente, silenziStanza, sincronizza, sogliaVoce, conVoceNascosta } from './audio.mjs';
 import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
 import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
-import { giorniRiposo, idGiro, leggiUsi, scriviUso, usoDalPiano } from './usi-media.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
 import { clipDelCatalogo, clipDiscorsoAccese, clipNelDiscorso, mettiNellaRegia, soloFaccia } from './clip-discorso.mjs';
@@ -2030,9 +2029,9 @@ async function preparaLibreria() {
   }
 }
 let usiMedia = null;
-function usiMediaLetti() {
+async function usiMediaLetti() { // import qui dentro: usi-media.mjs usa zod, che il controllo del bot non ha
   if (!usiMedia) {
-    try { const r = leggiUsi(rclone, remote, { adesso: new Date().toISOString(), video: String(job.nome || process.env.CARTELLA || '') }); usiMedia = r.usi; log(`uso dei media: ${r.letti} montaggi letti${r.rotti ? `, ${r.rotti} file non validi saltati` : ''}`); }
+    try { const { leggiUsi } = await import('./usi-media.mjs'), r = leggiUsi(rclone, remote, { adesso: new Date().toISOString(), video: String(job.nome || process.env.CARTELLA || '') }); usiMedia = r.usi; log(`uso dei media: ${r.letti} montaggi letti${r.rotti ? `, ${r.rotti} file non validi saltati` : ''}`); }
     catch { log('uso dei media non letto da Drive: le foto si scelgono senza riposo'); usiMedia = {}; }
   }
   return usiMedia;
@@ -2060,7 +2059,7 @@ async function aggiungiFoto(out, analisi, valida, chiedi) {
   try {
     chiedi ||= (await import('./lib/gemini-veloce.mjs')).chiediVeloce;
     const scelte = await fotoNelDiscorso({ regia: out.regia, pezzi: pezziDetti(out.regia, analisi), indice: indiceGalleria, log, chiedi: (parts) => chiedi(parts, { scadenza, timeoutMs: 30_000 }),
-      usi: usiMediaLetti(), riposo: giorniRiposo(), verticale: formatoGiro() === '9:16', nomi: [...nomiDelBrief(BRIEF_PIENO), ...nomiDellaCartella(job.nome || process.env.CARTELLA)], immagini: analisi.immagini || [] });
+      usi: await usiMediaLetti(), riposo: (await import('./usi-media.mjs')).giorniRiposo(), verticale: formatoGiro() === '9:16', nomi: [...nomiDelBrief(BRIEF_PIENO), ...nomiDellaCartella(job.nome || process.env.CARTELLA)], immagini: analisi.immagini || [] });
     if (scelte.length) { const nuova = mettiNellaRegia(out.regia, scelte), risultato = valida(nuova); out.regia = nuova; out.risultato = risultato; }
   } catch (e) { esito = 'errore'; log('foto nel discorso non aggiunte', String(e.message).split('\n')[0]); }
   segnaAttesaAI({ fase: 'galleria', modello: 'gemini-flash-latest', esito, ms: Date.now() - t });
@@ -4993,7 +4992,7 @@ async function main() {
         // 🗓 e nel registro del catalogo media, un file per montaggio (scripts/usi-media.mjs)
         if (clipDiscorsoAccese() || galleriaAccesa()) {
           try {
-            const uso = usoDalPiano({ piano, sorgenti: analisi.sorgenti, catalogo: await catalogoMediaLetto(), giro: idGiro(nome), video: nome, adesso: new Date().toISOString() });
+            const { idGiro, scriviUso, usoDalPiano } = await import('./usi-media.mjs'), uso = usoDalPiano({ piano, sorgenti: analisi.sorgenti, catalogo: await catalogoMediaLetto(), giro: idGiro(nome), video: nome, adesso: new Date().toISOString() });
             if (uso) { scriviUso(rclone, remote, uso, WORK); log(`uso dei media: ${uso.media.length} segnati`); }
           } catch (e) { log('uso dei media non salvato', String(e.message).split('\n')[0]); }
         }
