@@ -8,11 +8,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ritentaConBackoff } from './resilienza.mjs';
 
 const CODICE = /^[a-z0-9]{16,64}$/;
 const evento = () => { try { return JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).inputs || {}; } catch { return {}; } };
 const fileDati = () => path.join(process.env.RUNNER_TEMP || '/tmp', 'richiesta.env');
-const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // da inputs del workflow a variabili del Regista
 export function variabili(i = {}) {
@@ -36,23 +36,27 @@ export function annota(k, v) {
   fs.appendFileSync(fileDati(), riga(k, v), { mode: 0o600 });
 }
 
+// 28/12: attesa che raddoppia (2, 4, 8, 16, 20 s: ~50 s in tutto; prima 4 tentativi in 12 s, meno di un riavvio del bot). Si riprova solo
+// quello che può passare da solo (rete, 429, 5xx); per il resto il motivo dice cosa controllare
+const RIMEDI = { 401: 'NOTIFY_TOKEN non è quello del bot', 403: 'NOTIFY_TOKEN non è quello del bot', 404: 'NOTIFY_URL sbagliato o bot da aggiornare' };
 async function alBot(opzioni, coda = '') {
   const url = process.env.NOTIFY_URL;
   if (!url) throw new Error('manca NOTIFY_URL');
-  let errore = '';
-  for (let n = 0; n < 4; n++) {
-    if (n) await pausa(Number(process.env.RICHIESTA_ATTESA_MS || 2000) * n);
-    try {
+  try {
+    return await ritentaConBackoff(async () => {
       const r = await fetch(url.replace(/\/notify$/, `/richiesta${coda}`), {
         ...opzioni, headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, signal: AbortSignal.timeout(15_000),
       });
       if (r.ok) return await r.json();
-      errore = `HTTP ${r.status}`;
-      if (r.status < 500) break;
-    } catch (e) { errore = e.name; }
-  }
-  throw new Error(`il bot non risponde (${errore})`);
+      throw Object.assign(new Error(`HTTP ${r.status}${RIMEDI[r.status] ? `: ${RIMEDI[r.status]}` : ''}`), { definitivo: r.status < 500 && r.status !== 429 });
+    }, {
+      tentativi: 6, baseMs: Number(process.env.RICHIESTA_ATTESA_MS || 2000), ritentaSe: (e) => !e.definitivo,
+      onRetry: (e, i, ms) => console.log(`il bot non risponde (${motivo(e)}), riprovo ${i}/5 tra ${Math.round(ms / 1000)} s`),
+    });
+  } catch (e) { throw new Error(`il bot non risponde (${motivo(e)})`); }
 }
+// mai il messaggio di un errore di rete (può contenere l'indirizzo del bot): solo il tipo o il codice
+const motivo = (e) => (/^HTTP /.test(e.message) ? e.message : e.cause?.code || e.name);
 
 export async function leggi(solo = []) {
   const inputs = evento();

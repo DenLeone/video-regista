@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import {
   ATTESE_AI, GEMINI_TIMEOUT_MS, RILETTURA_MIN_MS, TETTO_REGIA_MS, WORK, azzeraQuoteGiorno, chiamaGemini, chiediRegia, esitoDaMotivo, rigaAttese,
-  riletturaAccesa,
+  riletturaAccesa, SOGLIA_BASE_MS, aggiungiLatenze, attesaRiprova, chiamaAScaletta, sogliaRiserva,
 } from './regista.mjs';
 
 const scaduto = () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
@@ -152,4 +152,73 @@ test('rilettura (riaccesa) senza margine nel budget: saltata e scritta, mai in s
   const ril = ATTESE_AI.find((e) => e.fase === 'rilettura');
   assert.equal(ril.esito, 'saltata');
   assert.match(ril.motivo, /budget regia: restano \d+ s/);
+}));
+
+// 28/12: modelli a scaletta. `ms` = quanto ci mette ogni modello; un modello annullato si ferma subito come fa fetch
+const conTempi = (ms) => {
+  const chieste = [], annullate = [];
+  globalThis.fetch = (u, { signal }) => {
+    const m = /models\/([^:]+):/.exec(String(u))[1];
+    chieste.push(m);
+    return new Promise((ok, ko) => {
+      const v = ms[m];
+      const t = setTimeout(() => (typeof v === 'number' ? ok(risposta({ da: m })) : ok(new Response('x', { status: v.stato }))), typeof v === 'number' ? v : 1);
+      signal.addEventListener('abort', () => { clearTimeout(t); annullate.push(m); ko(signal.reason); });
+    });
+  };
+  return { chieste, annullate };
+};
+const TRE = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash'];
+
+test('scaletta: il primo risponde entro la soglia → nessuna chiamata in più', conAmbiente(async () => {
+  const f = conTempi({ [TRE[0]]: 10 });
+  const r = await chiamaAScaletta(TRE, '{}', {}, { soglia: 80 });
+  await new Promise((ok) => setTimeout(ok, 120));
+  assert.equal(r.modello, TRE[0]); assert.deepEqual(f.chieste, [TRE[0]]); assert.deepEqual(r.persi, []); assert.equal(r.provati, 1);
+}));
+
+test('scaletta: il primo è fermo → dopo la soglia risponde il secondo e il primo si annulla', conAmbiente(async () => {
+  const f = conTempi({ [TRE[0]]: 5000, [TRE[1]]: 20 });
+  const detti = [];
+  const r = await chiamaAScaletta(TRE, '{}', {}, { soglia: 60, alProssimo: (x) => detti.push(x) });
+  assert.equal(r.modello, TRE[1]); assert.ok(r.esito.risposta);
+  assert.deepEqual(f.chieste, TRE.slice(0, 2)); assert.deepEqual(f.annullate, [TRE[0]]);
+  assert.deepEqual(r.persi.map((p) => [p.modello, p.esito, p.poi]), [[TRE[0], 'superata', TRE[1]]]);
+  assert.equal(detti[0].insieme, true);
+}));
+
+test('scaletta: il primo è solo lento e arriva per primo → vince lui, la regia migliore non si butta', conAmbiente(async () => {
+  conTempi({ [TRE[0]]: 90, [TRE[1]]: 5000 });
+  const r = await chiamaAScaletta(TRE, '{}', {}, { soglia: 50 });
+  assert.equal(r.modello, TRE[0]); assert.equal(r.persi[0].modello, TRE[1]);
+}));
+
+test('scaletta: errore definitivo → il prossimo parte subito, senza aspettare la soglia; tutti giù → un solo esito finale', conAmbiente(async () => {
+  conTempi({ [TRE[0]]: { stato: 404 }, [TRE[1]]: 5 });
+  const t = Date.now();
+  const r = await chiamaAScaletta(TRE, '{}', {}, { soglia: 5000 });
+  assert.equal(r.modello, TRE[1]); assert.ok(Date.now() - t < 1000);
+  conTempi(Object.fromEntries(TRE.map((m) => [m, { stato: 404 }])));
+  const giu = await chiamaAScaletta(TRE, '{}', {}, { soglia: 5000 });
+  assert.equal(giu.esito.motivo, 'modello non disponibile'); assert.equal(giu.provati, 3);
+  assert.deepEqual(giu.persi.map((p) => p.poi), [TRE[1], TRE[2], null]);
+}));
+
+test('soglia: 55 s finché non ci sono misure, poi segue i tempi veri tra 40 e 70 s', () => {
+  assert.equal(sogliaRiserva([30, 40]), SOGLIA_BASE_MS);
+  assert.equal(sogliaRiserva(Array(20).fill(20)), 40_000);
+  assert.equal(sogliaRiserva(Array(20).fill(85)), 70_000);
+  // le 43 regie riuscite dei log dal 10 al 28/12
+  const vere = [16, 21, 21, 22, 24, 25, 25, 26, 27, 28, 28, 30, 31, 32, 33, 33, 34, 34, 35, 36, 36, 37, 37, 37, 40, 40, 40, 41, 42, 44, 46, 46, 47, 47, 47, 50, 51, 53, 54, 60, 65, 78, 81];
+  assert.equal(sogliaRiserva(vere), 55_000);
+  assert.deepEqual(aggiungiLatenze({ a: Array(30).fill(1) }, [{ modello: 'a', ms: 41_300 }, { modello: 'b', ms: 90_000 }]), { a: [...Array(29).fill(1), 41], b: [90] });
+});
+
+test('riprove: attesa che raddoppia, e con un solo tentativo nessuna attesa a vuoto', conAmbiente(async () => {
+  assert.deepEqual([1, 2].map((n) => attesaRiprova(n, 0)), [2000, 4000]);
+  let n = 0;
+  globalThis.fetch = async () => { n++; return new Response('x', { status: 503 }); };
+  const t = Date.now();
+  const e = await chiamaGemini('gemini-3.8-flash', '{}', {}, { tentativi: 1 });
+  assert.equal(n, 1); assert.equal(e.motivo, 'sovraccarico (503)'); assert.ok(Date.now() - t < 500);
 }));

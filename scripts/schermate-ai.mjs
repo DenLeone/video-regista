@@ -64,11 +64,11 @@ export async function generaSchermateAI({ testoMateriale, regia, log = () => {} 
   if (process.env.REGISTA_SCHERMATE_AI !== 'gemini' && claudePronto()) {
     const prima = process.env.MOTION_CLAUDE;
     process.env.MOTION_CLAUDE = process.env.SCHERMATE_CLAUDE || 'opus';
-    try { testo = (await claude([{ text: prompt }], 'Rispondi solo con un array JSON.')).testo; log(`schermate informative: Claude ${process.env.MOTION_CLAUDE}`); }
+    try { testo = (await claude([{ text: prompt }], 'Rispondi solo con un array JSON.', 'schermate')).testo; log(`schermate informative: Claude ${process.env.MOTION_CLAUDE}`); }
     catch (e) { log(`schermate informative: Claude non ha risposto (${String(e.message).split('\n')[0]}), provo Gemini`); }
     finally { if (prima == null) delete process.env.MOTION_CLAUDE; else process.env.MOTION_CLAUDE = prima; }
   }
-  if (!testo) { const r = await gemini([{ text: prompt }], 'Rispondi solo con un array JSON.', true); testo = r.testo; log(`schermate informative: ${r.modello}`); }
+  if (!testo) { const r = await gemini([{ text: prompt }], 'Rispondi solo con un array JSON.', true, 'schermate'); testo = r.testo; log(`schermate informative: ${r.modello}`); }
   const nuove = leggiSchermateAI(testo, testoMateriale);
   log(`schermate informative: ${nuove.length} proposte valide`);
   return unisciSchermate(presenti, nuove);
