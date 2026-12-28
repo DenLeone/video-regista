@@ -442,3 +442,9 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Il progetto `.fcpxml` si scrive DOPO l'archiviazione e punta ai file veri: girato in `05 · Archivio` (per ID di Drive, se no per nome se è uno solo), libreria in `Assets`.
   Mai a `02 · Fatti/<video>`: lì ci sono collegamenti, su Windows file `.lnk` che DaVinci non apre. Loghi, mappe, musica e scritte restano nel video finito (traccia spenta in cima).
 - Sul PC: `node pc\verifica-catalogo.mjs` controlla che ogni scheda del catalogo trovi il suo file (legge soltanto).
+
+## Foglio di consegna (28/12)
+- A fine montaggio `02 · Fatti/<video>/consegna.json` (`scripts/consegna.mjs`, schema Zod `ConsegnaSchema`, `schemaVersion: 1`; varianti: `consegna - GANCIO N.json`), per Pubblicatore e AIDEN:
+  video finale (percorso, id, link), durata, fps, formato, stile, costi, asset usati (ruolo, percorso su Drive, secondi a schermo), correzioni della QA. Mai nelle prove.
+- Costi da `work/telemetria-giro.json`: se manca sono `null` (non misurati, non «gratis») e la consegna resta valida. Si scrive per ultimo, dopo la telemetria.
+- Un campo nuovo = `schemaVersion` nuovo. Nel log solo conteggi: i nomi stanno solo nel file su Drive.

@@ -41,6 +41,7 @@ import { QUALITA } from './qualita.mjs';
 import { chiaveStileR2, preparaStileApp } from './stile-app.mjs';
 import { bloccoRemoteR2, comandiCancellaR2, comandiCopiaDrive, comandiScaricoR2, comandiCopiaPezzoR2, comandiScaricaPezziR2, comandiCancellaPezziR2 } from './rete.mjs';
 import { scegliCartella } from './scegli-cartella.mjs';
+import { consegna, NOME_CONSEGNA } from './consegna.mjs';
 import { progettoDaVinci } from './davinci.mjs';
 import { filtroRampa, grigliaBattute, motoRipresa, pianoBeat, scegliTratto, tagliABattuta } from './beat.mjs';
 import { maniglie, pianoJL } from './jl-cut.mjs';
@@ -1860,7 +1861,8 @@ function preparaMusica(piano, regia, richiesta, generata = null) {
   const nomeBrano = scelta.nome;
   const sorgente = dalloStile || path.join(WORK, 'musica', nomeBrano);
   if (!fs.existsSync(sorgente)) rclone('copyto', remote(DIR_MUSICA, nomeBrano), sorgente);
-  return mixaMusica(piano, sorgente, scelta, dalloStile ? analizzaBrano(sorgente) : catalogoMusica[nomeBrano]);
+  const m = mixaMusica(piano, sorgente, scelta, dalloStile ? analizzaBrano(sorgente) : catalogoMusica[nomeBrano]);
+  return dalloStile ? m : { ...m, libreria: true, ...(catalogoMusica[nomeBrano].id ? { driveId: catalogoMusica[nomeBrano].id } : {}) }; // per consegna.json
 }
 function mixaMusica(piano, sorgente, scelta, misure) {
   const nomeBrano = scelta.nome;
@@ -5019,9 +5021,9 @@ async function main() {
 
     // progetto per DaVinci Resolve accanto al video (scripts/davinci.mjs): un file di testo, nessun render in più.
     // Dopo l'archiviazione (28/12): solo adesso i file veri sono al loro posto definitivo in 05
+    let prodotto = null, archivio = [];
     if (!PROVA_SECONDI) try {
-      const prodotto = prodottoDelVideo({ rclone, R: REMOTE, nome, dir: OUT_DIR });
-      let archivio = [];
+      prodotto = prodottoDelVideo({ rclone, R: REMOTE, nome, dir: OUT_DIR });
       if (prodotto) try { archivio = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO, prodotto), '-R', '--files-only')); } catch { /* si cade sulla cartella del video */ }
       const { w, h } = probe(outFile);
       const { xml, avvisi: avvisiDaVinci } = progettoDaVinci({ piano, sorgenti: analisi.sorgenti, immagini: analisi.immagini || [], nome,
@@ -5065,6 +5067,15 @@ async function main() {
     }
     await inviaCopertina(fileCopertina, nome, PROVA_SECONDI ? null : didascalie);
     salvaTempi(OUT_DIR, nome);
+    // 📦 per ultimo: legge i costi dalla telemetria del giro, se c'è (scripts/consegna.mjs)
+    if (!PROVA_SECONDI) try {
+      const foglio = consegna({ giro: process.env.GITHUB_RUN_ID, video: nome, cartella: `${OUT_DIR}/${nome}`, finale: { nome: finale, byte: fs.statSync(outFile).size, fileId }, stile: stileParametrico || nomeStile,
+        info: probe(outFile), telemetria: path.join(WORK, 'telemetria-giro.json'), correzioni: pp?.correzioni, piano, analisi, prodotto, archivio });
+      const f = path.join(WORK, VARIANTE ? NOME_CONSEGNA.replace('.json', ` - GANCIO ${VARIANTE.n}.json`) : NOME_CONSEGNA);
+      fs.writeFileSync(f, JSON.stringify(foglio, null, 1));
+      rclone('copyto', f, remote(OUT_DIR, nome, path.basename(f)));
+      log(`consegna: ${foglio.asset.length} asset, ${foglio.correzioni.length} correzioni, costi ${foglio.costi.totaleUsd == null ? 'non misurati' : 'presenti'}`);
+    } catch (e) { log('consegna.json non scritto:', e.name); }
     pulisciCheckpoint(nome);
   } catch (e) {
     if (PEZZO) { log(`pezzo ${PEZZO.i + 1} non riuscito: ${e.message}`); process.exitCode = 1; return; }
