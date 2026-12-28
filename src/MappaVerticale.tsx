@@ -4,7 +4,7 @@
 import React from 'react';
 import { AbsoluteFill, Easing, interpolate, useCurrentFrame } from 'remotion';
 import { f, OMBRA_SCHEDA, slancio, via } from './comune';
-import { AMBRA, AR_MAPPA, inPixel, vistaMappa, type Riquadro } from './prove';
+import { AMBRA, AR_MAPPA, etichetteMappa, inPixel, vistaMappa, type Riquadro } from './prove';
 import type { Piano } from './piano';
 
 type Mappa = NonNullable<Piano['mappe']>[number];
@@ -17,6 +17,7 @@ export const MappaVerticale: React.FC<{ m: Mappa; posto: Riquadro; len: number }
   const v = vistaMappa(m.da, m.a, zoom);
   const h = v.w / AR_MAPPA;
   const px = m.punti.map((p) => inPixel(v, p.x, p.y, posto.w));
+  const nomi = etichetteMappa(px, m.punti.map((p) => p.nome), posto.w, posto.h);
   const rotta = m.rotta && m.punti.length === 2 ? interpolate(fr, [f(0.5), f(1.4)], [0, 1], { ...clamp, easing: Easing.inOut(Easing.cubic) }) : 0;
   const [a, b] = m.punti;
   const arco = a && b ? `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${Math.min(a.y, b.y) - Math.hypot(b.x - a.x, b.y - a.y) * 0.25} ${b.x} ${b.y}` : '';
@@ -34,15 +35,15 @@ export const MappaVerticale: React.FC<{ m: Mappa; posto: Riquadro; len: number }
           const q = px[i];
           const pulsa = ((fr - f(0.8)) % f(1.2)) / f(1.2);
           const arriva = slancio(fr, f(0.7) + i * f(0.6), 8);
-          const sinistra = q.x > posto.w * 0.7;
+          const n = nomi[i];
           return (
             <React.Fragment key={i}>
               {fr > f(0.8) ? <div style={{ position: 'absolute', left: q.x - 40, top: q.y - 40, width: 80, height: 80, borderRadius: 40, border: `4px solid ${AMBRA}`,
                 transform: `scale(${(0.3 + pulsa * 0.9).toFixed(3)})`, opacity: (1 - pulsa) * arriva }} /> : null}
               <div style={{ position: 'absolute', left: q.x - 12, top: q.y - 12, width: 24, height: 24, borderRadius: 12, backgroundColor: AMBRA,
                 border: '4px solid #fff', transform: `scale(${arriva})` }} />
-              <div style={{ position: 'absolute', top: q.y - 26, ...(sinistra ? { right: posto.w - q.x + 28 } : { left: q.x + 28 }), opacity: arriva,
-                padding: '6px 14px', backgroundColor: '#000', color: '#fff', fontFamily: '"Sofia Sans", sans-serif', fontWeight: 800, fontSize: 38,
+              <div style={{ position: 'absolute', top: n.top, ...(n.sinistra ? { right: posto.w - q.x + 28 } : { left: n.left }), opacity: arriva,
+                padding: '6px 14px', backgroundColor: '#000', color: '#fff', fontFamily: '"Sofia Sans", sans-serif', fontWeight: 800, fontSize: n.corpo,
                 letterSpacing: '0.02em', textTransform: 'uppercase', whiteSpace: 'nowrap', borderRadius: 6 }}>{p.nome}</div>
             </React.Fragment>
           );

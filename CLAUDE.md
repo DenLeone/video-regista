@@ -180,6 +180,16 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **16:9**: «Formato: 16:9» nel brief → 1920×1080 (`stili/formato.ts`, zona `orizzontale` di zone.json: proposta da confermare).
 - Tempi misurati (15 s, 4 CPU, locale): main ~102 s, motore unico ~101 s (9:16 e 16:9). Test: `scripts/motore-unico.test.mjs`.
 
+## QA che corregge, prima del render (28/12)
+- `scripts/stili/qa-correzioni.mjs` (test accanto), solo `ParametricReel`, zero AI, accesa di base; la variabile di repo `REGISTA_QA_FIX=0` la spegne. Il QA visivo coi 4 still resta un avviso.
+  1. `correggiProps`, in `propsParametrici` (su ogni macchina): mappe vuote o col luogo fuori (si allargano o escono), loghi e prove contro il viso **come si vede a schermo**, cioè
+     con push-in e punch-in (il logo si sposta o esce, la prova va a tutto schermo), immagini mancanti, rotte o vuote (escono), fondo chiaro sotto i sottotitoli (ombra più forte solo
+     sulle parole, `clip.fondoChiaro`: mai un velo sul girato).
+  2. `controllaFotogrammi`: un fotogramma vero a metà misura per mappa, grafico, documento, foto e logo (max 10, 60 s); riquadro vuoto = esce. Coi pezzi ogni macchina guarda solo gli
+     elementi tutti nel suo tratto, se no una lo toglie e l'altra no.
+- Nel log e nelle note solo tipo, secondo, motivo e azione. Griglia prima/dopo con materiale finto: `npm run stili:qa-griglia -- --out=<dir>`.
+- Mappe (`mappaLeggibile` in mappe-verticali.mjs): la vista più stretta tra 6°, 14°, 32° e 70° in cui si distingue qualcosa; oltre 20.000 punti confini più semplici, mai paesi tolti.
+
 ## Velocità del giro e CI del bot (11/12, Step 2, branch `perf/step2-velocita-pipeline-ci`, da approvare da Denis)
 - **Gemini fail-fast** (`chiamaGemini`): un timeout (90 s) non si riprova sullo stesso modello, si passa subito al dopo; il retry
   resta solo per gli errori di rete veloci. Budget della fase regia `TETTO_REGIA_MS` 5 min (era 8). Ordine e modelli invariati

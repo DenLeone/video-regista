@@ -14,9 +14,10 @@ import type { Piano } from './piano';
 // `fondo`: colore del fondo a tutto schermo (motore unico); senza, la prova sta solo accanto al viso, come prima
 export const ProveVisive: React.FC<{ piano: Piano; fondo?: string }> = ({ piano, fondo }) => {
   const { width, height } = useVideoConfig();
-  const pezzo = (key: string, at: number, dur: number, ar: number, dentro: (posto: NonNullable<ReturnType<typeof postoProva>>, len: number) => React.ReactNode) => {
+  const pezzo = (key: string, { at, dur, schermo }: { at: number; dur: number; schermo?: boolean }, ar: number, dentro: (posto: NonNullable<ReturnType<typeof postoProva>>, len: number) => React.ReactNode) => {
     // motore unico senza viso misurato in quel tratto: a tutto schermo, mai a caso sopra la faccia
-    const accanto = fondo && !visoTra(piano.viso, at, at + dur) ? null : postoProva(piano.viso, at, dur, ar);
+    // (`schermo`: lo decide anche la QA quando accanto toccherebbe il viso ingrandito dallo zoom, scripts/stili/qa-correzioni.mjs)
+    const accanto = fondo && (schermo || !visoTra(piano.viso, at, at + dur)) ? null : postoProva(piano.viso, at, dur, ar);
     const pieno = Boolean(fondo && !(accanto && accanto.w >= LARGA_MIN));
     const posto = pieno ? postoSchermo(key[0] === 'g' ? AR_GRAFICO_SCHERMO : ar, key[0] === 'd' ? 0.92 : 1) : accanto;
     const len = Math.max(2, f(dur));
@@ -30,9 +31,9 @@ export const ProveVisive: React.FC<{ piano: Piano; fondo?: string }> = ({ piano,
   };
   return (
     <>
-      {(piano.documenti || []).map((d, i) => pezzo(`d${i}`, d.at, d.dur, d.ar || 0.8, (p, len) => <DocumentoEvidenziato d={d} posto={p} len={len} />))}
-      {(piano.mappe || []).map((m, i) => pezzo(`m${i}`, m.at, m.dur, AR_MAPPA, (p, len) => <MappaVerticale m={m} posto={p} len={len} />))}
-      {(piano.grafici || []).map((g, i) => pezzo(`g${i}`, g.at, g.dur, AR_MAPPA, (p, len) => <GraficoCinetico g={g} posto={p} len={len} />))}
+      {(piano.documenti || []).map((d, i) => pezzo(`d${i}`, d, d.ar || 0.8, (p, len) => <DocumentoEvidenziato d={d} posto={p} len={len} />))}
+      {(piano.mappe || []).map((m, i) => pezzo(`m${i}`, m, AR_MAPPA, (p, len) => <MappaVerticale m={m} posto={p} len={len} />))}
+      {(piano.grafici || []).map((g, i) => pezzo(`g${i}`, g, AR_MAPPA, (p, len) => <GraficoCinetico g={g} posto={p} len={len} />))}
     </>
   );
 };

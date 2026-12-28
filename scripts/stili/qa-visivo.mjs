@@ -50,7 +50,7 @@ function renderStillRemotion({ entryPoint, composition, propsPath, frame, outPng
 // 11/12 (Step 2): con il pacchetto già pronto i 4 still si fanno con UN solo Chromium (openBrowser + selectComposition una
 // volta). Prima erano 4 `npx remotion still`, ognuno col suo avvio di Node, Chromium e composizione: 19,2 s contro 9,7 s
 // in locale, PNG identici byte per byte. Se non riesce si torna ai 4 still separati, e lo si scrive nel log.
-export async function renderStillsInsieme({ entryPoint, composition, propsPath, targets }) {
+export async function renderStillsInsieme({ entryPoint, composition, propsPath, targets, scala = 1, scadenza = Infinity }) {
   const { openBrowser, renderStill, selectComposition } = await import('@remotion/renderer');
   const inputProps = JSON.parse(fs.readFileSync(propsPath, 'utf8'));
   const browserExecutable = process.env.REMOTION_BROWSER || process.env.CHROME_EXECUTABLE || null;
@@ -59,7 +59,8 @@ export async function renderStillsInsieme({ entryPoint, composition, propsPath, 
   try {
     const comp = await selectComposition({ serveUrl: entryPoint, id: composition, inputProps, puppeteerInstance, browserExecutable, logLevel: 'error', ...(chromeMode ? { chromeMode } : {}) });
     for (const t of targets) {
-      await renderStill({ composition: comp, serveUrl: entryPoint, inputProps, frame: t.frame, output: t.outPng, puppeteerInstance, browserExecutable,
+      if (Date.now() > scadenza) break; // chi chiama guarda quali file ci sono
+      await renderStill({ scale: scala, composition: comp, serveUrl: entryPoint, inputProps, frame: t.frame, output: t.outPng, puppeteerInstance, browserExecutable,
         imageFormat: 'png', overwrite: true, logLevel: 'error', ...(chromeMode ? { chromeMode } : {}) });
     }
   } finally {

@@ -10,6 +10,7 @@
     "regista": "node scripts/regista.mjs",
     "stili:preview": "node scripts/stili-preview.mjs",
     "stili:render-test": "node scripts/stili/render-test.mjs",
+    "stili:qa-griglia": "node --experimental-strip-types scripts/stili/qa-griglia.mjs",
     "stili:autopsia": "node scripts/clona-stile/cli.mjs",
     "stili:clona": "node scripts/clona-stile/cli.mjs",
     "app:check": "bash scripts/bot-check.sh",

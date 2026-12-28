@@ -75,6 +75,8 @@ export type ReelClip = {
   audio: { file: string; start: number } | null;
   muto: boolean;
   broll: boolean;
+  /** fondo troppo chiaro sotto i sottotitoli, misurato prima del render (scripts/stili/qa-correzioni.mjs): ombra più forte solo sulle parole (il girato non si tocca). */
+  fondoChiaro?: boolean;
   volume: number;
   jl: { inizio: number; fine: number } | null;
   /** 11/12: punto degli occhi (frazioni x, y della clip) su cui si ancora lo zoom; senza, FUOCO_DI_BASE. */
@@ -162,6 +164,9 @@ export type ParametricReelProps = {
   /** `displayMode: "tahrima"` (blackden-tahrima-v1, 9:16): blocchi con beat già impaginati (stili/tahrima.ts) e ritagli della persona. */
   tahrima?: { blocchi: BloccoTahrima[]; ritagli?: { file: string; fileContorno?: string; fromSec: number; toSec: number }[] } | null;
 };
+
+// felpa bianca, finestra: con l'ombra dello stile l'avorio spariva (28/12)
+const OMBRA_SU_CHIARO = '0 0 2px rgba(0,0,0,0.95), 0 0 7px rgba(0,0,0,0.85), 0 0 16px rgba(0,0,0,0.7), 0 2px 34px rgba(0,0,0,0.6)';
 
 function textStrokeStyle(strokePx: number, strokeColor: string): React.CSSProperties {
   if (strokePx <= 0) return {};
@@ -478,7 +483,8 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   const subAlign = style.subtitles.align ?? 'center';
 
   const hookShadow = formatShadow(style.hookTitle.shadow);
-  const subShadow = formatShadow(style.subtitles.shadow);
+  const suChiaro = clips.some((c) => c.fondoChiaro && timeSec >= c.fromSec && timeSec < c.fromSec + c.durSec) && !inserti.some((x) => timeSec >= x.fromSec && timeSec < x.fromSec + x.durSec);
+  const subShadow = suChiaro ? OMBRA_SU_CHIARO : formatShadow(style.subtitles.shadow);
   const cardShadow = formatShadow(style.cards.shadow);
 
   const kickerFont = fontFor(style.cards.kickerFontId ?? style.subtitles.fontId);
