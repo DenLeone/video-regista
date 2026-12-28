@@ -491,9 +491,9 @@ async function cardDelGiro(env: Env, runId: string, nome: string, versione?: str
 // ---------- schermate ----------
 async function adesso(env: Env): Promise<string> {
   const g = await giri(env);
-  if (typeof g === 'string') return `⚠️ ${g}`;
+  if (typeof g === 'string') return '⚠️ Non riesco a leggere i montaggi adesso: riprova tra un minuto.';
   const attivi = g.filter((w) => w.status !== 'completed');
-  if (!attivi.length) return '💤 nessun montaggio in corso';
+  if (!attivi.length) return '💤 Nessun montaggio in corso';
   const righe: string[] = [];
   for (const a of attivi) {
     const c = await leggi<Card>(env, `card:${a.id}`);
@@ -509,26 +509,35 @@ async function adesso(env: Env): Promise<string> {
 // TELEGRAM_BOT_TOKEN nei secret di GitHub): il workflow dice a ogni giro se ci sono (tgFile)
 const fileInChatPronti = async (env: Env) => leggi<boolean>(env, 'tg_file');
 
-async function pannello(env: Env): Promise<Schermo> {
-  const imp = await impostazioni(env);
+// quello che aspetta Denis, letto dalla memoria: file mandati in chat e video finiti da pubblicare (mai le prove)
+async function daFare(env: Env, chat: string): Promise<string[]> {
+  const righe: string[] = [];
+  const file = (await leggi<FileTg[]>(env, kR(chat).file)) || [];
+  if (file.length) righe.push(`📥 <b>${esc((await leggi<string>(env, kR(chat).nome)) || 'Un video')}</b>: ${file.length} file ${file.length === 1 ? 'aspetta' : 'aspettano'} il via`);
+  const nomi: string[] = [];
+  for (const v of ((await leggi<VideoFatto[]>(env, 'video')) || []).filter((x) => !x.prova)) {
+    const memo = await leggi<RunMemo | string>(env, `run:${v.runId}`);
+    if (typeof memo === 'object' && memo.pubblica && !memo.pubblicato && !nomi.includes(v.nome)) nomi.push(v.nome);
+  }
+  if (nomi.length) righe.push(`📤 Da pubblicare: <b>${esc(tronca(nomi[0], 40))}</b>${nomi.length > 1 ? ` e ${nomi.length === 2 ? 'un altro' : `altri ${nomi.length - 1}`}` : ''}`);
+  return righe;
+}
+
+async function pannello(env: Env, chat: string): Promise<Schermo> {
   const tgFile = await fileInChatPronti(env);
   return {
     testo: [
-      '🎬 <b>REGISTA</b> · montaggio automatico 9:16', LINEA,
-      `<b>Adesso</b>   ${await adesso(env)}`,
-      `<b>Stile</b>       ${esc(imp.stile)} · <b>AI</b> ${esc(motore(imp))}`,
-      ...(tgFile === false ? ['📥 <i>Video mandati in chat: da attivare (vedi ❓ Guida). Intanto usa Drive.</i>'] : []),
-      LINEA,
-      `<i>Girato in <code>05 · Archivio/Prodotto</code>${tgFile === false ? '' : ' (o qui come File)'} → 🆕 Nuovo video → il video arriva qui.</i>`,
+      titolo('🎬', 'Video Regista', await adesso(env)),
+      ...(await daFare(env, chat)), '',
+      `Monto un video da una cartella di Drive${tgFile === false ? '' : ' o dai file che mi mandi qui'} e te lo rimando finito.`,
+      '<i>Per la catena completa, dalle foto ai testi, usa il bot Squadra.</i>',
     ].join('\n'),
     tasti: [
-      [tasto('🆕 Nuovo video', 'nuovo'), tasto('👀 Cosa sta succedendo', 'stato')],
-      [tasto('🖥 Monta sul PC', 'pc')],
-      [tasto('📤 Da pubblicare', 'video'), tasto('🎨 Stili', 'stili')],
-      [tasto('📈 Social', 'social'), tasto('🧰 Altro', 'altro')],
+      [tasto('🆕 Nuovo video', 'nuovo', 'primary')],
+      [tasto('📊 Stato', 'stato'), tasto('📤 Da pubblicare', 'video')],
+      [tasto('🖥 Monta sul PC', 'pc'), tasto('🎨 Stili', 'stili')],
+      [tasto('📈 Social', 'soc'), tasto('🧰 Altro', 'altro')],
       [appInTelegram('📱 Apri la app')],
-      [link('📂 01 · Da editare', URL_97), link('✅ 02 · Fatti', URL_98)],
-      [tasto('❓ Guida', 'guida')],
     ],
   };
 }
@@ -839,22 +848,34 @@ const SCHERMO_MOTION: Schermo = {
     [MENU],
   ],
 };
-// 🧰 Altro (25/11): tutto quello che prima era nel pannello o solo a comando, in un posto solo
+// 🧰 Altro (25/11): quello che serve ogni tanto, con guida e cartelle di Drive
 const SCHERMO_ALTRO: Schermo = {
-  testo: ['🧰 <b>Altro</b>', LINEA,
-    '📦 <b>Più video</b>: spunti tante cartelle, partono tutte insieme',
-    '🎞 <b>Documentario</b>: video lungo in più capitoli',
+  testo: [titolo('🧰', 'Altro'), '',
+    '📦 <b>Più video</b>: tante cartelle, partono insieme',
+    '🎞 <b>Documentario</b>: video lungo in più capitoli, o 3 reel da un video lungo',
     '✨ <b>Motion</b>: loghi e titoli animati',
-    '💬 <b>Commenti</b>: nuovi su Instagram, con la risposta pronta',
-    '📈 <b>Report</b>: la settimana',
-    '🕵️ <b>Radar</b>: account concorrenti',
-    '🔗 <b>TikTok</b>: collega per le statistiche',
-    '⚙️ <b>Impostazioni</b>: stile di sempre, AI, Instagram e YouTube'].join('\n'),
+    '⚙️ <b>Impostazioni</b>: stile di sempre, AI, pubblicazione, collegamenti',
+    '❓ <b>Guida</b>: come funziona e tutti i comandi'].join('\n'),
   tasti: [
     [tasto('📦 Più video', 'lotto'), tasto('🎞 Documentario', 'doc')],
-    [tasto('✨ Motion', 'mo'), tasto('💬 Commenti', 'commenti')],
-    [tasto('📈 Report', 'report'), tasto('🕵️ Radar', 'radar')],
-    [tasto('🔗 TikTok', 'tiktok'), tasto('⚙️ Impostazioni', 'imp')],
+    [tasto('✨ Motion', 'mo'), tasto('⚙️ Impostazioni', 'imp')],
+    [tasto('❓ Guida', 'guida')],
+    [link('📂 Da editare', URL_97), link('📂 Fatti', URL_98)],
+    [MENU],
+  ],
+};
+// 📈 Social (28/12): prima il tasto faceva partire subito il piano (un minuto); ora si sceglie. «social» nei vecchi messaggi fa come prima
+const SCHERMO_SOCIAL: Schermo = {
+  testo: [titolo('📈', 'Social'), '',
+    '📊 <b>Piano di oggi</b>: i numeri di Instagram e TikTok e cosa fare (circa un minuto)',
+    '💬 <b>Commenti</b>: i nuovi su Instagram, con la risposta pronta',
+    '📈 <b>Report</b>: la settimana (circa un minuto)',
+    '🛰 <b>Radar</b>: gli account che tieni d\'occhio',
+    '🎵 <b>TikTok</b>: collega l\'account per numeri e bozze'].join('\n'),
+  tasti: [
+    [tasto('📊 Piano di oggi', 'social', 'primary')],
+    [tasto('💬 Commenti', 'commenti'), tasto('📈 Report', 'report')],
+    [tasto('🛰 Radar', 'radar'), tasto('🎵 TikTok', 'tiktok')],
     [MENU],
   ],
 };
@@ -1341,7 +1362,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
   const cmd = text.match(/^\/(\w+)(?:@\w+)?\s*(.*)$/s);
   if (cmd) {
     const [, nome, resto] = cmd;
-    if (nome === 'annulla') { await mem(env).cancella(kAttesa(chat)); return invia(env, chat, await pannello(env)); }
+    if (nome === 'annulla') { await mem(env).cancella(kAttesa(chat)); return invia(env, chat, await pannello(env, chat)); }
     if (nome === 'stato') return invia(env, chat, await schermoStato(env));
     if (nome === 'video') return invia(env, chat, await schermoVideo(env));
     if (nome === 'stili') return invia(env, chat, await schermoStili(env));
@@ -1363,7 +1384,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
       const [cartella = '', brief = ''] = resto.split('|').map((s) => s.trim());
       return lancia(env, chat, { cartella, brief: conStile(brief, (await impostazioni(env)).stile) });
     }
-    return invia(env, chat, await pannello(env)); // /start, /menu e comandi sconosciuti
+    return invia(env, chat, await pannello(env, chat)); // /start, /menu e comandi sconosciuti
   }
 
   // risposta a un video montato sul PC: è una modifica a quel video
@@ -1406,7 +1427,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
   if (attesa?.tipo === 'nuovo' && A_TESTO.includes(attesa.passo) && text) return rispondiPasso(env, chat, attesa, text, undefined, true);
   if (attesa?.tipo === 'pc' && text) return testoPc(depsPc(env), chat, attesa, text);
   if (await proponiCartella(env, chat, text)) return;
-  return invia(env, chat, await pannello(env));
+  return invia(env, chat, await pannello(env, chat));
 }
 
 // 🎙️ Montaggio a voce (16/11): vocale → trascrizione e comando (Groq, gratis) → riepilogo con ▶️ Parti.
@@ -1489,8 +1510,9 @@ async function onCallback(env: Env, cb: Callback) {
     await avviso('Parto');
     return eseguiVocale(env, chat, v, msgId);
   }
-  if (data === 'menu') { await avviso(); return mostra(env, chat, await pannello(env), msgId); }
+  if (data === 'menu') { await avviso(); return mostra(env, chat, await pannello(env, chat), msgId); }
   if (data === 'social') { await avviso(); return social(env, chat); }
+  if (data === 'soc') { await avviso(); return mostra(env, chat, SCHERMO_SOCIAL, msgId); }
   if (data === 'commenti') { await avviso(); return commentiOra(env, chat); }
   if (data === 'report') { await avviso(); return reportOra(env, chat); }
   // commento di Instagram: s = pubblica la risposta proposta, e = scrivila tu, h = nascondi, x = salta
@@ -1521,7 +1543,7 @@ async function onCallback(env: Env, cb: Callback) {
   if (data === 'stato') { await avviso(); return mostra(env, chat, await schermoStato(env), msgId); }
   if (data === 'imp') { await avviso(); return mostra(env, chat, await schermoImpostazioni(env), msgId); }
   if (data === 'guida') { await avviso(); return mostra(env, chat, GUIDA, msgId); }
-  if (data === 'annulla') { await avviso('Annullato'); await mem(env).cancella(kAttesa(chat)); return mostra(env, chat, await pannello(env), msgId); }
+  if (data === 'annulla') { await avviso('Annullato'); await mem(env).cancella(kAttesa(chat)); return mostra(env, chat, await pannello(env, chat), msgId); }
   if (data === 'pc' || data.startsWith('pc:')) return tastoPc(depsPc(env), chat, data, msgId, avviso);
   if (data === 'nuovo') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} }, msgId); }
   if (data === 'lotto') { await avviso(); return mostraLotto(env, chat, { tipo: 'lotto', scelte: [] }, msgId); }
@@ -1670,7 +1692,7 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
       return mostraRapido(env, chat, nome, msgId);
     }
     const a = await leggi<Attesa>(env, kAttesa(chat));
-    if (a?.tipo !== 'rapido') { await avviso('Questa proposta è scaduta'); return mostra(env, chat, await pannello(env), msgId); }
+    if (a?.tipo !== 'rapido') { await avviso('Questa proposta è scaduta'); return mostra(env, chat, await pannello(env, chat), msgId); }
     if (azione === 'm') { await avviso('Avvio…'); return lancia(env, chat, { cartella: a.cartella, brief: `Stile: ${(await impostazioni(env)).stile}` }, msgId); }
     if (azione === 's') { await avviso('Avvio senza tagli…'); return lancia(env, chat, { cartella: a.cartella, brief: `Stile: ${(await impostazioni(env)).stile}. senza tagli` }, msgId); }
     if (azione === 'o') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'stile', dati: { cartella: a.cartella } }, msgId); }
@@ -1681,7 +1703,7 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
     const [, azione, poi = ''] = data.split(':');
     const k = kR(chat);
     const files = (await leggi<FileTg[]>(env, k.file)) || [];
-    if (!files.length) { await avviso('Nessun file in attesa'); return mostra(env, chat, await pannello(env), msgId); }
+    if (!files.length) { await avviso('Nessun file in attesa'); return mostra(env, chat, await pannello(env, chat), msgId); }
     if (azione === 'svuota') {
       await avviso('Annullato');
       await svuotaRaccolta(env, chat);
@@ -1708,7 +1730,7 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
 
   if (data.startsWith('l:')) {
     const a = await leggi<Attesa>(env, kAttesa(chat));
-    if (a?.tipo !== 'lotto') { await avviso('Questa schermata è scaduta'); return mostra(env, chat, await pannello(env), msgId); }
+    if (a?.tipo !== 'lotto') { await avviso('Questa schermata è scaduta'); return mostra(env, chat, await pannello(env, chat), msgId); }
     const [, azione, x = ''] = data.split(':');
     const c = await leggi<Cartelle>(env, 'cartelle');
     const elenco = (c?.elenco || []).slice(0, MAX_TASTI_CARTELLE);
@@ -1743,7 +1765,7 @@ Ti mando il video qui quando è pronto; il file intero va in <b>02 · Fatti/${es
 
   if (data.startsWith('w:')) {
     const a = await leggi<Attesa>(env, kAttesa(chat));
-    if (a?.tipo !== 'nuovo') { await avviso('Questa procedura è scaduta'); return mostra(env, chat, await pannello(env), msgId); }
+    if (a?.tipo !== 'nuovo') { await avviso('Questa procedura è scaduta'); return mostra(env, chat, await pannello(env, chat), msgId); }
     const [, azione, x = '', y = ''] = data.split(':');
     if (azione === 'aggiorna') {
       await avviso((await richiediElenco(env, chat, true)) ? 'Aggiorno l\'elenco, ≈1 min' : 'Elenco non disponibile: scrivi il nome');
