@@ -3,9 +3,8 @@
 // Percorsi come su Drive, con «/» e senza disco (scripts/percorsi-drive.mjs). Quello che non si sa è null, mai inventato.
 import fs from 'node:fs';
 import { z } from 'zod';
-import { normalizzaPercorso } from './catalogo-media.mjs';
 import { DIR_MUSICA } from './musica.mjs';
-import { postoSuDrive } from './percorsi-drive.mjs';
+import { normalizzaPercorso, postoSuDrive } from './percorsi-drive.mjs';
 
 export const NOME_CONSEGNA = 'consegna.json';
 const Secondi = z.number().min(0);
