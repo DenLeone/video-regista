@@ -123,3 +123,17 @@ test('guida: un indice con le sezioni, e ogni comando del bot è scritto nella g
   // le istruzioni della guida di prima ci sono ancora
   for (const x of ['05 · Archivio', '📎 → File', 'VAI', 'regia completa', '_Modello nuovo stile', 'stile.txt', 'asset/', 'esempi/', 'api_id', 'TG_API_HASH', '@BotFather', '03 · Da pubblicare', 'microfono esterno', 'Rifai da zero']) assert.ok(tutto.includes(x), x);
 });
+
+test('errori: se GitHub risponde male si dice cosa non è partito e cosa fare, col tasto Riprova e senza gergo in vista', async () => {
+  for (const [cb, prima] of [['doc:r:0', 'I 3 reel non sono partiti'], ['doc:n:0', 'Il documentario non è partito'], ['doc:v:0:tech:4k', 'Il documentario non è partito'], ['mo:f:luce:v:1080', 'L\'animazione non è partita']]) {
+    azzera();
+    if (cb.startsWith('mo:')) await premi('mo:q:luce');
+    guasti.github = 422;
+    const m = await uno(premi(cb));
+    assert.ok(testoDi(m).startsWith(`⚠️ <b>${prima}</b>\n`), testoDi(m));
+    assert.doesNotMatch(testoDi(m).split('<blockquote expandable>')[0], /GitHub 422|\{/);
+    assert.equal(dati(m)[0], cb, 'Riprova ripete lo stesso tocco');
+  }
+  azzera(); guasti.github = 401;
+  assert.match(testoDi(await uno(scrivi('/monta Lampada Luna'))), /^⚠️ <b>Il montaggio non è partito<\/b>\nLa chiave che fa partire i lavori/);
+});

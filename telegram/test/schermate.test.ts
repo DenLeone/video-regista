@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { avvisi, azzera, bottoni, dati, memoria, messaggi, notifica, premi, scrivi, spedisciVideo, testoDi, type Chiamata, type Esito } from './bot-finto';
+import { avvisi, azzera, bottoni, dati, memoria, messaggi, notifica, premi, righeDi, scrivi, spedisciVideo, testoDi, type Chiamata, type Esito } from './bot-finto';
 
 const FILE = new URL('./effetti-tasti.json', import.meta.url);
 const nuovo = (passo: string, dati: object = {}, altro = {}) => ({ tipo: 'nuovo', passo, dati: { cartella: 'Lampada Luna', ...dati }, msg: 5, ...altro });
@@ -132,8 +132,13 @@ test('da /menu, /altro e dai messaggi del bot si arriva ovunque e nessun tasto �
     const e = await premi(data);
     passi[data] = da;
     assert.ok(data === 'noop' || risponde(e), `«${data}» (da ${da}) non risponde`);
-    assert.ok(!e.chiamate.some((c) => /Errore del bot/.test(testoDi(c))), `«${data}» (da ${da}) dà errore: ${e.chiamate.map(testoDi).join(' ')}`);
+    assert.ok(!e.chiamate.some((c) => /Errore del bot|Qualcosa non ha funzionato/.test(testoDi(c))), `«${data}» (da ${da}) dà errore: ${e.chiamate.map(testoDi).join(' ')}`);
     ricorda(`giro ${data}`, e);
+    // lo standard delle schermate: al massimo due tasti per riga e un'azione principale
+    for (const c of messaggi(e)) {
+      assert.ok(righeDi(c).every((r) => r.length <= 2), `«${data}»: più di due tasti in una riga`);
+      assert.ok(bottoni(c).filter((b) => b.style === 'primary').length <= 1, `«${data}»: più di un'azione principale`);
+    }
     aggiungi(e, data);
   }
   for (const d of ['nuovo', 'lotto', 'doc', 'mo', 'commenti', 'report', 'radar', 'tiktok', 'imp', 'i:avanzate', 'col', 'stili', 'video', 'stato', 'social', 'guida', 'pc', 'pc:collega', 'w:avvia', 'w:con', 'pub:902', 'pub!:902', 'fix:902', 'redo:902', 'ren:902', 'stl:902']) assert.ok(fatti.has(d), `«${d}» non si raggiunge più dai menu`);
