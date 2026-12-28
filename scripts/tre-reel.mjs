@@ -56,6 +56,7 @@ export function pulisciMomenti(lista, frasi, durata, quanti) {
   const fuori = [];
   for (const m of [...(lista || [])]) {
     if (!frasi.length) break;
+    if ([m?.da, m?.a].some((t) => t == null || t === '' || Number.isNaN(Number(t)))) continue; // senza un tempo vero si agganciava alla prima frase
     const inizio = frasi.reduce((x, f) => (Math.abs(f.a - m.da) < Math.abs(x.a - m.da) ? f : x));
     const fine = frasi.reduce((x, f) => (Math.abs(f.b - m.a) < Math.abs(x.b - m.a) ? f : x));
     const da = Math.max(0, inizio.a - 0.25), a = Math.min(durata, fine.b + 0.4);
