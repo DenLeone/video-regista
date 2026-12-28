@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { raccogli } from './telemetria.mjs';
 
 const ULTRON = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ultron.mjs');
 
@@ -38,10 +39,10 @@ export function clipSullaLinea(clips, sorgenti, colore) {
 // richiesta: { brief, spazi, libero, quandoServe, occupati } (regista.mjs, richiestaUltron); base: { clips, frasi, durata, fps, w, h }
 export function avviaUltronPrima({ richiesta, base, log = console.log, comando = [process.execPath, ULTRON] }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultron-prima-'));
-  const domanda = path.join(dir, 'richiesta.json'), risposta = path.join(dir, 'risposta.json');
+  const domanda = path.join(dir, 'richiesta.json'), risposta = path.join(dir, 'risposta.json'), conti = path.join(dir, 'telemetria.jsonl');
   fs.writeFileSync(domanda, JSON.stringify({ ...richiesta, ...base }));
   const t0 = Date.now();
-  const figlio = spawn(comando[0], [...comando.slice(1), '--prepara', domanda, risposta], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const figlio = spawn(comando[0], [...comando.slice(1), '--prepara', domanda, risposta], { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, REGISTA_TELEMETRIA_FILE: conti } });
   // se il Regista si ferma, non deve restare ad aspettare il processo (unref) né lasciarlo in vita (terrebbe aperto il registro di muto.sh)
   figlio.unref();
   const ferma = () => figlio.kill();
@@ -61,6 +62,7 @@ export function avviaUltronPrima({ richiesta, base, log = console.log, comando =
       log(r ? `Ultron in anticipo: ${r.fatti.length} animazioni in ${r.secondi} s, qui aspettate ${Math.round((Date.now() - t) / 1000)} s` : 'Ultron in anticipo non riuscito: rifaccio da capo');
       return r;
     },
-    pulisci: () => { ferma(); fs.rmSync(dir, { recursive: true, force: true }); },
+    // i token spesi contano anche se le scene non servono più
+    pulisci: () => { ferma(); raccogli(conti); fs.rmSync(dir, { recursive: true, force: true }); },
   };
 }
