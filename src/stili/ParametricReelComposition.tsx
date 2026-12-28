@@ -61,6 +61,7 @@ import { GerarchiaCue } from './GerarchiaCue.tsx';
 import { CardVerticale, TahrimaCue, TahrimaWatermark, VeloCard } from './Tahrima.tsx';
 import type { BloccoTahrima } from '../../stili/tahrima.ts';
 import type { BloccoOut } from '../../stili/gerarchia.ts';
+import { InsertoReel, type ReelInserto } from './InsertoReel.tsx';
 
 export type ReelClip = {
   index: number;
@@ -152,6 +153,8 @@ export type ParametricReelProps = {
   /** 🗞️ documento evidenziato, mappa, grafico e loghi del piano (adatta-regia proveDelPiano), col viso misurato: mai sulla faccia. */
   prove?: Pick<Piano, 'documenti' | 'mappe' | 'grafici' | 'icone' | 'viso'> | null;
   punchIns: ReelPunchIn[];
+  /** 🖼️ foto e video inseriti sul parlato, col modo già deciso (scripts/stili/inserti-reel.mjs). */
+  inserti?: ReelInserto[];
   sfxEnabled?: boolean;
   sfxVolumeScale?: number;
   /** `displayMode: "gerarchia-3"`: blocchi già impaginati (stili/gerarchia.ts) e ritagli della persona per la parola gigante. */
@@ -283,66 +286,14 @@ const ClipLayer: React.FC<{
         />
       )}
 
-      {clip.inserto ? (
-        cardTahrima && orizzontale && clip.inserto.tipo === 'video' && clip.inserto.orient === 'v' && !clip.inserto.scena3d ? (
-          <>
-            <VeloCard />
-            <CardVerticale src={staticFile(`media/${clip.inserto.file}`)} startFrom={Math.round((clip.inserto.start || 0) * fps)} muted={!clip.inserto.audio} />
-          </>
-        ) : (
-          <InsertoOverlay inserto={clip.inserto} stylePack={stylePack} fps={fps} />
-        )
+      {/* gli altri inserti stanno in un livello a parte (InsertoReel), decisi da scripts/stili/inserti-reel.mjs */}
+      {clip.inserto && cardTahrima && orizzontale && clip.inserto.tipo === 'video' && clip.inserto.orient === 'v' && !clip.inserto.scena3d ? (
+        <>
+          <VeloCard />
+          <CardVerticale src={staticFile(`media/${clip.inserto.file}`)} startFrom={Math.round((clip.inserto.start || 0) * fps)} muted={!clip.inserto.audio} />
+        </>
       ) : null}
     </AbsoluteFill>
-  );
-};
-
-const InsertoOverlay: React.FC<{
-  inserto: NonNullable<ReelClip['inserto']>;
-  stylePack: StylePack;
-  fps: number;
-}> = ({ inserto, stylePack, fps }) => {
-  const sz = stylePack.canvas.safeZone;
-  const maxW = Math.min(sz.uiRightCutX - sz.xMin - 40, sz.xMax - sz.xMin - 80);
-  const left = sz.xMin + Math.round((sz.uiRightCutX - sz.xMin - maxW) / 2);
-  const top = sz.yMin + 120;
-
-  const src = staticFile(`media/${inserto.scena3d || inserto.file}`);
-  const isVideo = Boolean(inserto.scena3d || inserto.tipo === 'video');
-
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        left,
-        top,
-        width: maxW,
-        maxHeight: 620,
-        borderRadius: stylePack.cards.borderRadius,
-        border:
-          stylePack.cards.borderPx > 0
-            ? `${stylePack.cards.borderPx}px solid ${stylePack.cards.borderColor}`
-            : 'none',
-        overflow: 'hidden',
-        boxShadow: formatShadow(stylePack.cards.shadow),
-        transform: `rotate(${stylePack.cards.rotationDeg}deg)`,
-        backgroundColor: stylePack.cards.bgColor,
-      }}
-    >
-      {isVideo ? (
-        <OffthreadVideo
-          src={src}
-          startFrom={Math.round((inserto.start || 0) * fps)}
-          muted={!inserto.audio}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-        />
-      ) : (
-        <Img
-          src={src}
-          style={{ width: '100%', height: 'auto', maxHeight: 620, objectFit: 'cover', display: 'block' }}
-        />
-      )}
-    </div>
   );
 };
 
@@ -362,6 +313,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   cards = [],
   lockups = [],
   punchIns = [],
+  inserti = [],
   sfxEnabled = true,
   sfxVolumeScale = 1,
   gerarchia = null,
@@ -465,6 +417,18 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
       return { word, isAccent };
     });
   }, [hook, style.hookTitle.accentMaxWords]);
+
+  // dove finisce il titolo del gancio (righe a capo come nel browser): la scheda di un inserto parte da sotto
+  const fondoTitolo = useMemo(() => {
+    const h = style.hookTitle;
+    let righe = 1, larga = 0;
+    for (const { word } of hookWords) {
+      const w = measureText({ text: `${word} `, fontFamily: fontFor(h.fontId), fontSize: h.fontSize, fontWeight: String(h.fontWeight), letterSpacing: `${h.letterSpacing}em`, textTransform: h.uppercase ? 'uppercase' : 'none', validateFontIsLoaded: false }).width;
+      if (larga && larga + w > h.maxWidth) { righe++; larga = 0; }
+      larga += w;
+    }
+    return h.y + righe * h.fontSize * h.lineHeight;
+  }, [hookWords, style.hookTitle, loadedFamilies]);
 
   const hookLeft =
     style.hookTitle.align === 'left'
@@ -621,6 +585,13 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
           }}
         />
       )}
+
+      {/* 1b. 🖼️ Foto e video inseriti sul parlato */}
+      {inserti.map((ins, i) => (
+        <Sequence key={`inserto-${i}`} from={Math.round(ins.fromSec * fps)} durationInFrames={Math.max(1, Math.round(ins.durSec * fps))}>
+          <InsertoReel ins={ins} stylePack={style} fondoTitolo={fondoTitolo} />
+        </Sequence>
+      ))}
 
       {/* 2. Fondo stanza & musica (se non in sidechain post-render) */}
       {ambiente?.file ? (

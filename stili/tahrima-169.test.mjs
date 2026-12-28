@@ -263,7 +263,7 @@ test('renderer: card fluttuante 9:16 (angoli arrotondati, ombra, filetto, entrat
   assert.match(c, /const tahrimaCard = tahrimaAttiva && width > height/);
   assert.match(c, /cardTahrima && orizzontale && clip\.inserto\.tipo === 'video' && clip\.inserto\.orient === 'v' && !clip\.inserto\.scena3d/);
   assert.match(c, /cardTahrima && orizzontale && clip\.orient !== 'h'/);
-  assert.match(c, /<InsertoOverlay inserto=\{clip\.inserto\} stylePack=\{stylePack\} fps=\{fps\} \/>/, 'gli altri inserti: disegno di prima');
+  assert.match(c, /<InsertoReel ins=\{ins\}/, 'gli altri inserti: livello a parte (28/12, scripts/stili/inserti-reel.mjs)');
   // la catena: il pezzo dell'inserto resta 1080×1920 (nessuna banda in FFmpeg) e arriva con orient
   const r = readFileSync(new URL('../scripts/regista.mjs', import.meta.url), 'utf8');
   assert.match(r, /orient: c\.inserto\.orient \|\| \(si\.orient === 'h' \? 'h' : 'v'\)/);

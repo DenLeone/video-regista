@@ -942,6 +942,8 @@ async function scaricaStock(regia, analisi, formato = formatoGiro()) {
   const libreria = new Map(perFormato(libreriaStock(), formato).map((p) => [chiaveLib(path.parse(p).name), p]));
   if (!fonti.length && !libreria.size) { log(`stock: ${richieste.length} B-roll chiesti ma la libreria non ha file per il formato ${formato}: restano le inquadrature`); return 0; }
   analisi.stock = analisi.stock || {};
+  // 🖼️ motore unico: la foto della libreria entra come inserto, tagliata sul soggetto o intera (regia.mjs), non come video ritagliato al centro
+  analisi.fotoInserto = stileCorrente === 'ParametricReel' && proveNelloStile(stileParametrico, formato);
   const dir = path.join(WORK, 'stock');
   fs.mkdirSync(dir, { recursive: true });
   const usati = new Set(analisi.sorgenti.filter((s) => s.stock).map((s) => s.idStock));
@@ -963,7 +965,13 @@ async function scaricaStock(regia, analisi, formato = formatoGiro()) {
         // 9:16: l'orizzontale si ritaglia al centro; 16:9 e 4:3: solo orizzontali, a schermo pieno (un verticale è in una cartella sbagliata)
         const o = orientaStock(formato, info.w, info.h);
         if (!o) { log(`stock: ${id} dalla libreria non adatto al formato ${formato} (${info.w}×${info.h}): lo salto, resta l'inquadratura`); fs.rmSync(dest, { force: true }); continue; }
-        analisi.sorgenti.push({ id, file: `${id}.mp4`, originale: dest, tipo: 'video', dispositivo: 'stock', nomeDispositivo: 'libreria',
+        const foto = FOTO_LIB.test(daLib) ? { file: `img_${id}.jpg` } : null;
+        if (foto) {
+          run('ffmpeg', ['-y', '-v', 'error', '-i', grezzo, '-frames:v', '1', '-vf', SCALA_FOTO, ...JPG_PIENO, '-q:v', '3', path.join(MEDIA, foto.file)]);
+          const f = probe(path.join(MEDIA, foto.file));
+          Object.assign(foto, { orient: f.w > f.h ? 'h' : 'v', ar: +(f.w / f.h).toFixed(3) });
+        }
+        analisi.sorgenti.push({ id, file: `${id}.mp4`, originale: dest, ...(foto ? { foto } : {}), tipo: 'video', dispositivo: 'stock', nomeDispositivo: 'libreria',
           durata: +info.durata.toFixed(2), orient: o.orient, ritaglia916: o.ritaglia916, haAudio: false, colore: info.colore, fps: info.fps,
           soloImmagini: 'repertorio', stock: true, idStock: `lib-${daLib}`, crediti: null });
         analisi.stock[chiave] = id;
@@ -1095,6 +1103,8 @@ function eIcona(file) {
 // immagini della cartella (screenshot, foto del prodotto): usabili come inserto. Si convertono in
 // JPG in public/media e si fa un foglio provino con il nome di ognuna, da far vedere all'AI.
 // Le icone restano PNG trasparenti (img_<id>.png, 512 px)
+// 28/12: un'orizzontale tiene fino a 2000 px d'altezza (prima 1600 di larghezza = 1067): sotto, a tutto schermo andrebbe ingrandita
+const SCALA_FOTO = "scale='min(iw,min(3600,max(1600,2000*iw/ih)))':-2";
 function preparaImmagini(foto) {
   const out = [];
   const dir = path.join(WORK, 'fogli', '_immagini');
@@ -1108,7 +1118,7 @@ function preparaImmagini(foto) {
     const file = `img_${id.replace(/[^\w-]+/g, '_')}.${icona ? 'png' : 'jpg'}`;
     try {
       if (icona) run('ffmpeg', ['-y', '-v', 'error', '-i', path.join(SCARICO, f), '-frames:v', '1', '-vf', 'scale=512:512:force_original_aspect_ratio=decrease', path.join(MEDIA, file)]);
-      else run('ffmpeg', ['-y', '-v', 'error', '-i', path.join(SCARICO, f), '-frames:v', '1', '-vf', "scale='min(1600,iw)':-2", ...JPG_PIENO, '-q:v', '3', path.join(MEDIA, file)]);
+      else run('ffmpeg', ['-y', '-v', 'error', '-i', path.join(SCARICO, f), '-frames:v', '1', '-vf', SCALA_FOTO, ...JPG_PIENO, '-q:v', '3', path.join(MEDIA, file)]);
       const info = probe(path.join(MEDIA, file));
       run('ffmpeg', ['-y', '-v', 'error', '-i', path.join(MEDIA, file), '-vf', `scale=240:426:force_original_aspect_ratio=decrease,pad=240:426:(ow-iw)/2:(oh-ih)/2:black${etichetta(icona ? `ICONA ${id}` : id)}`, ...JPG_PIENO, '-q:v', '4', path.join(dir, `${String(out.length).padStart(3, '0')}.jpg`)]);
       out.push({ id, file, originale: path.basename(f), orient: info.w > info.h ? 'h' : 'v', ...(info.w > 0 && info.h > 0 ? { ar: +(info.w / info.h).toFixed(3) } : {}), ...(icona ? { icona: true } : {}), ...(copertina ? { copertina: true } : {}) });
@@ -1304,7 +1314,7 @@ const RITAGLI_INSIEME = Math.max(1, Math.min(3, os.availableParallelism() - 1));
 // 🔠 Sottotitoli a 3 livelli (gerarchia-3, 16/12): stile con `subtitles.displayMode: "gerarchia-3"` nel 9:16.
 // Prima del ritaglio: viso (dove sta la persona), luce dei B-roll (parola gigante nella zona più scura) e, se c'è una
 // chiave Gemini, la classificazione delle parole per blocco (se no o se sbaglia: quella deterministica di stili/gerarchia.ts).
-const MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts';
+const MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts', MOD_INSERTI = './stili/inserti-reel.mjs', MOD_FOTO = '../editoriale/immagini.mjs';
 const visoGiaMisurato = new WeakSet();
 let gerarchiaCache = { slug: undefined, attiva: false };
 async function gerarchiaAttiva() {
@@ -1539,6 +1549,20 @@ async function misuraViso(piano, solo = null) {
     if (punti.length) { piano.viso = punti; log(`viso sotto schede e titoli: ${punti.length} misure`); }
     else log('viso sotto schede e titoli: nessuna misura (schede al solito posto)');
   } catch (e) { log('viso sotto le schede non misurato: schede al solito posto', String(e.message).split('\n')[0]); }
+}
+
+// 🖼️ foto inserite nel motore unico: volti, soggetto e scritte, per decidere se si possono tagliare a tutto schermo (scripts/stili/inserti-reel.mjs).
+// Senza misura non si taglia niente: la foto resta intera
+async function misuraInserti(piano) {
+  const conFoto = piano.clips.filter((c) => c.inserto?.tipo === 'immagine');
+  if (stileCorrente !== 'ParametricReel' || !conFoto.length) return;
+  const file = [...new Set(conFoto.map((c) => c.inserto.file))];
+  try {
+    const [{ pythonViso }, { analizzaFoto }, { misureFoto }] = await Promise.all([import('./viso-zone.mjs'), import(MOD_FOTO), import(MOD_INSERTI)]);
+    const misure = (await analizzaFoto(file.map((f) => path.join(MEDIA, f)), { python: pythonViso() || undefined })).map(misureFoto);
+    for (const c of conFoto) { const m = misure[file.indexOf(c.inserto.file)]; if (m) c.inserto.misure = m; }
+    log(`foto inserite: ${misure.filter(Boolean).length} misurate su ${file.length}`);
+  } catch (e) { log('foto inserite non misurate: restano intere', String(e.message).split('\n')[0]); }
 }
 
 async function ritagliPersona(piano, solo = null) {
@@ -4046,6 +4070,7 @@ async function confrontaStili(nome, analisi, testoMateriale, fogliUsati) {
       await ritagliPersona(copia);
       await gerarchiaJsonDopoRitagli(copia);
       await misuraViso(copia);
+      await misuraInserti(copia);
       fs.writeFileSync(path.join(WORK, 'piano.json'), JSON.stringify(copia, null, 1));
       const sicuro = uno.nomeStile.replace(/[^\p{L}\p{N} ._-]+/gu, '').trim() || 'stile';
       const out = path.join(ROOT, 'out', `${nome} - PROVA 10s ${sicuro}.mp4`);
@@ -4663,9 +4688,10 @@ async function main() {
       if (!pezzi) await preparaGerarchia(piano, solo, analisi);
       if (!pezzi) await ritagliPersona(piano, solo);
       if (!pezzi) await gerarchiaJsonDopoRitagli(piano);
-      if (!pezzi) await misuraViso(piano, solo);
-      // 🖼️ foto e screenshot a tutto schermo in 3D (7/12): se una scena non riesce resta la scheda 2D
-      if (!pezzi) {
+      if (!pezzi) { await misuraViso(piano, solo); await misuraInserti(piano); }
+      // 🖼️ foto e screenshot a tutto schermo in 3D (7/12): se una scena non riesce resta la scheda 2D. Il motore unico le disegna da sé
+      // (src/stili/InsertoReel.tsx): la scena 3D finiva dentro una scheda da 620 px, e ognuna costava più di un minuto
+      if (!pezzi && stile !== 'ParametricReel') {
         tappa('inserti 3D');
         const [{ inserti3D }, { renderScena }] = await Promise.all([import('./inserto-3d.mjs'), import('./bdm.mjs')]);
         await inserti3D(piano, { media: MEDIA, solo, renderScena, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log, fps: piano.fps || 30 });
@@ -4866,7 +4892,7 @@ async function main() {
     await fase(nome, '📤 Carico su Drive', 'carico');
     // 🎞 rotazione della libreria (12/12): +1 ai file finiti nel video, una volta sola, a montaggio vero (mai nelle prove da 10 s)
     if (!PROVA_SECONDI && !VARIANTE && !RIRENDER) {
-      const finiti = analisi.sorgenti.filter((s) => s.stock && String(s.idStock).startsWith('lib-') && piano.clips.some((c) => c.sorgente === s.id)).map((s) => String(s.idStock).slice(4));
+      const finiti = analisi.sorgenti.filter((s) => s.stock && String(s.idStock).startsWith('lib-') && piano.clips.some((c) => c.sorgente === s.id || (s.foto && c.inserto?.file === s.foto.file))).map((s) => String(s.idStock).slice(4));
       if (finiti.length) {
         try {
           const f = path.join(WORK, '_stock-usati.json');

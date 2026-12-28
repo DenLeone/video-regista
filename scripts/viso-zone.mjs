@@ -15,7 +15,7 @@ const VISO = path.join(QUI, '..', 'pc', 'rotolo', 'viso.py');
 // (come per MediaPipe in regista.mjs), quindi se cv2 manca si prepara un ambiente a parte, una volta per giro
 let pyViso;
 const haCv2 = (py) => spawnSync(py, ['-c', 'import cv2, numpy'], { stdio: 'ignore' }).status === 0;
-function pythonViso() {
+export function pythonViso() {
   if (pyViso !== undefined) return pyViso;
   const py = process.env.PYTHON || 'python3';
   if (haCv2(py)) return (pyViso = py);

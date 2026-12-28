@@ -106,6 +106,12 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   era quasi nero). Pagine di testo orizzontali (`eTesto`/`zoomTesto`, riconosciute dai pixel, mai dal nome): zoom al massimo 106%
   (`ZOOM_TESTO`) ma le righe restano sempre intere con il 2% di margine (larghezza del testo misurata dai pixel), leggero pan
   dall'alto verso il centro. Denis: il 120% tagliava pallini e fine riga, no. Cache dei render inserti: `v4`.
+- **Foto e inserti del motore unico (28/12, da approvare da Denis; `scripts/stili/inserti-reel.mjs` decide, `src/stili/InsertoReel.tsx` disegna)**: qui niente scena 3D
+  (finiva in una scheda storta da 620 px sulla faccia). Tre modi: `pieno` = a tutto schermo tagliata sul soggetto, solo se il taglio è sicuro (volti interi, almeno
+  l'80% dei dettagli dentro, mai una pagina di testo, ingrandita al massimo 1,1× zoom compreso); `fascia` = scheda intera sopra la testa misurata, larga almeno 480 px;
+  `schermo` = scheda intera su fondo scuro. Movimento 100→105% lineare, zero rotazioni, velo sotto i sottotitoli, saturazione −8% solo alle foto della libreria. Se le
+  misure (`misuraInserti`, `analizza-foto.py`) non ci sono: niente tagli. Una foto della libreria sta sopra il parlato come quelle della cartella (non più video ritagliato
+  al centro), tranne con gerarchia-3 e tahrima. Card, moduli, loghi e punch-in non si sovrappongono a una foto.
 - **Sottotitoli sempre nella fascia bassa** (`fondoSottotitoli` in src/viso.ts, `mentoSottotitoli` in src/comune.tsx): centro a y ≈ 1250,
   sotto il mento misurato (`piano.mento`, se no `piano.viso`) con 40 px d'aria, nello split-screen il volto scende di 480 px, mai oltre
   y 1530. Vale per le righe piccole degli strati (`BloccoUltra`) e per i sottotitoli dello stile in basso/centro (`Sottotitolo`); le
