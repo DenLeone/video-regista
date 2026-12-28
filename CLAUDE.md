@@ -213,6 +213,11 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   voce wav, livelli audio, sync, trascrizione, allineamento, fogli provino, hero frame, cache-clip hit/miss, cache-analisi, riprove Groq,
   chiamate AI) e `prepara` in tempi.json (`scripts/tempi-prepara.mjs`, test `tempi-prepara.test.mjs`). Solo nomi fissi e numeri.
   Immagine dei giri: MediaPipe e il modello `selfie_multiclass` dentro (`REGISTA_SELFIE_MODELLO`); senza immagine il giro li installa come prima.
+- **Costi del giro (28/12, `scripts/telemetria.mjs`, test `telemetria.test.mjs`)**: `telemetria-giro.json` (in work/ e in `_regista` su Drive, anche se il giro
+  fallisce) con token, secondi, modello che ha risposto, ripieghi, tempi e costo stimato in USD (`costo.totaleUsd`, `costo.perFase`). Listini datati in `PREZZI_TOKEN`
+  e `PREZZI_SECONDO` (il raddoppio dei Flash dal 1/1/2027 entra da solo); un modello senza prezzo finisce in `costo.senzaPrezzo`, mai un numero inventato. Fuori dal
+  totale: chiave gratuita, Claude in abbonamento, chiamate annullate (`forseInPiuUsd`). Una chiamata nuova a pagamento passa da `registra`. «monta» passa le sue a
+  «unisci» (`telemetria.json` nei segnali). Il riepilogo di GitHub è pubblico: solo esito, fasi, modelli e numeri, mai nome o testo del video.
 - **Workflow**: `scripts/workflow-bash.test.mjs` passa `bash -n` su ogni `run:` (una virgoletta non chiusa aveva fermato «Dipendenze» in 0 s).
 - **regista.yml**: l'elenco per il bot (05 · Archivio + stile.txt, ~2 min) gira in sottofondo quando c'è un montaggio; lo step
   «Elenco per il bot (in sottofondo)» dopo «Monta» aspetta la fine vera del processo (`tail --pid`, mai troncato), nel log solo

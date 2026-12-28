@@ -13,6 +13,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { registra, voceClaude } from './telemetria.mjs';
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
 const MOTION = path.join(QUI, '..', 'motion');
@@ -296,6 +297,7 @@ function claude(testo, { strumenti = '', cwd } = {}) {
     const motivo = /limit|quota|usage|credit|expired|unauthori|401|login/i.test(`${j.result || ''} ${r.stderr || ''}`) ? 'limite o token scaduto' : `uscita ${r.status}`;
     throw new Error(`Claude non ha risposto (${motivo})`);
   }
+  registra({ fase: 'ultron', ...voceClaude(j, process.env.MOTION_CLAUDE || 'sonnet'), ms: j.duration_ms || 0 });
   return String(j.result);
 }
 
