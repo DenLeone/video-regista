@@ -416,3 +416,12 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Vale per ogni motore (blackden, Kal Orizzontale…), si SOMMA ai file di Denis (`scripts/libreria-broll.mjs`; Pixabay/Pexels restano solo per gli stili su misura con «B-roll stock: sì» e senza file suoi).
 - Rotazione: `00 · Preparazione/_stock-usati.json` (`{percorso: {n, ultimo}}`), aggiornato una volta a montaggio vero (non prove, varianti, rirender); all'AI al massimo 8 nomi per prefisso e 30 in tutto, i meno usati prima. `REGISTA_LIBRERIA_STOCK=0` la spegne.
 - Un verticale in `16-9/` (o nel 16:9/4:3 una clip non orizzontale) si salta, con riga nel log senza nome.
+
+## Catalogo media unificato (Denis 28/12, piano in 7 passi; qui il Passo 2: schema e import)
+- Un solo elenco di immagini e video della libreria, `00 · Preparazione/catalogo-media.json` su Drive, **mai nel repo pubblico**. Per ora nessun montaggio lo legge: la regia
+  sceglie ancora come nella sezione qui sopra. Schema e controlli: `scripts/catalogo-media.mjs` (Zod, `schemaVersion: 1`; test `catalogo-media.test.mjs`).
+- Chiave = MD5 del file; `percorso` relativo ad `Assets`, sempre con `/` (così lo legge anche Ultra su Windows), nome identico a Drive. `oggetti` = quello che si vede, `metafore` = il
+  simbolo: mai la stessa parola in tutti e due. `manuale` = correzioni di Denis, vincono e nessuno script le riscrive. Campo assente = «non lo so ancora».
+- Uso: un file per montaggio in `00 · Preparazione/_media-usi/` (`percorsoUso`), non un registro unico: due montaggi insieme non si cancellano i dati. Lo scriverà il Passo 5.
+- Import delle descrizioni B-roll del 23/12 (`_broll-catalogo.json`, che resta com'è): `scripts/importa-broll.mjs`, workflow `catalogo-media.yml` solo a mano (prova di base,
+  «salva» per scrivere). Riconosce il file dall'ID di Drive e dal peso, non tocca le schede che ci sono già, si ferma se il catalogo su Drive non è valido o non si legge.
