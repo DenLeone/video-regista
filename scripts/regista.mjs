@@ -71,6 +71,7 @@ import { LIVELLO_MUSICA, mixFinale } from './mix-finale.mjs';
 import { argomentiUnione, FINE_APERTURA, pianiAperture, vuoleMatrice } from './ganci-matrice.mjs';
 import { PROMPT_PROVE, stileConProve } from './prove-visive.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
+import { aggiungi, daiFase, dollari, registra, riassunto, riepilogoMarkdown, tokenGemini, voceClaude, VOCI } from './telemetria.mjs';
 import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalisi } from './cache-analisi.mjs';
 import { chiaveProfilo, parlatoMancante, profiloTaglio, timelineSenzaParlato } from './taglio.mjs';
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
@@ -1667,14 +1668,17 @@ async function trascrivi(file, lingua = 'it', nomi = []) {
       if (nomi.length) form.append('prompt', nomi.join(', '));
       form.append('response_format', 'verbose_json');
       form.append('timestamp_granularities[]', 'word');
+      const t = Date.now();
       try {
         const res = await fetchRiprova(process.env.GROQ_URL || 'https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST', headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }, body: form,
         }, 3);
         if (!res.ok) throw new Error(`Groq ${res.status}: ${await res.text()}`);
         const j = await res.json();
+        registra({ fase: 'trascrizione', servizio: 'groq', modello, ms: Date.now() - t, secondi: j.duration || 0 });
         return (j.words || []).map((w) => ({ w: w.word, s: +w.start.toFixed(2), e: +w.end.toFixed(2) }));
       } catch (e) {
+        registra({ fase: 'trascrizione', servizio: 'groq', modello, esito: 'errore', ms: Date.now() - t, motivo: (/Groq \d+/.exec(e.message) || ['non risponde'])[0] });
         if (modello.endsWith('turbo')) {
           if (process.env.ELEVENLABS_API_KEY) {
             log(`trascrizione Groq non riuscita (${e.message}), passo a ElevenLabs Scribe v2`);
@@ -2106,6 +2110,7 @@ function regiaConClaude(prompt) {
     throw new Error(`Claude non ha risposto (codice ${r.status}): ${motivo}`);
   }
   log('Claude:', String(j.result || '').slice(-1500));
+  registra({ fase: 'regia', ...voceClaude(j, modello), ms: j.duration_ms || 0 });
   const u = j.usage || {};
   consumi.ai = {
     chi: 'Claude', modello: Object.keys(j.modelUsage || {}).join('+') || modello,
@@ -2180,6 +2185,10 @@ export const ATTESE_AI = [];
 export function segnaAttesaAI({ fase: f, modello, esito, ms = 0, motivo = '', poi = null }) {
   const e = { fase: f, modello, esito, attesa_s: +(ms / 1000).toFixed(1), ...(motivo ? { motivo: String(motivo).slice(0, 160) } : {}), ...(poi ? { poi } : {}) };
   ATTESE_AI.push(e);
+  // telemetria: la fase va sulla chiamata appena pagata; quelle senza risposta si segnano qui (spenta, saltata e budget non sono mai partite)
+  if (!daiFase(f, modello, esito === 'ok' ? null : motivo) && !['ok', 'spenta', 'saltata', 'budget'].includes(esito)) {
+    registra({ fase: f, servizio: 'gemini', modello, esito, ms, motivo: e.motivo, ...(poi ? { poi } : {}), ...(f === 'regia' && ['timeout', 'superata'].includes(esito) && consumi.stima?.esatta ? { inputMandato: consumi.stima.totale } : {}) });
+  }
   log(`[ai] ${JSON.stringify(e)}`);
   return e;
 }
@@ -2223,7 +2232,12 @@ export async function chiamaGemini(modello, body, headers, opzioni = {}) {
       if (tentativo === tentativi) return { motivo: `non risponde (${e.message}${e.cause?.code ? ` ${e.cause.code}` : ''})` };
       await attesa(attesaRiprova(tentativo)); continue;
     }
-    if (r.ok) return { risposta: new Response(testo, { status: r.status, headers: { 'content-type': 'application/json' } }) };
+    if (r.ok) {
+      let j = {};
+      try { j = JSON.parse(testo); } catch { /* lo dice chi legge la risposta */ }
+      registra({ servizio: 'gemini', modello: j.modelVersion || modello, chiesto: modello, ms: Date.now() - t, ...tokenGemini(j.usageMetadata), gratis: chiave === process.env.GEMINI_API_KEY_GRATIS && chiave !== process.env.GEMINI_API_KEY });
+      return { risposta: new Response(testo, { status: r.status, headers: { 'content-type': 'application/json' } }) };
+    }
     if (r.status === 402 || (r.status === 429 && CREDITO_FINITO.test(testo))) { chiaviSenzaCredito.add(chiave); return { motivo: MOTIVO_CREDITO, credito: true }; }
     if (r.status === 429) {
       if (/PerDay/i.test(testo)) { segnaQuotaGiorno(modello); return { motivo: 'richieste del giorno finite' }; }
@@ -2884,7 +2898,34 @@ function salvaTempi(dir, nome) {
     rclone('copyto', path.join(WORK, 'tempi.json'), remote(dir, nome, CACHE, 'tempi.json'));
   } catch (e) { log('tempi non salvati', String(e.message).split('\n')[0]); }
 }
-process.on('exit', () => { if (TAPPE.length > 1) console.log(`[regista] tempi: ${rigaTempi()}`); });
+// 💶 telemetria-giro.json (scripts/telemetria.mjs): token, secondi, modelli, ripieghi, tempi e costo stimato. In work/ e in _regista su Drive.
+// Su più macchine la prima passa a «unisci» le sue chiamate e i suoi tempi (telemetria.json tra i segnali del giro).
+let tappePrima = null, passata = false;
+function telemetriaGiro() {
+  const { ai, tappe, ...durate } = tempiGiro();
+  return riassunto(VOCI, { giro: process.env.GITHUB_RUN_ID || '', azione: process.env.AZIONE || 'monta', durate: { ...durate, tappe: { ...tappePrima, ...tappe } } });
+}
+function salvaTelemetria(dir, nome) {
+  try {
+    const f = path.join(WORK, 'telemetria-giro.json');
+    fs.writeFileSync(f, JSON.stringify(telemetriaGiro(), null, 1));
+    rclone('copyto', f, remote(dir, nome, CACHE, 'telemetria-giro.json'));
+  } catch (e) { log('telemetria non salvata', String(e.message).split('\n')[0]); }
+}
+function riprendiTelemetria() {
+  try {
+    const prima = JSON.parse(rclone('cat', remoteGiro('telemetria.json')));
+    aggiungi(prima.voci); tappePrima = prima.tappe;
+  } catch { log('telemetria della prima macchina non trovata: i costi di regia e trascrizione non sono nel totale'); }
+}
+process.on('exit', () => {
+  if (TAPPE.length < 2) return;
+  console.log(`[regista] tempi: ${rigaTempi()}`);
+  if (PEZZO) return;
+  const r = telemetriaGiro();
+  console.log(`[regista] costo stimato ${dollari(r.costo.totaleUsd)}, ripieghi ${r.fallback.length}`);
+  if (process.env.GITHUB_STEP_SUMMARY) try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${riepilogoMarkdown(r, passata)}\n`); } catch { /* il riepilogo non ferma il giro */ }
+});
 
 // ParametricReel legge i props dell'adattatore (adatta-regia), mai il piano grezzo: le clip senza `fromSec` danno
 // «The "from" prop of a sequence must be finite, but got NaN» (confronto stili del 21/12). Un posto solo per montaggio e confronto.
@@ -3037,6 +3078,8 @@ function rigaConsumi() {
   }
   if (consumi.stima) parti.push(`📏 materiale ${consumi.stima.esatta ? '' : '≈ '}${kTok(consumi.stima.totale)} token`);
   if (consumi.groqSec) parti.push(`🎙️ Groq ${Math.round(consumi.groqSec / 60)} min di audio`);
+  const costo = riassunto().costo.totaleUsd;
+  if (costo > 0) parti.push(`💶 API ≈ ${dollari(costo)}`);
   parti.push(`⏱️ GitHub Actions ~${Math.ceil((Date.now() - T0) / 60000) + 2} min`);
   return `Consumi: ${parti.join(' · ')}`;
 }
@@ -3072,7 +3115,8 @@ const fase = (nome, testo, step) => {
 
 async function notifica(esito, nome, testo, { ok = false, foto, info } = {}) {
   log(`${esito}: ${nome}\n${testo}`);
-  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${esito} — ${nome}\n\n${testo}\n`);
+  // 🔒 il riepilogo di GitHub è pubblico come il log: solo l'esito, mai nome, testo detto o errore (28/12: prima ci finivano)
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${esito}\n\n`);
   await invia({ tipo: 'esito', esito, nome, testo, ok, foto, info, step: ultimaFase, minuti: Math.round((Date.now() - T0) / 60000) });
 }
 
@@ -3188,6 +3232,7 @@ function didascalieConClaude(testoPrompt, opz = {}) {
       clearTimeout(timer);
       try {
         const j = JSON.parse(out);
+        registra({ fase: 'didascalie', ...voceClaude(j, process.env.REGISTA_MODEL || 'sonnet'), ms: j.duration_ms || 0 });
         const testo = String(j.result || '');
         ok(pulisciDidascalie(JSON.parse(testo.slice(testo.indexOf('{'), testo.lastIndexOf('}') + 1)), opz));
       } catch { ok(null); }
@@ -4633,6 +4678,8 @@ async function main() {
           log(`musica ElevenLabs per il giro: ${g.file ? (g.da === 'cache' ? 'dalla cache' : 'generata') : `non generata (${g.errore})`}`);
         }
         await voceGiro;
+        segnale('telemetria', { voci: VOCI, tappe: tempiGiro().tappe });
+        passata = true;
         segnale('via');
         fs.appendFileSync(process.env.GITHUB_OUTPUT, `pezzi_giro=${GIRO_PEZZI}\npezzi_origine=${SRC_DIR === OUT_DIR ? '98' : '97'}\npezzi_t0=${T0}\n`);
         log(`regia pronta e salvata: tagli e render passano alle altre macchine (${trascorso()})`);
@@ -4721,6 +4768,7 @@ async function main() {
         log(`attesa pezzi: ${a.esito}, ${a.finiti}/${a.quanti} finiti dopo ${Math.round(a.ms / 1000)} s${a.errori ? ` (${a.errori} risposte dell'API non lette)` : ''}`);
         tappa('tagli');
       }
+      riprendiTelemetria();
       const qui = path.join(WORK, 'pezzi');
       scaricaPezziDelGiro(qui, nome);
       pezzi = leggiPezzi(qui, impronta);
@@ -5112,6 +5160,7 @@ async function main() {
     }
     await inviaCopertina(fileCopertina, nome, PROVA_SECONDI ? null : didascalie);
     salvaTempi(OUT_DIR, nome);
+    salvaTelemetria(OUT_DIR, nome);
     pulisciCheckpoint(nome);
   } catch (e) {
     if (PEZZO) { log(`pezzo ${PEZZO.i + 1} non riuscito: ${e.message}`); process.exitCode = 1; return; }
@@ -5130,6 +5179,7 @@ async function main() {
       rclone('copyto', path.join(WORK, 'ERRORE.txt'), remote(SRC_DIR, nome, 'ERRORE.txt'));
       if (vai) rclone('moveto', remote(SRC_DIR, nome, vai), remote(SRC_DIR, nome, vaiUsato));
     } catch (e2) { log('impossibile scrivere ERRORE su Drive', e2.message); }
+    salvaTelemetria(SRC_DIR, nome); // anche un giro fallito è costato
     await notifica('⚠️ non montato', nome, testo, { info: { errore: e.message, correzione: CORREZIONE || '' } });
     process.exitCode = 1;
   } finally {
@@ -5176,6 +5226,7 @@ async function preparaKit(piano, nome, dest) {
   const peso = fs.readdirSync(media).reduce((t, f) => t + fs.statSync(path.join(media, f)).size, 0);
   log(`kit di prova in ${dest}/${nome}/${CACHE}/kit: ${fs.readdirSync(media).length} file, ${mb(peso)}`);
   salvaTempi(dest, nome);
+  salvaTelemetria(dest, nome);
   await notifica('🧪 kit di prova pronto', nome, `Piano e pezzi in piccolo in ${dest}/${nome}/${CACHE}/kit (${mb(peso)}): le prove di stile ora si fanno in pochi secondi.`);
 }
 
