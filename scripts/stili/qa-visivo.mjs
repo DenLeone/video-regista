@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { componiContactSheet, MAX_JPEG_BYTES } from '../clona-stile/griglia.mjs';
 import { chiamaNvidiaNim } from '../lib/nvidia-nim.mjs';
+import { registra, tokenGemini } from '../telemetria.mjs';
 import { ZONA } from '../zone.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -191,6 +192,9 @@ export async function eseguiQaVisivoPreRender({
       ...conBudget(QA_BUDGET_MS, deps.fetch ?? globalThis.fetch),
     });
 
+    const daGemini = /gemini/.test(res.provider || '');
+    registra({ fase: 'QA visivo', servizio: daGemini ? 'gemini' : 'nvidia', modello: res.model, ms: res.latencyMs || 0, gratis: !daGemini,
+      ...(daGemini ? tokenGemini(res.usage) : { input: res.usage?.prompt_tokens || 0, output: res.usage?.completion_tokens || 0 }) });
     const j = res.json && typeof res.json === 'object' ? res.json : {};
     const score = Number.isFinite(Number(j.score)) ? Number(Number(j.score).toFixed(1)) : 8.0;
     const issues = Array.isArray(j.issues) ? j.issues.map((s) => String(s || '').trim()).filter(Boolean) : [];
