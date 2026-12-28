@@ -1910,32 +1910,31 @@ const PUB_WORKFLOW = 'pubblica.yml';
 const destinazioni = (p: Pubblica, c: Collegamenti) => ({ ig: p.ig !== false && c.ig, yt: p.yt !== false && c.yt !== false, tt: p.tt !== false && Boolean(c.tt) });
 const elencoDest = (d: { ig: boolean; yt: boolean; tt: boolean }) => [d.ig && 'Instagram', d.yt && 'YouTube', d.tt && 'TikTok'].filter(Boolean) as string[];
 
+// «Instagram, YouTube e TikTok»
+const inFila = (x: string[]) => (x.length > 1 ? `${x.slice(0, -1).join(', ')} e ${x[x.length - 1]}` : x[0] || '');
 async function schermoPubblica(env: Env, runId: string, memo: RunMemo): Promise<Schermo> {
   const p = memo.pubblica!;
   const imp = await impostazioni(env);
   const c = await collegamenti(env);
   const { ig, yt, tt } = destinazioni(p, c);
-  const titolo = p.youtube?.titolo || memo.nome;
   const daCollegare = !c.ig || c.yt === false || !c.tt;
   const scelte = elencoDest({ ig, yt, tt });
-  const collegate = [c.ig && 'Instagram', c.yt !== false && 'YouTube', c.tt && 'TikTok'].filter(Boolean);
+  const no = '<i>no</i>', manca = '⚠️ <i>da collegare</i>';
   return {
     testo: [
-      `📤 <b>Pubblico ${esc(memo.nome)}</b>`, LINEA,
-      `📸 Instagram: ${!c.ig ? '⚠️ <i>da collegare</i>' : ig ? esc(PROVA[imp.prova].nome) : '<i>no</i>'}`,
-      ...(ig ? [avvisoFinestraReel()] : []),
-      `▶️ YouTube Shorts: ${c.yt === false ? '⚠️ <i>da collegare</i>' : yt ? `«${esc(titolo)}»` : '<i>no</i>'}`,
-      `🎵 TikTok: ${!c.tt ? '⚠️ <i>da collegare (/tiktok)</i>' : tt ? '<i>bozza nella tua app: testo e copertina li metti tu</i>' : '<i>no</i>'}`,
-      p.didascalia ? `<blockquote expandable>${esc(p.didascalia)}</blockquote>` : '<i>Nessuna didascalia: scrivila con ✏️ (o pubblica senza).</i>',
-      '<i>La didascalia vale anche come descrizione su YouTube. Per cambiarla (o aggiungere un link) premi ✏️ e mandami il testo nuovo.</i>',
-      ...(daCollegare ? ['🔗 <i>Per collegare quello che manca (una volta sola): tasto qui sotto.</i>'] : []),
-      ...(tt ? ['<i>🎵 TikTok: il video arriva come bozza nella posta della tua app (l\'API non accetta testo né copertina): ti mando il testo da incollare.</i>'] : []),
+      titolo('📤', `Pubblica ${esc(memo.nome)}`, scelte.length ? `Pronto per ${inFila(scelte)}. Niente parte finché non premi il tasto verde.` : '⚠️ Nessuna piattaforma scelta: toccane una qui sotto.'), '',
+      `📸 Instagram: ${!c.ig ? manca : ig ? `✅ ${esc(PROVA[imp.prova].nome)}` : no}`,
+      `▶️ YouTube Shorts: ${c.yt === false ? manca : yt ? `✅ «${esc(p.youtube?.titolo || memo.nome)}»` : no}`,
+      `🎵 TikTok: ${!c.tt ? manca : tt ? '✅ <i>bozza nella tua app: testo e copertina li metti tu</i>' : no}`,
+      ...(ig ? [avvisoFinestraReel()] : []), '',
+      p.didascalia ? `<b>Didascalia</b> (vale anche su YouTube)\n<blockquote expandable>${esc(p.didascalia)}</blockquote>` : '⚠️ <b>Manca la didascalia</b>: scrivila con ✏️, oppure pubblica senza.',
     ].join('\n'),
     tasti: [
-      ...(ig || yt || tt ? [[tasto(`✅ Pubblica${scelte.length === collegate.length ? '' : ` su ${scelte.join(' e ')}`}`, `pub!:${runId}`)]] : []),
-      [...(c.ig ? [tasto(`${ig ? '✅' : '⬜️'} Instagram`, `pubig:${runId}`)] : []), ...(c.yt !== false ? [tasto(`${yt ? '✅' : '⬜️'} YouTube`, `pubyt:${runId}`)] : []), ...(c.tt ? [tasto(`${tt ? '✅' : '⬜️'} TikTok`, `pubtt:${runId}`)] : [])],
+      ...(scelte.length ? [[tasto(`✅ Pubblica su ${inFila(scelte)}`, `pub!:${runId}`, 'success')]] : []),
+      ...aCoppie([...(c.ig ? [tasto(`${ig ? '✅' : '⬜️'} Instagram`, `pubig:${runId}`)] : []), ...(c.yt !== false ? [tasto(`${yt ? '✅' : '⬜️'} YouTube`, `pubyt:${runId}`)] : []), ...(c.tt ? [tasto(`${tt ? '✅' : '⬜️'} TikTok`, `pubtt:${runId}`)] : [])]),
       [tasto('✏️ Didascalia', `pubm:${runId}`), tasto('✏️ Titolo YouTube', `pubt:${runId}`)],
-      [...(daCollegare ? [tasto('🔗 Collega', `pubguida:${runId}`)] : []), tasto('✖️ Annulla', 'annulla')],
+      ...(daCollegare ? [[tasto('🔗 Collega', `pubguida:${runId}`)]] : []),
+      [ANNULLA],
     ],
   };
 }
@@ -1965,7 +1964,7 @@ async function confermaPubblicazione(env: Env, chat: string, runId: string, memo
 async function tastoPubblica(env: Env, chat: string, azione: string, runId: string, memo: RunMemo, msgId: number | undefined, avviso: (t?: string) => Promise<unknown>) {
   if (!memo.pubblica?.fileId || !memo.pubblica.file) {
     await avviso();
-    return invia(env, chat, { testo: `📤 Per <b>${esc(memo.nome)}</b> non ho i dati per pubblicare (video fatto prima del tasto Pubblica, o render di prova).\nRifallo con 🔄 <b>Solo render</b>: pochi minuti, stessa regia, e arriva con didascalia e titolo pronti.`, tasti: [[tasto('🔄 Solo render', `ren:${runId}`)]] });
+    return invia(env, chat, { testo: `${titolo('📤', `${esc(memo.nome)} non è pronto da pubblicare`)}\nMancano didascalia e titolo: è una prova, o un video vecchio.\nRifai solo la grafica: pochi minuti, stessa regia, e arriva pronto.`, tasti: [[tasto('🔄 Rifai solo la grafica', `ren:${runId}`, 'primary')], [MENU]] });
   }
   if (memo.pubblicato) {
     await avviso(memo.pubblicato === 'in corso' ? 'Pubblicazione già in corso' : 'Già pubblicato');
@@ -1987,15 +1986,15 @@ async function tastoPubblica(env: Env, chat: string, azione: string, runId: stri
     const campo = azione === 'pubt' ? 'titolo' : 'didascalia';
     const attuale = campo === 'titolo' ? memo.pubblica.youtube?.titolo || memo.nome : memo.pubblica.didascalia;
     const id = await mostra(env, chat, {
-      testo: `✏️ <b>Mandami ${campo === 'titolo' ? 'il titolo nuovo per YouTube' : 'la didascalia nuova'}</b> per ${esc(memo.nome)}${campo === 'didascalia' ? ' (hashtag e link compresi)' : ' (max 100 caratteri)'}.\nAttuale:\n<code>${esc(attuale || '—')}</code>`,
-      tasti: [[tasto('✖️ Annulla', 'annulla')]],
+      testo: `✏️ <b>Scrivimi ${campo === 'titolo' ? 'il titolo nuovo per YouTube' : 'la didascalia nuova'}</b>\n${esc(memo.nome)} · ${campo === 'didascalia' ? 'hashtag e link compresi' : 'al massimo 100 caratteri'}.\n\nAdesso (tocca per copiare):\n<code>${esc(attuale || '—')}</code>`,
+      tasti: [[tasto('◀️ Indietro', `pubr:${runId}`), ANNULLA]],
     }, msgId);
     return mem(env).scrivi(kAttesa(chat), { tipo: 'didascalia', runId, campo, msg: id } satisfies Attesa);
   }
   if (azione !== 'pub!') return avviso();
   await avviso('Avvio la pubblicazione…');
   const err = await confermaPubblicazione(env, chat, runId, memo, msgId);
-  if (err) return mostra(env, chat, { testo: `⚠️ <b>Non sono riuscito ad avviare la pubblicazione</b>\n<code>${esc(tronca(err, 400))}</code>`, tasti: [[tasto('🔁 Riprova', `pub!:${runId}`), MENU]] }, msgId);
+  if (err) return mostra(env, chat, { testo: errore('La pubblicazione non è partita', err), tasti: [[tasto('🔁 Riprova', `pub!:${runId}`)], [tasto('◀️ Indietro', `pubr:${runId}`), MENU]] }, msgId);
 }
 
 type EsitoPiattaforma = { ok: boolean; link?: string; errore?: string; saltato?: boolean; prova?: boolean; privato?: boolean; bozza?: boolean; inAttesa?: boolean };
@@ -2027,10 +2026,11 @@ async function onPubblicato(env: Env, n: { nonce?: string; nome?: string; instag
     await mem(env).scrivi(`run:${p.runId}`, { ...memo, pubblicato: riuscito ? fatto : undefined } satisfies RunMemo);
   }
   await mostra(env, p.chat, {
-    testo: `${riuscito ? '✅' : '❌'} <b>${esc(nome)}</b>\n${righe.join('\n')}${n.tiktok?.ok && memo?.pubblica?.didascalia ? `\n\n🎵 <b>Testo per la bozza TikTok</b> (tocca per copiare):\n<pre>${esc(tronca(memo.pubblica.didascalia, 2000))}</pre>` : ''}`,
+    testo: `${riuscito ? '✅' : '⚠️'} <b>${esc(nome)}${riuscito ? ' è uscito' : ' non è uscito'}</b>\n${righe.join('\n')}${n.tiktok?.ok && memo?.pubblica?.didascalia ? `\n\n🎵 <b>Testo per la bozza TikTok</b> (tocca per copiare):\n<pre>${esc(tronca(memo.pubblica.didascalia, 2000))}</pre>` : ''}`,
     tasti: [
       ...(links.length ? [links] : []),
-      [...(!riuscito ? [tasto('🔁 Riprova', `pub!:${p.runId}`)] : []), ...(n.run_url ? [link('🔧 Log', n.run_url)] : []), MENU],
+      [...(!riuscito ? [tasto('🔁 Riprova', `pub!:${p.runId}`)] : []), ...(n.run_url ? [link('🔧 Dettagli tecnici', n.run_url)] : [])],
+      [MENU],
     ],
   }, p.msg);
 }

@@ -142,10 +142,10 @@ test('TikTok collegato: bozza di default, si può togliere, e va nei dati del wo
   memoria.set('yt_pronto', true);
   memoria.set('tt_token', { access: 'a', scade: Date.now() + 1e6, refresh: 'r', refreshScade: Date.now() + 1e9, scope: 'user.info.basic,video.list,video.upload' });
   let m = (await premi('pub:R2')).find((c) => c.corpo.reply_markup)!;
-  assert.match(testoDi(m), /TikTok: <i>bozza nella tua app/);
+  assert.match(testoDi(m), /TikTok: ✅ <i>bozza nella tua app/);
   assert.ok(tastiPub(m).includes('pubtt:R2'));
   const etichette = (c: Chiamata): string[] => (c.corpo.reply_markup.inline_keyboard as any[][]).flat().map((b) => b.text);
-  assert.ok(etichette(m).includes('✅ Pubblica')); // tutte le piattaforme collegate: «Pubblica» e basta
+  assert.ok(etichette(m).includes('✅ Pubblica su Instagram, YouTube e TikTok')); // 28/12: il tasto dice sempre dove pubblica
   // si toglie con l'interruttore
   m = (await premi('pubtt:R2')).find((c) => c.corpo.reply_markup)!;
   assert.match(testoDi(m), /TikTok: <i>no<\/i>/);

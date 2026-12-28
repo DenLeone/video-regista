@@ -1,7 +1,7 @@
 // Lo standard delle schermate (28/12): cosa si vede per primo, un'azione principale, due tasti per riga, elenchi a pagine.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { azzera, bottoni, dati, memoria, messaggi, notifica, ORA, premi, righeDi, scrivi, testoDi, type Chiamata } from './bot-finto';
+import { azzera, bottoni, dati, guasti, memoria, messaggi, notifica, ORA, premi, righeDi, scrivi, testoDi, type Chiamata } from './bot-finto';
 
 const uno = async (e: ReturnType<typeof premi>) => messaggi(await e)[0];
 
@@ -61,4 +61,29 @@ test('video finito: Pubblica in cima, il resto dietro «Altre azioni», e si tor
   assert.deepEqual(dati(piu), ['ren:902', 'redo:902', 'meno:902', 'menu']);
   assert.ok(bottoni(piu).some((b) => b.url?.includes('/runs/902')));
   assert.deepEqual(dati((await premi('meno:902')).chiamate.find((c: Chiamata) => c.metodo === 'editMessageReplyMarkup')!), dati(v));
+});
+
+test('pubblica: per ogni piattaforma scelta e come esce; il tasto verde dice dove; senza scelte non c\'è', async () => {
+  azzera();
+  let m = await uno(premi('pub:902'));
+  assert.match(testoDi(m), /Instagram: ✅ reel di prova[\s\S]*YouTube Shorts: ✅ «Lampada Luna: la prova»[\s\S]*TikTok: ✅/);
+  assert.deepEqual([righeDi(m)[0].length, bottoni(m)[0].text, bottoni(m)[0].style], [1, '✅ Pubblica su Instagram, YouTube e TikTok', 'success']);
+  await premi('pubig:902'); await premi('pubyt:902');
+  m = await uno(premi('pubr:902'));
+  assert.equal(bottoni(m)[0].text, '✅ Pubblica su TikTok');
+  m = await uno(premi('pubtt:902'));
+  assert.ok(!dati(m).includes('pub!:902'));
+  assert.match(testoDi(m), /Nessuna piattaforma scelta/);
+});
+
+test('pubblica: dopo il sì i tasti spariscono e un secondo tocco non fa partire niente; se non parte lo dice con Riprova', async () => {
+  azzera();
+  const si = await premi('pub!:902');
+  assert.equal(si.lanci.length, 1);
+  assert.deepEqual(bottoni(messaggi(si)[0]), []);
+  assert.equal((await premi('pub!:902')).lanci.length, 0);
+  azzera(); guasti.github = 503;
+  const no = messaggi(await premi('pub!:902'))[0];
+  assert.match(testoDi(no), /^⚠️ <b>La pubblicazione non è partita<\/b>\nGitHub ha un problema/);
+  assert.ok(dati(no).includes('pub!:902') && dati(no).includes('pubr:902'));
 });
