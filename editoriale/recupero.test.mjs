@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chiediScaletta, leggiLink, perTema, slideSola } from './genera.mjs';
-import { cercaArticolo, interrogaBing } from './cerca-articolo.mjs';
+import { cercaArticolo } from './cerca-articolo.mjs';
 import { estraiArticolo } from './estrai-articolo.mjs';
 
 const DECK = (testo2 = 'Per sentire un disco dovevi sederti lì. Le radio portatili avevano un solo altoparlante e la stazione la sceglieva qualcun altro.') => ({
@@ -63,30 +63,23 @@ test('correzione mirata: una volta sola, mai senza rilettura e solo se la slide 
 });
 
 const TEMA = 'Il Comune di Borgofinto sposta il mercato in piazza Inventata';
-const voce = (titolo, url, data) => `<item><title>${titolo}</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;aid=&amp;url=${encodeURIComponent(url)}&amp;c=1&amp;mkt=it-it</link><pubDate>${data.toUTCString()}</pubDate></item>`;
-const RSS = (...v) => `<?xml version="1.0" encoding="utf-8" ?><rss version="2.0"><channel><title>x</title>${v.join('')}</channel></rss>`;
-const ieri = new Date(Date.now() - 86_400_000), vecchia = new Date(Date.now() - 200 * 86_400_000);
 const risposta = (status, testo = '') => ({ ok: status < 400, status, text: async () => testo });
 const articolo = () => ({ url: 'https://gazzettafinta.it/a', titolo: 'Borgofinto, il mercato cambia piazza', testo: 'Il Comune di Borgofinto sposta il mercato in piazza Inventata.', lettura: { completa: true, parole: 300 }, via: 'diretto' });
 
-test('GDELT rifiuta: attese che crescono, poi Bing Notizie con l\'indirizzo vero dell\'articolo', async () => {
-  const attese = [], siti = [], letti = [];
-  const r = await cercaArticolo(TEMA, { pausa: async (ms) => attese.push(ms), estrai: async (u) => { letti.push(u); return articolo(); },
-    fetchFn: async (u) => { siti.push(u.hostname); return u.hostname.includes('gdelt') ? risposta(429) : risposta(200, RSS(voce('Vecchio Borgofinto', 'https://z.it/1', vecchia), voce('Borgofinto, il mercato &#232; in piazza', 'https://gazzettafinta.it/a?x=1&y=2', ieri))); } });
-  assert.ok(r.articolo); assert.deepEqual(letti, ['https://gazzettafinta.it/a?x=1&y=2']);
-  assert.deepEqual(siti, ['api.gdeltproject.org', 'api.gdeltproject.org', 'api.gdeltproject.org', 'www.bing.com']); assert.deepEqual(attese, [12_000, 24_000]);
-  assert.deepEqual((await interrogaBing('x', async () => risposta(200, RSS(voce('&#200; vero', 'https://a.it/1', ieri))))).map((a) => a.titolo), ['È vero']);
+test('GDELT rifiuta: si riprova dopo 12 e 24 secondi, e se si sblocca il giro va avanti', async () => {
+  const attese = []; let n = 0;
+  const r = await cercaArticolo(TEMA, { pausa: async (ms) => attese.push(ms), estrai: async () => articolo(),
+    fetchFn: async () => (++n < 3 ? risposta(429) : risposta(200, JSON.stringify({ articles: [{ url: 'https://gazzettafinta.it/a', title: 'Borgofinto, il mercato cambia piazza' }] }))) });
+  assert.ok(r.articolo); assert.deepEqual(attese, [12_000, 24_000]); assert.deepEqual(r.esito.errori, ['HTTP 429', 'HTTP 429']);
 });
 
-test('GDELT risponde: Bing non si chiama. Bloccati tutti e due: errore chiaro, niente slide', async () => {
-  const siti = [];
-  await cercaArticolo(TEMA, { pausa: async () => {}, fetchFn: async (u) => { siti.push(u.hostname); return risposta(200, '{"articles":[]}'); } });
-  assert.ok(!siti.includes('www.bing.com'));
-  const vero = console.log; console.log = () => {};
+test('GDELT resta bloccato: tre richieste, solo a GDELT, poi un errore chiaro e niente slide', async () => {
+  const siti = [], vero = console.log; console.log = () => {};
   try {
-    await assert.rejects(perTema(TEMA, (t) => cercaArticolo(t, { pausa: async () => {}, fetchFn: async (u) => (u.hostname.includes('bing') ? risposta(200, '<html>verifica di essere umano</html>') : risposta(429)) })),
-      (e) => /senza fonte.*ricerca non riuscita \(HTTP 429, Bing: risposta non valida\).*Rilancia col link/.test(e.message) && e.fermo.stato === 'senza fonte');
+    await assert.rejects(perTema(TEMA, (t) => cercaArticolo(t, { pausa: async () => {}, fetchFn: async (u) => { siti.push(u.hostname); return risposta(429); } })),
+      (e) => /senza fonte.*ricerca non riuscita \(HTTP 429\).*Rilancia col link/.test(e.message) && e.fermo.stato === 'senza fonte');
   } finally { console.log = vero; }
+  assert.deepEqual(siti, Array(3).fill('api.gdeltproject.org'));
 });
 
 test('link illeggibile: ci si ferma dicendo che cosa ha risposto il sito, senza indirizzo nel messaggio', async () => {
