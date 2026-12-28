@@ -28,7 +28,7 @@ import { composizioneCopertina, cropCopertina916, filtroCopertina916, visoAlTemp
 import path from 'node:path';
 import { audioMuto, frasi, inviluppo, limitaParoleAlSuono, silenziSorgente, silenziStanza, sincronizza, sogliaVoce, conVoceNascosta } from './audio.mjs';
 import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
-import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
+import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoDelVideo, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
 import { clipDelCatalogo, clipDiscorsoAccese, clipNelDiscorso, mettiNellaRegia, proponiClip, soloFaccia } from './clip-discorso.mjs';
@@ -1074,6 +1074,7 @@ async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
       if (args) await eseguiUno('ffmpeg', args);
       Object.assign(c, { file: seg, start: testa, end: +(testa + dur).toFixed(3), sorgente: s.id, daSorgente: start + testa, ...(s.driveId ? { driveId: s.driveId } : {}), ...(anticipo ? { anticipo } : {}), ...(jl[i] ? { jl: jl[i] } : {}) });
       if (zoom > 1) c.punch = false;
+      if (lento > 1) c.rallentata = lento; // per il progetto DaVinci
       delete c.lento; // il pezzo è già al rallentatore
     });
     // inserto video: il suo pezzo, senza look creativo (le schermate restano fedeli); con l'audio solo
@@ -5205,22 +5206,9 @@ async function main() {
         return scritte;
       } catch (e) { log('didascalie non scritte', e.message); return null; }
     })();
-    // progetto per DaVinci Resolve accanto al video (scripts/davinci.mjs): un file di testo, nessun render in più
-    const davinci = (() => {
-      if (PROVA_SECONDI) return null;
-      try {
-        const { xml, avvisi } = progettoDaVinci({ piano, sorgenti: analisi.sorgenti, immagini: analisi.immagini || [], nome,
-          cartella: `${OUT_DIR}/${nome}`, finale, durataFinale: durataN });
-        const f = path.join(WORK, `${nome} - DaVinci.fcpxml`);
-        fs.writeFileSync(f, xml);
-        if (avvisi.length) log(`progetto DaVinci: ${avvisi.join(' · ')}`);
-        return f;
-      } catch (e) { log('progetto DaVinci non scritto', e.message); return null; }
-    })();
     const noteP = (async () => {
       conFonti();
       const copie = [
-        ...(davinci ? [inSottofondo('rclone', ['copyto', davinci, remote(DEST, nome, path.basename(davinci))])] : []),
         inSottofondo('rclone', ['copyto', path.join(WORK, 'NOTE.txt'), remote(DEST, nome, 'NOTE.txt')]),
         // il piano di una prova è troncato: non deve coprire quello intero (lo legge "descrizione")
         // una prova da N secondi, o un render con style_id esplicito (non lo stile di base), non riscrive la cartella: brief, regia e piano salvati restano com'erano
@@ -5259,6 +5247,21 @@ async function main() {
         log(`cartella non spostata in ${OUT_DIR}: il video resta in ${IN_DIR}/${nome}`, e.message.split('\n')[0]);
       }
     }
+
+    // progetto per DaVinci Resolve accanto al video (scripts/davinci.mjs): un file di testo, nessun render in più.
+    // Dopo l'archiviazione (28/12): solo adesso i file veri sono al loro posto definitivo in 05
+    if (!PROVA_SECONDI) try {
+      const prodotto = prodottoDelVideo({ rclone, R: REMOTE, nome, dir: OUT_DIR });
+      let archivio = [];
+      if (prodotto) try { archivio = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO, prodotto), '-R', '--files-only')); } catch { /* si cade sulla cartella del video */ }
+      const { w, h } = probe(outFile);
+      const { xml, avvisi: avvisiDaVinci } = progettoDaVinci({ piano, sorgenti: analisi.sorgenti, immagini: analisi.immagini || [], nome,
+        cartella: `${OUT_DIR}/${nome}`, prodotto, archivio, finale, durataFinale: durataN, dimensioni: { width: w, height: h } });
+      const f = path.join(WORK, `${nome} - DaVinci.fcpxml`);
+      fs.writeFileSync(f, xml);
+      rclone('copyto', f, remote(OUT_DIR, nome, path.basename(f)));
+      if (avvisiDaVinci.length) log(`progetto DaVinci: ${avvisiDaVinci.join(' · ')}`);
+    } catch (e) { log('progetto DaVinci non scritto', e.name); }
 
     let fileId = null;
     try { fileId = JSON.parse(run('rclone', ['lsjson', remote(OUT_DIR, nome, finale)]))[0]?.ID || null; } catch (e) { log('ID del video su Drive non trovato', e.message); }

@@ -464,3 +464,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   finale restano sul viso. Foto simboliche solo con `METAFORE_ATTIVE=true` e il mix acceso: una a video, solo dove nessuna foto è letterale, mai su prezzi, fatti, nomi o prodotti (`diFatti`).
 - Import delle descrizioni B-roll del 23/12 (`_broll-catalogo.json`, che resta com'è): `scripts/importa-broll.mjs`, workflow `catalogo-media.yml` solo a mano (prova di base,
   «salva» per scrivere). Riconosce il file dall'ID di Drive e dal peso, non tocca le schede che ci sono già, si ferma se il catalogo su Drive non è valido o non si legge.
+
+## Percorsi verso DaVinci e Ultra (28/12)
+- `scripts/percorsi-drive.mjs` (test in `davinci.test.mjs`): un percorso si scrive sempre come su Drive, con «/» e senza disco; quello del PC si calcola alla fine
+  (`percorsoPc`: `DRIVE_LOCALE`, di base `G:/Il mio Drive`, caratteri vietati da Windows → `_`). `percorso` di `catalogo-media.json` → `percorsoAssets`.
+- Il progetto `.fcpxml` si scrive DOPO l'archiviazione e punta ai file veri: girato in `05 · Archivio` (per ID di Drive, se no per nome se è uno solo), libreria in `Assets`.
+  Mai a `02 · Fatti/<video>`: lì ci sono collegamenti, su Windows file `.lnk` che DaVinci non apre. Loghi, mappe, musica e scritte restano nel video finito (traccia spenta in cima).
+- Sul PC: `node pc\verifica-catalogo.mjs` controlla che ogni scheda del catalogo trovi il suo file (legge soltanto).

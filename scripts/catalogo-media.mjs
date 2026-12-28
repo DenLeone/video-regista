@@ -8,14 +8,14 @@
 // - Un campo che non c'è vuol dire «non lo so ancora» (lo riempie scripts/indicizza-media.mjs), mai un valore inventato.
 // Uso: un file per montaggio in `00 · Preparazione/_media-usi/`, così due montaggi insieme non si cancellano i dati a vicenda.
 import { z } from 'zod';
+import { normalizzaPercorso } from './percorsi-drive.mjs';
 
 export const SCHEMA_VERSION = 1;
 const PREPARAZIONE = process.env.DIR_PREPARAZIONE || '00 · Preparazione';
 export const CATALOGO_MEDIA = `${PREPARAZIONE}/catalogo-media.json`;
 export const DIR_USI = `${PREPARAZIONE}/_media-usi`;
 
-/** «Sfondi e B-roll\\9-16\\x.mp4», «./a//b.jpg» → con «/», senza barre in testa, in coda o doppie. Il nome resta quello di Drive, lettera per lettera. */
-export const normalizzaPercorso = (p) => String(p ?? '').replace(/\\/g, '/').split('/').filter((x) => x && x !== '.').join('/');
+export { normalizzaPercorso };
 const percorsoValido = (p) => p !== '' && p === normalizzaPercorso(p) && !/^[a-z]:/i.test(p) && !p.split('/').includes('..');
 
 const Md5 = z.string().regex(/^[0-9a-f]{32}$/, 'non è un MD5 (32 cifre esadecimali minuscole)');
