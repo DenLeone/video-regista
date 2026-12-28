@@ -102,7 +102,7 @@ test('dai tasti: cartella, stile, durata, via; il PC lo prende e racconta come v
   assert.equal((await ordini(pc)).length, 0);
   assert.equal((await sveglia()).sveglia, false);
 
-  // ✖️ Ferma arriva al PC, e sparisce quando il PC si è fermato
+  // ⛔ Ferma arriva al PC, e sparisce quando il PC si è fermato
   await premi(`pc:x:${o.id}`);
   assert.deepEqual(((await (await chiedi('/pc/ordini', pc)).json()) as any).ferma, [o.id]);
   await chiedi('/pc/stato', pc, { ordine: o.id, stato: 'annullato', messaggio: 'Annullato' });

@@ -208,7 +208,7 @@ async function presenza(d: DepsPc) {
 }
 
 const TASTI_VIDEO = (id: string) => [[tasto('✅ Approva', `pc:ok:${id}`, 'success'), tasto('✏️ Modifica', `pc:m:${id}`)]];
-const TASTI_CARD = (id: string) => [[tasto('✖️ Ferma', `pc:x:${id}`, 'danger')]];
+const TASTI_CARD = (id: string) => [[tasto('⛔ Ferma', `pc:x:${id}`, 'danger')]];
 const DORMI = tasto('😴 Sospendi il PC', 'pc:dormi'), RESTA = tasto('☀️ Resta acceso', 'pc:resta'), SUBITO = tasto('😴 Sospendi subito', 'pc:subito');
 const SVEGLIA = tasto('⏰ Sveglia il PC', 'pc:sveglia');
 async function schermoPc(d: DepsPc, info: InfoPc): Promise<Schermo> {
