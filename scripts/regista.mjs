@@ -1333,7 +1333,7 @@ const RITAGLI_INSIEME = Math.max(1, Math.min(3, os.availableParallelism() - 1));
 // 🔠 Sottotitoli a 3 livelli (gerarchia-3, 16/12): stile con `subtitles.displayMode: "gerarchia-3"` nel 9:16.
 // Prima del ritaglio: viso (dove sta la persona), luce dei B-roll (parola gigante nella zona più scura) e, se c'è una
 // chiave Gemini, la classificazione delle parole per blocco (se no o se sbaglia: quella deterministica di stili/gerarchia.ts).
-const MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts', MOD_INSERTI = './stili/inserti-reel.mjs', MOD_FOTO = '../editoriale/immagini.mjs', MOD_QA_FIX = './stili/qa-correzioni.mjs';
+const MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts', MOD_INSERTI = './stili/inserti-reel.mjs', MOD_FOTO = '../editoriale/immagini.mjs', MOD_QA_FIX = './stili/qa-correzioni.mjs', MOD_CONSEGNA = './consegna.mjs';
 const visoGiaMisurato = new WeakSet();
 let gerarchiaCache = { slug: undefined, attiva: false };
 async function gerarchiaAttiva() {
@@ -1881,7 +1881,8 @@ function preparaMusica(piano, regia, richiesta, generata = null) {
   const nomeBrano = scelta.nome;
   const sorgente = dalloStile || path.join(WORK, 'musica', nomeBrano);
   if (!fs.existsSync(sorgente)) rclone('copyto', remote(DIR_MUSICA, nomeBrano), sorgente);
-  return mixaMusica(piano, sorgente, scelta, dalloStile ? analizzaBrano(sorgente) : catalogoMusica[nomeBrano]);
+  const m = mixaMusica(piano, sorgente, scelta, dalloStile ? analizzaBrano(sorgente) : catalogoMusica[nomeBrano]);
+  return dalloStile ? m : { ...m, libreria: true, ...(catalogoMusica[nomeBrano].id ? { driveId: catalogoMusica[nomeBrano].id } : {}) }; // per consegna.json
 }
 function mixaMusica(piano, sorgente, scelta, misure) {
   const nomeBrano = scelta.nome;
@@ -5250,9 +5251,9 @@ async function main() {
 
     // progetto per DaVinci Resolve accanto al video (scripts/davinci.mjs): un file di testo, nessun render in più.
     // Dopo l'archiviazione (28/12): solo adesso i file veri sono al loro posto definitivo in 05
+    let prodotto = null, archivio = [];
     if (!PROVA_SECONDI) try {
-      const prodotto = prodottoDelVideo({ rclone, R: REMOTE, nome, dir: OUT_DIR });
-      let archivio = [];
+      prodotto = prodottoDelVideo({ rclone, R: REMOTE, nome, dir: OUT_DIR });
       if (prodotto) try { archivio = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO, prodotto), '-R', '--files-only')); } catch { /* si cade sulla cartella del video */ }
       const { w, h } = probe(outFile);
       const { xml, avvisi: avvisiDaVinci } = progettoDaVinci({ piano, sorgenti: analisi.sorgenti, immagini: analisi.immagini || [], nome,
@@ -5298,6 +5299,16 @@ async function main() {
     salvaTempi(OUT_DIR, nome);
     salvaTelemetria(OUT_DIR, nome);
     pulisciCheckpoint(nome);
+    // 📦 per ultimo: legge i costi dalla telemetria del giro, se c'è (scripts/consegna.mjs)
+    if (!PROVA_SECONDI) try {
+      const { consegna, NOME_CONSEGNA } = await import(MOD_CONSEGNA);
+      const foglio = consegna({ giro: process.env.GITHUB_RUN_ID, video: nome, cartella: `${OUT_DIR}/${nome}`, finale: { nome: finale, byte: fs.statSync(outFile).size, fileId }, stile: stileParametrico || nomeStile,
+        info: probe(outFile), telemetria: path.join(WORK, 'telemetria-giro.json'), correzioni: pp?.correzioni, piano, analisi, prodotto, archivio });
+      const f = path.join(WORK, VARIANTE ? NOME_CONSEGNA.replace('.json', ` - GANCIO ${VARIANTE.n}.json`) : NOME_CONSEGNA);
+      fs.writeFileSync(f, JSON.stringify(foglio, null, 1));
+      rclone('copyto', f, remote(OUT_DIR, nome, path.basename(f)));
+      log(`consegna: ${foglio.asset.length} asset, ${foglio.correzioni.length} correzioni, costi ${foglio.costi.totaleUsd == null ? 'non misurati' : 'presenti'}`);
+    } catch (e) { log('consegna.json non scritto:', e.name); }
   } catch (e) {
     if (PEZZO) { log(`pezzo ${PEZZO.i + 1} non riuscito: ${e.message}`); process.exitCode = 1; return; }
     const testo = `Errore: ${e.message}\n\n` + (CORREZIONE ? 'Puoi riprovare la correzione dal bot (✏️) o scrivermi una richiesta diversa.'
