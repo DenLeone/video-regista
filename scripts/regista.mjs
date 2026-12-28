@@ -29,9 +29,11 @@ import path from 'node:path';
 import { audioMuto, frasi, inviluppo, limitaParoleAlSuono, silenziSorgente, silenziStanza, sincronizza, sogliaVoce, conVoceNascosta } from './audio.mjs';
 import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
 import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
+import { giorniRiposo, idGiro, leggiUsi, scriviUso, usoDalPiano } from './usi-media.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
-import { clipDelCatalogo, clipDiscorsoAccese, clipNelDiscorso, soloFaccia } from './clip-discorso.mjs';
+import { clipDelCatalogo, clipDiscorsoAccese, clipNelDiscorso, mettiNellaRegia, soloFaccia } from './clip-discorso.mjs';
+import { fotoNelDiscorso, galleriaAccesa, indiceFoto } from './galleria-discorso.mjs';
 import { aggiornaUso, orientaStock, perFormato, promptLibreria, REGISTRO_STOCK, sceltaPerAI } from './libreria-broll.mjs';
 import { HDR, curvaChiara, curvaEsposizione, filtroTecnico, misuraPezzo, perFiltro, probe, riconosciLog } from './colore.mjs';
 import { bloccaClip, chiaveStock, chiusuraScoperta, conSequenzaDi, correzioneSoloGrafica, materialePerAI, normFrase, RIMANDO, risolviRegia, senzaBuchi, sequenzaDiscorso, successiva, usaTuttoIlMateriale } from './regia.mjs';
@@ -924,7 +926,8 @@ function registroStockLetto() {
   }
   return registroStock;
 }
-const libreriaPerAI = () => sceltaPerAI(libreriaStock(), registroStockLetto(), { formato: formatoGiro(), seme: String(process.env.CARTELLA || ''), conShop: /\bshop\b/i.test(BRIEF_PIENO) });
+// con la galleria accesa le foto le sceglie un passaggio a parte (scripts/galleria-discorso.mjs): alla regia i loro nomi non servono
+const libreriaPerAI = () => sceltaPerAI(galleriaAParte() ? libreriaStock().filter((p) => !FOTO_LIB.test(p)) : libreriaStock(), registroStockLetto(), { formato: formatoGiro(), seme: String(process.env.CARTELLA || ''), conShop: /\bshop\b/i.test(BRIEF_PIENO) });
 // 🗂 il catalogo media (scripts/catalogo-media.mjs), letto una volta per giro e solo se una funzione che lo usa è accesa; {} = non c'è o non si legge
 let catalogoMedia = null;
 async function catalogoMediaLetto() {
@@ -2013,14 +2016,34 @@ function formulaStile() {
 // «senza tagli» le spengono, e senza le descrizioni del catalogo tutto resta com'era. Quando lavorano, la regia non riceve più i nomi dei file
 let clipLibreria = {};
 const clipAParte = () => Boolean(Object.keys(clipLibreria).length && discorso && !discorso.conBroll && !SENZA_TAGLI && !stileSuMisura && !soloFaccia(BRIEF_PIENO));
-async function preparaClipLibreria() { clipLibreria = clipDiscorsoAccese() ? clipDelCatalogo(await catalogoMediaLetto(), { verticale: formatoGiro() === '9:16' }) : {}; }
+// 🖼 Foto della libreria sopra il parlato (scripts/galleria-discorso.mjs), spente di base: valgono anche fuori dai discorsi, non negli stili su misura
+let indiceGalleria = null;
+const galleriaAParte = () => Boolean(indiceGalleria?.foto.length && !SENZA_TAGLI && !stileSuMisura && !soloFaccia(BRIEF_PIENO));
+async function preparaLibreria() {
+  const verticale = formatoGiro() === '9:16', catalogo = clipDiscorsoAccese() || galleriaAccesa() ? await catalogoMediaLetto() : {};
+  clipLibreria = clipDiscorsoAccese() ? clipDelCatalogo(catalogo, { verticale }) : {};
+  indiceGalleria = null;
+  if (galleriaAccesa()) {
+    // la regia trova un file dal nome: due file con lo stesso nome non si propongono, uscirebbe quello sbagliato
+    const usabili = perFormato(libreriaStock(), formatoGiro()), quanti = new Map(); for (const p of usabili) { const k = chiaveLib(path.parse(p).name); quanti.set(k, (quanti.get(k) || 0) + 1); }
+    indiceGalleria = indiceFoto(catalogo, usabili.filter((p) => quanti.get(chiaveLib(path.parse(p).name)) === 1));
+  }
+}
+let usiMedia = null;
+function usiMediaLetti() {
+  if (!usiMedia) {
+    try { const r = leggiUsi(rclone, remote, { adesso: new Date().toISOString(), video: String(job.nome || process.env.CARTELLA || '') }); usiMedia = r.usi; log(`uso dei media: ${r.letti} montaggi letti${r.rotti ? `, ${r.rotti} file non validi saltati` : ''}`); }
+    catch { log('uso dei media non letto da Drive: le foto si scelgono senza riposo'); usiMedia = {}; }
+  }
+  return usiMedia;
+}
 const conShop = () => /\bshop\b/i.test(BRIEF_PIENO);
 // i pezzi del discorso come si sentiranno: { frase, testo, dur }
 const pezziDetti = (regia, analisi) => conSequenza(regia).sequenza.filter((it) => it.frase).map((it) => {
   const f = analisi.frasi.find((x) => x.id === normFrase(it.frase)), testo = f && testoPezzo(it, analisi.frasi);
   return f && { frase: f.id, testo, dur: (f.fine - f.inizio) * Math.min(1, testo.length / Math.max(1, f.testo.trim().length)) };
 }).filter(Boolean);
-async function aggiungiMedia(out, analisi, valida, chiedi) {
+async function aggiungiClip(out, analisi, valida, chiedi) {
   const t = Date.now(), scadenza = t + 60_000; let esito = 'ok';
   try {
     chiedi ||= (await import('./lib/gemini-veloce.mjs')).chiediVeloce;
@@ -2032,15 +2055,32 @@ async function aggiungiMedia(out, analisi, valida, chiedi) {
   segnaAttesaAI({ fase: 'clip', modello: 'gemini-flash-latest', esito, ms: Date.now() - t });
   return out;
 }
+async function aggiungiFoto(out, analisi, valida, chiedi) {
+  const t = Date.now(), scadenza = t + 60_000; let esito = 'ok';
+  try {
+    chiedi ||= (await import('./lib/gemini-veloce.mjs')).chiediVeloce;
+    const scelte = await fotoNelDiscorso({ regia: out.regia, pezzi: pezziDetti(out.regia, analisi), indice: indiceGalleria, log, chiedi: (parts) => chiedi(parts, { scadenza, timeoutMs: 30_000 }),
+      usi: usiMediaLetti(), riposo: giorniRiposo(), verticale: formatoGiro() === '9:16', nomi: [...nomiDelBrief(BRIEF_PIENO), ...nomiDellaCartella(job.nome || process.env.CARTELLA)], immagini: analisi.immagini || [] });
+    if (scelte.length) { const nuova = mettiNellaRegia(out.regia, scelte), risultato = valida(nuova); out.regia = nuova; out.risultato = risultato; }
+  } catch (e) { esito = 'errore'; log('foto nel discorso non aggiunte', String(e.message).split('\n')[0]); }
+  segnaAttesaAI({ fase: 'galleria', modello: 'gemini-flash-latest', esito, ms: Date.now() - t });
+  return out;
+}
+// dopo la regia: prima le clip, poi le foto dove è rimasto posto
+async function aggiungiMedia(out, analisi, valida, chiedi) {
+  if (clipAParte()) await aggiungiClip(out, analisi, valida, chiedi);
+  if (galleriaAParte()) await aggiungiFoto(out, analisi, valida, chiedi);
+  return out;
+}
 
 // per i test (scripts/clip-discorso.test.mjs): il passaggio vero su un discorso, con libreria, catalogo e AI finti
-export async function _mediaPerTest(analisi, regia, { catalogo, libreria, registro = {}, chiedi, brief = '', stile = 'blackden-v1' }) {
+export async function _mediaPerTest(analisi, regia, { catalogo, libreria, registro = {}, usi = {}, chiedi, brief = '', stile = 'blackden-v1' }) {
   await caricaMotoreUnico();
-  elenchiLibreria.set(LIB_STOCK, libreria); registroStock = registro; catalogoMedia = catalogo; stileSuMisura = null; BRIEF_PIENO = brief;
+  elenchiLibreria.set(LIB_STOCK, libreria); registroStock = registro; catalogoMedia = catalogo; usiMedia = usi; stileSuMisura = null; BRIEF_PIENO = brief;
   _discorsoPerTest(analisi, regia, { brief, parametrico: stile });
-  await preparaClipLibreria();
+  await preparaLibreria();
   const valida = (r) => risolviRegia(perRegia(r), analisi), out = { regia, risultato: valida(regia) };
-  return clipAParte() ? aggiungiMedia(out, analisi, valida, chiedi) : out;
+  return aggiungiMedia(out, analisi, valida, chiedi);
 }
 export function _formatoPerTest(stile, brief = '') { const prima = [stileCorrente, BRIEF_PIENO]; [stileCorrente, BRIEF_PIENO] = [stile, brief]; try { return formatoGiro(); } finally { [stileCorrente, BRIEF_PIENO] = prima; } }
 // per i test: il prompt di regia vero, con Drive finto (scripts/analista-regia.test.mjs)
@@ -2402,9 +2442,9 @@ export const serveChiaveGratuita = (messaggio = '') => /credito|limite al minuto
 // Elaborato («Schermate: sì» + «Parole sul petto»): un secondo passaggio dedicato (Claude Opus, o Gemini) aggiunge le schermate informative alla regia,
 // che ne mette poche (4 in 230 s). Finiscono in regia.schermate, quindi in regia.json: tutte le macchine del render vedono le stesse.
 async function chiediRegia(testoMateriale, fogli, regiaPrecedente, valida = (r) => r) {
-  if (!regiaPrecedente) await preparaClipLibreria();
+  if (!regiaPrecedente) await preparaLibreria();
   const out = await chiediRegiaBase(testoMateriale, fogli, regiaPrecedente, valida);
-  if (out?.regia && !regiaPrecedente && clipAParte()) await aggiungiMedia(out, analisiCorrente, valida);
+  if (out?.regia && !regiaPrecedente) await aggiungiMedia(out, analisiCorrente, valida);
   const g = stileSuMisura?.grafica;
   if (!g || g.schermate !== 'sopra' || !g.sulPetto || regiaPrecedente || process.env.REGISTA_SCHERMATE_AI === '0' || !out?.regia) return out;
   try {
@@ -4950,6 +4990,13 @@ async function main() {
           rclone('copyto', f, remote(REGISTRO_STOCK));
           log(`libreria B-roll: ${finiti.length} clip segnate come usate (rotazione)`);
         } catch (e) { log('libreria B-roll: rotazione non salvata', String(e.message).split('\n')[0]); }
+        // 🗓 e nel registro del catalogo media, un file per montaggio (scripts/usi-media.mjs)
+        if (clipDiscorsoAccese() || galleriaAccesa()) {
+          try {
+            const uso = usoDalPiano({ piano, sorgenti: analisi.sorgenti, catalogo: await catalogoMediaLetto(), giro: idGiro(nome), video: nome, adesso: new Date().toISOString() });
+            if (uso) { scriviUso(rclone, remote, uso, WORK); log(`uso dei media: ${uso.media.length} segnati`); }
+          } catch (e) { log('uso dei media non salvato', String(e.message).split('\n')[0]); }
+        }
       }
     }
 

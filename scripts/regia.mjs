@@ -422,10 +422,11 @@ export function risolviRegia(regia, analisi) {
       if (it.stock && !it.broll) {
         const id = (analisi.stock || {})[chiaveStock(it.stock)];
         const b = id ? trovaSorgente(id) : null;
-        if (analisi.fotoInserto && b?.foto && sorgenti.some((s) => offsetCamera(s, f) != null)) fotoStock = { ...b.foto, tipo: 'immagine', stock: true };
+        const foto = analisi.fotoInserto && b?.foto && sorgenti.some((s) => offsetCamera(s, f) != null) ? { ...b.foto, tipo: 'immagine', stock: true } : null;
+        if (foto && !it.stock_perche) fotoStock = foto;
         else if (b && it.stock_perche) {
-          const pertinente = brollPertinente(it.stock_perche, f.testo), fin = pertinente && finestraStock(it.stock_perche, paroleF.map((w) => ({ at: Math.max(0, w.s - f.inizio), w: w.w })), dur, b.durata);
-          if (fin) stockDentro = { b, ...fin };
+          const pertinente = brollPertinente(it.stock_perche, f.testo), fin = pertinente && finestraStock(it.stock_perche, paroleF.map((w) => ({ at: Math.max(0, w.s - f.inizio), w: w.w })), dur, foto ? Infinity : b.durata); // una foto dura quanto serve
+          if (fin) stockDentro = { b, foto, ...fin };
           else avvisi.push(`stock per ${f.id}: ${pertinente ? 'non ci sta' : 'quello che mostra non è nella frase'}, resta l'inquadratura`);
         } else if (b && b.durata >= dur) {
           // un pezzo diverso per ogni frase sullo stesso video
@@ -526,11 +527,11 @@ export function risolviRegia(regia, analisi) {
     // indicate si passa ad altre inquadrature per il resto della frase, con la voce che continua
     const pezzi = it.stacco && !clip.inserto && it.frase ? stacchiDentro(it, clip, paroleF) : null;
     if (stockDentro && !pezzi && !clip.inserto && !clip.broll) {
-      const { b, da, a } = stockDentro, lungo = a - da, tutto = clip.end - clip.start;
+      const { b, foto, da, a } = stockDentro, lungo = a - da, tutto = clip.end - clip.start;
       const usato = clips.filter((c) => c.file === b.file).reduce((m, c) => Math.max(m, c.end), 0), x = usato + lungo <= b.durata ? usato : Math.max(0, (b.durata - lungo) / 2);
       const suono = (p) => ({ ...clip.audio, start: +(clip.audio.start + p).toFixed(3) }), viso = (p, p1) => ({ ...clip, start: +(clip.start + p).toFixed(3), end: +(clip.start + p1).toFixed(3), audio: suono(p) });
       // `aParola`: entra sulla parola e poi si torna al viso (il motore unico ci mette il velo sotto i sottotitoli)
-      const vista = { file: b.file, start: +x.toFixed(3), end: +(x + lungo).toFixed(3), orient: b.orient, audio: suono(da), broll: true, punch: false, stock: String(it.stock), aParola: true };
+      const vista = foto ? { ...viso(da, a), inserto: foto } : { file: b.file, start: +x.toFixed(3), end: +(x + lungo).toFixed(3), orient: b.orient, audio: suono(da), broll: true, punch: false, stock: String(it.stock), aParola: true };
       for (const c of [...(da > 0 ? [viso(0, da)] : []), vista, ...(a < tutto - 0.02 ? [viso(a, tutto)] : [])]) { clips.push(c); t = q(t + (c.end - c.start)); }
       return;
     }
