@@ -11,7 +11,8 @@ mkdir -p "$_MUTO_DIR"
 # un testo tagliato a metà non combacia più con le maschere di GitHub (::add-mask::)
 # 28/12: riga per riga, subito. mawk legge a blocchi (serve -W interactive) e `cut` scrive a blocchi: le fasi uscivano tutte insieme alla
 # fine, e i giri fermati a 45 minuti (4 tra l'1 e il 15/12) non hanno lasciato nemmeno una riga. Il taglio a 200 lo fa awk
-_muto_awk=(awk); if awk -W version 2>/dev/null | grep -q mawk; then _muto_awk=(awk -W interactive); fi
+# niente `| grep -q` qui: con pipefail, se grep chiude prima, awk muore di SIGPIPE e ogni tanto si tornava ai blocchi
+_muto_awk=(awk); if [[ $(awk -W version 2>/dev/null) == *mawk* ]]; then _muto_awk=(awk -W interactive); fi
 _muto_oscura() {
   "${_muto_awk[@]}" 'BEGIN { n = split(ENVIRON["CARTELLA"] "\n" ENVIRON["RICHIESTO"] "\n" ENVIRON["ARCHIVIO"] "\n" ENVIRON["BRIEF_EXTRA"] "\n" ENVIRON["CORREZIONE"] "\n" ENVIRON["SORGENTE"] "\n" ENVIRON["BRIEF"], v, "\n") }
     { for (i = 1; i <= n; i++) { t = v[i]; gsub(/^[ \t\r]+|[ \t\r]+$/, "", t); if (length(t) < 4) continue
