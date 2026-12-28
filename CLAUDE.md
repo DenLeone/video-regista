@@ -146,6 +146,12 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   li usa ancora per lo stesso motivo. Quando Den passa al codice si tolgono dal titolo.
 - Controllo: `scripts/regista-privacy.test.mjs` esegue gli step veri con Drive, GitHub e bot finti e cerca i nomi in tutto quello che uscirebbe.
 
+## Giro che si interrompe (28/12)
+- Lo step «Monta» si ferma a 44 minuti e «Riunisce» a 70, sempre prima del loro job: se scade il job GitHub lo segna «annullato» e nessuno avvisa
+  Denis (4 giri tra l'1 e il 15/12). Se il Regista cade senza dire l'esito (`regista-avvisato` manca), `scripts/montaggio-interrotto.sh` manda al bot l'ultima
+  fase e salva il registro parziale su Drive. Gli avvisi dei workflow al bot passano da `scripts/avvisa-bot.sh` (riprova su rete, 429, 5xx).
+- `muto.sh` scrive le fasi in diretta: mai rimettere `cut` o un `awk` senza `-W interactive` in fondo (tengono tutto fino alla fine).
+
 ## Motore unico (11/12, branch `feat/motore-unico-motion-v1`, da approvare da Denis)
 - **Routing** (`stileParametricoDi`/`scegliStile` in regista.mjs, `risolviRoutingStile` in adatta-regia.mjs): prima `stili/<slug>/style.json`,
   poi gli alias legacy. Brief vuoto o «blackden-v1» → `ParametricReel` (non più Cinematico.tsx); la regia resta quella di Cinematico
@@ -184,6 +190,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Gemini fail-fast** (`chiamaGemini`): un timeout (90 s) non si riprova sullo stesso modello, si passa subito al dopo; il retry
   resta solo per gli errori di rete veloci. Budget della fase regia `TETTO_REGIA_MS` 5 min (era 8). Ordine e modelli invariati
   (Denis 11/12: 3.8 Flash risponde 4 volte su 5, in 79–83 s).
+- **Modelli a scaletta (28/12, `chiamaAScaletta`)**: se il primo Flash non risponde entro la soglia (55 s, poi l'85% delle ultime 30 regie + 10%, tra 40 e 70 s;
+  numeri in `_registri/latenze-gemini.json`) si chiede anche al successivo senza chiudere il primo, e vince chi arriva prima (l'altro resta nel log come `superata`).
+  Solo i Flash pieni: Pro e Lite no. Dall'8/10/2026 Google gira `gemini-3.7-flash` a 3.8 Flash: 3.7 è un secondo tentativo dello stesso modello, 3.6 è il primo diverso.
+  Errori di rete e 5xx: due riprove a 2 e 4 s.
 - **Rilettura della regia SPENTA di base (Denis 11/12)**: in 6 giri su 6 non ha mai tolto un difetto (4 timeout, 2 risposte con gli
   stessi difetti) e costava 60–185 s a video. Nessuna chiamata AI: riga `[ai]` con esito `spenta` e i difetti tenuti. La riaccende
   solo la variabile di repo `REGISTA_RILETTURA=1` (`riletturaAccesa`); accesa ha un solo tentativo e parte solo con almeno
