@@ -3,6 +3,7 @@
 // niente si sovrascrive: due passaggi (prima nomi provvisori, poi i nomi nuovi) così scambi e catene non si scontrano, e se
 // qualcosa va storto si torna ai nomi di prima. Repo pubblico: nel log solo i numeri, mai i nomi dei file.
 import { execFileSync } from 'node:child_process';
+import { perLog } from './log-pubblico.mjs';
 
 const ARCHIVIO = process.env.DIR_ARCHIVIO || '05 · Archivio';
 
@@ -52,7 +53,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     const mappa = JSON.parse(process.env.MAPPA || '{}');
     rinomina({ rclone, R: process.env.REGISTA_REMOTE || 'gdrive', cartella: process.env.CARTELLA || '', mappa, log: console.log });
   } catch (e) {
-    console.log(`::error::${e.message}`);
+    console.log(`::error::${perLog(e)}`);
     process.exit(1);
   }
 }

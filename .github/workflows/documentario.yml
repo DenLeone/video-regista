@@ -4,6 +4,8 @@ name: documentario
 # o dal tab Actions. La cartella in 01 · Da editare contiene UN audio (la voce) o UN video di Denis che parla
 # (presentatore), e le foto con il nome giusto.
 # Se nella cartella c'è già beats.json (scritto da un giro prima e magari corretto a mano) si rifà solo il render.
+# 🔒 28/12: `env:`, coda e log di un giro sono pubblici. Cartella e brief ogni step li legge dall'evento con jq; gli errori coi nomi vanno in
+# rotolo.log (su Drive). Lo controlla scripts/workflow-privacy.test.mjs
 on:
   workflow_dispatch:
     inputs:
@@ -32,8 +34,9 @@ env:
   DIR_SFX: '12 · Risorse/SFX — regista'
 
 concurrency:
-  group: documentario-${{ inputs.cartella }}
+  group: documentario # un nome fisso: quello della cartella uscirebbe negli avvisi di GitHub
   cancel-in-progress: false
+  queue: max # senza, un terzo giro annullerebbe quello in attesa
 
 jobs:
   documentario:
@@ -96,27 +99,26 @@ jobs:
           [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] && npm install -g @anthropic-ai/claude-code > /dev/null 2>&1 || true
 
       - name: Scarica cartella e suoni
-        env:
-          CARTELLA: ${{ inputs.cartella }}
         run: |
+          CARTELLA=$(jq -r '.inputs.cartella // ""' "$GITHUB_EVENT_PATH"); export CARTELLA
+          exec 2>> rotolo.log # rclone e unzip scrivono i nomi dei file negli errori
+          trap 'echo "::error::cartella non scaricata: il motivo è in rotolo.log, su Drive"' ERR
           mkdir -p "work/sorgente/$CARTELLA" work/sfx
           # anche i video: un video di Denis che parla diventa il presentatore (la voce è il suo audio)
           rclone copy "gdrive:$DIR_EDITARE/$CARTELLA" "work/sorgente/$CARTELLA"
           # foto caricate dal telefono come .zip (09/11): si estraggono nella cartella, senza sottocartelle
           find "work/sorgente/$CARTELLA" -maxdepth 1 -iname '*.zip' -print0 | while IFS= read -r -d '' z; do
-            unzip -o -j -q "$z" -x '__MACOSX/*' -d "work/sorgente/$CARTELLA" && rm -f "$z" && echo "estratto: $(basename "$z")"
+            unzip -o -j -q "$z" -x '__MACOSX/*' -d "work/sorgente/$CARTELLA" && rm -f "$z" && echo "estratto uno zip"
           done
           rclone copy "gdrive:$DIR_SFX" work/sfx --exclude "*.md"
-          ls -la "work/sorgente/$CARTELLA"
+          echo "cartella: $(find "work/sorgente/$CARTELLA" -maxdepth 1 -type f | wc -l) file"
           echo "suoni: $(find work/sfx -type f | wc -l) file"
 
       - name: Documentario
         id: monta
         env:
-          CARTELLA: ${{ inputs.cartella }}
           RISOLUZIONE: ${{ inputs.risoluzione }}
           MONDO: ${{ inputs.mondo }}
-          BRIEF: ${{ inputs.brief }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -125,18 +127,23 @@ jobs:
           GROQ_FORZA: '1'
         run: |
           set -o pipefail
+          CARTELLA=$(jq -r '.inputs.cartella // ""' "$GITHUB_EVENT_PATH"); export CARTELLA
+          BRIEF=$(jq -r '.inputs.brief // ""' "$GITHUB_EVENT_PATH"); export BRIEF
           opz=()
           [ "$RISOLUZIONE" = "4k" ] && opz+=(--4k)
           [ -n "$BRIEF" ] && opz+=(--brief "$BRIEF")
           opz+=(--mondo "${MONDO:-rotolo}")
           [ -f "work/sorgente/$CARTELLA/beats.json" ] && opz+=(--solo-render) && echo "beats.json già nella cartella: solo render"
           T0=$SECONDS
-          node pc/rotolo/rotolo.mjs "work/sorgente/$CARTELLA" --nome "$CARTELLA" --uscita "out/rotolo/$CARTELLA.mp4" "${opz[@]}" 2>&1 | grep -v -E 'Rendered [0-9]+/|Encoded [0-9]+/' | tee rotolo.log | { grep -E '\[fase\]|tempi|Error|errore|⚠' || true; } | cut -c1-200  # log pubblico muto: il resto in rotolo.log (su Drive)
+          esito=0
+          node pc/rotolo/rotolo.mjs "work/sorgente/$CARTELLA" --nome "$CARTELLA" --uscita "out/rotolo/$CARTELLA.mp4" "${opz[@]}" 2>&1 | grep -v -E 'Rendered [0-9]+/|Encoded [0-9]+/' | tee -a rotolo.log | { grep --line-buffered -E '^\[rotolo\] (trascrizione con|regia AI|render )' || true; } || esito=$?
+          # log pubblico muto: errori e avvisi hanno i nomi delle foto e i testi, qui solo quanti sono
+          echo "righe di errore o avviso: $(grep -c -E 'Error|errore|⚠' rotolo.log || true) (in rotolo.log, su Drive)"
+          [ "$esito" = 0 ] || exit "$esito"
           echo "minuti=$(( (SECONDS - T0) / 60 ))" >> "$GITHUB_OUTPUT"
 
       - name: Carica su Drive e manda al bot
         env:
-          CARTELLA: ${{ inputs.cartella }}
           RISOLUZIONE: ${{ inputs.risoluzione }}
           MINUTI: ${{ steps.monta.outputs.minuti }}
           MONDO: ${{ inputs.mondo }}
@@ -144,6 +151,9 @@ jobs:
           NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          CARTELLA=$(jq -r '.inputs.cartella // ""' "$GITHUB_EVENT_PATH"); export CARTELLA
+          exec 2>> rotolo.log
+          trap 'echo "::error::video non caricato: il motivo è in rotolo.log, su Drive"' ERR
           video="out/rotolo/$CARTELLA.mp4"
           finale="$CARTELLA - documentario${RISOLUZIONE:+ $RISOLUZIONE}.mp4"
           rclone copyto "$video" "gdrive:$DIR_FATTI/$CARTELLA/$finale"
@@ -175,12 +185,12 @@ jobs:
       - name: Avvisa il bot se si è fermato
         if: failure()
         env:
-          CARTELLA: ${{ inputs.cartella }}
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
           NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -n "$NOTIFY_URL" ] || exit 0
+          CARTELLA=$(jq -r '.inputs.cartella // ""' "$GITHUB_EVENT_PATH"); export CARTELLA
           errore=$(grep -E 'Error|errore|⚠' rotolo.log 2>/dev/null | tail -n 3 | tr '\n' ' ' | cut -c1-400)
           jq -n --arg n "$CARTELLA" --arg u "$RUN_URL" --arg id "$GITHUB_RUN_ID" --arg e "${errore:-vedi il log}" \
             '{tipo:"esito", esito:"⚠️ documentario non finito", nome:$n, ok:false, run_url:$u, run_id:$id, testo:("Errore: "+$e), info:{errore:$e, documentario:true}}' \

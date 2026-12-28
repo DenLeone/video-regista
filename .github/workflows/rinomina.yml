@@ -2,6 +2,7 @@ name: rinomina
 
 # Rinomina file in una cartella di 05 · Archivio (scripts/rinomina.mjs). Mappa JSON {"vecchio":"nuovo"}. Niente si cancella,
 # niente si sovrascrive; il file resta lo stesso (stesso ID). Nel log (repo pubblico) solo il numero dei file.
+# 🔒 28/12: cartella e mappa si leggono dall'evento, mai da `env:` (l'intestazione dello step è pubblica).
 run-name: ${{ format('rinomina · {0}', inputs.chi || 'Claude') }}
 on:
   workflow_dispatch:
@@ -44,7 +45,7 @@ jobs:
           node-version: 22
 
       - name: Rinomina
-        env:
-          CARTELLA: ${{ inputs.cartella }}
-          MAPPA: ${{ inputs.mappa }}
-        run: node scripts/rinomina.mjs
+        run: |
+          CARTELLA=$(jq -r '.inputs.cartella // ""' "$GITHUB_EVENT_PATH"); export CARTELLA
+          MAPPA=$(jq -r '.inputs.mappa // ""' "$GITHUB_EVENT_PATH"); export MAPPA
+          node scripts/rinomina.mjs
