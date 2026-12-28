@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { registra } from './telemetria.mjs';
 
 export const CACHE_SFX = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.cache', 'sfx');
 export const URL_SFX = 'https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128';
@@ -23,6 +24,7 @@ export async function trascriviElevenLabs(mp3Path, { lingua = 'it', chiave = pro
   form.append('timestamps_granularity', 'word');
   form.append('diarize', 'false');
   if (lingua) form.append('language_code', LINGUA_ISO3[String(lingua).toLowerCase()] || String(lingua));
+  const t = Date.now();
   const r = await chiama(url, {
     method: 'POST',
     headers: { 'xi-api-key': chiave },
@@ -31,6 +33,7 @@ export async function trascriviElevenLabs(mp3Path, { lingua = 'it', chiave = pro
   });
   if (!r.ok) throw new Error(`ElevenLabs STT HTTP ${r.status}`);
   const j = await r.json();
+  registra({ fase: 'trascrizione', servizio: 'elevenlabs', modello: 'scribe_v2', ms: Date.now() - t, secondi: Number(j.audio_duration_secs || (j.words || []).at(-1)?.end) || 0 });
   return (j.words || [])
     .filter((w) => (!w.type || w.type === 'word') && String(w.text || '').trim())
     .map((w) => ({
@@ -60,6 +63,7 @@ export async function generaSfx({ prompt, durata = 2, cartella = CACHE_SFX, chia
     });
     if (!r.ok) { log(`SFX ElevenLabs: risposta ${r.status}, niente effetto`); return null; }
     const audio = Buffer.from(await r.arrayBuffer());
+    registra({ fase: 'sfx', servizio: 'elevenlabs', modello: 'sound-generation', secondi: d });
     if (audio.length < 512) { log('SFX ElevenLabs: audio vuoto, niente effetto'); return null; }
     fs.mkdirSync(cartella, { recursive: true });
     fs.writeFileSync(`${file}.tmp`, audio);
@@ -108,6 +112,7 @@ export async function generaMusica({ prompt, durata = 60, cartella = CACHE_MUSIC
     });
     if (!r.ok) return { file: null, errore: `HTTP ${r.status}` };
     const audio = Buffer.from(await r.arrayBuffer());
+    registra({ fase: 'musica', servizio: 'elevenlabs', modello: 'music', secondi: d });
     if (audio.length < 4096) return { file: null, errore: 'audio vuoto' };
     fs.mkdirSync(cartella, { recursive: true });
     fs.writeFileSync(`${file}.tmp`, audio);
