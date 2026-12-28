@@ -569,6 +569,8 @@ jobs:
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
           # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
           REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
+          # clip della libreria nei discorsi (catalogo media), spente di base: REGISTA_CLIP_DISCORSO=1 le accende
+          REGISTA_CLIP_DISCORSO: ${{ vars.REGISTA_CLIP_DISCORSO }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
@@ -876,6 +878,8 @@ jobs:
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
           # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
           REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
+          # clip della libreria nei discorsi (catalogo media), spente di base: REGISTA_CLIP_DISCORSO=1 le accende
+          REGISTA_CLIP_DISCORSO: ${{ vars.REGISTA_CLIP_DISCORSO }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
@@ -1006,6 +1010,8 @@ jobs:
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
           # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
           REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
+          # clip della libreria nei discorsi (catalogo media), spente di base: REGISTA_CLIP_DISCORSO=1 le accende
+          REGISTA_CLIP_DISCORSO: ${{ vars.REGISTA_CLIP_DISCORSO }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
