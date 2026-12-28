@@ -160,10 +160,9 @@ const URL_98 = 'https://drive.google.com/drive/folders/1icN7ww-f6CrClZ5nhxi9eiX3
 const URL_STILI = 'https://drive.google.com/drive/folders/1HD6Qv-KO3tmAQORJXuvsSnCALpK85e8w';
 const cartellaDrive = (id: string) => `https://drive.google.com/drive/folders/${id}`;
 const PROVA_S = 10; // render di prova di uno stile: i primi N secondi del video
-const VERSIONE_COMANDI = 12; // cambia → il bot ri-registra da solo il menu comandi
+const VERSIONE_COMANDI = 13; // cambia → il bot ri-registra da solo il menu comandi
 let ORIGINE_BOT = ''; // https://regista-telegram…workers.dev (dalla richiesta in corso)
 const ANTEPRIMA_URL = () => (ORIGINE_BOT ? `${ORIGINE_BOT}/stili.jpg?v=1` : undefined);
-const LINEA = '━━━━━━━━━━━━━━━━━━';
 
 // stili pronti: gli stessi nomi di STILI in scripts/regista.mjs; in più quelli su misura che
 // Denis crea su Drive (cartelle in "12 · Risorse/Stili", elenco mandato dal workflow)
@@ -780,44 +779,63 @@ async function schermoAvanzate(env: Env): Promise<Schermo> {
   };
 }
 
+// ❓ la guida: un indice, ogni voce apre la sua sezione nello stesso messaggio (28/12)
+const SEZIONI_GUIDA: Record<string, { tasto: string; righe: string[]; tasti?: Kb }> = {
+  girato: { tasto: '📂 Il girato', righe: [
+    '📂 <b>Su Drive</b>: <code>05 · Archivio/Prodotto/</code> con tutte le clip (iPhone, Sony, Insta360, B-roll, audio del microfono). A fine montaggio le metto in <code>B-roll</code>, riusati nei video dopo, e <code>Parlato</code>.',
+    '📥 <b>In chat</b>: mandami i file come <b>File</b> (📎 → File, così non vengono compressi), col nome del video come didascalia.',
+    '⚡ <b>VAI</b>: un file con questo nome segna la cartella. Non parte da sola: da 🆕 Nuovo video, «Tutte con VAI» le monta tutte.',
+    '🎙 <b>Audio</b>: microfono esterno, poi Insta360, iPhone, Sony. Le camere si sincronizzano da sole.',
+    '🎨 <b>Colori</b>: non li tocco. Se il girato è in log scrivilo nelle note: «i-Log» o «s-Log».',
+  ] },
+  montaggio: { tasto: '🎬 Il montaggio', righe: [
+    '🆕 <b>Nuovo video</b>: cartella, stile, serie, poi 🚀 Avvia. Sponsor, durata, tono, giudizio e note sono facoltativi: dal riepilogo, ⚙️ Altre opzioni.',
+    '✍️ <b>Più veloce</b>: scrivimi il nome della cartella e ti propongo di montarla. Oppure un vocale con quello che vuoi.',
+    '📦 <b>Più video</b>: scegli tante cartelle e uno stile, partono insieme.',
+    '🖥 <b>Sul PC</b>: /pc monta in DaVinci sul PC di casa, anche se dorme.',
+    '🎙️ <b>Un solo video nella cartella = discorso</b>: tengo tutto il parlato in ordine e alla durata vera (anche 4–5 min). Tolgo solo pause, false partenze e ripetizioni, poi colore e scritte dello stile. Per la regia normale scegli una durata o scrivi <i>regia completa</i> nelle note.',
+    '🏁 <b>Giudizio finale</b>: solo se lo dai tu, nel video o nel riepilogo, con le tue parole.',
+    '⏳ La scheda si aggiorna da sola: 10–30 minuti.',
+  ], tasti: [[tasto('🆕 Nuovo video', 'nuovo')]] },
+  finito: { tasto: '📼 Il video finito', righe: [
+    '📤 <b>Pubblica</b>: Instagram, YouTube Shorts e bozza TikTok. Prima ti mostro didascalia e titolo, che puoi cambiare. Poi ti mando i link, e il video passa in 03 · Da pubblicare.',
+    '✏️ <b>Correggi</b>: scrivi cosa cambiare.',
+    `🎨 <b>Cambia stile</b>: stessa regia, altro stile. Prima 🧪 una prova dei primi ${PROVA_S} s, poi 🎬 il video intero se ti piace.`,
+    '👍 <b>Approva</b>: segna che va bene.',
+    '➕ <b>Altre azioni</b>: 🔄 Rifai solo la grafica (stessa regia, pochi minuti) e 🔁 Rifai da zero.',
+    '📼 <b>Ultimi video</b>: tutti i video finiti, anche le prove. Toccane uno: te lo rimando con i suoi tasti.',
+    '📸 Come esce il Reel si sceglie in ⚙️ Impostazioni → 📤 Pubblicazione. Gli account, una volta sola, in 🔗 Collegamenti.',
+  ], tasti: [[tasto('📼 Ultimi video', 'video')]] },
+  stili: { tasto: '🎨 Stili nuovi', righe: [
+    'Senza codice: su Drive, in <code>12 · Risorse/Stili</code>, copia la cartella <i>_Modello nuovo stile</i> e rinominala (es. <i>Narrativo</i>). Dentro trovi:',
+    '• <code>stile.txt</code>: font, colori, sottotitoli, look, musica, indicazioni per la regia',
+    '• <code>asset/</code>: tuoi font .ttf/.otf, musiche .mp3, LUT .cube',
+    '• <code>esempi/</code>: video di riferimento',
+    'Compare in 🎨 Stili con ✨ dopo 🔄 Aggiorna. Per cambiarlo modifichi <code>stile.txt</code>.',
+  ], tasti: [[tasto('🎨 Stili', 'stili')]] },
+  chat: { tasto: '📥 Video in chat', righe: [
+    'Per mandarmi i video qui serve un\'attivazione, una volta sola:',
+    '1. Su my.telegram.org → API development tools crea un\'app e copia <i>api_id</i> e <i>api_hash</i>.',
+    '2. Su GitHub (DenLeone/video-regista → Settings → Secrets and variables → Actions) aggiungi <code>TG_API_ID</code>, <code>TG_API_HASH</code> e <code>TELEGRAM_BOT_TOKEN</code> (il token del bot da @BotFather).',
+  ] },
+  comandi: { tasto: '⌨️ Tutti i comandi', righe: [
+    '<b>Video</b>: /menu · /nuovo · /stato · /video · /stili · /annulla',
+    '<b>PC di casa</b>: /pc · /sveglia · /sospendi',
+    '<b>Social</b>: /social · /commenti · /report · /radar · /tiktok',
+    '<b>Altro</b>: /altro · /motion · /impostazioni · /app · /aiuto', '',
+    '<code>/monta Nome | indicazioni</code>: avvio rapido con lo stile di sempre, o <code>Stile: blackden-v1</code> nelle indicazioni.',
+    '<code>/pc bottiglia, 45 secondi</code>: monta sul PC tutto in una riga.',
+  ] },
+};
 const GUIDA: Schermo = {
-  testo: [
-    '❓ <b>Come funziona</b>', LINEA,
-    '<b>Il menu</b>: 🆕 Nuovo video · 👀 Cosa sta succedendo (lo stato) · 📤 Da pubblicare (gli ultimi video) · 🎨 Stili · 📈 Social · 🧰 Altro (più video, documentario, Motion, commenti, report, radar, TikTok, impostazioni).',
-    '',
-    '<b>1. Il girato</b>',
-    '📂 Su Drive: <code>05 · Archivio/Prodotto/</code> con tutte le clip (iPhone, Sony, Insta360, B-roll, audio del microfono). A fine montaggio il Regista le mette in <code>B-roll</code> (riusati nei video dopo) e <code>Parlato</code>.',
-    '📥 In chat: mandami i file come <b>File</b> (📎 → File, così non vengono compressi), il nome del video come didascalia.',
-    '',
-    '<b>2. Il montaggio</b>',
-    '🆕 <b>Nuovo montaggio</b>: cartella → stile → 🚀 Avvia. Sponsor, durata, tono, giudizio e note sono facoltativi, dal riepilogo.',
-    '✍️ Più veloce: scrivimi il nome della cartella e ti propongo di montarla.',
-    '📦 <b>Più video</b>: spunti tante cartelle, scegli lo stile, partono tutte insieme.',
-    '🎙️ <b>Un solo video nella cartella = discorso</b>: niente regia. Tengo tutto il parlato in ordine e alla durata vera (anche 4–5 min), tolgo solo pause, false partenze e ripetizioni, poi colore e scritte dello stile. Per la regia normale scegli una durata o scrivi <i>regia completa</i> nelle indicazioni.',
-    'La scheda di avanzamento si aggiorna da sola (10–30 min).',
-    '',
-    '<b>3. Il video finito</b>',
-    '👍 Approva · 📤 Pubblica · ✏️ Correggi (scrivi cosa cambiare) · 🔄 Solo render (stessa regia, grafica e colori aggiornati, pochi minuti) · 🔁 Rifai da zero.',
-    `🎨 <b>Cambia stile</b>: stessa regia con un altro stile. Prima 🧪 una prova dei primi ${PROVA_S} s (arriva prima), poi 🎬 il video intero se ti piace.`,
-    '📤 <b>Pubblica</b>: Instagram (reel di prova; Reel normale se lo scegli in ⚙️ Impostazioni) e YouTube Shorts. Ti mostro didascalia e titolo scritti dall\'AI (li puoi cambiare, link compresi), poi ti mando i link. Il video passa in 03 · Da pubblicare. Da collegare una volta: ⚙️ Impostazioni → 🔗 Instagram e YouTube.',
-    '📼 <b>Ultimi video</b>: tutti i video finiti (anche le prove); toccane uno e te lo rimando giù con i suoi tasti.',
-    '',
-    '<b>Da sapere</b>',
-    '🎙 Audio: microfono esterno > Insta360 > iPhone > Sony. Le camere si sincronizzano da sole.',
-    '🎨 Insta360 in i-Log: riconosciuta da sola e convertita con la LUT ufficiale, esposizione compensata.',
-    '🏁 Esito finale: solo se dai un giudizio (nel video o nel riepilogo), con le tue parole.',
-    '⚡ Un file <code>VAI</code> segna la cartella. Non parte da sola: da Nuovo montaggio, «Tutte quelle con VAI» le monta tutte.',
-    '',
-    '<b>Stili nuovi, senza codice</b>',
-    'Su Drive in <code>12 · Risorse/Stili</code> copia la cartella <i>_Modello nuovo stile</i> e rinominala (es. <i>Narrativo</i>). Dentro: <code>stile.txt</code> (font, colori, sottotitoli, look, musica, indicazioni per la regia), <code>asset/</code> (tuoi font .ttf/.otf, musiche .mp3, LUT .cube), <code>esempi/</code> (video di riferimento). Compare in 🎨 Stili come ✨ stile dopo 🔄 Aggiorna; per cambiarlo modifichi <code>stile.txt</code>.',
-    '',
-    '<b>Video in chat: attivazione (una volta)</b>',
-    'Su my.telegram.org → API development tools crea un\'app e copia <i>api_id</i> e <i>api_hash</i>. Poi su GitHub (DenLeone/video-regista → Settings → Secrets and variables → Actions) aggiungi <code>TG_API_ID</code>, <code>TG_API_HASH</code> e <code>TELEGRAM_BOT_TOKEN</code> (il token del bot da @BotFather).',
-    '',
-    '<b>Comandi</b> · /menu · /nuovo · /video · /stato · /stili · /impostazioni · /annulla',
-    '<code>/monta Nome | indicazioni</code> avvio rapido (stile predefinito, o <code>Stile: blackden-v1</code> nelle indicazioni)',
-  ].join('\n'),
-  tasti: [[tasto('🆕 Nuovo montaggio', 'nuovo'), tasto('📼 Ultimi video', 'video')], [MENU]],
+  testo: `${titolo('❓', 'Guida', 'Qui monti e pubblichi i video. Tocca un argomento.')}\n\nPer cartelle, idee, caroselli e testi c'è l'altro bot, <b>Squadra</b>.`,
+  tasti: [...aCoppie(Object.entries(SEZIONI_GUIDA).map(([k, x]) => tasto(x.tasto, `g:${k}`))), fondo('altro')],
+};
+const sezioneGuida = (quale: string): Schermo => {
+  const x = SEZIONI_GUIDA[quale];
+  if (!x) return GUIDA;
+  const [emoji, ...nome] = x.tasto.split(' ');
+  return { testo: `${titolo(emoji, nome.join(' '))}\n\n${x.righe.join('\n')}`, tasti: [...(x.tasti || []), fondo('guida')] };
 };
 
 // ---------- nuovo montaggio: passi ----------
@@ -1583,6 +1601,7 @@ async function onCallback(env: Env, cb: Callback) {
   if (data === 'imp:ai') { await avviso(); return mostra(env, chat, await schermoImpAi(env), msgId); }
   if (data === 'imp:pub') { await avviso(); return mostra(env, chat, await schermoImpPubblicazione(env), msgId); }
   if (data === 'guida') { await avviso(); return mostra(env, chat, GUIDA, msgId); }
+  if (data.startsWith('g:')) { await avviso(); return mostra(env, chat, sezioneGuida(data.slice(2)), msgId); }
   if (data === 'annulla') { await avviso('Annullato'); await mem(env).cancella(kAttesa(chat)); return mostra(env, chat, await pannello(env, chat), msgId); }
   if (data === 'pc' || data.startsWith('pc:')) return tastoPc(depsPc(env), chat, data, msgId, avviso);
   if (data === 'nuovo') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} }, msgId); }
@@ -2664,26 +2683,18 @@ const depsPc = (env: Env): DepsPc => ({
   chats: autorizzati(env), menu: MENU, adesso: () => Date.now(),
 });
 
+// nel menu «/» solo i comandi di ogni giorno; gli altri funzionano lo stesso e stanno in ❓ Guida → Tutti i comandi
 const COMANDI = [
-  { command: 'menu', description: 'Pannello di controllo' },
-  { command: 'nuovo', description: 'Nuovo montaggio: cartella, stile, via' },
-  { command: 'pc', description: 'Monta sul PC di casa, in DaVinci, anche mentre dorme' },
-  { command: 'sveglia', description: 'Accendi il PC di casa senza montare, per entrarci da remoto' },
-  { command: 'sospendi', description: 'Sospendi il PC di casa, appena ha finito di lavorare' },
-  { command: 'video', description: 'Ultimi video: pubblica, cambia stile, correggi' },
-  { command: 'stato', description: 'Montaggi in corso e ultimi risultati' },
-  { command: 'social', description: 'Numeri di Instagram e TikTok e piano di oggi' },
-  { command: 'commenti', description: 'Commenti nuovi su Instagram, con la risposta pronta' },
-  { command: 'report', description: 'Report della settimana' },
-  { command: 'radar', description: 'Account concorrenti da tenere d’occhio' },
-  { command: 'tiktok', description: 'Collega TikTok per le statistiche' },
-  { command: 'stili', description: 'Stili disponibili e predefinito' },
-  { command: 'app', description: 'Apri la app (montaggi, video, stili)' },
-  { command: 'motion', description: 'Loghi e titoli animati' },
-  { command: 'altro', description: 'Più video, documentario, commenti, report, radar, impostazioni' },
-  { command: 'impostazioni', description: 'Stile predefinito, AI, Instagram e YouTube' },
-  { command: 'aiuto', description: 'Come funziona' },
-  { command: 'annulla', description: 'Annulla la procedura in corso' },
+  { command: 'menu', description: 'Tutto parte da qui' },
+  { command: 'nuovo', description: 'Monta un nuovo video' },
+  { command: 'stato', description: 'Cosa sta succedendo adesso' },
+  { command: 'video', description: 'Ultimi video: pubblica o correggi' },
+  { command: 'social', description: 'Numeri e piano di oggi' },
+  { command: 'pc', description: 'Monta sul PC di casa' },
+  { command: 'sveglia', description: 'Accendi il PC di casa' },
+  { command: 'stili', description: 'Scegli lo stile di sempre' },
+  { command: 'aiuto', description: 'Guida e tutti i comandi' },
+  { command: 'annulla', description: 'Annulla quello che stavi facendo' },
 ];
 async function aggiornaComandi(env: Env, forza = false) {
   if (!forza && (await leggi<number>(env, 'versione_comandi')) === VERSIONE_COMANDI) return;

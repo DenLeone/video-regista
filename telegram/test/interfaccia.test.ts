@@ -107,3 +107,19 @@ test('più video e documentario: elenchi a pagine, il numero resta quello dell\'
   assert.match(testoDi(scelta), /pagina 2 di 2/, 'dopo un tocco si resta sulla pagina');
   assert.deepEqual(dati(await uno(premi('doc:p:1'))).filter((d) => d.startsWith('doc:c:')), ['doc:c:10', 'doc:c:11']);
 });
+
+test('guida: un indice con le sezioni, e ogni comando del bot è scritto nella guida', async () => {
+  azzera();
+  const indice = await uno(scrivi('/aiuto'));
+  const sezioni = dati(indice).filter((d) => d.startsWith('g:'));
+  assert.equal(sezioni.length, 6);
+  let tutto = '';
+  for (const g of sezioni) {
+    const m = await uno(premi(g));
+    assert.ok(dati(m).includes('guida'), `${g}: si torna all'indice`);
+    tutto += testoDi(m);
+  }
+  for (const c of ['menu', 'nuovo', 'stato', 'video', 'stili', 'annulla', 'pc', 'sveglia', 'sospendi', 'social', 'commenti', 'report', 'radar', 'tiktok', 'altro', 'motion', 'impostazioni', 'app', 'aiuto', 'monta']) assert.ok(tutto.includes(`/${c}`), c);
+  // le istruzioni della guida di prima ci sono ancora
+  for (const x of ['05 · Archivio', '📎 → File', 'VAI', 'regia completa', '_Modello nuovo stile', 'stile.txt', 'asset/', 'esempi/', 'api_id', 'TG_API_HASH', '@BotFather', '03 · Da pubblicare', 'microfono esterno', 'Rifai da zero']) assert.ok(tutto.includes(x), x);
+});
