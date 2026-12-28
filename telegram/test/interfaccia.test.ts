@@ -87,3 +87,23 @@ test('pubblica: dopo il sì i tasti spariscono e un secondo tocco non fa partire
   assert.match(testoDi(no), /^⚠️ <b>La pubblicazione non è partita<\/b>\nGitHub ha un problema/);
   assert.ok(dati(no).includes('pub!:902') && dati(no).includes('pubr:902'));
 });
+
+test('impostazioni: quattro sezioni, e dopo una scelta si resta nella sezione', async () => {
+  azzera();
+  assert.deepEqual(dati(await uno(premi('imp'))), ['stili', 'imp:ai', 'imp:pub', 'col', 'altro', 'menu']);
+  assert.ok(dati(await uno(premi('imp:ai'))).includes('i:avanzate'));
+  let m = await uno(premi('i:gemini:pro'));
+  assert.match(testoDi(m), /^🧠 <b>AI<\/b>[\s\S]*Modello di Gemini: Pro/);
+  m = await uno(premi('i:prova:no'));
+  assert.match(testoDi(m), /^📤 <b>Pubblicazione<\/b>\nAdesso: Reel normale/);
+});
+
+test('più video e documentario: elenchi a pagine, il numero resta quello dell\'elenco intero', async () => {
+  azzera();
+  assert.ok(!dati(await uno(premi('lotto'))).includes('l:avvia'));
+  assert.deepEqual(dati(await uno(premi('l:p:1'))).filter((d) => d.startsWith('l:t:')), ['l:t:8', 'l:t:9', 'l:t:10', 'l:t:11']);
+  const scelta = await uno(premi('l:t:11'));
+  assert.deepEqual([bottoni(scelta)[0].callback_data, bottoni(scelta)[0].style], ['l:avvia', 'primary']);
+  assert.match(testoDi(scelta), /pagina 2 di 2/, 'dopo un tocco si resta sulla pagina');
+  assert.deepEqual(dati(await uno(premi('doc:p:1'))).filter((d) => d.startsWith('doc:c:')), ['doc:c:10', 'doc:c:11']);
+});
