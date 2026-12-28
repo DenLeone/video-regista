@@ -54,3 +54,8 @@ Appena l'indicizzatore scrive le schede delle foto, i caroselli le usano da soli
 ## 4. Variabile facoltativa
 `EDITORIALE_MODELLI` (variabile di repo di video-regista) cambia l'elenco dei modelli senza toccare il codice.
 Senza: `gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash-lite`.
+
+## 5. Ordine di merge con la PR che pulisce i log
+Questa PR tocca due workflow: `editoriale-genera.yml` e `editoriale-shop.yml`. In ognuno aggiunge solo un commento e la riga `EDITORIALE_MODELLI` nell'`env:`
+dello step che genera. Non tocca `pubblica.yml` né `editoriale-pubblica.yml`. Nessun titolo e nessuna riga di log dei workflow è cambiata.
+I log scritti dal codice stanno in `editoriale/genera.mjs` e `editoriale/pubblica-ig.mjs`, che questa PR modifica: se l'altra PR li tocca, conviene unire prima questa.
