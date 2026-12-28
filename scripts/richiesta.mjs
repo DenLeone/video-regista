@@ -75,7 +75,7 @@ export async function leggi(solo = []) {
   console.log(`richiesta letta (${inputs.richiesta ? 'dal bot, col codice' : 'dagli input'})`);
 }
 
-// un giro partito col codice ne lancia altri col codice; uno coi vecchi input li tiene (Den lo segue dal titolo).
+// un giro partito col codice ne lancia altri col codice; uno coi vecchi input li tiene.
 // opaca: col codice comunque (le altre cartelle con VAI: nessuno le ha chieste per nome)
 export async function lancia(inputs, { opaca = false } = {}) {
   let mandati = inputs;

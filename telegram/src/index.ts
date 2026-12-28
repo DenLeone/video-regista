@@ -363,10 +363,10 @@ async function gh(env: Env, path: string, init: RequestInit = {}) {
 type Inputs = { formato?: string; cartella?: string; brief?: string; origine?: '97' | '98'; correzione?: string; telegram?: string; azione?: 'render'; secondi?: number; r2?: string; stili?: string };
 // 🔒 22/12: il repo è pubblico e il titolo di un giro lo legge chiunque. Cartella, brief, correzione, stili, file e foto restano
 // nella memoria del bot (rotta /richiesta, letta dal giro con NOTIFY_TOKEN); a GitHub va un codice a caso, più la coda cifrata.
-// «squadra» resta coi vecchi input finché Den legge la cartella dal titolo («regista · <nome> · Squadra», bot/src/arrivi.js).
+// Anche «squadra» (28/12): Den risale dal codice alla cartella (bot/src/arrivi.js, `titoliVeri`).
 async function inputsOpachi(env: Env, inputs: Record<string, string>): Promise<Record<string, string>> {
   const { dati, pubblici } = dividi(inputs);
-  if (!Object.keys(dati).length || inputs.azione === 'squadra') return inputs;
+  if (!Object.keys(dati).length) return inputs;
   const richiesta = crypto.randomUUID().replace(/-/g, '');
   await mem(env).salvaRichiesta(richiesta, dati);
   const coda = (await sha256Hex(`${env.TELEGRAM_BOT_TOKEN}|${gruppoGiro(inputs)}`)).slice(0, 16);
@@ -2642,7 +2642,7 @@ async function provaRegiaApp(env: Env, cartella: string, brief: string): Promise
 async function archiviaApp(env: Env, cartella: string, r2: string): Promise<string | null> {
   return dispatchSemplice(env, { azione: 'archivio', cartella, r2, origine: '97' });
 }
-// 👥 «regista · <nome> · Squadra» nel nome del giro: il bot Squadra (Den) guarda i giri finiti ogni minuto e,
+// 👥 «regista · <codice> · Squadra» nel nome del giro: il bot Squadra (Den) guarda i giri finiti ogni minuto e,
 // visto questo, fa partire il 🧭 Capo squadra sulla cartella di 05 · Archivio. Nessuna chiave in comune tra i bot.
 async function allaSquadraApp(env: Env, cartella: string, r2: string): Promise<string | null> {
   return dispatchSemplice(env, { azione: 'squadra', cartella, r2, origine: '97', chi: 'Squadra' });

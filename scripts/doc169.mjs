@@ -15,6 +15,10 @@ import path from 'node:path';
 import { filtroTecnico, probe, riconosciLog } from './colore.mjs';
 import { dispositivo } from './sorgenti.mjs';
 import { pathToFileURL } from 'node:url';
+import { datiDaEvento, errore, fallito, pubblico } from './giro-riservato.mjs';
+
+// 🔒 nel giro su GitHub arrivano dall'evento: in `env:` si leggerebbero nel log pubblico
+datiDaEvento({ SORGENTE: 'sorgente', USCITA: 'uscita', BRIEF: 'brief', MUSICA: 'musica', DOC_TITOLI: 'titoli', REDAZIONE: 'redazione' });
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const REMOTE = process.env.REGISTA_REMOTE || 'gdrive';
@@ -51,7 +55,7 @@ export async function trascrivi(src, dir = WORK) {
   form.append('timestamp_granularities[]', 'segment');
   form.append('timestamp_granularities[]', 'word');
   const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY || ''}` }, body: form });
-  if (!r.ok) throw new Error(`trascrizione: Groq ${r.status}`);
+  if (!r.ok) throw errore(`trascrizione: Groq ${r.status}`);
   const j = await r.json();
   return { frasi: (j.segments || []).map((g) => ({ a: +g.start.toFixed(2), b: +g.end.toFixed(2), t: g.text.trim() })),
     parole: (j.words || []).map((w) => ({ w: String(w.word).trim(), a: +w.start.toFixed(2), b: +w.end.toFixed(2) })) };
@@ -195,7 +199,7 @@ const FASI = {
   scarica() {
     let sorgente = process.env.SORGENTE;
     const uscita = process.env.USCITA;
-    if (!sorgente || !uscita) throw new Error('servono SORGENTE e USCITA');
+    if (!sorgente || !uscita) throw errore('servono SORGENTE e USCITA');
     fs.rmSync(WORK, { recursive: true, force: true });
     fs.mkdirSync(SCARICO, { recursive: true });
     fs.mkdirSync(PUB, { recursive: true });
@@ -206,7 +210,7 @@ const FASI = {
     if (!/\.(mp4|mov|m4v|mkv)$/i.test(sorgente)) {
       const files = JSON.parse(run('rclone', ['lsjson', `${REMOTE}:${sorgente}`, '--files-only'])).filter((f) => !f.Name.startsWith('_') && !/FINALE|DOCUMENTARIO|YOUTUBE/i.test(f.Name));
       const video = files.filter((f) => /\.(mp4|mov|m4v|mkv)$/i.test(f.Name)).sort((a, b) => b.Size - a.Size)[0];
-      if (!video) throw new Error(`nella cartella ${sorgente} non c'è un video`);
+      if (!video) throw errore('nella cartella non c\'è un video', sorgente);
       const brano = files.find((f) => /\.(mp3|m4a|wav|aac|flac)$/i.test(f.Name));
       if (brano) musicaCartella = `${sorgente}/${brano.Name}`;
       // 📜 il girato letto al gobbo nella cartella del Redattore: il copione guida capitoli e immagini
@@ -272,6 +276,7 @@ const FASI = {
     const { frasi, parole: detti } = await trascrivi(st.src).catch((e) => { log(e.message); return { frasi: [], parole: [] }; });
     fs.writeFileSync(path.join(WORK, 'trascrizione.txt'), frasi.map((f) => `[${f.a}–${f.b}] ${f.t}`).join('\n'));
     log(`trascrizione: ${frasi.length} frasi`);
+    pubblico(`trascrizione: ${frasi.length} frasi`);
     // DOC_TITOLI: titoli scritti a mano (JSON), per correggere quelli dell'AI senza rifare la scelta
     const mano = process.env.DOC_TITOLI ? JSON.parse(process.env.DOC_TITOLI) : null;
     let copione = '';
@@ -389,7 +394,7 @@ export function pulisciParole(lista, detti, titoli, durata, lungo = false) {
 async function main() {
   const fase = process.env.DOC_FASE;
   if (fase && !FASI[fase]) throw new Error(`fase sconosciuta: ${fase}`);
-  for (const f of fase ? [fase] : Object.keys(FASI)) await FASI[f]();
+  for (const f of fase ? [fase] : Object.keys(FASI)) { const t0 = Date.now(); await FASI[f](); pubblico(`${f}: fatto in ${Math.round((Date.now() - t0) / 1000)} s`); }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main().catch((e) => { console.error(e); process.exit(1); });
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main().catch(fallito);

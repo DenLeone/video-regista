@@ -2,7 +2,9 @@ name: doc169
 
 # Documentario 16:9 (scripts/doc169.mjs, 15/11): un girato di Denis che parla → look D2 con la pelle naturale,
 # titoli con la parola rossa scelti dall'AI, bande cinema. Risultato su Drive (mai nel repo: è pubblico).
-run-name: ${{ format('🎬 Documentario · {0}', inputs.sorgente) }}
+# 🔒 28/12: titolo, coda e `env:` di un giro sono pubblici. Il titolo ha solo il numero del giro; cartelle, brief, musica e titoli li legge lo
+# script dall'evento (scripts/giro-riservato.mjs) e nel log escono solo le righe «[pubblico]». Lo controlla scripts/giri-riservati.test.mjs
+run-name: ${{ format('🎬 Documentario · giro {0}', github.run_number) }}
 on:
   workflow_dispatch:
     inputs:
@@ -33,10 +35,7 @@ on:
         required: false
         default: 'no'
 
-concurrency:
-  group: doc169-${{ inputs.sorgente }}
-  cancel-in-progress: false
-
+# niente `concurrency` per sorgente: GitHub scrive il nome della coda negli avvisi. Due giri uguali insieme rifanno lo stesso video
 permissions:
   contents: read
 
@@ -76,13 +75,8 @@ jobs:
       # una fase per passo: la scheda su Telegram le mostra una per una
       - name: Scarico il girato
         env:
-          SORGENTE: ${{ inputs.sorgente }}
-          USCITA: ${{ inputs.uscita }}
-          BRIEF: ${{ inputs.brief }}
-          MUSICA: ${{ inputs.musica }}
-          DOC_TITOLI: ${{ inputs.titoli }}
+          MUTO_SOLO: '^(::error::)?\[pubblico\] '
           DOC_ARCHIVIO: ${{ inputs.archivio }}
-          REDAZIONE: ${{ inputs.redazione }}
           DOC_SCARICO: /mnt/doc
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
@@ -93,13 +87,8 @@ jobs:
 
       - name: Colore (pelle naturale)
         env:
-          SORGENTE: ${{ inputs.sorgente }}
-          USCITA: ${{ inputs.uscita }}
-          BRIEF: ${{ inputs.brief }}
-          MUSICA: ${{ inputs.musica }}
-          DOC_TITOLI: ${{ inputs.titoli }}
+          MUTO_SOLO: '^(::error::)?\[pubblico\] '
           DOC_ARCHIVIO: ${{ inputs.archivio }}
-          REDAZIONE: ${{ inputs.redazione }}
           DOC_SCARICO: /mnt/doc
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
@@ -110,13 +99,8 @@ jobs:
 
       - name: Voce e titoli
         env:
-          SORGENTE: ${{ inputs.sorgente }}
-          USCITA: ${{ inputs.uscita }}
-          BRIEF: ${{ inputs.brief }}
-          MUSICA: ${{ inputs.musica }}
-          DOC_TITOLI: ${{ inputs.titoli }}
+          MUTO_SOLO: '^(::error::)?\[pubblico\] '
           DOC_ARCHIVIO: ${{ inputs.archivio }}
-          REDAZIONE: ${{ inputs.redazione }}
           DOC_SCARICO: /mnt/doc
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
@@ -127,13 +111,8 @@ jobs:
 
       - name: Video 16:9
         env:
-          SORGENTE: ${{ inputs.sorgente }}
-          USCITA: ${{ inputs.uscita }}
-          BRIEF: ${{ inputs.brief }}
-          MUSICA: ${{ inputs.musica }}
-          DOC_TITOLI: ${{ inputs.titoli }}
+          MUTO_SOLO: '^(::error::)?\[pubblico\] '
           DOC_ARCHIVIO: ${{ inputs.archivio }}
-          REDAZIONE: ${{ inputs.redazione }}
           DOC_SCARICO: /mnt/doc
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
@@ -144,13 +123,8 @@ jobs:
 
       - name: Su Drive
         env:
-          SORGENTE: ${{ inputs.sorgente }}
-          USCITA: ${{ inputs.uscita }}
-          BRIEF: ${{ inputs.brief }}
-          MUSICA: ${{ inputs.musica }}
-          DOC_TITOLI: ${{ inputs.titoli }}
+          MUTO_SOLO: '^(::error::)?\[pubblico\] '
           DOC_ARCHIVIO: ${{ inputs.archivio }}
-          REDAZIONE: ${{ inputs.redazione }}
           DOC_SCARICO: /mnt/doc
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}

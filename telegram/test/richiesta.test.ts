@@ -56,11 +56,15 @@ test('un montaggio dal bot: a GitHub il codice e la coda cifrata, mai la cartell
   assert.equal(lanciati[1].inputs.macchine, '1', 'una correzione resta su una macchina');
 });
 
-test('niente da nascondere o «squadra»: gli input di prima; un ramo che non conosce il codice riceve i vecchi input', async () => {
+test('niente da nascondere: gli input di prima; «squadra» col codice (Den risale alla cartella); un ramo che non conosce il codice riceve i vecchi input', async () => {
   lanciati.length = 0;
   await dispatch(env, 'main', { azione: 'elenco' });
   await dispatch(env, 'main', { azione: 'squadra', cartella: 'Zaffiro', r2: 'abcdefgh', chi: 'Squadra' });
-  assert.deepEqual(lanciati.map((l) => l.inputs), [{ azione: 'elenco' }, { azione: 'squadra', cartella: 'Zaffiro', r2: 'abcdefgh', chi: 'Squadra' }]);
+  assert.deepEqual(lanciati[0].inputs, { azione: 'elenco' });
+  const { richiesta, coda, ...resto } = lanciati[1].inputs;
+  assert.deepEqual(resto, { azione: 'squadra', chi: 'Squadra' }, 'il titolo resta «regista · <codice> · Squadra»: Den lo cerca così');
+  assert.match(coda, /^[a-f0-9]{16}$/);
+  assert.deepEqual((await (await chiedi(`/richiesta?id=${richiesta}`, { headers: SQUADRA })).json())[richiesta], { cartella: 'Zaffiro', r2: 'abcdefgh' });
   lanciati.length = 0; vecchioRamo = true;
   assert.equal((await dispatch(env, 'regista-v2', { ...DATI })).status, 204);
   vecchioRamo = false;
