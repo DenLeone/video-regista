@@ -297,15 +297,19 @@ export function nomeLibero(nome, occupati) {
   for (let n = 2; ; n++) if (!presi.has(`${nome} ${n}`.toLowerCase())) return `${nome} ${n}`;
 }
 
-export function cartellaSimile(cercata, cartelle) {
+export function cartelleSimili(cercata, cartelle) {
   const k = chiave(cercata);
-  if (!k) return { trovata: null, quante: 0 };
+  if (!k) return [];
   for (const prova of [(x) => x === k, (x) => distanza(x, k) <= 2]) {
     // «PGYTECH CreateMate 2611» = «PGYTECH/CreateMate 2611»: vale il nome della cartella o il percorso intero
     const ok = cartelle.filter((c) => prova(chiave(c.split('/').pop())) || prova(chiave(c)));
-    if (ok.length) return { trovata: ok.length === 1 ? ok[0] : null, quante: ok.length };
+    if (ok.length) return ok;
   }
-  return { trovata: null, quante: 0 };
+  return [];
+}
+export function cartellaSimile(cercata, cartelle) {
+  const ok = cartelleSimili(cercata, cartelle);
+  return { trovata: ok.length === 1 ? ok[0] : null, quante: ok.length };
 }
 
 // Prima del montaggio: tutti i B-roll del prodotto (anche dei video vecchi) entrano nel materiale; l'AI sceglie.
@@ -435,7 +439,7 @@ if (process.argv[2] === 'collega' && process.argv[1] && path.resolve(process.arg
   }
   if (!trovata && !quante) console.log(`cartelle guardate: ${in05.length} al primo livello, ${sotto.length} un livello sotto; la più simile ha ${piuVicina(sorgente, [...in05, ...sotto])} lettere diverse`);
   if (!trovata && !quante && auto) { console.log(`non è né in 01 né in ${DIR_ARCHIVIO}: decide il controllo di 01`); process.exit(0); }
-  if (!trovata) esceRilancio(quante > 1 ? `in ${DIR_ARCHIVIO} ci sono ${quante} cartelle con un nome simile: scrivi il nome preciso` : `non trovo la cartella in ${DIR_ARCHIVIO}, nemmeno con un nome simile`);
+  if (!trovata) esceRilancio(quante > 1 ? `in ${DIR_ARCHIVIO} ci sono ${quante} cartelle con un nome simile (${cartelleSimili(sorgente, sotto.length ? sotto : in05).slice(0, 5).map((x) => `«${x}»`).join(', ')}): scrivi il nome preciso` : `non trovo la cartella in ${DIR_ARCHIVIO}, nemmeno con un nome simile`);
   if (chiave(trovata) !== chiave(sorgente)) console.log(`cartella di 05 trovata con un nome simile${trovata.includes('/') ? ', dentro un\'altra cartella' : ''}`);
   const daUsare = trovata;
   const isMedia = (f) => VIDEO_EXT.concat(IMAGE_EXT, AUDIO_EXT).includes(path.extname(f.Name).toLowerCase());
