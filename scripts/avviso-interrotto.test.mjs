@@ -27,11 +27,11 @@ async function mondo(t, risposte = []) {
   fs.writeFileSync(path.join(bin, 'rclone'), '#!/bin/sh\necho "$@" >> "$RUNNER_TEMP/rclone.txt"\n', { mode: 0o755 });
   t.after(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const env = { PATH: `${bin}:${process.env.PATH}`, HOME: dir, RUNNER_TEMP: dir, NOTIFY_URL: `http://127.0.0.1:${server.address().port}/notify`, NOTIFY_TOKEN: 'x' };
-  const gira = (cmd, args, { extra = {}, stdin = '', riga = () => {} } = {}) => new Promise((ok) => {
-    const p = spawn(cmd, args, { cwd: ROOT, env: { ...env, ...extra } });
+  const gira = (cmd, args, { extra = {}, stdin = null, riga = () => {} } = {}) => new Promise((ok) => {
+    const p = spawn(cmd, args, { cwd: ROOT, env: { ...env, ...extra }, stdio: [stdin == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] }); // senza stdin niente pipe: uno script che esce subito la chiudeva (EPIPE su GitHub)
     let log = '';
     for (const s of [p.stdout, p.stderr]) s.on('data', (x) => { log += x; riga(String(x)); });
-    p.on('close', (uscita) => ok({ uscita, log })); p.stdin.end(stdin);
+    p.on('close', (uscita) => ok({ uscita, log })); p.stdin?.end(stdin);
   });
   return { dir, visti, gira };
 }
