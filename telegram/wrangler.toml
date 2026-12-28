@@ -20,10 +20,12 @@ new_sqlite_classes = ["Memoria"]
 enabled = true
 redact_query_string = true
 
-# ogni 3 ore (UTC): alle 6:17 il piano social (/social), il lunedì anche rinnovo della chiave Instagram e
+# ogni minuto: la sorveglianza del tablet e del PC di casa (src/pc.ts). Un cron solo, il piano gratuito ne ha pochi per
+# account: i lavori social li fa partire scheduled() in src/index.ts, ogni 3 ore al minuto 17 (UTC).
+# Alle 6:17 il piano social (/social), il lunedì anche rinnovo della chiave Instagram e
 # report della settimana; negli altri giri (9–23 in Italia) "sta esplodendo" e commenti nuovi
 [triggers]
-crons = ["17 */3 * * *"]
+crons = ["* * * * *"]
 
 # L'app (PWA) sta in ./app. Il worker risponde prima: le route del bot e /api restano sue.
 [assets]
