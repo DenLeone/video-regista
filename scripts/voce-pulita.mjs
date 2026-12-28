@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { registra } from './telemetria.mjs';
 
 export const DEEPFILTER_URL = 'https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-unknown-linux-musl';
 // riduzione al massimo di 30 dB (non 100): resta un filo di ambiente, la voce non suona «sott'acqua»
@@ -198,6 +199,7 @@ export async function pulisciVoceAsync(file, { run, log, dir = os.tmpdir(), broa
       if (durata > LIMITI_ISOLATION.secondi || fs.statSync(flac).size > LIMITI_ISOLATION.byte) throw new Error('oltre i limiti di Audio Isolation');
       const form = new FormData();
       form.append('audio', new Blob([fs.readFileSync(flac)], { type: 'audio/flac' }), 'voce.flac');
+      const t = Date.now();
       const r = await chiama(url, {
         method: 'POST',
         headers: { 'xi-api-key': chiave },
@@ -206,6 +208,7 @@ export async function pulisciVoceAsync(file, { run, log, dir = os.tmpdir(), broa
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const buf = Buffer.from(await r.arrayBuffer());
+      registra({ fase: 'voce pulita', servizio: 'elevenlabs', modello: 'audio-isolation', ms: Date.now() - t, secondi: durata });
       if (buf.length < 512) throw new Error('audio vuoto');
       fs.writeFileSync(risposta, buf);
       // la risposta è un MP3: la testa del codec può spostare la voce di qualche decina di ms. Si misura e si rimette a posto
