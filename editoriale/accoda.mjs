@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { leggiTestoDrive } from '../scripts/drive-stato.mjs';
 import { trovaLink } from './estrai-articolo.mjs';
 import { avvisa } from './squadra.mjs';
 
@@ -65,10 +66,10 @@ export function inputEvento(nome, env = process.env) {
 
 const rclone = (...args) => String(execFileSync('rclone', args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 24 }));
 const percorso = (nome) => `${REMOTE}:${DIR_PREPARAZIONE}/${nome}`;
-// undefined = il file non c'è; lancia se c'è ma non si legge (non va sovrascritto)
+// undefined = il file non c'è; lancia se c'è ma non si legge, anche per un errore di Drive (non va sovrascritto)
 function leggiPiano() {
-  let testo;
-  try { testo = rclone('cat', percorso(PIANO)); } catch { return undefined; }
+  const testo = leggiTestoDrive(() => rclone('cat', percorso(PIANO)));
+  if (testo === null) return undefined;
   if (!testo.trim()) return null;
   return JSON.parse(testo);
 }
