@@ -228,3 +228,16 @@ test('log: clip, destinazioni e spostamenti falliti senza percorsi, né nel mess
   assert.ok(!/Zaffiro|Opale|gdrive|\.mp4/.test(righe.join('\n')), righe.join('\n'));
   assert.match(righe[0], /clip non letta: comando non riuscito \(codice 1\)/);
 });
+
+test('esecuzione interrotta (stop, tempo finito, Drive giù): il giornale ha tutte le mosse fatte, anche meno di 25', async () => {
+  const mosse = Array.from({ length: 12 }, (_, i) => ({ da: `A/${i}.mp4`, a: `B/${i}.mp4` }));
+  const casi = [[() => { let n = 0; return async () => n++ > 0; }, false], [() => { let n = 0; return async () => { if (n++) throw new Error('stato.json non si legge'); return false; }; }, true]];
+  for (const [stop, lancia] of casi) {
+    const { deps, files } = driveFinto(mosse.map((m) => riga(m.da)));
+    let salvato = null;
+    const giro = esegui(mosse, [], { ...deps, salvaGiornale: async (g) => { salvato = [...g]; } }, { stop: stop() });
+    if (lancia) await assert.rejects(giro, /non si legge/); else assert.equal((await giro).interrotto, true);
+    assert.equal([...files.keys()].filter((k) => k.startsWith('B/')).length, 10);
+    assert.equal(salvato?.length, 10);
+  }
+});
