@@ -184,6 +184,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Gemini fail-fast** (`chiamaGemini`): un timeout (90 s) non si riprova sullo stesso modello, si passa subito al dopo; il retry
   resta solo per gli errori di rete veloci. Budget della fase regia `TETTO_REGIA_MS` 5 min (era 8). Ordine e modelli invariati
   (Denis 11/12: 3.8 Flash risponde 4 volte su 5, in 79–83 s).
+- **Modelli a scaletta (28/12, `chiamaAScaletta`)**: se il primo Flash non risponde entro la soglia (55 s, poi l'85% delle ultime 30 regie + 10%, tra 40 e 70 s;
+  numeri in `_registri/latenze-gemini.json`) si chiede anche al successivo senza chiudere il primo, e vince chi arriva prima (l'altro resta nel log come `superata`).
+  Solo i Flash pieni: Pro e Lite no. Dall'8/10/2026 Google gira `gemini-3.7-flash` a 3.8 Flash: 3.7 è un secondo tentativo dello stesso modello, 3.6 è il primo diverso.
+  Errori di rete e 5xx: due riprove a 2 e 4 s.
 - **Rilettura della regia SPENTA di base (Denis 11/12)**: in 6 giri su 6 non ha mai tolto un difetto (4 timeout, 2 risposte con gli
   stessi difetti) e costava 60–185 s a video. Nessuna chiamata AI: riga `[ai]` con esito `spenta` e i difetti tenuti. La riaccende
   solo la variabile di repo `REGISTA_RILETTURA=1` (`riletturaAccesa`); accesa ha un solo tentativo e parte solo con almeno
