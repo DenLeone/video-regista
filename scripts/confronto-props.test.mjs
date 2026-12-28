@@ -1,7 +1,7 @@
-// Confronto stili (21/12, run 50887111074): tutte e tre le anteprime da 10 s crollavano in Remotion con
+// Confronto stili (21/12): tutte e tre le anteprime da 10 s crollavano in Remotion con
 // «The "from" prop of a sequence must be finite, but got NaN». Causa: confrontaStili dava a ParametricReel il piano.json
-// grezzo (clip senza `fromSec`: Math.round(undefined * fps) = NaN) invece dei props dell'adattatore. Fixture = piano.json
-// vero di quel giro (Aranzulla, 3 clip a 25 fps, già tagliato a 10 s; icone, atti e vuoto restano oltre i 10 s).
+// grezzo (clip senza `fromSec`: Math.round(undefined * fps) = NaN) invece dei props dell'adattatore. Fixture = piano con la
+// forma di quello vero (3 clip a 25 fps, già tagliato a 10 s; icone, atti e vuoto restano oltre i 10 s) ma testi, nomi e ID inventati.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
