@@ -1,8 +1,8 @@
-// 🖼️ Una foto o un video inserito nel motore unico: disegna quello che ha deciso scripts/stili/inserti-reel.mjs (pieno, fascia, schermo).
-// Zero rotazioni e zero dissolvenze (Style Guide 4.4): a tutto schermo stacco netto, nella fascia la scheda sale in 10 fotogrammi.
+// 🖼️ Una foto o un video inserito nel motore unico: disegna quello che ha deciso scripts/stili/inserti-reel.mjs (pieno, schermo).
+// Zero rotazioni e zero dissolvenze (Style Guide 4.4): stacco netto dentro e fuori.
 import React from 'react';
 import { AbsoluteFill, Img, OffthreadVideo, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
-import { OMBRA_SCHEDA, slancio, VIGNETTA } from '../comune';
+import { OMBRA_SCHEDA, VIGNETTA } from '../comune';
 import { postoSchermo, type Riquadro } from '../prove';
 import type { StylePack } from '../../stili/schema.ts';
 
@@ -17,11 +17,8 @@ export type ReelInserto = {
   stock?: boolean;
   /** c'è ancora il titolo del gancio: la scheda sta sotto, la foto piena ha un velo in alto. */
   titolo?: boolean;
-  /** stesso video della clip prima che prosegue: la scheda non rientra. */
-  continua?: boolean;
-  modo: 'pieno' | 'fascia' | 'schermo';
+  modo: 'pieno' | 'schermo';
   ar?: number;
-  box?: Riquadro;
   /** pagina verticale fitta di testo: tutta la larghezza, tagliata in basso (Denis 7/12: così si legge dal telefono). */
   dallAlto?: boolean;
   posizione?: [number, number];
@@ -56,19 +53,18 @@ export const InsertoReel: React.FC<{ ins: ReelInserto; stylePack: StylePack; fon
   }
 
   const ar = ins.ar ?? 1;
-  const box = ins.box ?? boxSchermo(ar, stylePack, width > height, ins.titolo ? fondoTitolo + ARIA_TITOLO : 0, Boolean(ins.dallAlto));
-  const sale = ins.modo === 'fascia' && !ins.continua ? slancio(fr, 0, 10) : 1;
+  const box = boxSchermo(ar, stylePack, width > height, ins.titolo ? fondoTitolo + ARIA_TITOLO : 0, Boolean(ins.dallAlto));
   const stile: React.CSSProperties = { width: '100%', height: '100%', objectFit: 'cover', objectPosition: ins.dallAlto ? '50% 0%' : '50% 50%', display: 'block', filter: filtro };
   // il riquadro è la misura finale: si parte dal 95% e si arriva lì, così la scheda non esce mai dal suo posto
   const scala = ins.tipo === 'immagine' ? zoom / ZOOM : 1;
   return (
     <AbsoluteFill>
-      {ins.modo === 'schermo' ? <Fondo src={ins.tipo === 'immagine' ? src : null} colore={stylePack.canvas.backgroundColor} /> : null}
+      <Fondo src={ins.tipo === 'immagine' ? src : null} colore={stylePack.canvas.backgroundColor} />
       <div
         style={{
           position: 'absolute', left: box.left, top: box.top, width: box.w, height: box.h, borderRadius: 28, overflow: 'hidden',
           backgroundColor: stylePack.canvas.backgroundColor, boxShadow: `${OMBRA_SCHEDA}, 0 0 0 1px rgba(255,255,255,0.12)`,
-          opacity: Math.min(1, sale * 1.6), transform: `translateY(${(1 - sale) * 40}px) scale(${scala})`,
+          transform: `scale(${scala})`,
         }}
       >
         {ins.tipo === 'video'

@@ -804,7 +804,7 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   const proveTempi = provePiano ? [...provePiano.documenti, ...provePiano.mappe, ...provePiano.grafici].map((x) => ({ startSec: x.at, endSec: x.at + x.dur })) : [];
   // 🖼️ foto e video inseriti (28/12): con le parole giganti (gerarchia-3, tahrima) la foto finisce con la sua clip, sulla dopo c'è la persona ritagliata
   const inserti = insertiDelReel(clips, {
-    durationSec, viso: visoCanvas, formato, fineGancio: hookGrezzo?.endSec ?? 0, sottotitoliY: validatedStyle.subtitles.y,
+    durationSec, formato, fineGancio: hookGrezzo?.endSec ?? 0, sottotitoliY: validatedStyle.subtitles.y,
     stop: proveTempi.map((x) => x.startSec), allunga: !eStileGerarchia(validatedStyle) && !eStileTahrima(validatedStyle),
     salta: (c) => eStileTahrima(validatedStyle) && eOrizzontale(formato) && c.inserto.tipo === 'video' && c.inserto.orient === 'v', // la card verticale
   });

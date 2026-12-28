@@ -4,14 +4,12 @@ import { test } from 'node:test';
 import { DURATA_FOTO, INGRANDITA, insertiDelReel, misureFoto, modoInserto, taglioSicuro, ZOOM_FOTO } from './inserti-reel.mjs';
 import { adattaRegiaAParametricReel, caricaStileProduzione } from './adatta-regia.mjs';
 import { _discorsoPerTest } from '../regista.mjs';
-import { ZONA } from '../zone.mjs';
 
 // dettagli tutti tra `a` e `b` (in ventesimi)
 const fasce = (a = 0, b = 20) => Array.from({ length: 20 }, (_, i) => (i >= a && i < b ? 1 / (b - a) : 0));
 const foto = (piu = {}) => ({ w: 3000, h: 2000, volti: [], fuoco: [0.75, 0.5], fasce: { x: fasce(13, 18), y: fasce() }, testo: false, ...piu });
-// il viso misurato ogni mezzo secondo (come misuraViso): testa bassa, con aria sopra, e testa alta
-const viso = (y, s) => Array.from({ length: 41 }, (_, i) => [i / 2, 0.5, y, s]), BASSO = viso(0.45, 0.14), ALTO = viso(0.25, 0.2);
-const quando = (piu = {}) => ({ daSec: 5, aSec: 8, viso: BASSO, ...piu });
+// il viso misurato ogni mezzo secondo (come misuraViso): testa bassa, con aria sopra
+const BASSO = Array.from({ length: 41 }, (_, i) => [i / 2, 0.5, 0.45, 0.14]);
 
 test('taglio sicuro: il soggetto sta tutto nella finestra 9:16, che lo segue e non resta al centro', () => {
   const t = taglioSicuro(foto());
@@ -34,20 +32,19 @@ test('un volto resta intero e mai sotto i sottotitoli; due volti lontani: niente
   assert.equal(taglioSicuro(foto({ volti: [[0.05, 0.3, 0.1, 0.2, 0.9], [0.85, 0.3, 0.1, 0.2, 0.9]] })), null);
 });
 
-test('modo: piena se si può tagliare; se no fascia sopra la testa (almeno 480 px) o a tutto schermo; mai la fascia senza viso misurato', () => {
+test('modo: piena se si può tagliare, se no intera a tutto schermo: mai una scheda piccola, nemmeno con la testa bassa', () => {
   const larga = foto({ fasce: { x: fasce(), y: fasce() } });
   const ins = (piu) => ({ file: 'a.jpg', tipo: 'immagine', orient: 'h', ar: 1.778, misure: larga, ...piu });
-  assert.equal(modoInserto(ins({ misure: foto() }), quando()).modo, 'pieno');
-  const f = modoInserto(ins(), quando());
-  assert.equal(f.modo, 'fascia');
-  assert.ok(f.box.w >= 480 && f.box.top >= ZONA.sicura.y0 && f.box.top + f.box.h <= ZONA.fasciaAlta.y1);
-  assert.equal(modoInserto(ins(), quando({ viso: ALTO })).modo, 'schermo', 'testa alta: la fascia non c\'è');
-  assert.equal(modoInserto(ins(), quando({ viso: [] })).modo, 'schermo', 'viso non misurato');
-  assert.equal(modoInserto(ins({ ar: 1.5 }), quando()).modo, 'schermo', 'una 3:2 nella fascia sarebbe larga 420 px');
-  assert.equal(modoInserto(ins({ misure: { ...larga, testo: true } }), quando()).modo, 'schermo', 'una pagina di testo si legge solo grande');
-  assert.equal(modoInserto(ins(), quando({ titolo: true })).modo, 'schermo', 'la fascia alta è del titolo');
-  assert.equal(modoInserto(ins({ misure: undefined }), quando()).modo, 'fascia', 'non misurata: intera');
-  assert.equal(modoInserto(ins(), quando({ formato: '16:9' })).modo !== 'fascia', true);
+  assert.equal(modoInserto(ins({ misure: foto() })).modo, 'pieno');
+  assert.deepEqual(modoInserto(ins()), { modo: 'schermo', ar: 1.778 });
+  assert.equal(modoInserto(ins({ misure: undefined })).modo, 'schermo', 'non misurata: intera');
+  assert.equal(modoInserto(ins({ ar: 0.7, misure: { ...larga, testo: true } })).dallAlto, true, 'pagina di testo verticale: tutta la larghezza');
+  assert.equal(props(pianoDi(im('a.jpg', { ar: 1.778, misure: larga }))).inserti[0].modo, 'schermo', 'nel Reel, con la testa bassa e aria sopra');
+});
+test('video inserito: stesso formato = riempie lo schermo; orizzontale nel 9:16 = intero su fondo scuro', () => {
+  const v = (orient) => ({ file: 'b.mp4', tipo: 'video', orient, start: 0, end: 3 });
+  assert.equal(modoInserto(v('v')).modo, 'pieno'); assert.equal(modoInserto(v('h')).modo, 'schermo');
+  assert.equal(modoInserto(v('h'), { formato: '16:9' }).modo, 'pieno');
 });
 
 const clip = (fromSec, durSec, inserto) => ({ fromSec, durSec, inserto });

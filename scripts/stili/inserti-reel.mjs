@@ -1,12 +1,11 @@
 // 🖼️ Foto e inserti del motore unico (28/12, Denis: «crop sicuro centrato sul soggetto, 100→105% lineare, viso mai coperto»). Prima ogni inserto
 // era una scheda ferma e storta a y 360, sopra la faccia, e una foto della libreria si tagliava al centro qualunque cosa ci fosse.
-// Tre modi, decisi qui e solo disegnati da src/stili/InsertoReel.tsx:
+// Due modi, decisi qui e solo disegnati da src/stili/InsertoReel.tsx:
 //   pieno   = la foto riempie lo schermo, tagliata sul soggetto: solo se il taglio è sicuro (`taglioSicuro`);
-//   fascia  = scheda intera sopra la testa (Style Guide 4.3), solo col viso misurato e se è larga almeno 480 px;
-//   schermo = scheda intera a tutto schermo su fondo scuro, sopra i sottotitoli.
-// Nel dubbio (foto non misurata, viso non misurato) niente tagli e niente fascia: resta `schermo`.
+//   schermo = scheda intera a tutto schermo su fondo scuro, sopra i sottotitoli: tutte le altre. Niente scheda piccola sopra la testa (Denis 28/12:
+//             «coerenza visiva e dettagli leggibili», lì una 3:2 era larga 420 px).
+// Nel dubbio (foto non misurata) niente tagli: resta `schermo`.
 import { calcolaTaglio, scritteFitte } from '../../editoriale/immagini.mjs';
-import { postoFasciaAlta, visoTra } from '../../src/viso.ts';
 import { dimensioni } from '../../stili/formato.ts';
 import { ZONA } from '../zone.mjs';
 
@@ -47,11 +46,10 @@ export function taglioSicuro(m, { w = 1080, h = 1920, ostacoli = [] } = {}) {
   return { x: +fx.da.toFixed(4), y: +fy.da.toFixed(4), w: larga, h: alta, fuoco: [Math.min(fx.da + larga, Math.max(fx.da, m.fuoco[0])), Math.min(fy.da + alta, Math.max(fy.da, m.fuoco[1]))] };
 }
 
-/** Come si vede una foto o un video inserito, tra `daSec` e `aSec`. `titolo` = c'è ancora il titolo del gancio: niente fascia alta (è la sua). */
-export function modoInserto(ins, { daSec, aSec, viso = [], formato = '9:16', sottotitoliY = 1280, titolo = false } = {}) {
+/** Come si vede una foto o un video inserito. `titolo` = c'è ancora il titolo del gancio: un volto della foto non ci finisce sotto. */
+export function modoInserto(ins, { formato = '9:16', sottotitoliY = 1280, titolo = false } = {}) {
   const { width: w, height: h } = dimensioni(formato);
   const ar = ins.ar || (ins.misure ? ins.misure.w / ins.misure.h : ins.orient === 'h' ? 16 / 9 : 9 / 16);
-  const testo = Boolean(ins.misure?.testo);
   if (ins.tipo === 'video') { if (ins.orient === (w > h ? 'h' : 'v')) return { modo: 'pieno' }; } // un video dello stesso formato riempie lo schermo senza tagli
   else {
     const ostacoli = [{ x: 0, y: sottotitoliY - 20, w, h: 200 }, ...(titolo ? [{ x: 0, y: ZONA.sicura.y0, w, h: 400 }] : [])];
@@ -61,12 +59,7 @@ export function modoInserto(ins, { daSec, aSec, viso = [], formato = '9:16', sot
       return { modo: 'pieno', posizione: [pct(t.x, t.w), pct(t.y, t.h)], fuoco: [punto(t.fuoco[0], t.x, t.w), punto(t.fuoco[1], t.y, t.h)] };
     }
   }
-  if (formato === '9:16' && !titolo && !testo) { // una pagina da leggere in 280 px non si legge
-    const testa = visoTra(viso, daSec, aSec);
-    const p = testa && postoFasciaAlta(testa, ar, ZONA);
-    if (p) return { modo: 'fascia', ar, box: { left: p.left, top: p.top, w: p.w, h: p.h } };
-  }
-  return { modo: 'schermo', ar, ...(testo && ar < 1 ? { dallAlto: true } : {}) };
+  return { modo: 'schermo', ar, ...(ins.misure?.testo && ar < 1 ? { dallAlto: true } : {}) };
 }
 
 /**
@@ -92,8 +85,8 @@ export function insertiDelReel(clips, { durationSec, fineGancio = 0, stop = [], 
     }
     return {
       file: ins.file, tipo: ins.tipo, fromSec: +fromSec.toFixed(4), durSec: +durSec.toFixed(4), ...(ins.start ? { start: ins.start } : {}), ...(ins.audio ? { audio: true } : {}),
-      ...(ins.continua ? { continua: true } : {}), ...(ins.stock ? { stock: true } : {}), ...(titolo ? { titolo: true } : {}),
-      ...modoInserto(ins, { ...opz, daSec: fromSec, aSec: fromSec + durSec, titolo }),
+      ...(ins.stock ? { stock: true } : {}), ...(titolo ? { titolo: true } : {}),
+      ...modoInserto(ins, { ...opz, titolo }),
     };
   });
 }
