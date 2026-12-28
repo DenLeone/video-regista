@@ -28,9 +28,12 @@ import { composizioneCopertina, cropCopertina916, filtroCopertina916, visoAlTemp
 import path from 'node:path';
 import { audioMuto, frasi, inviluppo, limitaParoleAlSuono, silenziSorgente, silenziStanza, sincronizza, sogliaVoce, conVoceNascosta } from './audio.mjs';
 import { assicuraCartellaDrive, DIR_ASSETS, DIR_EDITARE, DIR_FATTI, DIR_STILI } from './cartelle.mjs';
-import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
+import { aggiungiAlParlato, archiviaOriginali, cartellaParlato, DIR_ARCHIVIO, fontiRegia, idPerNome, leggiRegistro, ordinaArchivio, prodottoDelVideo, prodottoEsistente, recuperaMancanti, scaricaBrollProdotto, segnaIdDrive, stessoVideo } from './archivio.mjs';
 import { preparaSuoni, suoniDelloStile } from './suoni-veri.mjs';
 import { loghiDetti, nomiLogo, scegliFont } from './libreria.mjs';
+import { clipDelCatalogo, clipDiscorsoAccese, clipNelDiscorso, mettiNellaRegia, proponiClip, soloFaccia } from './clip-discorso.mjs';
+import { fotoNelDiscorso, galleriaAccesa, indiceFoto, proponiFoto } from './galleria-discorso.mjs';
+import { metaforeAttive, mixAcceso, mixNelVideo } from './mix-creativo.mjs';
 import { aggiornaUso, orientaStock, perFormato, promptLibreria, REGISTRO_STOCK, sceltaPerAI } from './libreria-broll.mjs';
 import { HDR, curvaChiara, curvaEsposizione, filtroTecnico, misuraPezzo, perFiltro, probe, riconosciLog } from './colore.mjs';
 import { bloccaClip, chiaveStock, chiusuraScoperta, conSequenzaDi, correzioneSoloGrafica, materialePerAI, normFrase, RIMANDO, risolviRegia, senzaBuchi, sequenzaDiscorso, successiva, usaTuttoIlMateriale } from './regia.mjs';
@@ -71,6 +74,7 @@ import { LIVELLO_MUSICA, mixFinale } from './mix-finale.mjs';
 import { argomentiUnione, FINE_APERTURA, pianiAperture, vuoleMatrice } from './ganci-matrice.mjs';
 import { PROMPT_PROVE, stileConProve } from './prove-visive.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
+import { aggiungi, daiFase, dollari, registra, riassunto, riepilogoMarkdown, tokenGemini, voceClaude, VOCI } from './telemetria.mjs';
 import { cacheSorgente, improntaMateriale, riusoAnalisiIntera, scegliCacheAnalisi } from './cache-analisi.mjs';
 import { chiaveProfilo, parlatoMancante, profiloTaglio, timelineSenzaParlato } from './taglio.mjs';
 import { chiaveClip, datiClip, salvaCacheClip, scaricaCacheClip } from './cache-clip.mjs';
@@ -452,7 +456,7 @@ function preparaDiscorso(analisi) {
 // la sequenza del discorso vince su quella dell'AI (tiene solo le sue aggiunte di stile: "bn", e nel
 // Motion "fumo", "stock" e gli inserti); `discorso: true` dice a risolviRegia di alternare lo zoom solo
 // dove c'è un salto. Anche per correzioni e "Solo render" di un discorso (DISCORSO senza la sequenza nuova)
-const AGGIUNTE_DISCORSO = ['bn', 'fumo', 'stock', 'inserto', 'inserto_da', 'broll', 'broll_perche', 'da', 'lento', 'zoom', 'telefono', 'guarda', 'guarda_da', 'da_parola', 'fino_a', 'evidenzia', 'mappa', 'grafico'];
+const AGGIUNTE_DISCORSO = ['bn', 'fumo', 'stock', 'inserto', 'inserto_da', 'broll', 'broll_perche', 'da', 'lento', 'zoom', 'telefono', 'guarda', 'guarda_da', 'da_parola', 'fino_a', 'stock_perche', 'evidenzia', 'mappa', 'grafico'];
 const aggiunteDi = (x) => Object.fromEntries(AGGIUNTE_DISCORSO.filter((k) => (k === 'bn' || k === 'fumo' || k === 'lento' || k === 'zoom' || k === 'telefono' ? x[k] === true : x[k] != null && x[k] !== '')).map((k) => [k, x[k]]));
 // Dal 10/11 l'AI può anche TOGLIERE frasi dal discorso (ripetizioni, autocorrezioni, giri a vuoto: nel
 // mouse Ajazz «nel receiver, nel ricevitore» era rimasto tutto), mai riordinare o aggiungere. Se ne
@@ -914,7 +918,8 @@ export const libreriaStock = () => (process.env.REGISTA_LIBRERIA_STOCK === '0' ?
 const chiaveLib = (q) => chiaveStock(String(q || '').replace(/^\s*libreria\s*:\s*/i, '').replace(/\.[a-z0-9]{2,4}$/i, ''));
 // 12/12: sottocartelle 9-16/ e 16-9/ (scripts/libreria-broll.mjs); la libreria si SOMMA alle riprese di Denis, ruotata per uso
 // (00 · Preparazione/_stock-usati.json, letto una volta per giro, aggiornato solo a montaggio finito)
-const formatoGiro = () => (formatoDalBrief ? formatoDalBrief(BRIEF_PIENO) : '9:16');
+// Kal Orizzontale è sempre 16:9, anche senza «Formato:» nel brief: con le clip nei discorsi accese prende dalla libreria quelle orizzontali
+const formatoGiro = () => (stileCorrente === 'KalOrizzontale' && clipDiscorsoAccese() ? '16:9' : formatoDalBrief ? formatoDalBrief(BRIEF_PIENO) : '9:16');
 let registroStock = null;
 function registroStockLetto() {
   if (!registroStock) {
@@ -922,7 +927,20 @@ function registroStockLetto() {
   }
   return registroStock;
 }
-const libreriaPerAI = () => sceltaPerAI(libreriaStock(), registroStockLetto(), { formato: formatoGiro(), seme: String(process.env.CARTELLA || ''), conShop: /\bshop\b/i.test(BRIEF_PIENO) });
+// con la galleria accesa le foto le sceglie un passaggio a parte (scripts/galleria-discorso.mjs): alla regia i loro nomi non servono
+const libreriaPerAI = () => sceltaPerAI(galleriaAParte() ? libreriaStock().filter((p) => !FOTO_LIB.test(p)) : libreriaStock(), registroStockLetto(), { formato: formatoGiro(), seme: String(process.env.CARTELLA || ''), conShop: /\bshop\b/i.test(BRIEF_PIENO) });
+// 🗂 il catalogo media (scripts/catalogo-media.mjs), letto una volta per giro e solo se una funzione che lo usa è accesa; {} = non c'è o non si legge
+let catalogoMedia = null;
+async function catalogoMediaLetto() {
+  if (!catalogoMedia) {
+    try {
+      const { CATALOGO_MEDIA, CatalogoSchema, errori } = await import('./catalogo-media.mjs'), c = JSON.parse(rclone('cat', remote(CATALOGO_MEDIA))), rotti = errori(CatalogoSchema, c);
+      if (rotti.length) log(`catalogo media non valido (${rotti.length} errori), non lo uso`);
+      catalogoMedia = rotti.length ? {} : c;
+    } catch { log('catalogo media non letto da Drive, non lo uso'); catalogoMedia = {}; }
+  }
+  return catalogoMedia;
+}
 // una foto diventa un video di 6 s con una lenta panoramica dall'alto in basso (colori com'è: niente filtri)
 function fotoInVideo(foto, dest) {
   run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-t', '6', '-i', foto, '-vf',
@@ -1056,6 +1074,7 @@ async function tagliaSegmenti(piano, analisi, solo = null, conMusica = false) {
       if (args) await eseguiUno('ffmpeg', args);
       Object.assign(c, { file: seg, start: testa, end: +(testa + dur).toFixed(3), sorgente: s.id, daSorgente: start + testa, ...(s.driveId ? { driveId: s.driveId } : {}), ...(anticipo ? { anticipo } : {}), ...(jl[i] ? { jl: jl[i] } : {}) });
       if (zoom > 1) c.punch = false;
+      if (lento > 1) c.rallentata = lento; // per il progetto DaVinci
       delete c.lento; // il pezzo è già al rallentatore
     });
     // inserto video: il suo pezzo, senza look creativo (le schermate restano fedeli); con l'audio solo
@@ -1314,7 +1333,7 @@ const RITAGLI_INSIEME = Math.max(1, Math.min(3, os.availableParallelism() - 1));
 // 🔠 Sottotitoli a 3 livelli (gerarchia-3, 16/12): stile con `subtitles.displayMode: "gerarchia-3"` nel 9:16.
 // Prima del ritaglio: viso (dove sta la persona), luce dei B-roll (parola gigante nella zona più scura) e, se c'è una
 // chiave Gemini, la classificazione delle parole per blocco (se no o se sbaglia: quella deterministica di stili/gerarchia.ts).
-const MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts', MOD_INSERTI = './stili/inserti-reel.mjs', MOD_FOTO = '../editoriale/immagini.mjs';
+const MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts', MOD_INSERTI = './stili/inserti-reel.mjs', MOD_FOTO = '../editoriale/immagini.mjs', MOD_QA_FIX = './stili/qa-correzioni.mjs', MOD_CONSEGNA = './consegna.mjs';
 const visoGiaMisurato = new WeakSet();
 let gerarchiaCache = { slug: undefined, attiva: false };
 async function gerarchiaAttiva() {
@@ -1667,14 +1686,17 @@ async function trascrivi(file, lingua = 'it', nomi = []) {
       if (nomi.length) form.append('prompt', nomi.join(', '));
       form.append('response_format', 'verbose_json');
       form.append('timestamp_granularities[]', 'word');
+      const t = Date.now();
       try {
         const res = await fetchRiprova(process.env.GROQ_URL || 'https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST', headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }, body: form,
         }, 3);
         if (!res.ok) throw new Error(`Groq ${res.status}: ${await res.text()}`);
         const j = await res.json();
+        registra({ fase: 'trascrizione', servizio: 'groq', modello, ms: Date.now() - t, secondi: j.duration || 0 });
         return (j.words || []).map((w) => ({ w: w.word, s: +w.start.toFixed(2), e: +w.end.toFixed(2) }));
       } catch (e) {
+        registra({ fase: 'trascrizione', servizio: 'groq', modello, esito: 'errore', ms: Date.now() - t, motivo: (/Groq \d+/.exec(e.message) || ['non risponde'])[0] });
         if (modello.endsWith('turbo')) {
           if (process.env.ELEVENLABS_API_KEY) {
             log(`trascrizione Groq non riuscita (${e.message}), passo a ElevenLabs Scribe v2`);
@@ -1859,7 +1881,8 @@ function preparaMusica(piano, regia, richiesta, generata = null) {
   const nomeBrano = scelta.nome;
   const sorgente = dalloStile || path.join(WORK, 'musica', nomeBrano);
   if (!fs.existsSync(sorgente)) rclone('copyto', remote(DIR_MUSICA, nomeBrano), sorgente);
-  return mixaMusica(piano, sorgente, scelta, dalloStile ? analizzaBrano(sorgente) : catalogoMusica[nomeBrano]);
+  const m = mixaMusica(piano, sorgente, scelta, dalloStile ? analizzaBrano(sorgente) : catalogoMusica[nomeBrano]);
+  return dalloStile ? m : { ...m, libreria: true, ...(catalogoMusica[nomeBrano].id ? { driveId: catalogoMusica[nomeBrano].id } : {}) }; // per consegna.json
 }
 function mixaMusica(piano, sorgente, scelta, misure) {
   const nomeBrano = scelta.nome;
@@ -1995,6 +2018,82 @@ function formulaStile() {
   return formule.get(chiave);
 }
 
+// 🎞 Clip della libreria nei discorsi (scripts/clip-discorso.mjs), spente di base. Solo discorsi senza B-roll di Denis; «solo faccia», «senza B-roll» e
+// «senza tagli» le spengono, e senza le descrizioni del catalogo tutto resta com'era. Quando lavorano, la regia non riceve più i nomi dei file
+let clipLibreria = {};
+const clipAParte = () => Boolean(Object.keys(clipLibreria).length && discorso && !discorso.conBroll && !SENZA_TAGLI && !stileSuMisura && !soloFaccia(BRIEF_PIENO));
+// 🖼 Foto della libreria sopra il parlato (scripts/galleria-discorso.mjs), spente di base: valgono anche fuori dai discorsi, non negli stili su misura
+let indiceGalleria = null;
+const galleriaAParte = () => Boolean(indiceGalleria?.foto.length && !SENZA_TAGLI && !stileSuMisura && !soloFaccia(BRIEF_PIENO));
+async function preparaLibreria() {
+  const verticale = formatoGiro() === '9:16', catalogo = clipDiscorsoAccese() || galleriaAccesa() ? await catalogoMediaLetto() : {};
+  clipLibreria = clipDiscorsoAccese() ? clipDelCatalogo(catalogo, { verticale }) : {};
+  indiceGalleria = null;
+  if (galleriaAccesa()) {
+    // la regia trova un file dal nome: due file con lo stesso nome non si propongono, uscirebbe quello sbagliato
+    const usabili = perFormato(libreriaStock(), formatoGiro()), quanti = new Map(); for (const p of usabili) { const k = chiaveLib(path.parse(p).name); quanti.set(k, (quanti.get(k) || 0) + 1); }
+    indiceGalleria = indiceFoto(catalogo, usabili.filter((p) => quanti.get(chiaveLib(path.parse(p).name)) === 1));
+  }
+}
+let usiMedia = null;
+async function usiMediaLetti() { // import qui dentro: usi-media.mjs usa zod, che il controllo del bot non ha
+  if (!usiMedia) {
+    try { const { leggiUsi } = await import('./usi-media.mjs'), r = leggiUsi(rclone, remote, { adesso: new Date().toISOString(), video: String(job.nome || process.env.CARTELLA || '') }); usiMedia = r.usi; log(`uso dei media: ${r.letti} montaggi letti${r.rotti ? `, ${r.rotti} file non validi saltati` : ''}`); }
+    catch { log('uso dei media non letto da Drive: le foto si scelgono senza riposo'); usiMedia = {}; }
+  }
+  return usiMedia;
+}
+const conShop = () => /\bshop\b/i.test(BRIEF_PIENO);
+// i pezzi del discorso come si sentiranno: { frase, testo, dur }
+const pezziDetti = (regia, analisi) => conSequenza(regia).sequenza.filter((it) => it.frase).map((it) => {
+  const f = analisi.frasi.find((x) => x.id === normFrase(it.frase)), testo = f && testoPezzo(it, analisi.frasi);
+  return f && { frase: f.id, testo, dur: (f.fine - f.inizio) * Math.min(1, testo.length / Math.max(1, f.testo.trim().length)) };
+}).filter(Boolean);
+// una domanda all'AI dopo la regia, al massimo 60 s; se non risponde resta quello che c'era, mai un montaggio fermo
+async function passaggio(faseAI, cosa, lavoro, chiedi) {
+  const t = Date.now(), scadenza = t + 60_000; let esito = 'ok', r = null;
+  try { chiedi ||= (await import('./lib/gemini-veloce.mjs')).chiediVeloce; r = await lavoro((parts) => chiedi(parts, { scadenza, timeoutMs: 30_000 })); } catch (e) { esito = 'errore'; log(`${cosa} nel discorso non aggiunte`, String(e.message).split('\n')[0]); }
+  segnaAttesaAI({ fase: faseAI, modello: 'gemini-flash-latest', esito, ms: Date.now() - t });
+  return r;
+}
+// dopo la regia si aggiungono solo clip e foto: frasi e ordine non cambiano. Senza mix prima le clip, poi le foto dove è rimasto posto;
+// col mix (scripts/mix-creativo.mjs) si propongono insieme e il posto lo dà la gerarchia, sui tempi veri
+async function aggiungiMedia(out, analisi, valida, chiedi) {
+  const conClip = clipAParte(), conFoto = galleriaAParte();
+  if (!conClip && !conFoto) return out;
+  const opzClip = () => ({ regia: out.regia, pezzi: pezziDetti(out.regia, analisi), catalogo: clipLibreria, registro: registroStockLetto(), log,
+    percorsi: Object.values(sceltaPerAI(libreriaStock(), registroStockLetto(), { formato: formatoGiro(), seme: String(process.env.CARTELLA || ''), conShop: conShop(), perGruppo: Infinity, totale: Infinity })).flat() });
+  const opzFoto = async () => ({ regia: out.regia, pezzi: pezziDetti(out.regia, analisi), indice: indiceGalleria, log, usi: await usiMediaLetti(), riposo: (await import('./usi-media.mjs')).giorniRiposo(), verticale: formatoGiro() === '9:16', metafore: metaforeAttive(),
+    nomi: [...nomiDelBrief(BRIEF_PIENO), ...nomiDellaCartella(job.nome || process.env.CARTELLA)], immagini: analisi.immagini || [] });
+  const monta = (nuova) => { if (nuova && nuova !== out.regia) { const risultato = valida(nuova); out.regia = nuova; out.risultato = risultato; } };
+  try {
+    if (mixAcceso()) {
+      const proposte = (await Promise.all([conClip && passaggio('clip', 'clip', (ai) => proponiClip({ ...opzClip(), chiedi: ai }), chiedi), conFoto && passaggio('galleria', 'foto', async (ai) => proponiFoto({ ...(await opzFoto()), chiedi: ai }), chiedi)])).flatMap((x) => x || []);
+      monta(mettiNellaRegia(out.regia, mixNelVideo({ proposte, pezzi: pezziDetti(out.regia, analisi), regia: out.regia, log, prova: (p) => risolviRegia(perRegia(mettiNellaRegia(out.regia, p)), conFinti(analisi, p)).piano })));
+      return out;
+    }
+    if (conClip) monta(await passaggio('clip', 'clip', (ai) => clipNelDiscorso({ ...opzClip(), chiedi: ai }), chiedi));
+    if (conFoto) { const scelte = await passaggio('galleria', 'foto', async (ai) => fotoNelDiscorso({ ...(await opzFoto()), chiedi: ai }), chiedi); if (scelte?.length) monta(mettiNellaRegia(out.regia, scelte)); }
+  } catch (e) { log('clip e foto della libreria non aggiunte', String(e.message).split('\n')[0]); }
+  return out;
+}
+// clip e foto non sono ancora scaricate: per sapere dove cadono bastano segnaposto con la loro durata
+function conFinti(analisi, proposte) {
+  const durate = new Map(Object.values(catalogoMedia?.media || {}).map((s) => [chiaveLib(path.parse(s.percorso).name), s.video?.durata]));
+  const finti = proposte.map((p, i) => ({ id: `finto${i}`, file: `finto${i}.mp4`, tipo: 'video', stock: true, soloImmagini: 'repertorio', durata: durate.get(chiaveLib(p.nome)) || 6, orient: 'v', ...(p.tipo === 'foto' ? { foto: { file: `finto${i}.jpg`, orient: 'v' } } : {}) }));
+  return { ...analisi, fotoInserto: true, sorgenti: [...analisi.sorgenti, ...finti], stock: { ...analisi.stock, ...Object.fromEntries(proposte.map((p, i) => [chiaveStock(p.nome), `finto${i}`])) } };
+}
+
+// per i test (scripts/clip-discorso.test.mjs): il passaggio vero su un discorso, con libreria, catalogo e AI finti
+export async function _mediaPerTest(analisi, regia, { catalogo, libreria, registro = {}, usi = {}, chiedi, brief = '', stile = 'blackden-v1' }) {
+  await caricaMotoreUnico();
+  elenchiLibreria.set(LIB_STOCK, libreria); registroStock = registro; catalogoMedia = catalogo; usiMedia = usi; stileSuMisura = null; BRIEF_PIENO = brief;
+  _discorsoPerTest(analisi, regia, { brief, parametrico: stile });
+  await preparaLibreria();
+  const valida = (r) => risolviRegia(perRegia(r), analisi), out = { regia, risultato: valida(regia) };
+  return aggiungiMedia(out, analisi, valida, chiedi);
+}
+export function _formatoPerTest(stile, brief = '') { const prima = [stileCorrente, BRIEF_PIENO]; [stileCorrente, BRIEF_PIENO] = [stile, brief]; try { return formatoGiro(); } finally { [stileCorrente, BRIEF_PIENO] = prima; } }
 // per i test: il prompt di regia vero, con Drive finto (scripts/analista-regia.test.mjs)
 export const _promptPerTest = (o) => promptRegia(o);
 // blackden-v1 (10/12): la serie scelta nel brief («Serie: GOD MODE») nel prompt di regia, con struttura, durata e chiusura
@@ -2013,7 +2112,7 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
       libreria: Object.values(libreriaPerAI()).flat().map((p) => path.parse(p).name) })
       : fs.readFileSync(path.join(ROOT, 'scripts', 'stili', `${motoreRegia(stileCorrente)}.md`), 'utf8').trim());
   // 12/12: la libreria di Denis in ogni motore (blackden, Kal Orizzontale…), non solo negli stili su misura con «B-roll stock: sì»
-  if (!stileSuMisura?.grafica.stock) { const lib = promptLibreria(libreriaPerAI(), { conShop: /\bshop\b/i.test(BRIEF_PIENO) }); if (lib) p += `\n\n${lib}`; }
+  if (!stileSuMisura?.grafica.stock && (regiaPrecedente || !clipAParte())) { const lib = promptLibreria(libreriaPerAI(), { conShop: conShop() }); if (lib) p += `\n\n${lib}`; }
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
   if (proveNelVideo()) p += `\n\n${PROMPT_PROVE}`;
   // 🧩 motore unico (11/12): le 4 grafiche di ParametricReel (stili/moduli.ts), con le regole anti-spam
@@ -2106,6 +2205,7 @@ function regiaConClaude(prompt) {
     throw new Error(`Claude non ha risposto (codice ${r.status}): ${motivo}`);
   }
   log('Claude:', String(j.result || '').slice(-1500));
+  registra({ fase: 'regia', ...voceClaude(j, modello), ms: j.duration_ms || 0 });
   const u = j.usage || {};
   consumi.ai = {
     chi: 'Claude', modello: Object.keys(j.modelUsage || {}).join('+') || modello,
@@ -2180,6 +2280,10 @@ export const ATTESE_AI = [];
 export function segnaAttesaAI({ fase: f, modello, esito, ms = 0, motivo = '', poi = null }) {
   const e = { fase: f, modello, esito, attesa_s: +(ms / 1000).toFixed(1), ...(motivo ? { motivo: String(motivo).slice(0, 160) } : {}), ...(poi ? { poi } : {}) };
   ATTESE_AI.push(e);
+  // telemetria: la fase va sulla chiamata appena pagata; quelle senza risposta si segnano qui (spenta, saltata e budget non sono mai partite)
+  if (!daiFase(f, modello, esito === 'ok' ? null : motivo) && !['ok', 'spenta', 'saltata', 'budget'].includes(esito)) {
+    registra({ fase: f, servizio: 'gemini', modello, esito, ms, motivo: e.motivo, ...(poi ? { poi } : {}), ...(f === 'regia' && ['timeout', 'superata'].includes(esito) && consumi.stima?.esatta ? { inputMandato: consumi.stima.totale } : {}) });
+  }
   log(`[ai] ${JSON.stringify(e)}`);
   return e;
 }
@@ -2223,7 +2327,12 @@ export async function chiamaGemini(modello, body, headers, opzioni = {}) {
       if (tentativo === tentativi) return { motivo: `non risponde (${e.message}${e.cause?.code ? ` ${e.cause.code}` : ''})` };
       await attesa(attesaRiprova(tentativo)); continue;
     }
-    if (r.ok) return { risposta: new Response(testo, { status: r.status, headers: { 'content-type': 'application/json' } }) };
+    if (r.ok) {
+      let j = {};
+      try { j = JSON.parse(testo); } catch { /* lo dice chi legge la risposta */ }
+      registra({ servizio: 'gemini', modello: j.modelVersion || modello, chiesto: modello, ms: Date.now() - t, ...tokenGemini(j.usageMetadata), gratis: chiave === process.env.GEMINI_API_KEY_GRATIS && chiave !== process.env.GEMINI_API_KEY });
+      return { risposta: new Response(testo, { status: r.status, headers: { 'content-type': 'application/json' } }) };
+    }
     if (r.status === 402 || (r.status === 429 && CREDITO_FINITO.test(testo))) { chiaviSenzaCredito.add(chiave); return { motivo: MOTIVO_CREDITO, credito: true }; }
     if (r.status === 429) {
       if (/PerDay/i.test(testo)) { segnaQuotaGiorno(modello); return { motivo: 'richieste del giorno finite' }; }
@@ -2432,7 +2541,9 @@ export const serveChiaveGratuita = (messaggio = '') => /credito|limite al minuto
 // Elaborato («Schermate: sì» + «Parole sul petto»): un secondo passaggio dedicato (Claude Opus, o Gemini) aggiunge le schermate informative alla regia,
 // che ne mette poche (4 in 230 s). Finiscono in regia.schermate, quindi in regia.json: tutte le macchine del render vedono le stesse.
 async function chiediRegia(testoMateriale, fogli, regiaPrecedente, valida = (r) => r) {
+  if (!regiaPrecedente) await preparaLibreria();
   const out = await chiediRegiaBase(testoMateriale, fogli, regiaPrecedente, valida);
+  if (out?.regia && !regiaPrecedente) await aggiungiMedia(out, analisiCorrente, valida);
   const g = stileSuMisura?.grafica;
   if (!g || g.schermate !== 'sopra' || !g.sulPetto || regiaPrecedente || process.env.REGISTA_SCHERMATE_AI === '0' || !out?.regia) return out;
   try {
@@ -2884,20 +2995,68 @@ function salvaTempi(dir, nome) {
     rclone('copyto', path.join(WORK, 'tempi.json'), remote(dir, nome, CACHE, 'tempi.json'));
   } catch (e) { log('tempi non salvati', String(e.message).split('\n')[0]); }
 }
-process.on('exit', () => { if (TAPPE.length > 1) console.log(`[regista] tempi: ${rigaTempi()}`); });
+// 💶 telemetria-giro.json (scripts/telemetria.mjs): token, secondi, modelli, ripieghi, tempi e costo stimato. In work/ e in _regista su Drive.
+// Su più macchine la prima passa a «unisci» le sue chiamate e i suoi tempi (telemetria.json tra i segnali del giro).
+let tappePrima = null, passata = false;
+function telemetriaGiro() {
+  const { ai, tappe, ...durate } = tempiGiro();
+  return riassunto(VOCI, { giro: process.env.GITHUB_RUN_ID || '', azione: process.env.AZIONE || 'monta', durate: { ...durate, tappe: { ...tappePrima, ...tappe } } });
+}
+function salvaTelemetria(dir, nome) {
+  try {
+    const f = path.join(WORK, 'telemetria-giro.json');
+    fs.writeFileSync(f, JSON.stringify(telemetriaGiro(), null, 1));
+    rclone('copyto', f, remote(dir, nome, CACHE, 'telemetria-giro.json'));
+  } catch (e) { log('telemetria non salvata', String(e.message).split('\n')[0]); }
+}
+function riprendiTelemetria() {
+  try {
+    const prima = JSON.parse(rclone('cat', remoteGiro('telemetria.json')));
+    aggiungi(prima.voci); tappePrima = prima.tappe;
+  } catch { log('telemetria della prima macchina non trovata: i costi di regia e trascrizione non sono nel totale'); }
+}
+process.on('exit', () => {
+  if (TAPPE.length < 2) return;
+  console.log(`[regista] tempi: ${rigaTempi()}`);
+  if (PEZZO) return;
+  const r = telemetriaGiro();
+  console.log(`[regista] costo stimato ${dollari(r.costo.totaleUsd)}, ripieghi ${r.fallback.length}`);
+  if (process.env.GITHUB_STEP_SUMMARY) try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${riepilogoMarkdown(r, passata)}\n`); } catch { /* il riepilogo non ferma il giro */ }
+});
 
 // ParametricReel legge i props dell'adattatore (adatta-regia), mai il piano grezzo: le clip senza `fromSec` danno
 // «The "from" prop of a sequence must be finite, but got NaN» (confronto stili del 21/12). Un posto solo per montaggio e confronto.
-export async function propsParametrici(piano, regia, slug = stileParametrico) {
+// `conFile` = false: chi riunisce i pezzi non ha tutti i file, i controlli sulle immagini li ha fatti chi rendeva
+export async function propsParametrici(piano, regia, slug = stileParametrico, { conFile = true } = {}) {
   const { adattaRegiaAParametricReel, caricaStileProduzione } = await import(MOD_ADATTA);
   const { style: stylePack, modifiche } = caricaStileProduzione(slug);
   const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia, formato: formatoGiro() });
   for (const a of adapted.cropAvvisi || []) log(`⚠️ 4:3: ${a}`);
   if (adapted.props.formato === '4:3') log(`4:3 da 16:9: ${adapted.props.clips.filter((c) => c.cropX != null).length} clip ritagliate sul viso (1440×1080)`);
+  // 🛠️ difetti che si possono correggere da soli, prima di 15 minuti di render (28/12, scripts/stili/qa-correzioni.mjs)
+  let correzioni = [];
+  if (!SOLO_SOTTOTITOLI) try {
+    const qa = await import(MOD_QA_FIX);
+    if (qa.qaFixAcceso()) correzioni = await misura('QA correzioni', () => qa.correggiProps(adapted.props, { media: conFile ? MEDIA : null }));
+    if (correzioni.length) log(`QA prima del render: ${correzioni.length} correzioni (${qa.rigaCorrezioni(correzioni)})`);
+  } catch (e) { log('QA prima del render saltata:', e.name); }
   const file = path.join(WORK, 'parametric-props.json');
   fs.writeFileSync(file, JSON.stringify(adapted.props, null, 1));
   log(`ParametricReel: stile "${stylePack.meta.id}" (${adapted.props.clips.length} clip, ${adapted.props.words.length} parole, ${adapted.props.cards.length} card${adapted.cardScartate?.length ? ` (${adapted.cardScartate.length} fuori dal viso: scartate)` : ''}, ${adapted.props.moduli.length} moduli${adapted.moduliScartati.length ? ` (${adapted.moduliScartati.length} scartati)` : ''}, ${adapted.props.formato}${modifiche.length ? `, ${modifiche.length} adattamenti zone` : ''}; regia: apertura ${adapted.regole.openingMechanic}, enfasi ${adapted.regole.emphasisMechanic})`);
-  return { file, adapted };
+  return { file, adapted, correzioni };
+}
+// un fotogramma vero per mappa, grafico, documento, foto e logo (nel mio tratto, se siamo in più macchine): un riquadro vuoto esce dai props
+async function qaFotogrammi(pp, tratto = null) {
+  if (SOLO_SOTTOTITOLI) return;
+  try {
+    const qa = await import(MOD_QA_FIX);
+    if (!qa.qaFixAcceso()) return;
+    const r = await misura('QA fotogrammi', () => qa.controllaFotogrammi(pp.adapted.props, { entryPoint: ingressoRemotion(), propsPath: pp.file, dir: path.join(WORK, 'qa'), tratto }));
+    if (r.guardati) log(`QA fotogrammi: ${r.guardati} guardati, ${r.correzioni.length} tolti${r.correzioni.length ? ` (${qa.rigaCorrezioni(r.correzioni)})` : ''}`);
+    if (!r.correzioni.length) return;
+    pp.correzioni.push(...r.correzioni);
+    fs.writeFileSync(pp.file, JSON.stringify(pp.adapted.props, null, 1));
+  } catch (e) { log('QA fotogrammi saltata: fotogrammi non resi,', e.name); }
 }
 
 function renderizza(out, stile = STILI[0], { props = path.join(WORK, 'piano.json'), frames = null } = {}) {
@@ -3037,6 +3196,8 @@ function rigaConsumi() {
   }
   if (consumi.stima) parti.push(`📏 materiale ${consumi.stima.esatta ? '' : '≈ '}${kTok(consumi.stima.totale)} token`);
   if (consumi.groqSec) parti.push(`🎙️ Groq ${Math.round(consumi.groqSec / 60)} min di audio`);
+  const costo = riassunto().costo.totaleUsd;
+  if (costo > 0) parti.push(`💶 API ≈ ${dollari(costo)}`);
   parti.push(`⏱️ GitHub Actions ~${Math.ceil((Date.now() - T0) / 60000) + 2} min`);
   return `Consumi: ${parti.join(' · ')}`;
 }
@@ -3075,7 +3236,8 @@ const fase = (nome, testo, step) => {
 
 async function notifica(esito, nome, testo, { ok = false, foto, info } = {}) {
   log(`${esito}: ${nome}\n${testo}`);
-  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${esito} — ${nome}\n\n${testo}\n`);
+  // 🔒 il riepilogo di GitHub è pubblico come il log: solo l'esito, mai nome, testo detto o errore (28/12: prima ci finivano)
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${esito}\n\n`);
   await invia({ tipo: 'esito', esito, nome, testo, ok, foto, info, step: ultimaFase, minuti: Math.round((Date.now() - T0) / 60000) });
 }
 
@@ -3191,6 +3353,7 @@ function didascalieConClaude(testoPrompt, opz = {}) {
       clearTimeout(timer);
       try {
         const j = JSON.parse(out);
+        registra({ fase: 'didascalie', ...voceClaude(j, process.env.REGISTA_MODEL || 'sonnet'), ms: j.duration_ms || 0 });
         const testo = String(j.result || '');
         ok(pulisciDidascalie(JSON.parse(testo.slice(testo.indexOf('{'), testo.lastIndexOf('}') + 1)), opz));
       } catch { ok(null); }
@@ -4636,6 +4799,8 @@ async function main() {
           log(`musica ElevenLabs per il giro: ${g.file ? (g.da === 'cache' ? 'dalla cache' : 'generata') : `non generata (${g.errore})`}`);
         }
         await voceGiro;
+        segnale('telemetria', { voci: VOCI, tappe: tempiGiro().tappe });
+        passata = true;
         segnale('via');
         fs.appendFileSync(process.env.GITHUB_OUTPUT, `pezzi_giro=${GIRO_PEZZI}\npezzi_origine=${SRC_DIR === OUT_DIR ? '98' : '97'}\npezzi_t0=${T0}\n`);
         log(`regia pronta e salvata: tagli e render passano alle altre macchine (${trascorso()})`);
@@ -4724,6 +4889,7 @@ async function main() {
         log(`attesa pezzi: ${a.esito}, ${a.finiti}/${a.quanti} finiti dopo ${Math.round(a.ms / 1000)} s${a.errori ? ` (${a.errori} risposte dell'API non lette)` : ''}`);
         tappa('tagli');
       }
+      riprendiTelemetria();
       const qui = path.join(WORK, 'pezzi');
       scaricaPezziDelGiro(qui, nome);
       pezzi = leggiPezzi(qui, impronta);
@@ -4836,11 +5002,12 @@ async function main() {
     validaPiano(piano, solo);
     let propsRender = path.join(WORK, 'piano.json');
     let qaMod = null;
+    let pp = null;
     let tahrimaProps = null; // blackden-tahrima-v1: blocchi dei beat, per il foglio contatti di debug
     if (stile === 'ParametricReel' && stileParametrico) {
       const modQa = './stili/qa-visivo.mjs';
       qaMod = await import(modQa);
-      const pp = await propsParametrici(piano, regia);
+      pp = await propsParametrici(piano, regia, stileParametrico, { conFile: !pezzi });
       propsRender = pp.file;
       tahrimaProps = pp.adapted.props.tahrima?.blocchi?.length ? pp.adapted.props.tahrima : null;
     }
@@ -4849,6 +5016,7 @@ async function main() {
       await fase(nome, `🎬 Render su più macchine: ${mio.quanti} pezzi insieme`, 'render');
       await pacchettoPronto;
       if (!PACCHETTO) throw new Error('pacchetto Remotion non pronto');
+      if (pp) await qaFotogrammi(pp, [mio.tratto[0] / mio.fps, (mio.tratto[1] + 1) / mio.fps]);
       for (const i of mio.copertina || []) {
         const c = piano.clips[i];
         fs.mkdirSync(path.join(DIR_PEZZO, 'copertina'), { recursive: true });
@@ -4861,6 +5029,7 @@ async function main() {
         String(mio.tratto[0]), String(mio.tratto[1]), path.join(DIR_PEZZO, 'v.ts'), path.join(DIR_PEZZO, 'a.aac'), String(os.availableParallelism())], { cwd: ROOT, stdio: 'inherit' });
       // 🙂 il viso misurato qui (solo il mio tratto) torna a chi riunisce: il piano salvato (guarda, controlli) lo deve avere (Gita, 4/12)
       const visoMio = (piano.viso || []).filter(([t]) => t >= mio.tratto[0] / mio.fps && t < (mio.tratto[1] + 1) / mio.fps);
+      if (pp?.correzioni.length) mio.qa = pp.correzioni.filter((c) => c.at >= mio.tratto[0] / mio.fps && c.at < (mio.tratto[1] + 1) / mio.fps);
       fs.writeFileSync(path.join(DIR_PEZZO, 'pezzo.json'), JSON.stringify({ ...mio, fatto: true, ...(visoMio.length ? { viso: visoMio } : {}) }));
       if (caricaPezzoSuR2(DIR_PEZZO, mio.i)) log(`pezzo ${mio.i + 1}/${mio.quanti} pronto su R2`);
       else {
@@ -4880,6 +5049,8 @@ async function main() {
     await fase(nome, `🎬 Render: ${durataPiano.toFixed(0)} s, ${piano.clips.length} tagli da ${camereUsate} sorgenti, ${piano.keywords.length} parole chiave`, 'render');
     if (pezzi) {
       await unisciPezzi(pezzi, outFile);
+      // le correzioni le hanno fatte i pezzi, ognuno nel suo tratto
+      if (pp && pezzi.some((x) => x.qa)) pp.correzioni = pezzi.flatMap((x) => x.qa || []).sort((a, b) => a.at - b.at);
       cancellaPezziDelGiro(nome);
       try { rclone('purge', remoteGiro()); } catch { /* già tolti */ }
       // segnali vecchi lasciati da giri finiti male
@@ -4887,6 +5058,7 @@ async function main() {
     } else {
       await pacchettoPronto;
       if (stile === 'ParametricReel' && stileParametrico && qaMod) {
+        await qaFotogrammi(pp);
         try {
           const qa = await misura('QA visivo', () => qaMod.eseguiQaVisivoPreRender({
             entryPoint: ingressoRemotion(),
@@ -4916,6 +5088,7 @@ async function main() {
       }
       await misura('Remotion', () => renderizza(outFile, stile, { props: propsRender }));
     }
+    if (pp?.correzioni.length) piano.note = [`🛠️ QA: ${pp.correzioni.map((c) => `${c.tipo} a ${c.at} s ${c.azione} (${c.motivo})`).join(', ')}`, piano.note].filter(Boolean).join(' · ');
     // ✨ Ultron (17/11): con «Motion graphic: sì» nello stile (o nel brief) le motion graphic si creano sul parlato
     // del video montato e si sovrappongono sulle parole giuste. Se non riesce, il video resta com'era
     // 7/12: Ultron prima del mix finale; gli SFX delle grafiche (ElevenLabs o della scena) escono in una traccia a parte,
@@ -4981,6 +5154,13 @@ async function main() {
           rclone('copyto', f, remote(REGISTRO_STOCK));
           log(`libreria B-roll: ${finiti.length} clip segnate come usate (rotazione)`);
         } catch (e) { log('libreria B-roll: rotazione non salvata', String(e.message).split('\n')[0]); }
+        // 🗓 e nel registro del catalogo media, un file per montaggio (scripts/usi-media.mjs)
+        if (clipDiscorsoAccese() || galleriaAccesa()) {
+          try {
+            const { idGiro, scriviUso, usoDalPiano } = await import('./usi-media.mjs'), uso = usoDalPiano({ piano, sorgenti: analisi.sorgenti, catalogo: await catalogoMediaLetto(), giro: idGiro(nome), video: nome, adesso: new Date().toISOString() });
+            if (uso) { scriviUso(rclone, remote, uso, WORK); log(`uso dei media: ${uso.media.length} segnati`); }
+          } catch (e) { log('uso dei media non salvato', String(e.message).split('\n')[0]); }
+        }
       }
     }
 
@@ -5027,22 +5207,9 @@ async function main() {
         return scritte;
       } catch (e) { log('didascalie non scritte', e.message); return null; }
     })();
-    // progetto per DaVinci Resolve accanto al video (scripts/davinci.mjs): un file di testo, nessun render in più
-    const davinci = (() => {
-      if (PROVA_SECONDI) return null;
-      try {
-        const { xml, avvisi } = progettoDaVinci({ piano, sorgenti: analisi.sorgenti, immagini: analisi.immagini || [], nome,
-          cartella: `${OUT_DIR}/${nome}`, finale, durataFinale: durataN });
-        const f = path.join(WORK, `${nome} - DaVinci.fcpxml`);
-        fs.writeFileSync(f, xml);
-        if (avvisi.length) log(`progetto DaVinci: ${avvisi.join(' · ')}`);
-        return f;
-      } catch (e) { log('progetto DaVinci non scritto', e.message); return null; }
-    })();
     const noteP = (async () => {
       conFonti();
       const copie = [
-        ...(davinci ? [inSottofondo('rclone', ['copyto', davinci, remote(DEST, nome, path.basename(davinci))])] : []),
         inSottofondo('rclone', ['copyto', path.join(WORK, 'NOTE.txt'), remote(DEST, nome, 'NOTE.txt')]),
         // il piano di una prova è troncato: non deve coprire quello intero (lo legge "descrizione")
         // una prova da N secondi, o un render con style_id esplicito (non lo stile di base), non riscrive la cartella: brief, regia e piano salvati restano com'erano
@@ -5082,6 +5249,21 @@ async function main() {
       }
     }
 
+    // progetto per DaVinci Resolve accanto al video (scripts/davinci.mjs): un file di testo, nessun render in più.
+    // Dopo l'archiviazione (28/12): solo adesso i file veri sono al loro posto definitivo in 05
+    let prodotto = null, archivio = [];
+    if (!PROVA_SECONDI) try {
+      prodotto = prodottoDelVideo({ rclone, R: REMOTE, nome, dir: OUT_DIR });
+      if (prodotto) try { archivio = JSON.parse(rclone('lsjson', remote(DIR_ARCHIVIO, prodotto), '-R', '--files-only')); } catch { /* si cade sulla cartella del video */ }
+      const { w, h } = probe(outFile);
+      const { xml, avvisi: avvisiDaVinci } = progettoDaVinci({ piano, sorgenti: analisi.sorgenti, immagini: analisi.immagini || [], nome,
+        cartella: `${OUT_DIR}/${nome}`, prodotto, archivio, finale, durataFinale: durataN, dimensioni: { width: w, height: h } });
+      const f = path.join(WORK, `${nome} - DaVinci.fcpxml`);
+      fs.writeFileSync(f, xml);
+      rclone('copyto', f, remote(OUT_DIR, nome, path.basename(f)));
+      if (avvisiDaVinci.length) log(`progetto DaVinci: ${avvisiDaVinci.join(' · ')}`);
+    } catch (e) { log('progetto DaVinci non scritto', e.name); }
+
     let fileId = null;
     try { fileId = JSON.parse(run('rclone', ['lsjson', remote(OUT_DIR, nome, finale)]))[0]?.ID || null; } catch (e) { log('ID del video su Drive non trovato', e.message); }
     let copertinaId = null;
@@ -5115,7 +5297,18 @@ async function main() {
     }
     await inviaCopertina(fileCopertina, nome, PROVA_SECONDI ? null : didascalie);
     salvaTempi(OUT_DIR, nome);
+    salvaTelemetria(OUT_DIR, nome);
     pulisciCheckpoint(nome);
+    // 📦 per ultimo: legge i costi dalla telemetria del giro, se c'è (scripts/consegna.mjs)
+    if (!PROVA_SECONDI) try {
+      const { consegna, NOME_CONSEGNA } = await import(MOD_CONSEGNA);
+      const foglio = consegna({ giro: process.env.GITHUB_RUN_ID, video: nome, cartella: `${OUT_DIR}/${nome}`, finale: { nome: finale, byte: fs.statSync(outFile).size, fileId }, stile: stileParametrico || nomeStile,
+        info: probe(outFile), telemetria: path.join(WORK, 'telemetria-giro.json'), correzioni: pp?.correzioni, piano, analisi, prodotto, archivio });
+      const f = path.join(WORK, VARIANTE ? NOME_CONSEGNA.replace('.json', ` - GANCIO ${VARIANTE.n}.json`) : NOME_CONSEGNA);
+      fs.writeFileSync(f, JSON.stringify(foglio, null, 1));
+      rclone('copyto', f, remote(OUT_DIR, nome, path.basename(f)));
+      log(`consegna: ${foglio.asset.length} asset, ${foglio.correzioni.length} correzioni, costi ${foglio.costi.totaleUsd == null ? 'non misurati' : 'presenti'}`);
+    } catch (e) { log('consegna.json non scritto:', e.name); }
   } catch (e) {
     if (PEZZO) { log(`pezzo ${PEZZO.i + 1} non riuscito: ${e.message}`); process.exitCode = 1; return; }
     const testo = `Errore: ${e.message}\n\n` + (CORREZIONE ? 'Puoi riprovare la correzione dal bot (✏️) o scrivermi una richiesta diversa.'
@@ -5133,6 +5326,7 @@ async function main() {
       rclone('copyto', path.join(WORK, 'ERRORE.txt'), remote(SRC_DIR, nome, 'ERRORE.txt'));
       if (vai) rclone('moveto', remote(SRC_DIR, nome, vai), remote(SRC_DIR, nome, vaiUsato));
     } catch (e2) { log('impossibile scrivere ERRORE su Drive', e2.message); }
+    salvaTelemetria(SRC_DIR, nome); // anche un giro fallito è costato
     await notifica('⚠️ non montato', nome, testo, { info: { errore: e.message, correzione: CORREZIONE || '' } });
     process.exitCode = 1;
   } finally {
@@ -5179,6 +5373,7 @@ async function preparaKit(piano, nome, dest) {
   const peso = fs.readdirSync(media).reduce((t, f) => t + fs.statSync(path.join(media, f)).size, 0);
   log(`kit di prova in ${dest}/${nome}/${CACHE}/kit: ${fs.readdirSync(media).length} file, ${mb(peso)}`);
   salvaTempi(dest, nome);
+  salvaTelemetria(dest, nome);
   await notifica('🧪 kit di prova pronto', nome, `Piano e pezzi in piccolo in ${dest}/${nome}/${CACHE}/kit (${mb(peso)}): le prove di stile ora si fanno in pochi secondi.`);
 }
 

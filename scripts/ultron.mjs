@@ -13,6 +13,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { renderMotion } from './motion.mjs';
 import { creaIdea, gemini } from './motion-ai.mjs';
+import { registra } from './telemetria.mjs';
 import { creaScena, renderScena, prova, FASCIA } from './bdm.mjs';
 import { generaSfx, durataSfx } from './sfx-cloud.mjs';
 import { tracciaViso, visoNelTempo, postoFascia, postoOrizzontale, ORIZZONTALE } from './viso-zone.mjs';
@@ -45,9 +46,11 @@ async function trascrivi(video, dir) {
   form.append('response_format', 'verbose_json');
   form.append('timestamp_granularities[]', 'segment');
   form.append('timestamp_granularities[]', 'word');
+  const t = Date.now();
   const r = await fetch(process.env.GROQ_URL || 'https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY || ''}` }, body: form, signal: AbortSignal.timeout(180_000) });
   if (!r.ok) throw new Error(`trascrizione: Groq ${r.status}`);
   const j = await r.json();
+  registra({ fase: 'ultron', servizio: 'groq', modello: 'whisper-large-v3', ms: Date.now() - t, secondi: j.duration || 0 });
   return { frasi: (j.segments || []).map((g) => ({ a: +g.start.toFixed(2), b: +g.end.toFixed(2), t: String(g.text).trim() })),
     parole: (j.words || []).map((w) => ({ w: String(w.word).trim(), a: +w.start.toFixed(2), b: +w.end.toFixed(2) })) };
 }

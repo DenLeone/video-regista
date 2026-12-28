@@ -572,8 +572,18 @@ jobs:
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
           # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
           REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
+          # clip della libreria nei discorsi (catalogo media), spente di base: REGISTA_CLIP_DISCORSO=1 le accende
+          REGISTA_CLIP_DISCORSO: ${{ vars.REGISTA_CLIP_DISCORSO }}
+          # foto della libreria sopra il parlato, spente di base: REGISTA_GALLERIA=1 le accende; MEDIA_RIPOSO_GIORNI (30) = giorni senza rivedere la stessa
+          REGISTA_GALLERIA: ${{ vars.REGISTA_GALLERIA }}
+          MEDIA_RIPOSO_GIORNI: ${{ vars.MEDIA_RIPOSO_GIORNI }}
+          # mix creativo (chi va a schermo tra prove, loghi, clip e foto) e foto simboliche, spenti di base: REGISTA_MIX=1, METAFORE_ATTIVE=true
+          REGISTA_MIX: ${{ vars.REGISTA_MIX }}
+          METAFORE_ATTIVE: ${{ vars.METAFORE_ATTIVE }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
+          # QA che corregge prima del render, accesa di base (28/12); la variabile REGISTA_QA_FIX=0 la spegne
+          REGISTA_QA_FIX: ${{ vars.REGISTA_QA_FIX }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
           REGISTA_SCARICO: /mnt/regista/in
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
@@ -889,8 +899,18 @@ jobs:
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
           # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
           REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
+          # clip della libreria nei discorsi (catalogo media), spente di base: REGISTA_CLIP_DISCORSO=1 le accende
+          REGISTA_CLIP_DISCORSO: ${{ vars.REGISTA_CLIP_DISCORSO }}
+          # foto della libreria sopra il parlato, spente di base: REGISTA_GALLERIA=1 le accende; MEDIA_RIPOSO_GIORNI (30) = giorni senza rivedere la stessa
+          REGISTA_GALLERIA: ${{ vars.REGISTA_GALLERIA }}
+          MEDIA_RIPOSO_GIORNI: ${{ vars.MEDIA_RIPOSO_GIORNI }}
+          # mix creativo (chi va a schermo tra prove, loghi, clip e foto) e foto simboliche, spenti di base: REGISTA_MIX=1, METAFORE_ATTIVE=true
+          REGISTA_MIX: ${{ vars.REGISTA_MIX }}
+          METAFORE_ATTIVE: ${{ vars.METAFORE_ATTIVE }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
+          # QA che corregge prima del render, accesa di base (28/12); la variabile REGISTA_QA_FIX=0 la spegne
+          REGISTA_QA_FIX: ${{ vars.REGISTA_QA_FIX }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
           REGISTA_SCARICO: /mnt/regista/in
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
@@ -1021,8 +1041,18 @@ jobs:
           REGISTA_AI: ${{ inputs.ai || vars.REGISTA_AI }}
           # rilettura della regia spenta di base (Denis 11/12); la variabile REGISTA_RILETTURA=1 la riaccende
           REGISTA_RILETTURA: ${{ vars.REGISTA_RILETTURA }}
+          # clip della libreria nei discorsi (catalogo media), spente di base: REGISTA_CLIP_DISCORSO=1 le accende
+          REGISTA_CLIP_DISCORSO: ${{ vars.REGISTA_CLIP_DISCORSO }}
+          # foto della libreria sopra il parlato, spente di base: REGISTA_GALLERIA=1 le accende; MEDIA_RIPOSO_GIORNI (30) = giorni senza rivedere la stessa
+          REGISTA_GALLERIA: ${{ vars.REGISTA_GALLERIA }}
+          MEDIA_RIPOSO_GIORNI: ${{ vars.MEDIA_RIPOSO_GIORNI }}
+          # mix creativo (chi va a schermo tra prove, loghi, clip e foto) e foto simboliche, spenti di base: REGISTA_MIX=1, METAFORE_ATTIVE=true
+          REGISTA_MIX: ${{ vars.REGISTA_MIX }}
+          METAFORE_ATTIVE: ${{ vars.METAFORE_ATTIVE }}
           REGISTA_MODEL: ${{ inputs.modello || vars.REGISTA_MODEL }}
           GEMINI_MODEL: ${{ inputs.modello_gemini || vars.GEMINI_MODEL }}
+          # QA che corregge prima del render, accesa di base (28/12); la variabile REGISTA_QA_FIX=0 la spegne
+          REGISTA_QA_FIX: ${{ vars.REGISTA_QA_FIX }}
           REGISTA_VERSIONE: ${{ github.ref_name }}
           REGISTA_SCARICO: /mnt/regista/in
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}

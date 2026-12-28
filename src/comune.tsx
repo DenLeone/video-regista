@@ -616,7 +616,7 @@ export const Icone: React.FC<{ piano: Piano; sfx?: number; sopra?: number }> = (
       const len = Math.max(8, f(ic.dur));
       return (
         <Sequence key={`ic${i}`} from={f(ic.at)} durationInFrames={len}>
-          <IconaView file={ic.file} len={len} posto={postoIcona(visoTra(piano.viso, ic.at, ic.at + ic.dur), ZONA, sopra)} />
+          <IconaView file={ic.file} len={len} posto={ic.posto ?? postoIcona(visoTra(piano.viso, ic.at, ic.at + ic.dur), ZONA, sopra)} />
           {sfx > 0 ? <Sfx nome="ui_in" da={0} volume={0.5 * sfx} /> : null}
         </Sequence>
       );

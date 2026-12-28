@@ -1,8 +1,9 @@
 // 🗞️ Prove visive (3/12): posto e tempi del documento evidenziato, della mappa e del grafico. Funzioni pure (test in
 // scripts/prove-visive.test.mjs). Una prova sta dentro le zone e mai sopra la faccia: col viso misurato va nel posto libero più
 // grande (src/viso.ts postoScheda); senza, nella fascia alta y 240–780 (o più alta per un documento verticale).
-import { postoScheda, visoTra, type Punto } from './viso';
-import { ZONA } from './zone';
+// percorsi completi: la QA prima del render (scripts/stili/qa-correzioni.mjs) lo importa da Node
+import { postoScheda, visoTra, type Punto } from './viso.ts';
+import ZONA from '../zone.json' with { type: 'json' };
 
 export const AMBRA = '#F5B041';
 export const FONDO_GRAFICO = '#0E0F12';
@@ -63,6 +64,38 @@ export function vistaMappa(da: { cx: number; cy: number; w: number }, a: { cx: n
 export function inPixel(v: { cx: number; cy: number; w: number }, x: number, y: number, larg: number) {
   const k = larg / v.w;
   return { x: (x - (v.cx - v.w / 2)) * k, y: (y - (v.cy - v.w / AR_MAPPA / 2)) * k };
+}
+
+// 28/12: le scritte di mappe e grafici si rimpiccioliscono quanto serve. Larghezza stimata per eccesso (Sofia Sans 800: maiuscole ~0,62 em, miste ~0,56)
+const corpo = (testo: string, px: number, spazio: number, em: number) => Math.max(18, Math.min(px, Math.floor(spazio / (Math.max(1, testo.length) * em))));
+export const corpoGrafico = (testo: string, px: number, passo: number) => corpo(testo, px, passo - 8, 0.56);
+// il nome sotto la barra: su una riga se si legge (24 px), se no a capo tra le parole
+export function etichettaGrafico(testo: string, k: number, passo: number): { px: number; aCapo: boolean } {
+  const px = corpoGrafico(testo, 28 * k, passo);
+  if (px >= 24 || !/\s/.test(testo)) return { px, aCapo: false };
+  const lunga = testo.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a));
+  return { px: corpoGrafico(lunga, 23 * k, passo), aCapo: true };
+}
+
+// i nomi dei luoghi: a destra dello spillo, a sinistra se è a destra nel riquadro; interi (un nome lungo al centro usciva dal bordo) e, se due
+// luoghi sono vicini, il secondo va sotto. Misure in px del riquadro
+export function etichetteMappa(px: { x: number; y: number }[], nomi: string[], larg: number, alt: number) {
+  const out: { left: number; top: number; w: number; h: number; sinistra: boolean; corpo: number }[] = [];
+  px.forEach((q, i) => {
+    let sinistra = q.x > larg * 0.7;
+    const spazio = (sinistra ? q.x : larg - q.x) - 28 - 28 - 10; // spillo, bordi della targhetta, aria dal bordo
+    const c = corpo(nomi[i], 38, spazio, 0.64);
+    const w = Math.ceil(nomi[i].length * c * 0.64) + 28, h = Math.ceil(c * 1.25) + 12;
+    let left = sinistra ? q.x - 28 - w : q.x + 28, top = q.y - 26;
+    if (left < 6 || left + w > larg - 6) { left = Math.max(6, Math.min(larg - w - 6, left)); top = q.y + 22; sinistra = false; } // riquadro stretto: sotto lo spillo
+    const p = out[0];
+    if (p && left < p.left + p.w && left + w > p.left && top < p.top + p.h + 6 && top + h > p.top - 6) {
+      const posti = [p.top + p.h + 6, p.top - h - 6].filter((y) => y >= 6 && y + h <= alt - 6);
+      top = posti.sort((a, b) => Math.abs(a - top) - Math.abs(b - top))[0] ?? top;
+    }
+    out.push({ left, top: Math.max(6, Math.min(alt - h - 6, top)), w, h, sinistra, corpo: c });
+  });
+  return out;
 }
 
 // altezze delle barre (0–1) e valore più alto; l'ultimo è quello evidenziato in ambra
