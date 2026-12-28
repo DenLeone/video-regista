@@ -8,6 +8,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chiaveClip } from '../scripts/cache-clip.mjs';
+import { LUOGO, motivoScarto } from './filtro-foto.mjs';
+import { ELENCO_MARCHI, marchiIn } from './loghi.mjs';
+import { brutta } from './media.mjs';
 
 export const DIR_GALLERIA = 'Sfondi e B-roll/Foto stock'; // dentro DIR_ASSETS
 export const STORICO = '_galleria-usati.json';
@@ -17,43 +20,68 @@ export const REGOLE = {
   misurate: 10, perPagina: 4, // quante se ne scaricano e misurano per pagina, e quante ne vede Gemini
   ingrandita: 1.1, sfondo: 1.25, // quanto si può ingrandire: nei riquadri quasi niente, dietro al testo un po' di più
   copertina: { pertinenza: 8, riconoscibile: 7 }, interna: { pertinenza: 8, riconoscibile: 6 },
+  sede: { pertinenza: 7, riconoscibile: 6 }, // pagina interna, foto di chi la pagina nomina: il prompt stesso dà «7 o 8» alla sede vera. Una volta a carosello (28/12)
+  minimo: 2, // punti: una parola del titolo o un nome proprio. Una parola qualunque nel testo da sola non basta (28/12: PlayStation su una pagina di Anthropic)
+  comune: 0.08, // una parola che sta in più dell'8% dei file dice poco: vale 1
 };
 const FOTO = /\.(jpe?g|png|webp)$/i, IMMAGINE = /\.(heic|heif|avif|tiff?|gif|bmp)$/i;
 
 // ── nome del file e pagina ───────────────────────────────────────────────────
 // parole che non dicono che cosa si vede: tecniche, generiche o vuote
 const VUOTE = new Set(('foto photo img image immagine immagini stock sfondo sfondi background galleria pixabay pexels unsplash copia copy final finale orizzontale verticale jpg jpeg png web hd dsc '
+  + 'primo piano frontale laterale esterno interno dettaglio vista bianco bianca bianche bianchi nero nera neri nere rosso rossa verde blu colorate colorati tutte tutti logo '
   + 'con per una uno del dei della delle degli dello dal dalla nel nella sul sulla che non piu gli the and for with from this that sono come cosa anche solo ogni tutti tutto dopo prima senza sotto sopra verso loro suo sua suoi fra tra poi ora qui chi cui era').split(' '));
 export function parole(t) {
   const pulito = String(t ?? '').replace(/\*+/g, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const p = [pulito, pulito.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')].flatMap((x) => x.toLowerCase().match(/\p{L}{3,}/gu) || []); // «SamAltman» vale anche «sam altman»
   return [...new Set(p)].filter((w) => !VUOTE.has(w));
 }
-/** Stessa parola al singolare o al plurale: «regalo/regali», «chip/chips». Tre lettere («ibm») solo identiche. */
+/** Stessa parola al singolare o al plurale: «regalo/regali», «banca/banche», «chip/chips». Non basta che si somiglino: «treno/trend» e «controller/controllo» no. Tre lettere («ibm») solo identiche. */
+const PLURALI = new Set(['ae', 'ei', 'io', 'ai']);
 export function stessaParola(a, b) {
   if (a === b) return true;
-  const corta = Math.min(a.length, b.length);
-  if (corta < 4 || Math.abs(a.length - b.length) > 2) return false;
-  let n = 0;
-  while (n < corta && a[n] === b[n]) n++;
-  return n >= corta - 1;
+  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 2) return false;
+  if (a === `${b}s` || b === `${a}s` || a === `${b}es` || b === `${a}es`) return true;
+  const fine = (w) => /^(.+?)(h?i?[aeio])$/.exec(w) || [], [, ra, fa] = fine(a), [, rb, fb] = fine(b);
+  return Boolean(ra) && ra === rb && (fa.at(-1) === fb.at(-1) || PLURALI.has([fa.at(-1), fb.at(-1)].sort().join('')));
 }
-/** Quanto il nome del file (o della sottocartella) c'entra con la pagina: 2 punti a parola se sta nel titolo o nella ricerca della slide, 1 nel resto. */
-export function attinenza(percorso, slide = {}, { tema = '', copertina = false } = {}) {
-  const forti = parole([slide.titolo, slide.kicker, slide.cerca, copertina ? tema : ''].filter(Boolean).join(' ')), deboli = parole([slide.testo, ...(slide.elenco || [])].filter(Boolean).join(' '));
-  return parole(percorso.replace(/\.[^./]+$/, '')).reduce((t, w) => t + (forti.some((f) => stessaParola(f, w)) ? 2 : deboli.some((f) => stessaParola(f, w)) ? 1 : 0), 0);
+/** I marchi nel nome del file che né la pagina né il tema nominano: quella foto parla di qualcun altro. */
+const marchioEstraneo = (nome, testo) => { const detti = marchiIn(testo), p = parole(testo); return nome.some((w) => w.length > 4 && ELENCO_MARCHI.includes(w) && !detti.includes(w) && !p.includes(w)); };
+/**
+ * Quanto la foto c'entra con la pagina: 2 punti a parola se sta nel titolo o nella ricerca della slide, 1 nel resto. Un nome proprio (`propri`) vale 2 ovunque sia scritto, tema compreso (3 se è un marchio: «Google» viene prima di «Auto»).
+ * Parole della foto: nome del file (o sottocartella) e, se il catalogo la conosce, le cose che si vedono e gli argomenti; le metafore valgono 1. `comuni` = parole di mezza galleria: 1.
+ */
+export function attinenza(percorso, slide = {}, { tema = '', copertina = false, propri = new Set(), comuni = new Set(), scheda = null } = {}) {
+  const intera = [slide.titolo, slide.kicker, slide.cerca, slide.testo, ...(slide.elenco || []), tema].filter(Boolean).join(' . ').replace(/\*+/g, '');
+  const forti = parole([slide.titolo, slide.kicker, slide.cerca, copertina ? tema : ''].filter(Boolean).join(' ')), deboli = parole([slide.testo, ...(slide.elenco || [])].filter(Boolean).join(' ')), nominati = parole(intera).filter((w) => propri.has(w));
+  const nome = parole(percorso.replace(/\.[^./]+$/, ''));
+  if (marchioEstraneo(nome, intera) || scheda?.evita.some((e) => parole(e).some((w) => forti.some((f) => stessaParola(f, w))))) return 0;
+  const punti = (w) => (nominati.includes(w) ? (ELENCO_MARCHI.includes(w) ? 3 : 2) : forti.some((f) => stessaParola(f, w)) ? (comuni.has(w) ? 1 : 2) : deboli.some((f) => stessaParola(f, w)) ? 1 : 0);
+  const viste = new Set([...nome, ...(scheda ? parole([...scheda.oggetti, ...scheda.concetti].join(' ')) : [])]);
+  const simboli = scheda ? parole(scheda.metafore.join(' ')).filter((w) => !viste.has(w) && forti.some((f) => stessaParola(f, w))).length : 0;
+  return [...viste].reduce((t, w) => t + punti(w), 0) + Math.min(1, simboli);
 }
+/** La sede o l'insegna di chi la pagina nomina: «google-sede-insegna» su una pagina di Google. */
+export const sedeDelNominato = (percorso, slide = {}, tema = '', propri = new Set()) => { if (!LUOGO.test(percorso) && !/insegna/i.test(percorso)) return false; const detti = parole([slide.titolo, slide.cerca, slide.testo, tema].filter(Boolean).join(' ')); return parole(percorso.replace(/\.[^./]+$/, '')).some((w) => propri.has(w) && detti.includes(w)); };
 
 // ── storico e ordine ─────────────────────────────────────────────────────────
 const giorniDa = (data, oggi) => (data ? (Date.parse(oggi) - Date.parse(data)) / 86_400_000 : Infinity);
 export const ferma = (voce, oggi) => giorniDa(voce?.ultimo, oggi) < REGOLE.fermo;
-/** Le foto da provare su una pagina, in ordine: quelle del tema, poi la galleria (solo se il nome c'entra e non è ferma). Dentro ogni gruppo: mai proposte di recente, più attinenti, meno usate, più vecchie. */
-export function candidate({ foto = [], storico = {}, slide = {}, tema = '', copertina = false, oggi, soloTema = false, minimo = 1 }) {
-  const voci = foto.map((f) => ({ f, s: storico[f.chiave] || {}, punti: attinenza(f.percorso, slide, { tema, copertina }) }))
-    .filter(({ f, s, punti }) => (f.fonte === TEMA ? true : !soloTema && punti >= minimo && !ferma(s, oggi)));
+/** Le parole che stanno in troppi file per dire qualcosa. Con poche foto nessuna. */
+export function paroleComuni(foto) {
+  const conta = new Map();
+  for (const f of foto) for (const w of parole(f.percorso.replace(/\.[^./]+$/, ''))) conta.set(w, (conta.get(w) || 0) + 1);
+  return new Set(foto.length < 50 ? [] : [...conta].filter(([, n]) => n > foto.length * REGOLE.comune).map(([w]) => w));
+}
+/** Scarti che si sanno già dal nome o dal catalogo: così non prendono il posto di una foto buona fra le poche che si scaricano. Solo galleria: per le foto del tema Denis vuole sapere il perché. */
+const inutile = (f, sfondo) => Boolean(motivoScarto(f)) || brutta(f.scheda) || (sfondo && f.scheda?.testo === true) || (!sfondo && f.scheda?.h > f.scheda?.w);
+/** Le foto da provare su una pagina, in ordine: quelle del tema, poi la galleria (solo se c'entra e non è ferma). Dentro ogni gruppo: mai proposte di recente, più attinenti, meno usate, più vecchie. */
+export function candidate({ foto = [], storico = {}, slide = {}, tema = '', copertina = false, oggi, soloTema = false, minimo = 1, propri = new Set(), comuni = new Set(), sfondo = false }) {
+  const voci = foto.map((f) => ({ f, s: storico[f.chiave] || {}, punti: attinenza(f.percorso, slide, { tema, copertina, propri, comuni, scheda: f.scheda }) }))
+    .filter(({ f, s, punti }) => (f.fonte === TEMA ? true : !soloTema && punti >= minimo && !ferma(s, oggi) && !inutile(f, sfondo)));
   const recente = ({ s }) => Number(giorniDa(s.proposta, oggi) < REGOLE.fermo);
   return voci.sort((a, b) => Number(b.f.fonte === TEMA) - Number(a.f.fonte === TEMA) || recente(a) - recente(b) || b.punti - a.punti || (a.s.n || 0) - (b.s.n || 0)
-    || String(a.s.ultimo || a.s.proposta || '').localeCompare(String(b.s.ultimo || b.s.proposta || '')) || a.f.percorso.localeCompare(b.f.percorso, 'it', { numeric: true })).map(({ f }) => f);
+    || String(a.s.ultimo || a.s.proposta || '').localeCompare(String(b.s.ultimo || b.s.proposta || '')) || a.f.percorso.localeCompare(b.f.percorso, 'it', { numeric: true })).map(({ f }) => (f.fonte === GALLERIA && sedeDelNominato(f.percorso, slide, tema, propri) ? { ...f, sede: true } : f));
 }
 
 /** Le righe di `rclone lsjson --hash` → foto usabili. La chiave è l'impronta del file: rinominarlo, spostarlo o ricaricarlo non azzera lo storico. */
@@ -98,13 +126,14 @@ export const usateIn = (slides) => slides.flatMap((s, i) => (s.immagine && s.fot
 const cognome = (n) => n.split(' ').at(-1).toLowerCase();
 /** Perché questa foto non va su questa pagina, dopo le misure ('' = va). nomi = le persone citate dalla pagina. */
 export function motivoFormato(c, { w = 0, h = 0 } = {}, taglio = null, { nomi = [], sfondo = false } = {}) {
-  if (h > w && !nomi.some((n) => c.percorso.toLowerCase().includes(cognome(n)))) return 'verticale: va bene solo per il ritratto di una persona citata nella pagina, col nome nel file';
+  // a tutta pagina (1080×1350) una verticale è il formato giusto; nelle fasce orizzontali perderebbe quasi tutto
+  if (h > w && !sfondo && !nomi.some((n) => c.percorso.toLowerCase().includes(cognome(n)))) return 'verticale: va bene solo per il ritratto di una persona citata nella pagina, col nome nel file';
   const massimo = sfondo ? REGOLE.sfondo : REGOLE.ingrandita;
   return taglio?.scala > massimo ? `troppo piccola: ${w}×${h}, andrebbe ingrandita ${taglio.scala.toFixed(2).replace('.', ',')} volte` : '';
 }
 /** Due voti veri e sopra soglia, o niente: se Gemini non risponde la foto si scarta. */
-export function motivoVoto(esito, copertina) {
-  const p = esito?.punteggio, s = copertina ? REGOLE.copertina : REGOLE.interna;
+export function motivoVoto(esito, copertina, sede = false) {
+  const p = esito?.punteggio, s = copertina ? REGOLE.copertina : sede ? REGOLE.sede : REGOLE.interna;
   if (!Number.isFinite(p?.pertinenza) || !Number.isFinite(p?.riconoscibile)) return 'Gemini non ha dato i voti: nel dubbio non si usa';
   if (p.pertinenza < s.pertinenza) return `poco pertinente (${p.pertinenza}/10, serve ${s.pertinenza})`;
   return p.riconoscibile < s.riconoscibile ? `poco riconoscibile (${p.riconoscibile}/10, serve ${s.riconoscibile})` : '';

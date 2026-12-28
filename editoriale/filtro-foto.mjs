@@ -11,14 +11,18 @@ const NON_FOTO = /(^|[^\p{L}])(logo|logos|logotype|logotipo|wordmark|marchio|mas
 const URL_NON_FOTO = /(^|[\/_.-])(logo|wordmark|masthead|banner|header|headline|sprite|favicon|icon|badge|brand|titlecard|title-card|social-?(card|share)|share-?image|og-?image|ogimage|twitter-?card|meta-?image|og-?default|default-?(share|og|image))([\/_.-]|$)/i;
 // licenze che su Commons marcano i loghi
 const LICENZA_LOGO = /textlogo|pd-logo|\blogo\b|trademark|non-?free|fair use|pd-simple/i;
+export const LUOGO = /(^|[^\p{L}])(edificio|sede|facciata|negozio|campus|uffici|ufficio|palazzo|vetrina|ingresso|stabilimento|building|headquarters|store|office)(?![\p{L}])/iu;
 export const PROPORZIONE_MAX = 2.4; // più larga di così (o più stretta di 1/2,4) è un banner, non una foto
 const STUDIO = /\b(studios?|pictures|entertainment|disney|marvel|warner|universal|paramount|sony pictures|lucasfilm|netflix|hbo|amazon mgm|20th century|dreamworks|pixar|columbia|lionsgate|a24|legendary)\b/i;
 const PD = /public domain|^pd\b|pd-/i;
 
 /** Il motivo per cui un candidato non va bene come foto di scena (stringa), o '' se passa i controlli sui metadati. */
 export function motivoScarto(c = {}) {
-  const testo = `${c.titolo || ''} ${c.descrizione || ''}`;
-  const nome = String(c.titolo || '').replace(/\.[a-z0-9]{3,4}$/i, '');
+  // nella galleria di Denis «google-logo-edificio» è un edificio con l'insegna, non un logo: il posto lo dice il nome, l'ultima parola resta al controllo visivo (28/12)
+  const insegna = ['Galleria', 'Foto tua'].includes(c.fonte) && LUOGO.test(String(c.titolo || ''));
+  const pulito = (t) => (insegna ? t.replace(/(^|[^\p{L}])logo(?![\p{L}])/giu, '$1') : t);
+  const testo = pulito(`${c.titolo || ''} ${c.descrizione || ''}`);
+  const nome = pulito(String(c.titolo || '').replace(/\.[a-z0-9]{3,4}$/i, ''));
   if (NON_FOTO.test(nome.replace(/[_.-]+/g, ' ')) || NON_FOTO.test(testo.replace(/[_.-]+/g, ' '))) return 'logo, banner o immagine di testata (dal nome o dalla descrizione)';
   if (c.url && URL_NON_FOTO.test(String(c.url).split('?')[0])) return 'indirizzo di logo, header o card social';
   if (LICENZA_LOGO.test(c.licenza || '')) return 'licenza da logo/marchio';

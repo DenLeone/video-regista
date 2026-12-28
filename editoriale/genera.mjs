@@ -24,7 +24,7 @@ import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMis
 import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, affermazioni, ritocchi, senzaProva } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
 import { segnaVerifica } from './qa.mjs';
-import { DIR_GALLERIA, GALLERIA, REGOLE, TEMA, avvisoScartate, candidate, elenco, leggiStorico, motivoFormato, motivoVoto, salvaUso, usateIn } from './galleria.mjs';
+import { DIR_GALLERIA, GALLERIA, REGOLE, TEMA, avvisoScartate, candidate, elenco, paroleComuni, leggiStorico, motivoFormato, motivoVoto, salvaUso, usateIn } from './galleria.mjs';
 import { VERIFICATO, NON_VERIFICATO, avvisoNonVerificato, verificaFatti } from './verifica.mjs';
 import { ELENCO_MARCHI, marchioInQuery } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
@@ -37,6 +37,8 @@ import { ELENCO_OGGETTI, FRASE_MAX, conQuota, disegnoDi, disegnoPulito, erroriDi
 import { MAX_IMMAGINI_CHIAMATA, SOGLIE_FOTO, creditoFoto, esitiDaBatch, esitoControlloFoto, motivoScarto, promptControlloFoto, punteggioDiScelta, voltoEstraneo } from './filtro-foto.mjs';
 import { ARCHIVIO_MAX, BUDGET_CHIAMATE, MAX_CHIAMATE_VOCE, PAGINE_FOTO, eTemaCinema, ordineDiProva, conNomeIntero, conNomeProprio, eBandaPanoramica, nomiCompleti, nomiPropri, ordinaPanoramici, queryMirate, queryOpere } from './ricerca-foto.mjs';
 import { cercaTmdb } from './tmdb.mjs';
+import { conUsi, leggiCatalogo, leggiUsi } from './media.mjs';
+import { modelli, registro, righe } from './telemetria.mjs';
 import { ritagliaCentrale } from './ritaglio-copertina.mjs';
 export { avvisa };
 
@@ -50,6 +52,7 @@ export const GIORNI_TRA_CAROSELLI = 7;
 // gli orari del carosello (ora di Roma): 13:30 col giro di pubblicazione, 17:30 e 20:30 li pubblica il bot
 export const ORARI = ['13:30', '17:30', '20:30'];
 const log = (...a) => console.log('[editoriale]', ...a);
+const telemetria = registro({ log });
 const PROVA = process.env.PROVA === 'true'; // giro di prova: cartella «Prova editoriale - …», niente anteprima né pubblicazione
 
 // data di oggi in Italia (il runner è in UTC)
@@ -328,13 +331,10 @@ export function validaScaletta(s, max = SLIDE_NEWS.max) {
 
 // prima Flash (chiave gratuita, poi quella a pagamento), Flash-Lite solo come ultima spiaggia: con Lite i
 // testi vengono piatti (Resident Evil, 7/12). Su 429/503 (Gemini pieno) riprova lo stesso modello dopo un po'.
+// L'elenco si blocca con EDITORIALE_MODELLI (telemetria.mjs).
 function giriGemini(env = process.env) {
   const g = env.GEMINI_API_KEY_GRATIS, p = env.GEMINI_API_KEY;
-  return [
-    ...(g ? [[g, 'gemini-flash-latest']] : []), ...(p ? [[p, 'gemini-flash-latest']] : []),
-    ...(g ? [[g, 'gemini-3.5-flash-lite']] : []), ...(p ? [[p, 'gemini-3.5-flash-lite']] : []),
-    ...(g ? [[g, 'gemini-flash-lite-latest']] : []), ...(p ? [[p, 'gemini-flash-lite-latest']] : []),
-  ];
+  return modelli(env).flatMap((m) => [g, p].filter(Boolean).map((k) => [k, m]));
 }
 // una chiave piena o muta (429, 503, 120 s senza risposta) si salta per 10 minuti: ritentarla a ogni domanda portava il giro oltre i 25 minuti (16 e 18/12).
 // Se sono tutte in pausa si provano lo stesso tutte.
@@ -365,6 +365,8 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
     const ferma = () => ferme.set(nome(giro), Date.now() + PAUSA_CHIAVE);
     let conRicerca = ricerca, spiegato = false;
     for (let t = 0; t <= attese.length; t++) {
+      const inizio = Date.now(); let uso = null;
+      const segna = (esito, motivo = '') => telemetria.segna({ modello, esito, motivo, ms: Date.now() - inizio, uso, gratuita: chiave === env.GEMINI_API_KEY_GRATIS });
       try {
         const body = conRicerca
           ? { contents: [{ role: 'user', parts: parti }], tools: [{ googleSearch: {} }], generationConfig: { temperature: temperatura } }
@@ -375,6 +377,7 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
         });
         if (!r.ok) {
           log(`${modello}: ${r.status}`);
+          segna('errore', `HTTP ${r.status}`);
           if (r.status === 429 && !spiegato) { // una volta per chiave e modello: quale contatore è scattato (il 24/12 non si sapeva)
             spiegato = true;
             const corpo = await Promise.resolve(r.text?.()).catch(() => '');
@@ -386,14 +389,16 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
           break;
         }
         const j = await r.json();
+        uso = j.usageMetadata || null;
         const cand = j.candidates?.[0];
         const out = jsonDaTesto((cand?.content?.parts || []).map((x) => x.text || '').join(''));
         const g = cand?.groundingMetadata;
         const ricerche = (g?.webSearchQueries || []).length;
         if (conRicerca) info.ricerca = Boolean(ricerche || (g?.groundingChunks || []).length);
+        segna('ok');
         log(`risposta da ${modello}${conRicerca ? `, ricerche web: ${ricerche}` : ''}`);
         return out;
-      } catch (e) { const muta = e?.name === 'TimeoutError'; if (muta) ferma(); log(`${modello}: ${muta ? 'nessuna risposta in 120 s' : 'risposta non valida'}`); break; }
+      } catch (e) { const muta = e?.name === 'TimeoutError'; if (muta) ferma(); segna(muta ? 'timeout' : 'errore', muta ? '' : 'risposta non valida'); log(`${modello}: ${muta ? 'nessuna risposta in 120 s' : 'risposta non valida'}`); break; }
     }
   }
   throw new Error('Gemini non risponde (chiavi o modelli)');
@@ -750,11 +755,12 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   // anche le pagine di testo si cercano online, dopo le altre: con una foto valida diventano «scena» (Denis, 26/12: «troppo poche immagini»)
   const testiOnline = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => s.layout === 'testo' && !conQuota(s.disegno) && !senzaFotoUtile(s));
   if (galleria?.foto?.length) {
+    const comuni = paroleComuni(galleria.foto), nominati = nomiPropri(scaletta);
     // prima dove la foto è il soggetto (copertina, scena), poi le pagine di testo (con una foto buona diventano «scena»), poi gli sfondi di dato e chiusura
     const testi = scaletta.slide.map((s, i) => ({ s, i })).filter(({ s }) => s.layout === 'testo' && !conQuota(s.disegno) && !senzaFotoUtile({ ...s, haFoto: undefined }));
     for (const { s, i } of [...pagine.filter((p) => !sfondo(p)), ...testi, ...pagine.filter(sfondo)]) {
       const copertina = s.layout === 'copertina';
-      const foto = candidate({ ...galleria, slide: s, tema: scaletta.tema, copertina, soloTema: copertina && conQuota(s.disegno), minimo: s.layout === 'testo' ? 2 : 1 });
+      const foto = candidate({ ...galleria, slide: s, tema: scaletta.tema, copertina, soloTema: copertina && conQuota(s.disegno), minimo: REGOLE.minimo, comuni, propri: nominati, sfondo: sfondo({ s }) });
       if (foto.length) proprie.push({ n: i + 1, slide: s, come: s.layout === 'testo' ? 'scena' : '', foto: foto.slice(0, REGOLE.misurate).map((f) => ({ ...f, prendi: () => galleria.prendi(f) })), provati: new Set() });
     }
   }
@@ -827,7 +833,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
   const immagini = new Map(); // url → data URI (o null): un'immagine si scarica una volta sola, e quella rifiutata dal sito non si riprova sulle altre pagine
   const nomiIn = (s, soloTitolo) => { const t = [s.titolo, ...(soloTitolo ? [] : [s.testo, ...(s.elenco || [])])].filter(Boolean).join(' ').replace(/\*+/g, ''); return [...completi.values()].filter((n) => t.includes(n)); };
   const scartiIntrinseci = new Map(); // url → motivo: logo, wordmark, banner, testo predominante valgono per l'immagine, non per la slide
-  let trovate = 0;
+  let trovate = 0, sedi = 0;
   const budget = { ...BUDGET_CHIAMATE };
   const sceltePerNome = new Set();
   const conteggi = { scartate: 0, fuoriTema: 0, mirate: 0, misure: 0, doppie: 0, nonScaricate: 0 };
@@ -872,14 +878,14 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
       const tagli = cop && ritaglia ? lotto.map(({ img, taglio }) => ritaglia(img, { taglio })) : [];
       const daValutare = lotto.map(({ img }, i) => tagli[i] || img);
       const ritagliate = cop && tagli.length > 0 && tagli.every(Boolean);
-      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: pagina, copertina: cop, panoramica: pano, soglia: sua ? (cop ? REGOLE.copertina : REGOLE.interna) : fase === 'archivio' ? SOGLIE_FOTO.archivio : soglia(v), archivio: fase === 'archivio' ? v.scena : '', ritagliate, volti: lotto.map((x) => x.volto), ...(sua ? { nomiFile: lotto.map((x) => x.c.percorso) } : {}) }).catch(() => []);
+      const esiti = await valutaBatch(daValutare, opz, { tema: scaletta.tema, slide: pagina, copertina: cop, panoramica: pano, soglia: sua ? (cop ? REGOLE.copertina : REGOLE.sede) : fase === 'archivio' ? SOGLIE_FOTO.archivio : soglia(v), archivio: fase === 'archivio' ? v.scena : '', ritagliate, volti: lotto.map((x) => x.volto), ...(sua ? { nomiFile: lotto.map((x) => x.c.percorso) } : {}) }).catch(() => []);
       lotto.forEach(({ c, img }, i) => {
         let e = esiti[i] || { ok: true, motivo: '', punteggio: null, senzaControllo: true };
         // senza il controllo visivo (Gemini giù) nessuno ha verificato soggetto e contesto: la foto non si mette alla cieca
         if (e.ok && e.senzaControllo && (!soloScelte || ['Pixabay', 'Pexels'].includes(c.fonte))) e = { ...e, ok: false, motivo: 'foto senza controllo visivo: meglio la pagina pulita' };
         // soloScelte (PC, senza nessuno che guardi le foto): vale solo quella che il modello ha scelto per questa slide leggendone nome e descrizione
         if (soloScelte && e.ok && e.senzaControllo && !sceltePerNome.has(`${v.n} ${c.url}`)) e = { ...e, ok: false, motivo: 'nessun controllo visivo e non scelta per questa slide' };
-        if (sua && e.ok) { const no = motivoVoto(e, cop); if (no) e = { ...e, ok: false, motivo: no }; }
+        if (sua && e.ok) { const no = motivoVoto(e, cop, c.sede && !sedi); if (no) e = { ...e, ok: false, motivo: no }; }
         const p = e.punteggio, st = fase === 'archivio' ? SOGLIE_FOTO.archivio : SOGLIE_FOTO.stock;
         if (e.ok && p && ['Pixabay', 'Pexels'].includes(c.fonte) && ((p.pertinenza ?? 0) < st.pertinenza || (p.riconoscibile ?? 0) < st.riconoscibile)) e = { ...e, ok: false, motivo: `foto stock fuori contesto (${p.pertinenza ?? '-'}/${p.riconoscibile ?? '-'}, servono almeno ${st.pertinenza}/${st.riconoscibile})` };
         if (!e.ok && e.intrinseco) scartiIntrinseci.set(c.url, e.motivo);
@@ -905,6 +911,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
     if (!validi.length) return false;
     const [meglio, ...altre] = validi;
     messe.push(meglio.img);
+    if (sua && !cop && motivoVoto(meglio.e, false)) sedi++; // passata solo con la soglia della sede: una basta
     usate.add(meglio.c.url); usateFile.add(chiaveFoto(meglio.c));
     Object.assign(v.slide, { immagine: meglio.img, credito: meglio.c.credito, fotoFile: meglio.c.titolo, fotoFonte: meglio.c.fonte || 'Commons', ...(sua ? { fotoChiave: meglio.c.chiave } : {}) });
     if (v.come) { v.slide.layout = v.come; delete v.slide.haFoto; }
@@ -1027,6 +1034,9 @@ export function galleriaDiDenis(tema, tmp, { oggi = oggiRoma(), rc = rclone } = 
   let c = null;
   try { c = cartellaFoto(tema, JSON.parse(rc('lsjson', base, '--dirs-only')).map((d) => d.Name)); } catch { /* nessuna */ }
   const sue = c ? leggi(`${base}/${c}`, TEMA) : { foto: [], illeggibili: 0 }, tutte = leggi(remote(DIR_ASSETS, DIR_GALLERIA), GALLERIA, '-R');
+  const cat = leggiCatalogo(rc, remote(DIR_PREPARAZIONE)), usi = leggiUsi(rc, remote(DIR_PREPARAZIONE), tmp, { oggi, giorni: REGOLE.fermo });
+  for (const f of tutte.foto) if (cat.schede.has(f.chiave)) f.scheda = cat.schede.get(f.chiave);
+  log(`catalogo media: ${cat.stato}, ${tutte.foto.filter((f) => f.scheda).length} foto della galleria descritte (le altre si scelgono dal nome), ${Object.keys(usi).length} media usati da poco`);
   const chiavi = new Set(sue.foto.map((f) => f.chiave)), foto = [...sue.foto, ...tutte.foto.filter((f) => !chiavi.has(f.chiave))];
   log(`foto di Denis: ${sue.foto.length} per il tema, ${tutte.foto.length} in galleria${sue.illeggibili + tutte.illeggibili ? `, ${sue.illeggibili + tutte.illeggibili} in un formato che non si usa (servono jpg, png o webp)` : ''}`);
   fs.mkdirSync(tmp, { recursive: true });
@@ -1037,7 +1047,7 @@ export function galleriaDiDenis(tema, tmp, { oggi = oggiRoma(), rc = rclone } = 
     execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', orig, '-vf', "scale='min(2000,iw)':'min(2000,ih)':force_original_aspect_ratio=decrease", '-q:v', '3', piccola]);
     return `data:image/jpeg;base64,${fs.readFileSync(piccola).toString('base64')}`;
   };
-  return { foto, storico, oggi, prendi };
+  return { foto, storico: conUsi(storico, usi), oggi, prendi };
 }
 
 // i font del marchio da 12 · Risorse/Assets/Fonts (mai nel repo, è pubblico): in una cartella fuori da quella
@@ -1057,7 +1067,7 @@ export function durataGiro(adesso = Date.now(), env = process.env) {
   const inizio = Number(env.GIRO_INIZIO) * 1000 || adesso - process.uptime() * 1000;
   return { minuti: +((adesso - inizio) / 60_000).toFixed(1), limite: Number(env.GIRO_LIMITE_MIN) || 25 };
 }
-const logDurata = () => { const d = durataGiro(); log(`durata: ${String(d.minuti).replace('.', ',')} minuti su ${d.limite}`); };
+const logDurata = () => { for (const r of righe(telemetria.riassunto())) log(r); const d = durataGiro(); log(`durata: ${String(d.minuti).replace('.', ',')} minuti su ${d.limite}`); };
 
 // una prova fermata dai testi lascia su Drive solo stato.json, coi testi e i rilievi di tutti i tentativi; il giro vero non lascia cartelle a metà
 function salvaProvaFallita(e) {
@@ -1065,7 +1075,7 @@ function salvaProvaFallita(e) {
   try {
     const dir = path.join(ROOT, 'work', 'editoriale-fallita');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify({ stato: e.fermo?.stato || 'fallita', ...e.fermo, data: oggiRoma(), errore: e.message, durata: durataGiro(), tentativi: e.tentativi, ...e.fonte }, null, 2));
+    fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify({ stato: e.fermo?.stato || 'fallita', ...e.fermo, data: oggiRoma(), errore: e.message, durata: durataGiro(), telemetria: telemetria.riassunto(), tentativi: e.tentativi, ...e.fonte }, null, 2));
     rclone('copyto', path.join(dir, 'stato.json'), remote(DIR_PUBBLICARE, cartellaProva(oggiRoma(), oraRoma(), e.fermo?.stato || 'fallita'), 'stato.json'));
     log('stato.json della prova fallita salvato su Drive');
   } catch { log('stato.json della prova fallita non salvato'); }
@@ -1082,6 +1092,7 @@ export async function perTema(tema, cerca = cercaArticolo) {
 }
 
 async function main() {
+  telemetria.fase('testi');
   await controllaOpenCV(); // senza, ci si ferma subito: mai un carosello senza foto per colpa dell'ambiente
   const oggi = oggiRoma();
   const pub = remote(DIR_PUBBLICARE);
@@ -1141,10 +1152,12 @@ async function main() {
   scaletta.fonte = articolo ? fonteArticolo(articolo) : '';
   for (const x of scaletta.slide) delete x.fonte;
   if (scaletta.fonte && scaletta.slide.at(-1).layout === 'chiusura') scaletta.slide.at(-1).fonte = scaletta.fonte;
+  telemetria.fase('foto');
   fontDiDenis(path.join(ROOT, 'work', 'editoriale-font'));
   const galleria = galleriaDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'), { oggi });
   const rapporto = [], ricerche = [], riepilogo = {}; // foto valutate (motivo e punteggio), query usate e conteggi: vanno in stato.json su Drive, nel log solo i conteggi
   const trovate = await aggiungiImmagini(scaletta, { galleria, articolo: articolo?.immagini || [], fonte: articolo?.testo || '', log, rapporto, ricerche, riepilogo });
+  telemetria.fase('pagine');
   // ogni prova ha la sua cartella, con l'ora: due giri sullo stesso tema non si sovrascrivono (24/12)
   let cartella = PROVA ? cartellaProva(oggi, oraRoma(), scaletta.slug) : `${prefissoCartella(oggi)}${scaletta.slug}`;
   const dir = path.join(ROOT, 'work', 'editoriale', cartella);
@@ -1157,6 +1170,7 @@ async function main() {
   try { video = await animaPagine(scaletta, dir, { log, resoconto: render3d }); } catch (e) { const errore = String(e.message).split('\n')[0].slice(0, 160); render3d.push({ esito: 'saltate', errore }); log(`ATTENZIONE animazioni saltate: ${errore}`); }
   const caption = captionFinale(scaletta, articolo);
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
+  telemetria.fase('verifica e invio');
   // 🔒 i testi definitivi contro la fonte: senza «verificato» niente tasto, niente orario e pubblica-ig.mjs lo rifiuta
   const verifica = await verificaFatti({ scaletta, caption, fonti: articolo ? fontiArticolo(articolo) : suo, fonteLetta: articolo ? fonteArticolo(articolo) : '', indirizzo: articolo?.url || '', completa: articolo ? articolo.lettura.completa : true, chiedi: (p) => gemini(p, { temperatura: 0 }) });
   segnaVerifica(dir, verifica);
@@ -1166,7 +1180,7 @@ async function main() {
   if (!verificato && !PROVA) cartella = cartellaProva(oggi, oraRoma(), `${scaletta.slug} - ${NON_VERIFICATO}`);
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, analisi, ...r }) => r), null, 2));
-  const stato = { stato: !verificato ? NON_VERIFICATO : PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(link ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica, durata: durataGiro(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo, galleria: usateIn(scaletta.slide) };
+  const stato = { stato: !verificato ? NON_VERIFICATO : PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(link ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica, durata: durataGiro(), telemetria: telemetria.riassunto(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo, galleria: usateIn(scaletta.slide) };
   // il primo orario libero di oggi: 13:30 col giro di pubblicazione, 17:30 / 20:30 li pubblica il bot
   // oltre 10 pagine l'API di Instagram non pubblica: si carica a mano dall'app, che ne accetta di più
   const troppe = pagine.length > MAX_AUTOMATICO;

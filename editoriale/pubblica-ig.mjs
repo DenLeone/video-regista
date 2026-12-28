@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { DIR_PREPARAZIONE, oggiRoma, prefissoCartella, avvisa } from './genera.mjs';
 import { salvaUso } from './galleria.mjs';
+import { scriviUso, usoCarosello } from './media.mjs';
 import { elencoMotivi, motivoBlocco } from './verifica.mjs';
 
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
@@ -189,6 +190,8 @@ async function main() {
   // le foto della galleria pubblicate restano ferme 30 giorni. Se non riesce il post è già fuori: si avvisa e basta
   let storico = '';
   try { salvaUso(rclone, remote(DIR_PREPARAZIONE), tmp, stato.galleria, oggiRoma(), true); } catch (e) { log(`ATTENZIONE storico delle foto non aggiornato: ${String(e.message).split('\n')[0].slice(0, 60)}`); storico = '\n⚠️ Storico delle foto non aggiornato: le foto di questo carosello possono tornare presto.'; }
+  // e nel registro comune, così nemmeno i video le riprendono subito (media.mjs)
+  try { scriviUso(rclone, remote(DIR_PREPARAZIONE), tmp, usoCarosello({ usate: stato.galleria, cartella, giro: `${process.env.GITHUB_RUN_ID || `pc${Date.now()}`}-${process.env.GITHUB_RUN_ATTEMPT || 1}`, data: new Date().toISOString() })); } catch { log('ATTENZIONE registro d\'uso dei media non aggiornato'); }
   const arch = remote(DIR_ARCHIVIO, DIR_EDITORIALE, cartella);
   let spostato = false;
   try {

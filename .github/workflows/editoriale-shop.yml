@@ -82,6 +82,8 @@ jobs:
         env:
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # modelli fissi, in ordine, come nel Regista: un Flash nuovo non diventa primario da solo. Si cambiano con la variabile di repo EDITORIALE_MODELLI
+          EDITORIALE_MODELLI: ${{ vars.EDITORIALE_MODELLI || 'gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash-lite' }}
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
           NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
           RISPOSTA: ${{ inputs.risposta || vars.SQUADRA_URL || 'https://den-squadra.denisnusinovic.workers.dev' }}
