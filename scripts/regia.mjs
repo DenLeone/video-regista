@@ -530,8 +530,8 @@ export function risolviRegia(regia, analisi) {
       const { b, foto, da, a } = stockDentro, lungo = a - da, tutto = clip.end - clip.start;
       const usato = clips.filter((c) => c.file === b.file).reduce((m, c) => Math.max(m, c.end), 0), x = usato + lungo <= b.durata ? usato : Math.max(0, (b.durata - lungo) / 2);
       const suono = (p) => ({ ...clip.audio, start: +(clip.audio.start + p).toFixed(3) }), viso = (p, p1) => ({ ...clip, start: +(clip.start + p).toFixed(3), end: +(clip.start + p1).toFixed(3), audio: suono(p) });
-      // `aParola`: entra sulla parola e poi si torna al viso (il motore unico ci mette il velo sotto i sottotitoli)
-      const vista = foto ? { ...viso(da, a), inserto: foto } : { file: b.file, start: +x.toFixed(3), end: +(x + lungo).toFixed(3), orient: b.orient, audio: suono(da), broll: true, punch: false, stock: String(it.stock), aParola: true };
+      // `libreria`: la frase che l'ha chiesta (scripts/mix-creativo.mjs ci legge i tempi veri); `aParola`: entra sulla parola e poi si torna al viso (il motore unico ci mette il velo sotto i sottotitoli)
+      const vista = foto ? { ...viso(da, a), inserto: foto, libreria: normFrase(it.frase) } : { file: b.file, start: +x.toFixed(3), end: +(x + lungo).toFixed(3), orient: b.orient, audio: suono(da), broll: true, punch: false, stock: String(it.stock), aParola: true, libreria: normFrase(it.frase) };
       for (const c of [...(da > 0 ? [viso(0, da)] : []), vista, ...(a < tutto - 0.02 ? [viso(a, tutto)] : [])]) { clips.push(c); t = q(t + (c.end - c.start)); }
       return;
     }

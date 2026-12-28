@@ -111,5 +111,5 @@ test('due montaggi insieme: due file, nessuno perde i dati; un file rotto o vecc
 });
 test('fotoNelDiscorso: nel log solo numeri', async () => {
   const righe = []; await fotoNelDiscorso({ regia: { sequenza: [] }, pezzi: PEZZI, indice: indice(cat(s(1, ['treno']))), chiedi: async () => '["a"]', log: (r) => righe.push(r) });
-  assert.equal(righe.length, 1); assert.doesNotMatch(righe[0], /treno|foto-1|F00/);
+  assert.equal(righe.length, 2); assert.doesNotMatch(righe.join(), /treno|foto-1|F00/);
 });
