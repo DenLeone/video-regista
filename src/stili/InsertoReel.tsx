@@ -25,6 +25,11 @@ export type ReelInserto = {
   fuoco?: [number, number];
 };
 
+const pc = (px: number, height: number) => `${((px / height) * 100).toFixed(1)}%`;
+/** Velo sotto i sottotitoli: i colori di foto e clip della libreria sono imprevedibili, l'oro ci spariva sopra. */
+export const veloSottotitoli = (sub: number, height: number) =>
+  `linear-gradient(to bottom, rgba(0,0,0,0) ${pc(sub - 320, height)}, rgba(0,0,0,0.55) ${pc(sub - 30, height)}, rgba(0,0,0,0.55) ${pc(sub + 200, height)}, rgba(0,0,0,0.25) 100%)`;
+
 const ZOOM = 1.05; // = ZOOM_FOTO di scripts/stili/inserti-reel.mjs
 const ARIA_TITOLO = 30;
 
@@ -37,17 +42,15 @@ export const InsertoReel: React.FC<{ ins: ReelInserto; stylePack: StylePack; fon
 
   if (ins.modo === 'pieno') {
     const [x, y] = ins.posizione ?? [50, 50], [fx, fy] = ins.fuoco ?? [50, 50];
-    const pc = (px: number) => `${((px / height) * 100).toFixed(1)}%`, sub = stylePack.subtitles.y;
     return (
       <AbsoluteFill style={{ backgroundColor: stylePack.canvas.backgroundColor, overflow: 'hidden' }}>
         {ins.tipo === 'video'
           ? <OffthreadVideo src={src} startFrom={Math.round((ins.start || 0) * fps)} muted={!ins.audio} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : <Img src={src} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${x}% ${y}%`, transform: `scale(${zoom})`, transformOrigin: `${fx}% ${fy}%`, filter: filtro }} />}
-        {/* velo sotto i sottotitoli: i colori della foto sono imprevedibili, l'oro ci spariva sopra */}
         {stylePack.cinema?.scrimInferiore ? null : (
-          <AbsoluteFill style={{ background: `linear-gradient(to bottom, rgba(0,0,0,0) ${pc(sub - 320)}, rgba(0,0,0,0.55) ${pc(sub - 30)}, rgba(0,0,0,0.55) ${pc(sub + 200)}, rgba(0,0,0,0.25) 100%)` }} />
+          <AbsoluteFill style={{ background: veloSottotitoli(stylePack.subtitles.y, height) }} />
         )}
-        {ins.titolo ? <AbsoluteFill style={{ background: `linear-gradient(to bottom, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0.5) ${pc(fondoTitolo)}, rgba(0,0,0,0) ${pc(fondoTitolo + 260)})` }} /> : null}
+        {ins.titolo ? <AbsoluteFill style={{ background: `linear-gradient(to bottom, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0.5) ${pc(fondoTitolo, height)}, rgba(0,0,0,0) ${pc(fondoTitolo + 260, height)})` }} /> : null}
       </AbsoluteFill>
     );
   }

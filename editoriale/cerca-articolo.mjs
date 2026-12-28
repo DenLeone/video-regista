@@ -53,7 +53,7 @@ export async function cercaArticolo(tema, { fetchFn = globalThis.fetch, estrai =
     if (fila >= ERRORI_DI_FILA) break;
     let lista = [];
     for (let t = 0; t < 2 && fila < ERRORI_DI_FILA; t++) {
-      if (esito.ricerche) await pausa(RITMO_MS * (t + 1));
+      if (esito.ricerche) await pausa(RITMO_MS * 2 ** fila); // 6 s fra due ricerche; dopo un rifiuto 12, poi 24
       esito.ricerche++;
       try { lista = await interroga(q, fetchFn); fila = 0; break; } catch (e) { fila++; esito.errori.push(String(e?.name === 'TimeoutError' ? 'tempo scaduto' : e?.message || e).slice(0, 60)); }
     }

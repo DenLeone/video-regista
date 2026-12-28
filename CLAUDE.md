@@ -186,6 +186,16 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **16:9**: «Formato: 16:9» nel brief → 1920×1080 (`stili/formato.ts`, zona `orizzontale` di zone.json: proposta da confermare).
 - Tempi misurati (15 s, 4 CPU, locale): main ~102 s, motore unico ~101 s (9:16 e 16:9). Test: `scripts/motore-unico.test.mjs`.
 
+## QA che corregge, prima del render (28/12)
+- `scripts/stili/qa-correzioni.mjs` (test accanto), solo `ParametricReel`, zero AI, accesa di base; la variabile di repo `REGISTA_QA_FIX=0` la spegne. Il QA visivo coi 4 still resta un avviso.
+  1. `correggiProps`, in `propsParametrici` (su ogni macchina): mappe vuote o col luogo fuori (si allargano o escono), loghi e prove contro il viso **come si vede a schermo**, cioè
+     con push-in e punch-in (il logo si sposta o esce, la prova va a tutto schermo), immagini mancanti, rotte o vuote (escono), fondo chiaro sotto i sottotitoli (ombra più forte solo
+     sulle parole, `clip.fondoChiaro`: mai un velo sul girato).
+  2. `controllaFotogrammi`: un fotogramma vero a metà misura per mappa, grafico, documento, foto e logo (max 10, 60 s); riquadro vuoto = esce. Coi pezzi ogni macchina guarda solo gli
+     elementi tutti nel suo tratto, se no una lo toglie e l'altra no.
+- Nel log e nelle note solo tipo, secondo, motivo e azione. Griglia prima/dopo con materiale finto: `npm run stili:qa-griglia -- --out=<dir>`.
+- Mappe (`mappaLeggibile` in mappe-verticali.mjs): la vista più stretta tra 6°, 14°, 32° e 70° in cui si distingue qualcosa; oltre 20.000 punti confini più semplici, mai paesi tolti.
+
 ## Velocità del giro e CI del bot (11/12, Step 2, branch `perf/step2-velocita-pipeline-ci`, da approvare da Denis)
 - **Gemini fail-fast** (`chiamaGemini`): un timeout (90 s) non si riprova sullo stesso modello, si passa subito al dopo; il retry
   resta solo per gli errori di rete veloci. Budget della fase regia `TETTO_REGIA_MS` 5 min (era 8). Ordine e modelli invariati
@@ -213,6 +223,11 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   voce wav, livelli audio, sync, trascrizione, allineamento, fogli provino, hero frame, cache-clip hit/miss, cache-analisi, riprove Groq,
   chiamate AI) e `prepara` in tempi.json (`scripts/tempi-prepara.mjs`, test `tempi-prepara.test.mjs`). Solo nomi fissi e numeri.
   Immagine dei giri: MediaPipe e il modello `selfie_multiclass` dentro (`REGISTA_SELFIE_MODELLO`); senza immagine il giro li installa come prima.
+- **Costi del giro (28/12, `scripts/telemetria.mjs`, test `telemetria.test.mjs`)**: `telemetria-giro.json` (in work/ e in `_regista` su Drive, anche se il giro
+  fallisce) con token, secondi, modello che ha risposto, ripieghi, tempi e costo stimato in USD (`costo.totaleUsd`, `costo.perFase`). Listini datati in `PREZZI_TOKEN`
+  e `PREZZI_SECONDO` (il raddoppio dei Flash dal 1/1/2027 entra da solo); un modello senza prezzo finisce in `costo.senzaPrezzo`, mai un numero inventato. Fuori dal
+  totale: chiave gratuita, Claude in abbonamento, chiamate annullate (`forseInPiuUsd`). Una chiamata nuova a pagamento passa da `registra`. «monta» passa le sue a
+  «unisci» (`telemetria.json` nei segnali). Il riepilogo di GitHub è pubblico: solo esito, fasi, modelli e numeri, mai nome o testo del video.
 - **Workflow**: `scripts/workflow-bash.test.mjs` passa `bash -n` su ogni `run:` (una virgoletta non chiusa aveva fermato «Dipendenze» in 0 s).
 - **regista.yml**: l'elenco per il bot (05 · Archivio + stile.txt, ~2 min) gira in sottofondo quando c'è un montaggio; lo step
   «Elenco per il bot (in sottofondo)» dopo «Monta» aspetta la fine vera del processo (`tail --pid`, mai troncato), nel log solo
@@ -281,6 +296,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Più foto (26/12, Denis: «troppo poche immagini»): `cerca` va su tutte le slide se pagina o articolo nominano un'azienda, una persona, un prodotto o un luogo veri; anche le pagine
   `testo` si cercano online e con una foto valida diventano `scena`; nelle pagine interne la sede o l'insegna dell'azienda di cui si parla vale come soggetto. Soglie invariate, copertina com'era.
   Ultima strada, dalle foto stock: la scena la sceglie una richiesta a parte a testi finiti (`PROMPT_SITUAZIONI`), da una parola scritta nella pagina o nell'articolo; al massimo `ARCHIVIO_MAX` = 2 a carosello, mai in copertina, soglia 7/6; robot, codice, tastiere, server e riunioni restano vietati.
+- **Galleria di Denis, catalogo e telemetria (28/12)**: la galleria (`Foto stock`, piena dal 26/12) si sceglie dal nome del file e, quando c'è, dalla scheda di `catalogo-media.json`
+  (`editoriale/media.mjs`; senza schede si va avanti coi nomi). Servono 2 punti: una parola del titolo o un nome proprio; mai il file di un marchio che la pagina non nomina. Una verticale va bene
+  a tutta pagina (`dato`, `chiusura`); in `chiusura` una orizzontale resta intera in alto e sfuma nel fondo (`fotoAlta`). La sede di chi la pagina nomina passa con 7 invece di 8, una volta a carosello. Una foto uscita in un video (`_media-usi/`) riposa 30 giorni, e viceversa.
+  Modelli fissi con `EDITORIALE_MODELLI`; righe `[ai]`, `tempi:` e costi in `editoriale/telemetria.mjs`, riassunto in `stato.json`. Prova visiva senza AI né Drive: `editoriale/prova-visiva.mjs`.
+- **Meno giri persi (28/12; prima 8 su 21, test `editoriale/recupero.test.mjs`)**: se l'unico errore è il testo oltre 40 parole si accorcia solo quella pagina e si ricontrolla (`accorciaLunghe`);
+  se l'ultimo tentativo si ferma su una slide sola si riscrive quella e il revisore la rilegge, una volta (`correggiSlide`); GDELT riprova dopo 12 e 24 s, poi ci si ferma con un errore chiaro
+  (niente feed di Bing o Google News: solo per uso personale e non commerciale, Denis 28/12); il link si legge prima di Drive e Gemini e il messaggio dice che cosa ha risposto il sito (`leggiLink`). I controlli restano gli stessi: niente esce senza passarli.
 - Qualità dei testi e delle foto (12/12, dal caso MCU): `editoriale/qualita.mjs` (puro): il numero gigante in copertina c'è SOLO se è nel titolo
   (elenco numerato coerente) o ha un'`etichetta` legata al titolo, altrimenti `normalizzaScaletta` lo toglie (`numeroTolto`); niente fatti ripetuti fra
   slide di mezzo (≥ 2 entità in comune), niente date diverse (mese) per lo stesso fatto, e se la copertina promette una «guida/selezione/elenco» una
@@ -427,11 +449,38 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Rotazione: `00 · Preparazione/_stock-usati.json` (`{percorso: {n, ultimo}}`), aggiornato una volta a montaggio vero (non prove, varianti, rirender); all'AI al massimo 8 nomi per prefisso e 30 in tutto, i meno usati prima. `REGISTA_LIBRERIA_STOCK=0` la spegne.
 - Un verticale in `16-9/` (o nel 16:9/4:3 una clip non orizzontale) si salta, con riga nel log senza nome.
 
-## Catalogo media unificato (Denis 28/12, piano in 7 passi; qui il Passo 2: schema e import)
-- Un solo elenco di immagini e video della libreria, `00 · Preparazione/catalogo-media.json` su Drive, **mai nel repo pubblico**. Per ora nessun montaggio lo legge: la regia
-  sceglie ancora come nella sezione qui sopra. Schema e controlli: `scripts/catalogo-media.mjs` (Zod, `schemaVersion: 1`; test `catalogo-media.test.mjs`).
+## Catalogo media unificato (Denis 28/12, piano in 7 passi)
+- Un solo elenco di immagini e video della libreria, `00 · Preparazione/catalogo-media.json` su Drive, **mai nel repo pubblico**. I montaggi lo leggono solo con gli
+  interruttori qui sotto; spenti, la regia sceglie come nella sezione qui sopra. Schema e controlli: `scripts/catalogo-media.mjs` (Zod, `schemaVersion: 1`; test `catalogo-media.test.mjs`).
 - Chiave = MD5 del file; `percorso` relativo ad `Assets`, sempre con `/` (così lo legge anche Ultra su Windows), nome identico a Drive. `oggetti` = quello che si vede, `metafore` = il
   simbolo: mai la stessa parola in tutti e due. `manuale` = correzioni di Denis, vincono e nessuno script le riscrive. Campo assente = «non lo so ancora».
-- Uso: un file per montaggio in `00 · Preparazione/_media-usi/` (`percorsoUso`), non un registro unico: due montaggi insieme non si cancellano i dati. Lo scriverà il Passo 5.
+- Uso: un file per montaggio in `00 · Preparazione/_media-usi/` (`percorsoUso`), non un registro unico: due montaggi insieme non si cancellano i dati.
+- **Indicizzatore (Passo 3)**: `scripts/indicizza-media.mjs`, workflow `indicizza-media.yml` solo a mano, test `indicizza-media.test.mjs`. Lavora solo sugli MD5 che il catalogo non conosce, a gruppi di 8
+  (foto a 1.024 px, video in un foglio di 4–6 fotogrammi), salva ogni 5 richieste e riparte da lì. Di base è una **prova** (`DRY_RUN`, niente AI e niente scritto); da vero ha due tetti, `MAX_FILE` (40, mai oltre 500) e
+  `MAX_SPESA_USD` (1). `gemini-3.5-flash-lite` con la chiave a pagamento; in locale `MOTORE=ollama` (gemma4), stesso prompt e stessa forma. Prima di salvare rilegge il catalogo: una correzione fatta intanto resta.
+  A fine giro 30 schede con l'immagine accanto in `00 · Preparazione/_catalogo-campione.html`; il catalogo com'era sta in `_catalogo-media-prima.json`. Se cambia il prompt cambia `PROMPT_ID` (e «completa» rifà le vecchie).
+- **Clip nei discorsi (Passo 4)**: `scripts/clip-discorso.mjs` dopo la regia, al massimo 60 s, test `clip-discorso.test.mjs`. Spente di base: le accende la variabile di repo `REGISTA_CLIP_DISCORSO=1`. Il codice cerca le frasi che nominano
+  una cosa che una clip fa vedere (`oggetti`), l'AI dice solo «giusta» o «no»; senza risposta resta il viso. La clip entra 5 fotogrammi prima della parola, 1,2–4,3 s (`finestraStock` in regia.mjs), poi si torna al viso; mai sul gancio, sull'ultima
+  frase o vicino a una scheda, 3 s tra due clip, velo sotto i sottotitoli (`clip.stock`). «Solo faccia» o «senza B-roll» le spengono. Accese, la regia del discorso non riceve più i nomi della libreria e Kal Orizzontale prende le clip 16:9.
+- **Foto della libreria sopra il parlato (Passo 5)**: `scripts/galleria-discorso.mjs`, test `galleria-discorso.test.mjs`, spente di base: `REGISTA_GALLERIA=1`. Il codice prepara 4–6 candidate per frase (oggetti, argomenti, ritaglio 9:16, formato,
+  uso recente; una parola comune a mezzo catalogo pesa quasi zero), l'AI risponde una lettera o «nessuna». Il catalogo intero non va mai in un prompt: tetto di 5.000 token anche con 2.000 file. **Confine**: su una frase di prodotto
+  (nome nel brief o nella cartella, prezzo, «guardate qui», cosa mostrata da un'immagine della cartella) mai una foto di galleria. Con la galleria accesa la regia non riceve più i nomi delle foto. Due file con lo stesso nome: nessuno dei due.
+- **Registro d'uso**: `scripts/usi-media.mjs`, scritto a montaggio vero se clip o galleria sono accese, un file per montaggio (`idGiro`). Una foto riposa `MEDIA_RIPOSO_GIORNI` (30); rimontare lo stesso video non conta. `_stock-usati.json` resta per le clip.
+- **Mix creativo (Passo 6)**: `scripts/mix-creativo.mjs`, test `mix-creativo.test.mjs`, spento di base: `REGISTA_MIX=1` (mette ordine tra clip e galleria, che vanno accese a parte). Decide solo il codice, sui tempi veri di un montaggio di
+  prova: 1 prova o prodotto → 2 logo → 3 clip → 4 galleria → 5 viso. I livelli 1 e 2 non si toccano mai. Una cosa alla volta, 3 s tra una e l'altra, mai due foto di seguito salvo un elenco detto a voce; gancio, verdetto (`frasiProtette`) e battuta
+  finale restano sul viso. Foto simboliche solo con `METAFORE_ATTIVE=true` e il mix acceso: una a video, solo dove nessuna foto è letterale, mai su prezzi, fatti, nomi o prodotti (`diFatti`).
 - Import delle descrizioni B-roll del 23/12 (`_broll-catalogo.json`, che resta com'è): `scripts/importa-broll.mjs`, workflow `catalogo-media.yml` solo a mano (prova di base,
   «salva» per scrivere). Riconosce il file dall'ID di Drive e dal peso, non tocca le schede che ci sono già, si ferma se il catalogo su Drive non è valido o non si legge.
+
+## Percorsi verso DaVinci e Ultra (28/12)
+- `scripts/percorsi-drive.mjs` (test in `davinci.test.mjs`): un percorso si scrive sempre come su Drive, con «/» e senza disco; quello del PC si calcola alla fine
+  (`percorsoPc`: `DRIVE_LOCALE`, di base `G:/Il mio Drive`, caratteri vietati da Windows → `_`). `percorso` di `catalogo-media.json` → `percorsoAssets`.
+- Il progetto `.fcpxml` si scrive DOPO l'archiviazione e punta ai file veri: girato in `05 · Archivio` (per ID di Drive, se no per nome se è uno solo), libreria in `Assets`.
+  Mai a `02 · Fatti/<video>`: lì ci sono collegamenti, su Windows file `.lnk` che DaVinci non apre. Loghi, mappe, musica e scritte restano nel video finito (traccia spenta in cima).
+- Sul PC: `node pc\verifica-catalogo.mjs` controlla che ogni scheda del catalogo trovi il suo file (legge soltanto).
+
+## Foglio di consegna (28/12)
+- A fine montaggio `02 · Fatti/<video>/consegna.json` (`scripts/consegna.mjs`, schema Zod `ConsegnaSchema`, `schemaVersion: 1`; varianti: `consegna - GANCIO N.json`), per Pubblicatore e AIDEN:
+  video finale (percorso, id, link), durata, fps, formato, stile, costi, asset usati (ruolo, percorso su Drive, secondi a schermo), correzioni della QA. Mai nelle prove.
+- Costi da `work/telemetria-giro.json`: se manca sono `null` (non misurati, non «gratis») e la consegna resta valida. Si scrive per ultimo, dopo la telemetria.
+- Un campo nuovo = `schemaVersion` nuovo. Nel log solo conteggi: i nomi stanno solo nel file su Drive.

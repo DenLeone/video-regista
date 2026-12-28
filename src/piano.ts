@@ -69,7 +69,8 @@ export type Piano = {
   keywords: Keyword[];
   flickers: Flicker[];
   // loghi di app e marche (PNG trasparenti in public/media) che entrano con bagliore quando Denis li nomina
-  icone?: { file: string; at: number; dur: number }[];
+  // `posto`: già scelto dalla QA prima del render (scripts/stili/qa-correzioni.mjs), col viso ingrandito dallo zoom
+  icone?: { file: string; at: number; dur: number; posto?: { cx: number; cy: number; lato: number } }[];
   // icone di concetto (stile «Elaborato»): quadratino bianco con icona Tabler che entra a «pop» vicino alle mani (src/iconeConcetto.tsx)
   iconeConcetto?: { nome: string; at: number; dur: number; lato: 'sinistra' | 'destra' }[];
   // scheda da editor (stile «Elaborato»): il video si rimpicciolisce in una finestra bianca da programma di montaggio (src/schedaEditor.tsx)
@@ -121,16 +122,17 @@ export type Piano = {
   // con l'iPhone). Senza, 30. A 30 fps il girato a 24p ripeteva un fotogramma ogni quattro (scatti)
   fps?: number;
   // 🗞️ prove visive (3/12, scripts/prove-visive.mjs): documento con l'evidenziatore ambra, mappa e grafico (src/ProveVisive.tsx)
-  documenti?: { at: number; dur: number; file: string; ar?: number; evidenzia: { testo: string; at: number; dur: number; box?: [number, number, number, number] }[] }[];
+  // `schermo`: a tutto schermo anche se accanto al viso ci starebbe (scripts/stili/qa-correzioni.mjs)
+  documenti?: { at: number; dur: number; schermo?: boolean; file: string; ar?: number; evidenzia: { testo: string; at: number; dur: number; box?: [number, number, number, number] }[] }[];
   // forme e viste in unità di Mercatore (S = 100000 il mondo intero), già pronte: scripts/mappe-verticali.mjs
-  mappe?: { at: number; dur: number; rotta: boolean; forme: { d: string; casa?: boolean }[]; punti: { nome: string; x: number; y: number }[];
+  mappe?: { at: number; dur: number; schermo?: boolean; rotta: boolean; forme: { d: string; casa?: boolean }[]; punti: { nome: string; x: number; y: number }[];
     da: { cx: number; cy: number; w: number }; a: { cx: number; cy: number; w: number } }[];
   // 🕳️ vuoto prima della frase finale (3/12, scripts/hollywood.mjs): musica e fondo a zero 0,40 s prima di `at`, push-in 1,04 sul viso
   vuoto?: { at: number; dur: number };
   // 🎬 cambi d'atto (Cold Open → Escalation → Verdetto, secondi) e «Hollywood: sì» (brief o stile): src/Hollywood.tsx
   atti?: number[];
   hollywood?: boolean;
-  grafici?: { at: number; dur: number; forma: 'barre' | 'linea'; valori: { etichetta: string; valore: number }[]; titolo?: string; unita?: string }[];
+  grafici?: { at: number; dur: number; schermo?: boolean; forma: 'barre' | 'linea'; valori: { etichetta: string; valore: number }[]; titolo?: string; unita?: string }[];
 };
 
 // font di uno stile su misura: file in public/stili/<stile>/ oppure Google Fonts per nome

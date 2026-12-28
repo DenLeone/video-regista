@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { componiContactSheet, MAX_JPEG_BYTES } from '../clona-stile/griglia.mjs';
 import { chiamaNvidiaNim } from '../lib/nvidia-nim.mjs';
+import { registra, tokenGemini } from '../telemetria.mjs';
 import { ZONA } from '../zone.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -50,7 +51,7 @@ function renderStillRemotion({ entryPoint, composition, propsPath, frame, outPng
 // 11/12 (Step 2): con il pacchetto già pronto i 4 still si fanno con UN solo Chromium (openBrowser + selectComposition una
 // volta). Prima erano 4 `npx remotion still`, ognuno col suo avvio di Node, Chromium e composizione: 19,2 s contro 9,7 s
 // in locale, PNG identici byte per byte. Se non riesce si torna ai 4 still separati, e lo si scrive nel log.
-export async function renderStillsInsieme({ entryPoint, composition, propsPath, targets }) {
+export async function renderStillsInsieme({ entryPoint, composition, propsPath, targets, scala = 1, scadenza = Infinity }) {
   const { openBrowser, renderStill, selectComposition } = await import('@remotion/renderer');
   const inputProps = JSON.parse(fs.readFileSync(propsPath, 'utf8'));
   const browserExecutable = process.env.REMOTION_BROWSER || process.env.CHROME_EXECUTABLE || null;
@@ -59,7 +60,8 @@ export async function renderStillsInsieme({ entryPoint, composition, propsPath, 
   try {
     const comp = await selectComposition({ serveUrl: entryPoint, id: composition, inputProps, puppeteerInstance, browserExecutable, logLevel: 'error', ...(chromeMode ? { chromeMode } : {}) });
     for (const t of targets) {
-      await renderStill({ composition: comp, serveUrl: entryPoint, inputProps, frame: t.frame, output: t.outPng, puppeteerInstance, browserExecutable,
+      if (Date.now() > scadenza) break; // chi chiama guarda quali file ci sono
+      await renderStill({ scale: scala, composition: comp, serveUrl: entryPoint, inputProps, frame: t.frame, output: t.outPng, puppeteerInstance, browserExecutable,
         imageFormat: 'png', overwrite: true, logLevel: 'error', ...(chromeMode ? { chromeMode } : {}) });
     }
   } finally {
@@ -191,6 +193,9 @@ export async function eseguiQaVisivoPreRender({
       ...conBudget(QA_BUDGET_MS, deps.fetch ?? globalThis.fetch),
     });
 
+    const daGemini = /gemini/.test(res.provider || '');
+    registra({ fase: 'QA visivo', servizio: daGemini ? 'gemini' : 'nvidia', modello: res.model, ms: res.latencyMs || 0, gratis: !daGemini,
+      ...(daGemini ? tokenGemini(res.usage) : { input: res.usage?.prompt_tokens || 0, output: res.usage?.completion_tokens || 0 }) });
     const j = res.json && typeof res.json === 'object' ? res.json : {};
     const score = Number.isFinite(Number(j.score)) ? Number(Number(j.score).toFixed(1)) : 8.0;
     const issues = Array.isArray(j.issues) ? j.issues.map((s) => String(s || '').trim()).filter(Boolean) : [];

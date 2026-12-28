@@ -1,0 +1,68 @@
+name: indicizza-media
+
+# 🗂 Descrive le immagini e i video nuovi della libreria nel catalogo media di Drive (scripts/indicizza-media.mjs, 28/12). Solo a mano.
+# Di base è una PROVA: conta i file e stima la spesa, senza chiamare l'AI e senza scrivere. La spesa vera parte solo togliendo la spunta a «prova»,
+# con due tetti (file e dollari). Si può rilanciare: riparte da dove era arrivato. Nel log (repo pubblico) solo numeri.
+on:
+  workflow_dispatch:
+    inputs:
+      prova:
+        description: 'Solo prova: niente AI, niente scritto (togli la spunta per descrivere davvero, a pagamento)'
+        type: boolean
+        default: true
+      max_file:
+        description: 'Quanti file al massimo in questo giro (non oltre 500)'
+        default: '40'
+      max_spesa:
+        description: 'Spesa massima stimata in dollari'
+        default: '1'
+      completa:
+        description: 'Rifai anche le schede scritte col prompt vecchio (le tue correzioni restano)'
+        type: boolean
+        default: false
+
+# lo stesso gruppo di catalogo-media.yml: due giri non scrivono mai insieme il catalogo
+concurrency:
+  group: catalogo-media
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  indicizza:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Drive (rclone) e dipendenze
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
+          npm ci --ignore-scripts > /dev/null
+
+      - name: ffmpeg
+        if: ${{ !inputs.prova }}
+        timeout-minutes: 16
+        run: bash scripts/programma-video.sh
+
+      - name: Descrivi i file nuovi
+        env:
+          DRY_RUN: ${{ inputs.prova }}
+          MAX_FILE: ${{ inputs.max_file }}
+          MAX_SPESA_USD: ${{ inputs.max_spesa }}
+          COMPLETA: ${{ inputs.completa }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/indicizza-media.mjs

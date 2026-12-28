@@ -123,6 +123,7 @@ export function cssNews() {
 .fianco{position:absolute;z-index:5;left:${G.x0}px;bottom:${G.h - G.scena.fotoY1}px;font-size:28px;line-height:36px;font-weight:600;color:${c.secondario}}
 .s-copertina .titolo{line-height:.9}
 /* copertina: foto o scena sopra, blocco piatto col solo titolo sotto */
+.sfuma{position:absolute;left:0;right:0;height:222px;z-index:2;background:linear-gradient(180deg,transparent,${c.fondo})}
 .cop-blocco{position:absolute;left:0;right:0;top:${G.copertina.fotoY1}px;bottom:-40px;z-index:4;background:${c.fondo}}
 .contenuto.cop{top:${G.copertina.testoY0}px;height:${G.copertina.testoY1 - G.copertina.testoY0}px;justify-content:center}
 /* copertina coi dati: barre vere da zero, una sola in Tiffany; nomi e valori nei colori del testo */
@@ -163,15 +164,21 @@ const BOX_SCENA = { x: 0, y: NEWS.scena.fotoY0, w: NEWS.w, h: NEWS.scena.fotoY1 
 // (24/12: sette ritratti buoni persi in un giro solo). In copertina 740 lascia il marchio sul fondo piatto, non a cavallo della foto.
 const LARGHE = { copertina: [NEWS.w, 740], scena: [NEWS.w, 740, 620] };
 const accosta = (b, w) => (w >= b.w ? b : { ...b, x: b.x + b.w - w, w });
-/** Il riquadro della foto per il layout (null = layout senza foto). `larga` = larghezza scelta da taglioFoto. */
-export const boxFoto = (layout, larga = NEWS.w) => (layout === 'copertina' ? accosta(BOX_COPERTINA, larga) : layout === 'scena' ? accosta(BOX_SCENA, larga) : ['dato', 'chiusura'].includes(layout) ? PIENA : null);
+/** Il riquadro della foto per il layout (null = layout senza foto). `larga` e `alta` = misure scelte da taglioFoto. */
+export const boxFoto = (layout, larga = NEWS.w, alta = NEWS.h) => (layout === 'chiusura' && alta < NEWS.h ? { ...PIENA, h: alta } : layout === 'copertina' ? accosta(BOX_COPERTINA, larga) : layout === 'scena' ? accosta(BOX_SCENA, larga) : ['dato', 'chiusura'].includes(layout) ? PIENA : null);
 /** Il riquadro più stretto ammesso: è il confine da spiegare quando una foto non passa nemmeno lì. */
 export const boxStretto = (layout) => boxFoto(layout, LARGHE[layout]?.at(-1));
 /** Il taglio nella larghezza maggiore che regge: { taglio, riquadri, fotoLarga } o null. */
 export function taglioFoto(layout, analisi, ostacoli = [], opz = {}) {
+  // ultima pagina: a tutta altezza una foto orizzontale perde fino a metà larghezza. Prima si prova intera, in alto, che sfuma nel fondo (Denis, 28/12)
+  const alta = layout === 'chiusura' && analisi?.w ? Math.floor((NEWS.w * analisi.h) / analisi.w) : NEWS.h;
+  if (alta < NEWS.h) {
+    const t = taglioInPagina(analisi, boxFoto(layout, NEWS.w, alta), ostacoli, { ...opz, zoomMax: 1 });
+    if (t) return { ...t, fotoLarga: NEWS.w, fotoAlta: alta };
+  }
   for (const larga of LARGHE[layout] || [NEWS.w]) {
     const t = taglioInPagina(analisi, boxFoto(layout, larga), ostacoli, opz);
-    if (t) return { ...t, fotoLarga: larga };
+    if (t) return { ...t, fotoLarga: larga, fotoAlta: undefined };
   }
   return null;
 }
@@ -186,7 +193,7 @@ export function taglioStimato(slide, analisi) {
   if (layout === 'scena') return taglioFoto(layout, analisi, [], { giaTagliata: true })?.taglio || null;
   if (layout === 'copertina') return taglioFoto(layout, analisi, SOTTO_HEADER, { testa: 110, giaTagliata: true })?.taglio || null;
   const cima = cimaTesto(slide, layout);
-  return taglioInPagina(analisi, box, [...SOTTO_HEADER, { x: 0, y: cima, w: NEWS.w, h: NEWS.y1 - cima }], { cima, testa: 110 })?.taglio || null;
+  return taglioFoto(layout, analisi, [...SOTTO_HEADER, { x: 0, y: cima, w: NEWS.w, h: NEWS.y1 - cima }], { cima, testa: 110 })?.taglio || null;
 }
 /** Dove comincia, più o meno, il testo di una pagina con la foto a tutto sfondo (dato, chiusura). */
 function cimaTesto(slide, layout) {
@@ -199,8 +206,8 @@ function cimaTesto(slide, layout) {
 export function scritteSottoTesto(slide, analisi, taglio) {
   const layout = layoutNews(slide, true);
   if (!['dato', 'chiusura'].includes(layout) || !taglio) return '';
-  const cima = cimaTesto(slide, layout);
-  const r = (analisi?.righe || []).map(([x, y, w, h]) => ({ x: ((x - taglio.x) / taglio.w) * NEWS.w, y: ((y - taglio.y) / taglio.h) * NEWS.h, w: (w / taglio.w) * NEWS.w, h: (h / taglio.h) * NEWS.h }))
+  const cima = cimaTesto(slide, layout), H = analisi?.w ? (NEWS.w * analisi.h * taglio.h) / (analisi.w * taglio.w) : NEWS.h; // la foto dell'ultima pagina può essere più bassa della pagina
+  const r = (analisi?.righe || []).map(([x, y, w, h]) => ({ x: ((x - taglio.x) / taglio.w) * NEWS.w, y: ((y - taglio.y) / taglio.h) * H, w: (w / taglio.w) * NEWS.w, h: (h / taglio.h) * H }))
     .find((b) => b.h >= 24 && b.w >= 100 && b.y + b.h > cima && b.y < NEWS.h && b.x + b.w > 0 && b.x < NEWS.w);
   return r ? `scritta della foto sotto il testo (alta ${Math.round(r.h)} px, a y ${Math.round(r.y)})` : '';
 }
@@ -216,9 +223,9 @@ function corpo(slide, layout, fondo = null) {
   const titolo = (max, righe, testo = slide.titolo) => `<h1 class="titolo" ${adatta(max, T.min, righe)}>${titoloOro(testo, slide.evidenzia)}</h1>`;
   const kicker = slide.kicker ? `<div class="kicker">${esc(slide.kicker)}</div>` : '';
   const par = (t = slide.testo) => (t ? `<p class="testo">${enfasiHtml(t, slide.titolo)}</p>` : '');
-  const box = boxFoto(layout, slide.fotoLarga);
+  const box = boxFoto(layout, slide.fotoLarga, slide.fotoAlta);
   const foto = box && slide.immagine ? fotoHtml(slide.immagine, box, { taglio: slide.taglio, riquadri: slide.riquadri }) : '';
-  const scrim = foto && layout !== 'scena' ? `<div class="scrim-alto"></div>${box === PIENA ? '<div class="scrim-testo"></div>' : ''}` : '';
+  const scrim = foto && layout !== 'scena' ? `<div class="scrim-alto"></div>${layout === 'copertina' ? '' : '<div class="scrim-testo"></div>'}${box.h < NEWS.h && layout === 'chiusura' ? `<div class="sfuma" style="top:${box.h - 220}px"></div>` : ''}` : '';
   const base = (classe, dentro, attr = '') => `${foto || sfondoHtml(fondo)}${scrim}<div class="contenuto ${classe}"${/ampia/.test(classe) ? ` style="--ampio:${corpoAmpio(slide.testo)}px"` : ''}${attr}>${dentro}</div>`;
   switch (layout) {
     case 'copertina':
@@ -265,7 +272,7 @@ export function htmlSlide(slide, i, n, slides = [slide]) {
 
 /** Toglie la foto da una slide: il layout diventa da solo quello tipografico. */
 export function togliFoto(slide) {
-  for (const k of ['immagine', 'credito', 'fotoFile', 'fotoFonte', 'fotoLarga', 'taglio', 'riquadri', 'analisi']) delete slide[k];
+  for (const k of ['immagine', 'credito', 'fotoFile', 'fotoFonte', 'fotoLarga', 'fotoAlta', 'taglio', 'riquadri', 'analisi']) delete slide[k];
   if (slide.layout === 'scena') slide.layout = 'testo';
   return slide;
 }

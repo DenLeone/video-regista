@@ -60,3 +60,7 @@ Esce in `C:\regista\work\pc\<nome>\montaggio\`: il video `<nome>.mp4` e `<nome> 
 
 Se si ferma con «problemi nel piano»: sono frasi non trovate. Apri il piano, copia le parole giuste
 da `materiale.md` e rilancia.
+
+## Controllare il catalogo dei media
+    node pc\verifica-catalogo.mjs
+Dice se ogni foto e video di `catalogo-media.json` si trova davvero in `G:\Il mio Drive` (altro disco: `--drive "H:\Il mio Drive"`). Legge soltanto.
