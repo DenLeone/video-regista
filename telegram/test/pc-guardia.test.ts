@@ -173,6 +173,20 @@ test('segnale non partito, il tablet torna e il PC non si sveglia lo stesso: lo 
   assert.match(m[0], /il tablet lo chiama da 3 minuti/);
 });
 
+test('rete ballerina con una richiesta aperta: i buchi non azzerano il conto', async () => {
+  const buchi = (t: number) => t <= MINUTO || t % (3.5 * MINUTO) < MINUTO;
+  await casa();
+  await scrivi('/sveglia');
+  let m = await passa(15 * MINUTO, { tablet: buchi });
+  assert.equal(m.length, 1);
+  assert.match(m[0], /non si sveglia/);
+  await casa();
+  ordina('d');
+  m = await passa(15 * MINUTO, { tablet: buchi });
+  assert.equal(m.length, 1);
+  assert.match(m[0], /non si sveglia/);
+});
+
 test('un ordine: gli stessi due casi, col titolo; preso dal PC non avvisa', async () => {
   await casa();
   ordina('a');

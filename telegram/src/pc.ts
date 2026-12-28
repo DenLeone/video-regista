@@ -111,14 +111,16 @@ export async function controllo(m: Magazzino, impronta: string, ora: number): Pr
   const chiavi = (await m.get(K.chiavi)) as { pc: string; tablet: string } | undefined;
   const chi = !chiavi ? null : timingSafeEqual(impronta, chiavi.pc) ? 'pc' : timingSafeEqual(impronta, chiavi.tablet) ? 'tablet' : null;
   if (!chi) return null;
-  const tace = chi === 'tablet' && ora - (((await m.get(`${K.visto}tablet`)) as number | undefined) || 0) > TABLET_ATTIVO;
+  const prima = ((await m.get(`${K.visto}tablet`)) as number | undefined) || 0;
   await m.put(K.visto + chi, ora);
   const ordini = [...(await m.list({ prefix: K.attesa })).values()] as Ordine[];
   const ferma = chi === 'pc' ? [...(await m.list({ prefix: K.ferma })).keys()].map((k) => k.slice(K.ferma.length)) : [];
   // «resta acceso» vale anche in ritardo: non spegne niente
   const sonno = (await m.get(K.sonno)) as Sonno | undefined, fresco = sonno && (sonno.da === 'resta' || ora - sonno.quando < SONNO_VALE) ? sonno : undefined;
-  // il tablet torna dopo un silenzio: chiama il PC da adesso, non da quando è stato chiesto
-  if (tace) for (const { chiave, r } of await aperte(m, ordini, ora)) await m.put(chiave, { ...r, chiamato: ora });
+  // il tablet torna dopo un silenzio: chiama il PC da adesso, non da quando è stato chiesto. Solo la prima volta: i buchi dopo non azzerano il conto
+  if (chi === 'tablet' && ora - prima > TABLET_ATTIVO) {
+    for (const { chiave, r } of await aperte(m, ordini, ora)) if (prima <= r.quando) await m.put(chiave, { ...r, chiamato: ora });
+  }
   const chiesta = (await m.get(K.sveglia)) as Sveglia | undefined, sveglia = chiesta && !chiesta.preso && ora - chiesta.quando < SVEGLIA_VALE ? chiesta : undefined;
   // riacceso con /sveglia: è quello che voleva
   const voluto = chiesta && chiesta.quando > (sonno?.quando || 0) ? 1 : 0;
