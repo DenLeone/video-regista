@@ -6,6 +6,8 @@
 > **Nessuna licenza**: il codice resta di proprietà dell'autore (tutti i diritti riservati) e non può
 > essere copiato, modificato o riutilizzato.
 
+**Chi ci lavora parte da [STATO.md](STATO.md)**: cosa è attivo, cosa è spento, cosa resta da fare.
+
 Montaggio automatico 9:16. Il bot Telegram resta com’è. L’app è una PWA sullo stesso Worker, solo per Denis: il secondo chat id di `ALLOWED_CHAT_ID` continua a usare Telegram e non entra nell’app.
 
 ## Installarla sull’iPhone
