@@ -8,7 +8,7 @@ register('data:text/javascript,' + encodeURIComponent(`export async function res
   if (s === 'cloudflare:workers') return { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true };
   return next(s, c);
 }`));
-const { giriProgrammati } = await import('../src/giri');
+const { giriProgrammati, giroFondo } = await import('../src/giri');
 
 /** ogni minuto di un giorno: workflow → orari UTC */
 function giornata(giorno: string) {
@@ -24,6 +24,11 @@ test('un giorno intero: 13:45 e 7:41 di Roma d\'inverno e d\'estate, riordino og
   const riordino = ['00:41', '03:41', '06:41', '09:41', '12:41', '15:41', '18:41', '21:41'];
   assert.deepEqual(giornata('2026-01-15'), { 'riordino.yml': riordino, 'guardia.yml': ['06:41'], 'editoriale-pubblica.yml': ['12:45'] });
   assert.deepEqual(giornata('2026-07-15'), { 'riordino.yml': riordino, 'guardia.yml': ['05:41'], 'editoriale-pubblica.yml': ['11:45'] });
+});
+
+test('sorter in background: ogni ora in prova, ogni 3 da acceso, mai da spento', () => {
+  const quanti = (fase?: string) => Array.from({ length: 1440 }, (_, m) => giroFondo(new Date(Date.parse('2026-01-15T00:00:00Z') + m * 60_000), fase).length).reduce((a, b) => a + b, 0);
+  assert.deepEqual([quanti('prova'), quanti('acceso'), quanti('provato'), quanti('spento'), quanti()], [24, 8, 0, 0, 0]);
 });
 
 test('i workflow esistono, si possono avviare e hanno quegli input', () => {

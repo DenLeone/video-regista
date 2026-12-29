@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: 'vai = parte (poi continua da solo) | prova = solo il piano, non sposta niente | continua | annulla = rimette tutto com''era | ferma. Dal bot Regista, a lotti: anteprima | sposta | salta | rimetti'
+        description: 'vai = parte (poi continua da solo) | prova = solo il piano, non sposta niente | continua | annulla = rimette tutto com''era | ferma. Dal bot Regista, a lotti: anteprima | sposta | salta | rimetti. In background: fondo | fondo-prova | fondo-si | fondo-no'
         required: false
         default: 'vai'
       # 🗂 sorter a lotti (29/12): li legge scripts/riordino-lotti.mjs dal file dell'evento
@@ -22,6 +22,12 @@ on:
         required: false
       richiesta:
         description: 'codice della cartella scelta, la tiene il bot'
+        required: false
+      fuori:
+        description: 'si = anteprima dei file fuori posto trovati in background'
+        required: false
+      rispondi:
+        description: 'si = il passaggio in background risponde sempre nel bot (tasto Aggiorna)'
         required: false
       max_file:
         description: 'quanti file al massimo in un''anteprima (di base 30, mai oltre 200)'
@@ -68,7 +74,7 @@ jobs:
 
       # solo il sorter a lotti: sharp per i fogli di fotogrammi, il controllo della voce e dei volti che gira qui (scripts/voce-clip.py, viso-foto.py)
       - name: Strumenti del sorter
-        if: contains(fromJSON('["anteprima","sposta","salta","rimetti"]'), inputs.modo)
+        if: contains(fromJSON('["anteprima","sposta","salta","rimetti","fondo","fondo-prova","fondo-si","fondo-no"]'), inputs.modo)
         timeout-minutes: 12
         run: |
           npm ci --ignore-scripts --no-audit --no-fund

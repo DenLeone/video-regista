@@ -62,6 +62,8 @@ export const SchedaSchema = z.strictObject({
     audio: z.enum(['parlata', 'muta']).optional(),
     segmenti: z.array(z.strictObject({ da: Secondi, a: Secondi, mostra: Testo(200), voto: Voto.optional() })).optional(),
   }).optional(),
+  // girato di 05 (29/12, sorter in background): chi parla o B-roll, e che ripresa è. Il prodotto è la cartella: sta già nel percorso
+  girato: z.strictObject({ ruolo: z.enum(['parlato', 'broll']).optional(), scena: z.enum(['dettaglio', 'uso', 'unboxing', 'schermata', 'altro']).optional() }).optional(),
   analisi: z.strictObject({ motore: Testo(40), modello: Testo(80).optional(), prompt: Testo(40), data: Quando }).optional(), // chi ha scritto la descrizione
   manuale: z.strictObject(descrizione).optional(),
 }).superRefine((s, ctx) => {

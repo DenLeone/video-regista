@@ -12,3 +12,7 @@ export function giriProgrammati(quando: Date): GiroProgrammato[] {
   if (quando.getUTCMinutes() === 41 && quando.getUTCHours() % 3 === 0) giri.push({ workflow: 'riordino.yml', inputs: { modo: 'continua' } });
   return giri;
 }
+
+/** 🌙 Il sorter in background (sorter.ts): ogni ora mentre si prova il campione, ogni 3 ore da acceso, mai da spento. */
+export const giroFondo = (quando: Date, fase?: string): GiroProgrammato[] =>
+  quando.getUTCMinutes() === 11 && (fase === 'prova' || (fase === 'acceso' && quando.getUTCHours() % 3 === 0)) ? [{ workflow: 'riordino.yml', inputs: { modo: 'fondo' } }] : [];

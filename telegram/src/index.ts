@@ -32,10 +32,10 @@ import { commentiNuovi, controllaEsplosioni, K_RADAR, kCommento, nascondiComment
 import type { ChiaveTikTok } from './social';
 import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './squadra-stato';
 import { sha256Hex, timingSafeEqual } from './b64';
-import { giriProgrammati, type GiroProgrammato } from './giri';
+import { giriProgrammati, giroFondo, type GiroProgrammato } from './giri';
 import { pcAcceso, comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
 import { notiziaScegli, tastoScegli, testoScegli, type AttesaScegli, type DepsScegli } from './scegli-video';
-import { notiziaSorter, tastoSorter, testoSorter, type AttesaSorter, type DepsSorter } from './sorter';
+import { K_FONDO, notiziaSorter, tastoSorter, testoSorter, type AttesaSorter, type DepsSorter, type Fondo } from './sorter';
 import { ANNULLA, aCoppie, dettagli, errore, esc, fondo, link, MENU, pagina, tasto, titolo, tronca, vuoto, type Button, type Kb, type Schermo } from './ui';
 import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
 
@@ -3107,6 +3107,7 @@ export default {
     ctx.waitUntil(sorveglia(depsPc(env)).catch((e) => console.error(e)));
     const quando = new Date(evento?.scheduledTime || Date.now());
     for (const g of giriProgrammati(quando)) ctx.waitUntil(avviaGiro(env, g).catch((e) => console.error(g.workflow, e)));
+    if (quando.getUTCMinutes() === 11) ctx.waitUntil(leggi<Fondo>(env, K_FONDO).then((f) => Promise.all(giroFondo(quando, f?.fase).map((g) => avviaGiro(env, g)))).catch((e) => console.error('sorter in background', e)));
     if (quando.getUTCMinutes() !== 17 || quando.getUTCHours() % 3) return;
     const lunedi = quando.getUTCDay() === 1;
     const oraIt = Number(new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', hourCycle: 'h23' }).format(quando));

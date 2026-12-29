@@ -19,6 +19,7 @@
 | Giri a orario | li avvia il cron del bot, `telegram/src/giri.ts` (29/12, PR 116) |
 | Scelta del video da pubblicare («📤 Pubblica» nel bot Regista) | un video qualsiasi di 02, 03, 05 o 29 → copertina 9:16 e un blocco di testo con 5 hashtag, poi la schermata di sempre; scrive Ollama se il PC è acceso, se no Gemini gratuito (29/12) |
 | Sorter del girato («🗂 Ordina girato» nel bot Regista) | anteprima a lotti di 30, sposta solo dopo ✅, si annulla con un tasto; per ora con la chiave NVIDIA di prova, su una cartella alla volta (29/12) |
+| Sorter in background («🗂 Ordina girato» → «🌙 In background») | pronto, si accende dal bot dopo una prova su 40 file; guarda tutto 05 col PC (Ollama), non sposta niente (29/12) |
 | Ispettore, ricontrollo di ogni giorno | spento: chiamava Gemini a pagamento da solo. Lo riaccende `RIORDINO_AUTO=1` (29/12) |
 | Remotion 4.0.552, zod 4.6 | dal 29/12; render confrontati con la 4.0.520 |
 
@@ -38,7 +39,8 @@ Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «sa
 
 ## Da provare dal vivo
 - «📤 Pubblica»: il primo elenco e il primo video veri; sul PC, una volta, `git pull` e `node pc\pubblicatore.mjs --avvio`, poi guardare quanto ci mette Ollama e se risponde entro 75 s.
-- Sorter: il campione di 30 file con la chiave NVIDIA e la misura giusti/sbagliati/incerti, poi velocità e precisione di Ollama sul PC. Fino ad allora niente resto dell'archivio.
+- Sorter in background: `git pull` e `npm ci` sul PC, `node pc\sorter-fondo.mjs --avvio`, poi «🧪 Prova con 40 file» nel bot. Da misurare: secondi a file, descrizioni giuste, quanto Drive per desktop scarica davvero di ogni video, e se il controllo «PC fermo» funziona su Windows (provato solo con dati finti su Linux).
+- Sorter a lotti: il campione di 30 file con la chiave NVIDIA e la misura giusti/sbagliati/incerti, poi velocità e precisione di Ollama sul PC. Fino ad allora niente resto dell'archivio.
 - Copertina nuova su un carosello vero.
 - Ripiego dei testi dell'Editoriale: provato con dati finti, il primo caso vero è da guardare.
 - Testo lungo dal bot Squadra: da vedere al primo carosello vero se arriva intero (Telegram divide i messaggi oltre 4096 caratteri).

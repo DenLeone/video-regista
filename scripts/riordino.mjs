@@ -358,7 +358,7 @@ async function avvisa(testo) {
 
 export async function main() {
   let modo = String(process.env.MODO || 'continua').toLowerCase(); // vai | prova | continua | annulla | ferma
-  if (['anteprima', 'sposta', 'salta', 'rimetti'].includes(modo)) return (await import('./riordino-lotti.mjs')).giro(modo); // il sorter del bot Regista: stato e regole suoi
+  if (['anteprima', 'sposta', 'salta', 'rimetti', 'fondo', 'fondo-prova', 'fondo-si', 'fondo-no'].includes(modo)) return (await import('./riordino-lotti.mjs')).giro(modo); // il sorter del bot Regista: stato e regole suoi
   const t0 = Date.now();
   const scadenza = t0 + (Number(process.env.BUDGET_MINUTI) || 300) * 60_000;
   const stato = leggiJson(`${STATO_DIR}/stato.json`, {});
