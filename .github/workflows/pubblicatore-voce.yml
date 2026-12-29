@@ -1,0 +1,20 @@
+# Prova della voce del pubblicatore su una macchina vera: installa, scarica il modello e trascrive una frase finta. Niente Drive, bot o segreti.
+name: pubblicatore voce
+on:
+  pull_request:
+    paths: [scripts/voce-pubblicatore.sh, pc/trascrivi.py, .github/workflows/pubblicatore-voce.yml]
+permissions:
+  contents: read
+jobs:
+  prova:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash scripts/programma-video.sh espeak-ng
+      - run: bash scripts/voce-pubblicatore.sh medium
+      - name: Trascrive una frase finta
+        run: |
+          espeak-ng -v it -s 140 -w "$RUNNER_TEMP/voce.wav" "Questa è una prova della voce. La batteria dura dieci ore e il telefono pesa poco."
+          python3 pc/trascrivi.py "$RUNNER_TEMP/voce.wav" "$RUNNER_TEMP/parole.json" --modello medium
+          jq -e 'length > 5' "$RUNNER_TEMP/parole.json"
