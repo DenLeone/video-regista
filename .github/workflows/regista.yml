@@ -1,9 +1,8 @@
 name: regista
-# nome del giro con la cartella: il 🧭 Capo squadra di Den Squadra riconosce così la fine del montaggio
-# (16/11) con «chi» il nome dice anche chi l'ha lanciato: «regista · Fifine AM8 · Revisore» (il bot di Den lo riconosce lo stesso)
-# 🔒 22/12: il titolo è pubblico. Chi lancia col codice (`richiesta`) ha «regista · <codice>[ · chi]»; il nome della cartella c'è
-# ancora solo per chi usa i vecchi input, finché Den non passa al codice (oggi segue i montaggi dal titolo)
-run-name: ${{ inputs.richiesta && format('regista · {0}{1}', inputs.richiesta, inputs.chi && format(' · {0}', inputs.chi) || '') || inputs.cartella && format('regista · {0}{1}', inputs.cartella, inputs.chi && format(' · {0}', inputs.chi) || '') || 'regista' }}
+# 🔒 il titolo è pubblico. Chi lancia col codice (`richiesta`, 22/12) ha «regista · <codice>[ · chi]»: Den risale da lì alla cartella e segue
+# il montaggio. Coi vecchi input (28/12) il titolo è «regista · [chi · ]senza codice», mai la cartella: Den non può seguirlo.
+# «chi» sta in mezzo apposta: con «· Squadra» in fondo Den prenderebbe «senza codice» per una cartella (bot/src/arrivi.js)
+run-name: ${{ inputs.richiesta && format('regista · {0}{1}', inputs.richiesta, inputs.chi && format(' · {0}', inputs.chi) || '') || inputs.cartella && format('regista · {0}senza codice', inputs.chi && format('{0} · ', inputs.chi) || '') || 'regista' }}
 
 on:
   workflow_dispatch:          # avvio dal bot, dall'app o dal tab Actions
@@ -129,11 +128,13 @@ env:
 
 # Una coda PER CARTELLA: GitHub tiene un solo giro "in attesa" per gruppo e scarta
 # quelli in attesa più vecchi. Con un gruppo unico, tre avvii di fila ne perdevano uno.
-# I render di prova (azione render + secondi) hanno una coda per stile e tratto: più prove della
+# I render di prova (azione render + secondi) hanno una coda per stile e tratto (coi vecchi input una per giro, 28/12): più prove della
 # stessa cartella girano insieme (10/11); scrivono file con nomi diversi e non toccano il piano salvato.
+# Coi vecchi input la coda ha ancora il nome della cartella: serve a non montarla due volte insieme, e GitHub lo mostra solo se
+# un secondo giro della stessa cartella resta in attesa. Col codice c'è `coda`, cifrata.
 # Cartelle diverse girano in parallelo. Senza nome di cartella, e l'elenco, hanno la loro coda.
 concurrency:
-  group: regista-${{ inputs.coda || inputs.richiesta || inputs.azione == 'elenco' && 'elenco' || (inputs.azione == 'regia' || inputs.azione == 'esempi' || inputs.azione == 'prepara') && format('{0}-{1}', inputs.azione, inputs.cartella) || (inputs.secondi != '' && inputs.azione == 'render') && format('prova-{0}-{1}-{2}', inputs.cartella, inputs.secondi, inputs.brief) || inputs.cartella || 'auto' }}
+  group: regista-${{ inputs.coda || inputs.richiesta || inputs.azione == 'elenco' && 'elenco' || (inputs.azione == 'regia' || inputs.azione == 'esempi' || inputs.azione == 'prepara') && format('{0}-{1}', inputs.azione, inputs.cartella) || (inputs.secondi != '' && inputs.azione == 'render') && format('prova-{0}', github.run_id) || inputs.cartella || 'auto' }}
   cancel-in-progress: false
 
 # senza nome di cartella, lo script avvia un giro per ogni cartella con VAI (gh workflow run)

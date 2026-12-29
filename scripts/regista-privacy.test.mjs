@@ -41,7 +41,7 @@ const espandi = (testo, c) => testo.replace(/\$\{\{([\s\S]*?)\}\}/g, (_, x) => S
   `return (${x.replace(/job-total/g, 'jobtotal')})`)(vuoto(c.inputs), passi(c.steps), vuoto(c.needs || { monta: { outputs: {} } }), vuoto(c.secrets), vuoto({}), vuoto(c.github), vuoto({ i: 0 }), vuoto({ jobtotal: 8 }),
   (f, ...a) => f.replace(/\{(\d)\}/g, (__, n) => a[n]), (a, b) => a.startsWith(b))));
 
-test('regista.yml: i dati riservati compaiono solo nel titolo e nella coda dei vecchi lanci, e nella condizione che li nasconde', () => {
+test('regista.yml: i dati riservati compaiono solo nella coda dei vecchi lanci e nella condizione che li nasconde; nel titolo mai', () => {
   const riservato = new RegExp(`(?:inputs|github\\.event\\.inputs)\\.(${RISERVATI.join('|')})\\b`, 'g');
   const righe = YML.split('\n').filter((r) => !/^\s*#/.test(r));
   const fuori = righe.filter((r) => !/^run-name:/.test(r) && !/^ {2}group: regista-/.test(r)).map((r) => r.replace(/startsWith\('', inputs\.(stili|correzione)\)/g, ''));
@@ -51,6 +51,19 @@ test('regista.yml: i dati riservati compaiono solo nel titolo e nella coda dei v
   const inizia = (r) => assert.ok(r.test(YML), String(r));
   inizia(/^run-name: \$\{\{ inputs\.richiesta && format\('regista · \{0\}\{1\}', inputs\.richiesta, /m);
   inizia(/^ {2}group: regista-\$\{\{ inputs\.coda \|\| inputs\.richiesta \|\| /m);
+  // il titolo vero, coi vecchi input e col codice. Den riconosce una cartella da «regista · X · Squadra» (bot/src/arrivi.js): qui non deve scattare
+  const titolo = (inputs) => espandi(/^run-name: (.*)$/m.exec(YML)[1], { inputs, steps: {}, secrets: {}, github: { run_id: '77' } });
+  const tutto = { cartella: NOME, archivio: ALTRA, brief: BRIEF, correzione: CORREZIONE };
+  assert.equal(titolo(tutto), 'regista · senza codice');
+  assert.equal(titolo({ ...tutto, chi: 'Aiden' }), 'regista · Aiden · senza codice');
+  assert.doesNotMatch(titolo({ ...tutto, chi: 'Squadra' }), / · Squadra$/);
+  assert.equal(titolo({ richiesta: 'abc', chi: 'Claude' }), 'regista · abc · Claude');
+  assert.equal(titolo({ azione: 'elenco' }), 'regista');
+  // la coda: col codice mai nomi; coi vecchi input resta la cartella (non montarla due volte insieme), mai il brief
+  const coda = (inputs) => espandi(/^ {2}group: (.*)$/m.exec(YML)[1], { inputs, steps: {}, secrets: {}, github: { run_id: '77' } });
+  assert.equal(coda({ richiesta: 'abc', coda: 'c0da' }), 'regista-c0da');
+  assert.equal(coda({ ...tutto, azione: 'monta' }), `regista-${NOME}`);
+  assert.equal(coda({ ...tutto, azione: 'render', secondi: '20' }), 'regista-prova-77');
   // nessuna variabile riservata in env (di step o in $GITHUB_ENV), né output coi nomi
   // (`steps.archivio.outcome` è solo «success» o «failure»)
   const inEnv = new RegExp(`^\\s+(${VARIABILI.join('|')}): (?!.*\\.outcome \\}\\})|echo "(${VARIABILI.join('|')})[=<]|outputs\\.(cartella_nuova|errore|pezzi_cartella)`);
@@ -274,6 +287,20 @@ test('muto.sh: cartella, brief e correzione oscurati anche dentro un errore, pri
   pulito(log, 'muto.sh');
   assert.match(log, /::error::non trovo \*\*\*\n\[fase\] applico \*\*\*\n/);
   assert.match(log, /uscita 4$/);
+});
+
+test('muto.sh: nomi dei file e percorsi di Drive non escono nemmeno se nessuna variabile li contiene', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'muto-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const log = await new Promise((ok) => {
+    let o = '';
+    const p = spawn('bash', ['scripts/muto.sh', 'cat'], { cwd: ROOT, env: { PATH: process.env.PATH, HOME: dir, RUNNER_TEMP: dir } });
+    p.stdin.end(['[regista] rclone copyto fallito (Command failed: rclone copyto gdrive:05 · Archivio/Quarzo/VID.mp4 /mnt/x), riprovo 1/3',
+      '[regista] voce non riuscita su /mnt/regista/in/Opale di prova.MOV: codice 1', '::error::non riuscito gdrive:05 · Archivio/Zaffiro', '[fase] Taglio 3 clip · 12,5 s', '[regista] tempi: render 40 s'].join('\n'));
+    p.stdout.on('data', (x) => { o += x; }); p.on('close', () => ok(o));
+  });
+  pulito(log, 'muto.sh');
+  assert.match(log, /in\/\*\*\*: codice 1\n::error::non riuscito gdrive:\*\*\*\n\[fase\] Taglio 3 clip · 12,5 s\n\[regista\] tempi: render 40 s\n/);
 });
 
 test('regista.mjs: le parole di Denis tra “ ” non escono con la riga [fase]', () => {

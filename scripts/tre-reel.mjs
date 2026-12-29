@@ -14,6 +14,10 @@ import { trascrivi } from './doc169.mjs';
 import { perLog } from './log-pubblico.mjs';
 import { lancia } from './richiesta.mjs';
 import { pathToFileURL } from 'node:url';
+import { datiDaEvento, errore, fallito, pubblico } from './giro-riservato.mjs';
+
+// 🔒 nel giro su GitHub arrivano dall'evento: in `env:` si leggerebbero nel log pubblico
+datiDaEvento({ SORGENTE: 'sorgente', BRIEF: 'brief' });
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const WORK = path.join(ROOT, 'work', 'tre-reel');
@@ -49,7 +53,7 @@ async function chiedi(prompt) {
       return JSON.parse((j.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join(''));
     } catch (e) { log(`${modello}: ${e.message}`); }
   }
-  throw new Error('Gemini non ha risposto');
+  throw errore('Gemini non ha risposto');
 }
 
 // i tempi dell'AI si agganciano all'inizio/fine vera delle frasi; durata 20–45 s; niente sovrapposizioni
@@ -79,7 +83,7 @@ async function lanciaRegista(cartella, brief) {
 
 export async function main() {
   let sorgente = process.env.SORGENTE || '';
-  if (!sorgente) throw new Error('serve SORGENTE');
+  if (!sorgente) throw errore('serve SORGENTE');
   const quanti = Math.min(5, Math.max(1, Number(process.env.QUANTI) || 3));
   const stili = (process.env.STILI || 'blackden-v1').split('|').map((s) => s.trim()).filter(Boolean);
   fs.rmSync(WORK, { recursive: true, force: true });
@@ -88,7 +92,7 @@ export async function main() {
   if (!/\.(mp4|mov|m4v|mkv)$/i.test(sorgente)) {
     const files = JSON.parse(run('rclone', ['lsjson', `${REMOTE}:${sorgente}`, '--files-only'])).filter((f) => !f.Name.startsWith('_') && !/FINALE|DOCUMENTARIO|YOUTUBE/i.test(f.Name));
     const video = files.filter((f) => /\.(mp4|mov|m4v|mkv)$/i.test(f.Name)).sort((a, b) => b.Size - a.Size)[0];
-    if (!video) throw new Error(`nella cartella ${sorgente} non c'è un video`);
+    if (!video) throw errore('nella cartella non c\'è un video', sorgente);
     if (files.some((f) => f.Name === 'redazione.json')) {
       try {
         const red = JSON.parse(run('rclone', ['cat', `${REMOTE}:${sorgente}/redazione.json`]));
@@ -105,13 +109,14 @@ export async function main() {
   log(`${sorgente}: ${(durata / 60).toFixed(1)} min`);
   const { frasi } = await trascrivi(src, WORK);
   log(`trascrizione: ${frasi.length} frasi`);
+  pubblico(`trascrizione: ${frasi.length} frasi`);
   // formato (10/12, blackden-v1): sempre reel verticali 9:16; FORMATO=orizzontale solo se Denis chiede il 16:9 (Kal Orizzontale)
   const formato = (process.env.FORMATO || 'auto').toLowerCase();
   const orizzontale = formato === 'orizzontale'; // blackden-v1 (10/12): i Reel sono sempre 9:16, il 16:9 solo se chiesto
-  if (durata < 60 || frasi.length < 5) throw new Error('video troppo corto per tagliarne dei reel');
+  if (durata < 60 || frasi.length < 5) throw errore('video troppo corto per tagliarne dei reel');
   const ai = await chiedi(PROMPT(frasi, durata, quanti, suggeriti, process.env.BRIEF || ''));
   const momenti = pulisciMomenti(ai.reel, frasi, durata, quanti);
-  if (!momenti.length) throw new Error('l\'AI non ha trovato momenti buoni');
+  if (!momenti.length) throw errore('l\'AI non ha trovato momenti buoni');
   const ext = path.extname(src) || '.mp4';
   const esiti = [];
   for (const [i, m] of momenti.entries()) {
@@ -135,7 +140,7 @@ export async function main() {
   const registro = path.join(WORK, 'tre-reel.json');
   fs.writeFileSync(registro, JSON.stringify({ sorgente, momenti: esiti }, null, 1));
   run('rclone', ['copyto', registro, `${REMOTE}:12 · Risorse/_registri/tre-reel-${process.env.GITHUB_RUN_ID || 'locale'}.json`]);
-  log(`fatto: ${esiti.filter((x) => x.partito).length} reel in montaggio`);
+  pubblico(`fatto: ${esiti.filter((x) => x.partito).length} reel su ${esiti.length} in montaggio`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main().catch((e) => { console.error(e); process.exit(1); });
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main().catch(fallito);
