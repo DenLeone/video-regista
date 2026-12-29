@@ -17,7 +17,7 @@ import { apriDrive, componiScheda } from './indicizza-media.mjs';
 import { perLog } from './log-pubblico.mjs';
 import { ARCHIVIO, ATTESA_CARICAMENTO_MS, esegui, fileInUso, leggiJson, norm, rclone, remoto, scriviJson, STATO_DIR, tipoDi } from './riordino.mjs';
 import { costo, guarda, PROMPT_ID, scegliMotore } from './riordino-guarda.mjs';
-import { CONTROLLARE, GENERICO, misura, righe } from './riordino-struttura.mjs';
+import { CONTROLLARE, GENERICO, misura, originali, righe } from './riordino-struttura.mjs';
 
 export const TETTO = 200; // MAX_FILE non va oltre
 const SORTER = `${STATO_DIR}/sorter.json`, CLIP = `${STATO_DIR}/sorter-clip.json`, MISURA = `${STATO_DIR}/misura.json`, GIORNALE = `${STATO_DIR}/giornale.json`;
@@ -134,7 +134,9 @@ async function anteprima({ cartella, massimo }) {
   }
   if (lotto.file.length > (motore.massimo || TETTO) || (motore.soloCartella && !lotto.cartella)) throw new Spiega('c\'è un\'anteprima a metà troppo grande per la chiave di prova: chiudila con «Lascia tutto com\'è»');
   const { file, occupati } = inventarioSorter(elenco, { chiusi: stato.chiusi, cartella: lotto.cartella }), dentro = new Set(lotto.file);
-  const mie = file.filter((f) => dentro.has(f.id)), daGuardare = mie.filter((f) => f.tipo !== 'audio' && f.md5 && !(clip[f.md5]?.v || (clip[f.md5]?.perche && clip[f.md5].lotto === lotto.id)));
+  const primo = originali(file), mie = file.filter((f) => dentro.has(f.id));
+  // di un doppione si guarda solo l'originale: il nome che aiuta l'AI deve essere il suo
+  const daGuardare = mie.filter((f) => f.tipo !== 'audio' && f.md5 && primo(f) === f && !(clip[f.md5]?.v || (clip[f.md5]?.perche && clip[f.md5].lotto === lotto.id)));
   const spesa = { input: lotto.input || 0, output: lotto.output || 0 };
   const salva = () => { scriviJson(CLIP, clip); scriviJson(fileLotto(lotto.id), { ...lotto, ...spesa }); };
   if (motore.suPc) {
@@ -151,7 +153,6 @@ async function anteprima({ cartella, massimo }) {
     const dir = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'sorter-')); let fermato = '', difila = 0, fatti = 0;
     try {
       for (const f of daGuardare) {
-        if (clip[f.md5]?.v) continue; // stesso file due volte nel lotto
         if (Date.now() > entro) { fermato = 'tempo'; break; }
         if (costo(spesa) >= motore.spesa) { fermato = 'spesa'; break; }
         const prove = (clip[f.md5]?.motore === motore.nome ? clip[f.md5].prove || 1 : 0) + 1;

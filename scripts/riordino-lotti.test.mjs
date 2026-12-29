@@ -140,6 +140,7 @@ elif cmd == 'lsjson':
             for f in fn:
                 e = info(base, os.path.join(dp, f))
                 if not inc or any(fnmatch.fnmatch(e['Path'], g) for g in inc): out.append(e)
+    out.sort(key=lambda e: e['Path'], reverse=True) # Drive non dà un ordine: qui il peggiore, la copia prima dell'originale
     print(json.dumps(out))
 `, { mode: 0o755 });
   const jpg = path.join(radice, 'q.jpg'); await sharp({ create: { width: 64, height: 36, channels: 3, background: '#456' } }).jpeg().toFile(jpg);

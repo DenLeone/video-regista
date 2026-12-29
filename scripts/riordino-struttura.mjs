@@ -76,16 +76,21 @@ export function posto(cartella, f, occupati) {
   return null;
 }
 
+/** f → la copia che vale come originale tra i file identici (stesso MD5): quella che ha già un posto, se no la prima per percorso. Si guarda e si sposta solo lei. */
+export function originali(tutti) {
+  const copie = {};
+  for (const f of tutti) if (f.md5) (copie[f.md5] ||= []).push(f);
+  const deciso = (f) => Number(['spostato', 'resta', 'incerto'].includes(f.chiuso));
+  return (f) => (f.md5 ? copie[f.md5].slice().sort((a, b) => deciso(b) - deciso(a) || (a.path < b.path ? -1 : 1))[0] : f);
+}
+
 /**
  * Le righe dell'anteprima. file = i file del lotto, guardati = { id → { v, voce } }, tutti = l'inventario intero di 05 (per doppioni e nomi occupati)
  * `altrove` = { dir → Set di cartelle dove è già andato il parlato di quella cartella } (serve agli audio del registratore)
  */
 export function righe(file, guardati, { tutti = file, occupati = new Set(tutti.map((f) => f.path.toLowerCase())), altrove = {} } = {}) {
   const cartelle = [...new Set(tutti.map((f) => f.radice))].filter((x) => !x.startsWith('_'));
-  const copie = {};
-  for (const f of tutti) if (f.md5) (copie[f.md5] ||= []).push(f);
-  const deciso = (f) => Number(['spostato', 'resta', 'incerto'].includes(f.chiuso)); // la copia che ha già un posto è l'originale
-  const primo = (f) => (f.md5 ? copie[f.md5].slice().sort((a, b) => deciso(b) - deciso(a) || (a.path < b.path ? -1 : 1))[0] : f);
+  const primo = originali(tutti);
   const prodotti = new Set();
   for (const f of file) { const g = guardati[f.id]; if (g?.v?.modello && decidi(f, g.v, g.voce, { cartelle }).cartella.split('/')[0] === f.radice) prodotti.add(f.radice); }
   const presi = new Set(occupati), nomi = new Map(cartelle.map((c) => [norm(c), c])), out = [];
