@@ -267,10 +267,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 ## Editoriale: carosello «Parte 2 / dossier prove» di un Reel (7/12, rifatto 10/12 su blackden-v1)
 - Modulo a parte in `editoriale/`: `tema.ts` (colori, font, layout `copertina`/`dato`/`ritaglio`/`verdetto`, limiti),
   `stile.css`, `render.mjs` (Playwright → PNG 1080x1350 + `jpg/`), `genera.mjs`, `pubblica-ig.mjs`, test in `editoriale.test.mjs`.
-- Tema: input `tema` (dispatch o tasto 📰 Editoriale nella Squadra, repo Den) o input `testo` (testo/script di Denis,
-  fonte primaria; il tema viene dalla prima riga) oppure `00 · Preparazione/piano-editoriale.json`
-  (`{"temi":[{"data":"2026-12-08","tema":"…","note":"…"}]}` o lista semplice). I temi usati dal piano finiscono in
-  `00 · Preparazione/_editoriale-usati.json`; quelli a mano no.
+- **Si parte solo da un testo di Denis (29/12: «togliamo la cosa del link», «in base ad un testo che invierò io»; `leggiTesto`, test `recupero.test.mjs`)**: input `testo`, o `tema` se il
+  bot lo mette lì; da 600 a 20.000 caratteri, prima riga = tema. È l'unica fonte e la verifica dei fatti si fa lì. Link tolti e mai aperti; niente ricerca di notizie (GDELT dai giri di GitHub non ha
+  mai risposto), niente piano su Drive, niente coda dei link. Ultima riga «Fonte: Testata, data» = la fonte citata; senza, non se ne cita nessuna. Mai a orario: esce solo col tasto.
+  Testo assente, corto o solo un link: avviso e giro verde, prima di Drive e Gemini, zero spesa. `editoriale-accoda.yml` resta solo per rispondere al bot Squadra che i link non si usano più.
 - Uscita: `03 · Da pubblicare/Editoriale - AAAA-MM-GG - <Slug>/` con `01..0N.png`, `jpg/`, `caption.txt`, `stato.json`.
 - Foto: prima quelle di Denis in `00 · Preparazione/Editoriale foto/<tema>` (solo jpg/png/webp, in ordine di nome:
   la prima va in copertina, niente riga di credito), poi Wikipedia/Commons. La voce Wikipedia è quella che sta tutta
@@ -305,15 +305,12 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   prima la chiave a pagamento (gratis non cerca). Quota del giorno finita = subito il modello dopo. Vale anche per lo Shop, che tiene il suo elenco. Mai la chiave gratuita di NVIDIA: le condizioni vietano la produzione.
   Modelli fissi con `EDITORIALE_MODELLI`; righe `[ai]`, `tempi:` e costi in `editoriale/telemetria.mjs`, riassunto in `stato.json`. Prova visiva senza AI né Drive: `editoriale/prova-visiva.mjs`.
 - **Meno giri persi (28/12; prima 8 su 21, test `editoriale/recupero.test.mjs`)**: se l'unico errore è il testo oltre 40 parole si accorcia solo quella pagina e si ricontrolla (`accorciaLunghe`);
-  se l'ultimo tentativo si ferma su una slide sola si riscrive quella e il revisore la rilegge, una volta (`correggiSlide`); GDELT riprova dopo 12 e 24 s, poi ci si ferma con un errore chiaro
-  (niente feed di Bing o Google News: solo per uso personale e non commerciale, Denis 28/12); il link si legge prima di Drive e Gemini e il messaggio dice che cosa ha risposto il sito (`leggiLink`). I controlli restano gli stessi: niente esce senza passarli.
+  se l'ultimo tentativo si ferma su una slide sola si riscrive quella e il revisore la rilegge, una volta (`correggiSlide`).
+  I controlli restano gli stessi: niente esce senza passarli.
 - **I testi pagati non si buttano (29/12, Denis: «non deve dare errore perché perdiamo soldi»; test `editoriale/ripiego.test.mjs`)**: finiti i tentativi esce la bozza migliore (`migliorBozza`), non un errore.
   Le frasi contestate sui fatti si tolgono (`togliFrasi`: mai riscritte, mai titoli). Restano solo rilievi di gusto (`DI_GUSTO`): carosello coi tasti, senza orario, e l'elenco delle cose da guardare. Resta
   un fatto aperto: niente ricerca di foto, anteprima senza tasti, «non verificato» anche se un secondo parere lo promuove. La verifica dei fatti è la stessa di prima. Le frasi con una citazione che nella fonte non c'è
-  si riprovano prima delle foto, non dopo. L'errore resta se il link non si legge (nessuna spesa) o se nessuna bozza è arrivata al revisore.
-- **Link che non si legge (29/12, `leggiOCerca`)**: con 403, abbonati o testo a metà si cerca gratis (GDELT) la stessa notizia su un'altra testata, dalle parole dell'indirizzo; mai lo stesso sito, mai aggirare il blocco.
-  Il carosello dice quale articolo ha usato, lo cita come fonte e non parte mai da solo. Se non si trova: errore come prima, zero spesa.
-  **Testo e link nello stesso messaggio** (`articoloIncollato`, scelta di Denis 29/12): il testo incollato vale come articolo letto, la fonte è il sito del link, si pubblica solo col tasto. Testo senza link: resta «non verificato».
+  si riprovano prima delle foto, non dopo. L'errore resta solo se nessuna bozza è arrivata al revisore.
 - Qualità dei testi e delle foto (12/12, dal caso MCU): `editoriale/qualita.mjs` (puro): il numero gigante in copertina c'è SOLO se è nel titolo
   (elenco numerato coerente) o ha un'`etichetta` legata al titolo, altrimenti `normalizzaScaletta` lo toglie (`numeroTolto`); niente fatti ripetuti fra
   slide di mezzo (≥ 2 entità in comune), niente date diverse (mese) per lo stesso fatto, e se la copertina promette una «guida/selezione/elenco» una
@@ -345,18 +342,8 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   `id-token: write`). Se la Squadra non risponde si torna al bot Regista su `/editoriale` (resta come riserva). I link Drive delle foto sono pubblici solo
   durante la pubblicazione. Nel log solo numeri (repo pubblico).
 - Fonti (7/12, contro i dati vecchi: «Claude 2» nel 2026): il prompt ha sempre `Data odierna: AAAA-MM-GG` e la regola
-  di non presentare come attuali modelli, versioni, prezzi o cariche superati. Senza link: Wikipedia + ricerca Google
-  di Gemini (`tools:[{googleSearch:{}}]`; se un modello risponde 400 si riprova senza). Si ferma solo se Wikipedia è
-  sotto 800 caratteri E la ricerca non è stata usata.
-- Link: un messaggio con un `https://` (più una nota facoltativa) → workflow `editoriale-accoda.yml`
-  (`accoda.mjs`) lo aggiunge al piano nel primo giorno libero (oggi se prima delle 08 UTC e oggi è vuoto), con
-  `da:"telegram"`; copia di sicurezza in `_piano-editoriale-prima.json`; lo stesso link non entra due volte; il giorno
-  arriva su Telegram. Il link si manda dal tasto 📰 Editoriale della Squadra (non più dal bot Regista).
-- Con un link (`estrai-articolo.mjs`): titolo, testata, data, testo e foto dalla pagina; se è chiusa o corta si passa
-  da `r.jina.ai`. L'articolo è la fonte UNICA e vincolante (niente Wikipedia né ricerca); se non si legge, niente
-  carosello. Le sue foto vengono subito dopo quelle di Denis; la caption chiude con `Fonte: <Testata>, <data>` (mai
-  tagliata) e i crediti foto con la testata. Il link finisce in `_editoriale-usati.json`.
-- Gli input dei workflow (tema, url, nota) si leggono dall'evento (`GITHUB_EVENT_PATH`), mai da `env:`: le env si
+  di non presentare come attuali modelli, versioni, prezzi o cariche superati.
+- Gli input dei workflow (testo, tema, url) si leggono dall'evento (`GITHUB_EVENT_PATH`), mai da `env:`: le env si
   vedono nell'intestazione del log pubblico.
 - **Area sicura (14/12, giro 49312248039):** la guardia di `render.mjs` ferma la pagina che esce dall'area sicura e nel messaggio
   nomina l'elemento e di quanto sborda (`testo fuori area sicura in .elenco li n.3 (destra +12px)`). Le voci dell'`elenco`

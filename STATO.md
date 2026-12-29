@@ -12,7 +12,7 @@
 | Editoriale | dal bot Squadra; esce solo se la verifica dei fatti è passata |
 | Editoriale, tentativi finiti | esce la bozza migliore invece di un errore: coi tasti se i fatti reggono, senza se no; mai a orario (29/12) |
 | Editoriale, chiavi Gemini | prima i modelli gratuiti, quella a pagamento solo di riserva (29/12) |
-| Editoriale, link bloccato | cerca la stessa notizia altrove, gratis; oppure testo e link incollati insieme. Mai a orario (29/12) |
+| Editoriale, da dove parte | solo da un testo di Denis, almeno 600 caratteri; link e ricerca di notizie tolti. Mai a orario (29/12) |
 | Copertina Editoriale senza foto | soggetto grande sul rilievo (29/12, PR 117) |
 | Pubblicatore | lo stesso file non esce due volte; TikTok ancora in elaborazione non è un errore |
 | Giri a orario | li avvia il cron del bot, `telegram/src/giri.ts` (29/12, PR 116) |
@@ -34,6 +34,7 @@ Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «sa
 ## Da provare dal vivo
 - Copertina nuova su un carosello vero.
 - Ripiego dei testi dell'Editoriale: provato con dati finti, il primo caso vero è da guardare.
+- Testo lungo dal bot Squadra: da vedere al primo carosello vero se arriva intero (Telegram divide i messaggi oltre 4096 caratteri).
 - Controllo foto dell'Editoriale con Flash-Lite: guardare le foto scelte nel primo carosello vero.
 - Primo avvio a orario dal bot: guardia 7:41, riordino ogni 3 ore (al minuto 41), Editoriale 13:45.
 - Progetto `.fcpxml` aperto in DaVinci su Windows e `node pc\verifica-catalogo.mjs` sul PC.
@@ -44,7 +45,6 @@ Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «sa
 - Il bot Squadra scrive «5–10 minuti» per l'Editoriale: la mediana vera è 17 (`EDITOR_MERGE_NOTES.md`).
 - `scripts/archivio.mjs`, `da-montare`: un registro rovinato vale ancora «vuoto», e i video già montati tornano tra quelli da montare.
 - `scripts/riordino.mjs`: con uno stato rovinato avvisa a ogni giro finché il file non è sistemato.
-- `editoriale/accoda.mjs`: l'avviso dice «JSON rotto» anche quando è Drive che non risponde.
 - `CLAUDE.md` è lungo (oltre 500 righe): da accorciare solo se lo chiede Denis.
 
 ## Per non fare danni

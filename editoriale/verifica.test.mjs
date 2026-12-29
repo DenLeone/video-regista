@@ -10,7 +10,7 @@ import { affermazioni, attribuzioniFuoriFonte, citazioneTrovata, datiFuoriFonte,
 import { avvisoNonVerificato, elencoMotivi, motivoBlocco, verificaFatti } from './verifica.mjs';
 import { decidi } from './pubblica-ig.mjs';
 import { nuovoQa, segnaVerifica } from './qa.mjs';
-import { chiediScaletta, inviaAnteprima, perTema } from './genera.mjs';
+import { chiediScaletta, inviaAnteprima } from './genera.mjs';
 
 const TESTO = 'Mistral ha pubblicato Mistral 5 Flash il 17 dicembre. Costa 0,21 dollari per milione di token in ingresso. Il modello è disponibile da subito per tutti gli sviluppatori.';
 const FONTI = `[Articolo: Il Post, 2026-12-21]\nTitolo: Mistral 5 Flash è uscito\n${TESTO}`, LETTA = 'Il Post, 21 dicembre 2026';
@@ -60,7 +60,7 @@ test('testo cambiato dopo il controllo: si riprova solo quella frase', async () 
   assert.match(falsa.motivi[0].perche, /a sostegno nell'articolo non c'è/);
   const muto = await verifica(s, { chiedi: async () => { throw new Error('429'); } });
   assert.deepEqual([muto.esito, muto.motivi[0].perche], ['non verificato', 'nessuno l\'ha confrontata con l\'articolo']);
-  assert.match(avvisoNonVerificato(muto), /Gemini non ha risposto.*stesso link/); assert.match(avvisoNonVerificato(no), /col link di un articolo che riporta questi dati/);
+  assert.match(avvisoNonVerificato(muto), /Gemini non ha risposto.*stesso testo/); assert.match(avvisoNonVerificato(no), /Rimanda il testo con dentro anche questi dati/);
 });
 
 test('nome inventato nella didascalia o in un\'etichetta: fermato come nelle slide', async () => {
@@ -70,7 +70,7 @@ test('nome inventato nella didascalia o in un\'etichetta: fermato come nelle sli
 });
 
 test('nessun articolo letto o letto a metà: mai verificato', async () => {
-  assert.equal((await verifica(provate(buona()), { fonteLetta: '', fonti: TESTO })).motivi[0].perche, 'testo incollato senza link: rimanda testo e link dell\'articolo nello stesso messaggio');
+  assert.equal((await verifica(provate(buona()), { fonteLetta: '', fonti: TESTO })).motivi[0].perche, 'nessun testo letto');
   assert.match((await verifica(provate(buona()), { completa: false })).motivi[0].perche, /solo in parte/);
   assert.equal((await verificaFatti()).esito, 'non verificato');
 });
@@ -150,12 +150,14 @@ test('qa.json: la verifica cambia l\'esito e dice che cosa guardare', async () =
   segnaVerifica(dir, await verifica(provate(buona({ fatti: 'Giù del 91%.' })))); assert.deepEqual([leggi().esito, fatti(leggi())], ['non verificato', 'non verificato']); assert.match(leggi().da_guardare.join(), /didascalia: «91%»: nell'articolo/);
 });
 
-test('col solo tema e nessun articolo ci si ferma prima delle slide, con lo stato scritto', async () => {
-  await assert.rejects(perTema('Natale', async () => ({ articolo: null, esito: { ricerche: 3, trovati: 0, letti: 0, errori: ['HTTP 429', 'HTTP 429'], motivo: 'ricerca non riuscita' } })), (e) => {
-    assert.equal(e.fermo.stato, 'senza fonte'); assert.match(e.message, /ricerca non riuscita \(HTTP 429\).*Non ho scritto nessuna slide.*link/); return true;
-  });
-  const a = { lettura: { parole: 300 }, via: 'diretto' };
-  assert.equal(await perTema('T', async () => ({ articolo: a, esito: { ricerche: 1, trovati: 1, letti: 1, errori: [] } })), a);
+test('il testo di Denis senza testata: si verifica e si pubblica, ma una fonte che lui non ha scritto non passa', async () => {
+  const s = buona(); for (const x of s.slide) delete x.fonte;
+  const senza = CAPTION.replace(/^\s*Fonte:.*$/gim, ''), opz = { fonteLetta: '', testoDiDenis: true };
+  const v = await verifica(provate(s), { ...opz, caption: senza });
+  assert.deepEqual([v.esito, v.fonte.letta, motivoBlocco({ esito: 'ok', verifica: v })], ['verificato', 'il tuo testo', '']);
+  assert.equal((await verifica(provate(s), { ...opz, caption: CAPTION })).motivi[0].tipo, 'attribuzione');
+  assert.equal((await verifica(provate(s), { ...opz, caption: senza, fonti: '' })).esito, 'non verificato');
+  assert.equal((await verifica(provate(buona({ fatti: 'Giù del 91%.' })), { ...opz, caption: senza })).esito, 'non verificato', 'i fatti si controllano come prima');
 });
 
 test('un nome che sta solo nel tema non vale come scritto nella fonte', async () => {

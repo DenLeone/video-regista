@@ -1,9 +1,7 @@
 // 🛟 I quattro motivi per cui 8 giri su 21 si sono fermati tra il 26 e il 28/12, con dati finti: pagina oltre 40 parole, un solo rilievo, ricerca rifiutata, link illeggibile.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { articoloIncollato, chiediScaletta, leggiLink, leggiOCerca, perTema, slideSola, temaDaLink } from './genera.mjs';
-import { cercaArticolo } from './cerca-articolo.mjs';
-import { estraiArticolo } from './estrai-articolo.mjs';
+import { chiediScaletta, leggiTesto, slideSola, testoMancante } from './genera.mjs';
 
 const DECK = (testo2 = 'Per sentire un disco dovevi sederti lì. Le radio portatili avevano un solo altoparlante e la stazione la sceglieva qualcun altro.') => ({
   slug: 'Walkman', perche_fermarsi: 'La musica stava chiusa in salotto e un registratore senza microfono l\'ha portata in strada.', promessa: 'Perché il Walkman ha cambiato il modo di ascoltare musica.', tesi: 'Nel 1979 Sony mise due prese cuffie su un registratore senza microfono.', fonte: 'Sony, 1979', hashtag: ['#walkman', '#sony', '#cassette'],
@@ -62,65 +60,19 @@ test('correzione mirata: una volta sola, mai senza rilettura e solo se la slide 
   assert.equal(slideSola([], 5), 0);
 });
 
-const TEMA = 'Il Comune di Borgofinto sposta il mercato in piazza Inventata';
-const risposta = (status, testo = '') => ({ ok: status < 400, status, text: async () => testo });
-const articolo = () => ({ url: 'https://gazzettafinta.it/a', titolo: 'Borgofinto, il mercato cambia piazza', testo: 'Il Comune di Borgofinto sposta il mercato in piazza Inventata.', lettura: { completa: true, parole: 300 }, via: 'diretto' });
-
-test('GDELT rifiuta: si riprova dopo 12 e 24 secondi, e se si sblocca il giro va avanti', async () => {
-  const attese = []; let n = 0;
-  const r = await cercaArticolo(TEMA, { pausa: async (ms) => attese.push(ms), estrai: async () => articolo(),
-    fetchFn: async () => (++n < 3 ? risposta(429) : risposta(200, JSON.stringify({ articles: [{ url: 'https://gazzettafinta.it/a', title: 'Borgofinto, il mercato cambia piazza' }] }))) });
-  assert.ok(r.articolo); assert.deepEqual(attese, [12_000, 24_000]); assert.deepEqual(r.esito.errori, ['HTTP 429', 'HTTP 429']);
+const RIGA = 'Il Comune sposta il mercato in piazza Inventata. ', MESSAGGIO = `Borgofinto, il mercato cambia piazza\n${RIGA.repeat(40)}`;
+test('il testo di Denis: titolo dalla prima riga, link tolti, fonte solo se la scrive lui', () => {
+  const a = leggiTesto(`https://gazzettafinta.it/a\n${MESSAGGIO}\nFonte: Gazzetta Finta, 21 dicembre 2026`);
+  assert.deepEqual([a.titolo, a.fonte, a.avvisi.length], ['Borgofinto, il mercato cambia piazza', 'Gazzetta Finta, 21 dicembre 2026', 1]);
+  assert.doesNotMatch(a.testo, /http|Fonte:/);
+  assert.equal(leggiTesto(MESSAGGIO).fonte, ''); assert.equal(leggiTesto(`${MESSAGGIO}\nFonte: https://gazzettafinta.it/a`).fonte, '');
+  const tanto = leggiTesto(RIGA.repeat(600)); assert.equal(tanto.testo.length, 20000); assert.match(tanto.avvisi[1], /ho usato i primi 20000/);
+  assert.match(leggiTesto('x'.repeat(4090)).avvisi[1], /limite di un messaggio di Telegram/);
 });
 
-test('GDELT resta bloccato: tre richieste, solo a GDELT, poi un errore chiaro e niente slide', async () => {
-  const siti = [], vero = console.log; console.log = () => {};
-  try {
-    await assert.rejects(perTema(TEMA, (t) => cercaArticolo(t, { pausa: async () => {}, fetchFn: async (u) => { siti.push(u.hostname); return risposta(429); } })),
-      (e) => /senza fonte.*ricerca non riuscita \(HTTP 429\).*Rilancia col link/.test(e.message) && e.fermo.stato === 'senza fonte');
-  } finally { console.log = vero; }
-  assert.deepEqual(siti, Array(3).fill('api.gdeltproject.org'));
-});
-
-test('link illeggibile: ci si ferma dicendo che cosa ha risposto il sito, senza indirizzo nel messaggio', async () => {
-  const URL_ = 'https://gazzettafinta.it/segreto';
-  const con = (diretta) => leggiLink(URL_, (u, o) => estraiArticolo(u, { ...o, fetchFn: async (x) => (x.startsWith('https://r.jina.ai/') ? new Response('', { status: 500 }) : diretta()) }));
-  const html = (t, status = 200) => new Response(t, { status, headers: { 'content-type': 'text/html' } });
-  for (const [diretta, motivo] of [
-    [() => html('no', 403), /il sito blocca la lettura, HTTP 403/], [() => html('no', 404), /la pagina non esiste, HTTP 404/],
-    [() => html('<html><body><p>Poche parole.</p></body></html>'), /troppo poco testo/], [() => new Response('%PDF', { headers: { 'content-type': 'application/pdf' } }), /non è una pagina web/],
-    [() => { throw new Error('rete'); }, /non si raggiunge/],
-  ]) await assert.rejects(con(diretta), (e) => motivo.test(e.message) && /senza fonte/.test(e.message) && !e.message.includes('gazzettafinta') && e.fermo.stato === 'senza fonte');
-  assert.equal((await leggiLink(URL_, async () => articolo())).titolo, 'Borgofinto, il mercato cambia piazza');
-});
-
-test('link bloccato: si cerca la stessa notizia altrove, mai sullo stesso sito, e l\'articolo dice di essere un sostituto', async () => {
-  const url = 'https://www.sitochiuso.it/cronaca/2026/12/comune-borgofinto-sposta-mercato-piazza-inventata-123456.html', vero = console.log, righe = [], aperti = [];
-  assert.equal(temaDaLink(url), 'comune borgofinto sposta mercato piazza inventata');
-  for (const x of ['https://a.it/p/123456', 'https://a.it/', 'https://a.it/news/mercato-nuovo', 'boh']) assert.equal(temaDaLink(x), '', x);
-  const chiuso = async () => { throw Object.assign(new Error('x'), { fermo: { stato: 'senza fonte', perche: 'il sito blocca la lettura, HTTP 403' } }); };
-  const cerca = (lista) => (t, o) => cercaArticolo(t, { ...o, pausa: async () => {}, fetchFn: async () => risposta(200, JSON.stringify({ articles: lista })), estrai: async (u) => { aperti.push(u); return { ...articolo(), url: u }; } });
-  const suo = { url: 'https://sitochiuso.it/altra', title: 'Borgofinto, il mercato in piazza Inventata' }, altra = { url: 'https://gazzettafinta.it/a', title: 'Borgofinto, il mercato cambia piazza' };
-  console.log = (...x) => righe.push(x.join(' '));
-  try {
-    const a = await leggiOCerca({ url, nota: '' }, { leggi: chiuso, cerca: cerca([suo, altra]) });
-    assert.deepEqual([a.url, a.alPostoDi, aperti], [altra.url, url, [altra.url]]);
-    const meta = async () => ({ ...articolo(), lettura: { completa: false, motivo: 'per abbonati' } });
-    assert.equal((await leggiOCerca({ url, nota: '' }, { leggi: meta, cerca: cerca([altra]) })).alPostoDi, url);
-    await assert.rejects(leggiOCerca({ url, nota: '' }, { leggi: chiuso, cerca: cerca([]) }), (e) => /HTTP 403; cercata la stessa notizia altrove, non trovata/.test(e.message) && e.fermo.stato === 'senza fonte');
-    await assert.rejects(leggiOCerca({ url: 'https://a.it/p/1', nota: '' }, { leggi: chiuso, cerca: async () => assert.fail('niente da cercare') }), /HTTP 403/);
-    const buono = await leggiOCerca({ url, nota: '' }, { leggi: async () => articolo(), cerca: async () => assert.fail('non serve') });
-    assert.equal(buono.alPostoDi, undefined);
-  } finally { console.log = vero; }
-  assert.ok(!/borgofinto|sitochiuso|gazzettafinta/i.test(righe.join(' ')), 'nel log pubblico niente notizia né indirizzi');
-});
-
-test('testo e link insieme valgono come articolo; senza link, o con due righe, no', () => {
-  const lungo = `Borgofinto, il mercato cambia piazza\n${'Il Comune sposta il mercato in piazza Inventata. '.repeat(40)}`;
-  for (const x of [`${lungo}\nhttps://www.gazzettafinta.it/a`, `https://www.gazzettafinta.it/a\n${lungo}`]) {
-    const a = articoloIncollato(x);
-    assert.deepEqual([a.url, a.testata, a.titolo, a.lettura.completa], ['https://www.gazzettafinta.it/a', 'gazzettafinta.it', 'Borgofinto, il mercato cambia piazza', true]);
-    assert.ok(!a.testo.includes('http'));
+test('testo assente, corto o solo un link: si dice cosa manca, senza scrivere niente del messaggio', () => {
+  for (const [x, m] of [['', /nessun testo/], ['https://gazzettafinta.it/segreto', /i link non si usano più/], ['Il mercato di Borgofinto', /troppo corto, 24 caratteri/]]) {
+    const { perche, testo } = leggiTesto(x); assert.match(perche, m); assert.equal(testo, undefined);
+    assert.match(testoMancante(perche), /almeno 600 caratteri/); assert.doesNotMatch(testoMancante(perche), /gazzettafinta|Borgofinto|errore/);
   }
-  assert.equal(articoloIncollato(lungo), null); assert.equal(articoloIncollato('https://gazzettafinta.it/a parla del mercato'), null); assert.equal(articoloIncollato(''), null);
 });

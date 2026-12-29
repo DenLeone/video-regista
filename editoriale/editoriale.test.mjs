@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, scegliTema, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, orarioLibero, ORARI, GIORNI_TRA_CAROSELLI, ultimiGiorni, caroselliRecenti } from './genera.mjs';
+import { captionFinale, cercaPexels, cercaPixabay, cercaStock, cartellaFoto, chiediScaletta, direttivaNota, fotoLibere, normalizzaScaletta, PROMPT_FOTO, oggiRoma, slugga, fontiWikipedia, inviaAnteprima, soggettoTema, validaScaletta, vocePerTema, orarioLibero, ORARI, GIORNI_TRA_CAROSELLI, ultimiGiorni, caroselliRecenti } from './genera.mjs';
 import { aggiungiImmagini } from './finte.fixture.mjs';
 import { decidi, scegliCartella, cartelleDelGiorno, pubblicaCarosello } from './pubblica-ig.mjs';
 import { scegliProdotto, prodottiInCoda, leggiNotaShop, cartellaArchivio, cartellaArchivioGemini, stessaMarca, fattiOggi } from './shop.mjs';
@@ -26,19 +26,6 @@ const buona = () => ({
   numero_chiave: '400 milioni di pezzi venduti.',
   fonte: 'Sony, 1979',
   hashtag: ['#walkman', '#sony', '#anni80', '#musica', '#tecnologia'],
-});
-
-test('tema: diretto, poi la data di oggi, poi il primo libero; i temi usati si saltano', () => {
-  const piano = { temi: [{ tema: 'Senza data A' }, { data: '2026-12-07', tema: 'Di oggi', note: 'n' }, { tema: 'Senza data B' }] };
-  assert.deepEqual(scegliTema({ diretto: ' Walkman ', piano, oggi: '2026-12-07' }), { tema: 'Walkman', note: '', daPiano: false });
-  assert.equal(scegliTema({ piano, oggi: '2026-12-07' }).tema, 'Di oggi');
-  assert.equal(scegliTema({ piano, oggi: '2026-12-08' }).tema, 'Di oggi', 'una data passata non si perde');
-  assert.equal(scegliTema({ piano, oggi: '2026-12-08', usati: ['di oggi'] }).tema, 'Senza data A');
-  assert.equal(scegliTema({ piano, oggi: '2026-12-08', usati: ['di oggi', 'senza data a'] }).tema, 'Senza data B');
-  assert.equal(scegliTema({ piano: ['Solo testo'], oggi: '2026-12-08' }).tema, 'Solo testo');
-  assert.equal(scegliTema({ piano: null, oggi: '2026-12-08' }), null);
-  assert.equal(scegliTema({ piano: [{ data: '2026-12-01', tema: 'Passato' }], oggi: '2026-12-08' }).tema, 'Passato', 'senza giro giornaliero il passato resta in coda');
-  assert.equal(scegliTema({ piano: [{ data: '2026-12-30', tema: 'Futuro' }], oggi: '2026-12-08' }), null);
 });
 
 test('data in Italia e slug per Drive', () => {
@@ -460,12 +447,12 @@ test('articolo: le sue foto vengono prima e la caption chiude con «Fonte: testa
   assert.equal(voci[0].candidati.at(-1).fonte, 'Articolo', 'poi quelli dell\'articolo');
   assert.equal(s.slide[0].fotoFonte, 'Articolo');
   assert.match(PROMPT_FOTO(voci), /F1 \[Articolo\]: Il Post · foto 1/);
-  const c = captionFinale(s, art);
+  s.fonte = 'Il Post, 1 dicembre 2026';
+  const c = captionFinale(s);
   assert.equal(c, 'Il Walkman ha portato la musica fuori casa.\n\n400 milioni di pezzi venduti.\n\nFonte: Il Post, 1 dicembre 2026\n\n#walkman #sony #anni80');
-  const lunga = captionFinale({ ...s, tesi: 'x'.repeat(3000) }, art);
+  const lunga = captionFinale({ ...s, tesi: 'x'.repeat(3000) });
   assert.ok(lunga.length <= 600);
   assert.match(lunga, /Fonte: Il Post, 1 dicembre 2026/, 'la fonte non si taglia mai');
-  assert.match(captionFinale(s), /Fonte: Sony, 1979/, 'senza articolo la fonte della scaletta');
 });
 
 test('dettagli 7/12: niente firma nel verdetto; in mezzo solo prove', () => {
@@ -495,9 +482,6 @@ test('nota di Denis: direttiva editoriale prioritaria nel prompt (copertina, svi
   // senza nota niente direttiva
   assert.equal(direttivaNota('  '), '');
   assert.doesNotMatch(PROMPT('Titolo', '', [], '', 9, { oggi: '2026-12-07' }), /DIRETTIVA/);
-  // la nota dal piano: campo «nota» (nuovo) o «note» (voci vecchie)
-  assert.equal(scegliTema({ piano: { temi: [{ data: '2026-12-07', tema: 'https://x.it/a', nota: 'tesi' }] }, oggi: '2026-12-07' }).note, 'tesi');
-  assert.equal(scegliTema({ piano: { temi: [{ data: '2026-12-07', tema: 'https://x.it/a', note: 'vecchia' }] }, oggi: '2026-12-07' }).note, 'vecchia');
 });
 
 test('decidi: la prova del PC (prova: true, senza campo stato) si pubblica solo a mano', () => {
@@ -505,11 +489,6 @@ test('decidi: la prova del PC (prova: true, senza campo stato) si pubblica solo 
   assert.equal(decidi(pc, { manuale: true, qa: QA_OK }).fai, true);
   assert.equal(decidi(pc, { manuale: false, qa: QA_OK }).fai, false);
   assert.equal(decidi({ ...pc, stato: 'pubblicato' }, { manuale: true, qa: QA_OK }).fai, false, 'mai due volte');
-});
-
-test('blackden-v1: niente più file dei link della Fabbrica, il piano basta', () => {
-  assert.equal(scegliTema({ oggi: '2026-12-08', fileLink: 'https://a.it/uno' }), null);
-  assert.equal(scegliTema({ oggi: '2026-12-08', piano: [{ tema: 'Oggi', data: '2026-12-08' }] }).tema, 'Oggi');
 });
 
 test('blackden-v1: orari di Roma 13:30 / 17:30 / 20:30, il primo libero ad almeno 45 minuti', () => {
