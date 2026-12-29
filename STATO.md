@@ -11,6 +11,7 @@
 | Ripiego tra modelli Gemini, costi del giro, `consegna.json`, progetto DaVinci | accesi |
 | Editoriale | dal bot Squadra; esce solo se la verifica dei fatti è passata |
 | Editoriale, tentativi finiti | esce la bozza migliore invece di un errore: coi tasti se i fatti reggono, senza se no; mai a orario (29/12) |
+| Editoriale, chiavi Gemini | prima i modelli gratuiti, quella a pagamento solo di riserva (29/12) |
 | Copertina Editoriale senza foto | soggetto grande sul rilievo (29/12, PR 117) |
 | Pubblicatore | lo stesso file non esce due volte; TikTok ancora in elaborazione non è un errore |
 | Giri a orario | li avvia il cron del bot, `telegram/src/giri.ts` (29/12, PR 116) |
@@ -32,6 +33,7 @@ Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «sa
 ## Da provare dal vivo
 - Copertina nuova su un carosello vero.
 - Ripiego dei testi dell'Editoriale: provato con dati finti, il primo caso vero è da guardare.
+- Controllo foto dell'Editoriale con Flash-Lite: guardare le foto scelte nel primo carosello vero.
 - Primo avvio a orario dal bot: guardia 7:41, riordino ogni 3 ore (al minuto 41), Editoriale 13:45.
 - Progetto `.fcpxml` aperto in DaVinci su Windows e `node pc\verifica-catalogo.mjs` sul PC.
 - Mappe e ombra dei sottotitoli su fondo chiaro nel primo Reel vero.

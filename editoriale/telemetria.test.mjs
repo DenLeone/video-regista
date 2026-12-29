@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { costo, modelli, registro, righe } from './telemetria.mjs';
-import { gemini } from './genera.mjs';
+import { gemini, valutaFoto } from './genera.mjs';
 
 test('modelli: l\'elenco fisso vince, senza variabile restano gli alias; i workflow lo passano', () => {
   assert.deepEqual(modelli({ EDITORIALE_MODELLI: ' a, b ,' }), ['a', 'b']); assert.equal(modelli({})[0], 'gemini-flash-latest');
@@ -14,10 +14,20 @@ test('modelli: l\'elenco fisso vince, senza variabile restano gli alias; i workf
   }
 });
 
-test('gemini usa i modelli bloccati, in ordine, prima la chiave gratuita', async () => {
+test('gemini usa i modelli bloccati, in ordine: prima tutti quelli gratuiti, poi la chiave a pagamento', async () => {
   const visti = [], fetch = async (url, o) => { visti.push(`${/models\/([^:]+)/.exec(url)[1]} ${o.headers['x-goog-api-key']}`); return visti.length < 4 ? new Response('no', { status: 400 }) : Response.json({ candidates: [{ content: { parts: [{ text: '{"ok":1}' }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2 } }); };
   assert.deepEqual(await gemini('x', { fetch, env: { GEMINI_API_KEY_GRATIS: 'g', GEMINI_API_KEY: 'p', EDITORIALE_MODELLI: 'uno,due' }, attese: [] }), { ok: 1 });
-  assert.deepEqual(visti, ['uno g', 'uno p', 'due g', 'due p']);
+  assert.deepEqual(visti, ['uno g', 'due g', 'uno p', 'due p']);
+});
+
+test('ordine per lavoro: testi mai su Lite gratis prima del Flash a pagamento, foto da Lite gratis, ricerca dalla chiave a pagamento', async () => {
+  const env = { GEMINI_API_KEY_GRATIS: 'g', GEMINI_API_KEY: 'p', EDITORIALE_MODELLI: 'f8,f6,lite' };
+  const ordine = async (opz) => { const v = []; await assert.rejects(gemini('x', { env, attese: [], ...opz, fetch: async (u, o) => { v.push(`${/models\/([^:]+)/.exec(u)[1]} ${o.headers['x-goog-api-key']}`); return new Response('no', { status: 500 }); } })); return v; };
+  assert.deepEqual(await ordine({}), ['f8 g', 'f6 g', 'f8 p', 'f6 p', 'lite g', 'lite p']);
+  assert.deepEqual(await ordine({ leggero: true }), ['lite g', 'f8 g', 'f6 g', 'lite p', 'f8 p', 'f6 p']);
+  assert.deepEqual(await ordine({ ricerca: true }), ['f8 p', 'f6 p', 'lite p', 'f8 g', 'f6 g', 'lite g']);
+  const viste = []; await valutaFoto(['data:image/png;base64,AAAA'], { gemini: async (_t, o) => { viste.push(o.leggero); return {}; } });
+  assert.ok(viste.length && viste.every(Boolean), 'il controllo delle foto chiede il modello leggero');
 });
 
 test('costi: prezzo del giorno, raddoppio dal 1° gennaio, mai un prezzo inventato', () => {

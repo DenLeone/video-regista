@@ -330,14 +330,19 @@ export function validaScaletta(s, max = SLIDE_NEWS.max) {
   return e;
 }
 
-// prima Flash (chiave gratuita, poi quella a pagamento), Flash-Lite solo come ultima spiaggia: con Lite i
-// testi vengono piatti (Resident Evil, 7/12). Su 429/503 (Gemini pieno) riprova lo stesso modello dopo un po'.
-// L'elenco si blocca con EDITORIALE_MODELLI (telemetria.mjs).
-function giriGemini(env = process.env) {
-  const g = env.GEMINI_API_KEY_GRATIS, p = env.GEMINI_API_KEY;
-  return modelli(env).flatMap((m) => [g, p].filter(Boolean).map((k) => [k, m]));
+// La chiave a pagamento è solo la riserva (Denis 29/12): prima tutti i Flash gratuiti (ogni modello ha le sue 20 richieste al giorno), poi i Flash a
+// pagamento; Flash-Lite solo come ultima spiaggia: con Lite i testi vengono piatti (Resident Evil, 7/12). Su 429/503 (Gemini pieno) riprova lo stesso
+// modello dopo un po'. L'elenco si blocca con EDITORIALE_MODELLI (telemetria.mjs).
+// `leggero` (controllo delle foto): prima Flash-Lite gratis (circa 500 richieste al giorno). `ricerca`: sulla chiave gratuita Google non cerca, quindi prima quella a pagamento.
+function giriGemini(env = process.env, { leggero = false, ricerca = false } = {}) {
+  const tutti = modelli(env), lite = tutti.filter((m) => /lite/.test(m)), pieni = tutti.filter((m) => !/lite/.test(m));
+  const con = (k, elenco) => (k ? elenco.map((m) => [k, m]) : []);
+  const g = (l) => con(env.GEMINI_API_KEY_GRATIS, l), p = (l) => con(env.GEMINI_API_KEY, l);
+  if (ricerca) return [...p(pieni), ...p(lite), ...g(pieni), ...g(lite)];
+  if (leggero) return [...g(lite), ...g(pieni), ...p(lite), ...p(pieni)];
+  return [...g(pieni), ...p(pieni), ...g(lite), ...p(lite)];
 }
-// una chiave piena o muta (429, 503, 120 s senza risposta) si salta per 10 minuti: ritentarla a ogni domanda portava il giro oltre i 25 minuti (16 e 18/12).
+// una chiave piena o muta (429, 503, 90–120 s senza risposta) si salta per 10 minuti: ritentarla a ogni domanda portava il giro oltre i 25 minuti (16 e 18/12).
 // Se sono tutte in pausa si provano lo stesso tutte.
 const PAUSA_CHIAVE = 10 * 60_000;
 const inPausa = new WeakMap(); // per funzione fetch: nei test ogni prova ha la sua
@@ -356,14 +361,15 @@ export function jsonDaTesto(t) {
 // ricerca: true = Gemini cerca su Google prima di rispondere (7/12: senza, scriveva di Claude 2 nel 2026). Se un
 // modello di riserva non ha lo strumento (400) si riprova lo stesso modello senza. info.ricerca = la risposta usa la ricerca.
 // `immagini` (Editoriale Shop, 8/12): [{ mime, dati (base64) }] dopo il testo, per leggere schermate e fotogrammi
-export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000], ricerca = false, info = {}, immagini = [], temperatura = 0.7 } = {}) {
+export async function gemini(testo, { fetch = globalThis.fetch, env = process.env, attese = [8_000, 20_000], ricerca = false, info = {}, immagini = [], temperatura = 0.7, leggero = false } = {}) {
   const parti = [{ text: testo }, ...immagini.map((i) => ({ inline_data: { mime_type: i.mime, data: i.dati } }))];
   if (!inPausa.has(fetch)) inPausa.set(fetch, new Map());
-  const ferme = inPausa.get(fetch), giri = giriGemini(env), nome = (g) => g.join(' ');
+  const ferme = inPausa.get(fetch), giri = giriGemini(env, { leggero, ricerca }), nome = (g) => g.join(' ');
   const pronti = giri.filter((g) => !(ferme.get(nome(g)) > Date.now()));
   for (const giro of pronti.length ? pronti : giri) {
     const [chiave, modello] = giro;
-    const ferma = () => ferme.set(nome(giro), Date.now() + PAUSA_CHIAVE);
+    const ferma = (per = PAUSA_CHIAVE) => ferme.set(nome(giro), Date.now() + per);
+    const attesa = chiave === env.GEMINI_API_KEY_GRATIS && env.GEMINI_API_KEY ? 90_000 : 120_000; // la gratuita muta non deve mangiarsi i 25 minuti del giro
     let conRicerca = ricerca, spiegato = false;
     for (let t = 0; t <= attese.length; t++) {
       const inizio = Date.now(); let uso = null;
@@ -373,7 +379,7 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
           ? { contents: [{ role: 'user', parts: parti }], tools: [{ googleSearch: {} }], generationConfig: { temperature: temperatura } }
           : { contents: [{ role: 'user', parts: parti }], generationConfig: { temperature: temperatura, responseMimeType: 'application/json' } };
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modello}:generateContent`, {
-          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chiave }, signal: AbortSignal.timeout(120_000),
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chiave }, signal: AbortSignal.timeout(attesa),
           body: JSON.stringify(body),
         });
         if (!r.ok) {
@@ -383,6 +389,7 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
             spiegato = true;
             const corpo = await Promise.resolve(r.text?.()).catch(() => '');
             log(`${modello}, chiave ${chiave === env.GEMINI_API_KEY_GRATIS ? 'gratuita' : 'seconda'}, 429: ${motivo429(corpo, { segreti: [env.GEMINI_API_KEY_GRATIS, env.GEMINI_API_KEY], prompt: testo })}`);
+            if (/PerDay/.test(corpo)) { ferma(24 * 3_600_000); break; } // finite le richieste del giorno: riprovare è tempo perso, si passa subito al modello dopo
           }
           if (r.status === 400 && conRicerca) { conRicerca = false; t--; log(`${modello}: riprovo senza ricerca`); continue; }
           if ([429, 500, 503].includes(r.status) && t < attese.length) { await pausa(attese[t]); continue; }
@@ -399,7 +406,7 @@ export async function gemini(testo, { fetch = globalThis.fetch, env = process.en
         segna('ok');
         log(`risposta da ${modello}${conRicerca ? `, ricerche web: ${ricerche}` : ''}`);
         return out;
-      } catch (e) { const muta = e?.name === 'TimeoutError'; if (muta) ferma(); segna(muta ? 'timeout' : 'errore', muta ? '' : 'risposta non valida'); log(`${modello}: ${muta ? 'nessuna risposta in 120 s' : 'risposta non valida'}`); break; }
+      } catch (e) { const muta = e?.name === 'TimeoutError'; if (muta) ferma(); segna(muta ? 'timeout' : 'errore', muta ? '' : 'risposta non valida'); log(`${modello}: ${muta ? `nessuna risposta in ${attesa / 1000} s` : 'risposta non valida'}`); break; }
     }
   }
   throw new Error('Gemini non risponde (chiavi o modelli)');
@@ -807,7 +814,7 @@ export async function valutaFoto(dataUris, opz = {}, contesto = {}) {
   if (!valide.length) return dataUris.map(senza);
   try {
     const volti = (contesto.volti || []).filter((_, i) => imgs[i]), sopra = (contesto.sopra || []).filter((_, i) => imgs[i]);
-    const guarda = async (foto, quali = foto.map((_, i) => i)) => esitiDaBatch(await (opz.gemini || gemini)(promptControlloFoto({ ...contesto, n: foto.length }), { ...opz, immagini: foto }), foto.length, { soglia: contesto.soglia, copertina: contesto.copertina, volti: quali.map((i) => volti[i]), sopra: quali.map((i) => sopra[i]) });
+    const guarda = async (foto, quali = foto.map((_, i) => i)) => esitiDaBatch(await (opz.gemini || gemini)(promptControlloFoto({ ...contesto, n: foto.length }), { ...opz, immagini: foto, leggero: true }), foto.length, { soglia: contesto.soglia, copertina: contesto.copertina, volti: quali.map((i) => volti[i]), sopra: quali.map((i) => sopra[i]) });
     const esiti = await guarda(valide), mute = esiti.flatMap((e, i) => (e.senzaControllo ? [i] : []));
     if (mute.length) { // ha risposto ma senza il giudizio di qualche foto (24/12: due foto buone perse così): si richiede una volta, solo per quelle
       log(`controllo visivo: ${mute.length} foto senza giudizio su ${valide.length}, richiesto di nuovo`);
