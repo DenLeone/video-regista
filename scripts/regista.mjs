@@ -3094,7 +3094,7 @@ function renderizza(out, stile = STILI[0], { props = path.join(WORK, 'piano.json
       if (concRemotion !== '100%') log(`render Remotion: concorrenza adattata a ${concRemotion} (file pesante/RAM)`);
       run('npx', ['remotion', 'render', ingressoRemotion(), stile, out, `--props=${props}`, ...(frames ? [`--frames=${frames}`] : []),
         '--codec=h264', `--video-bitrate=${QUALITA.videoBitrate}`, `--max-rate=${QUALITA.maxRate}`, `--buffer-size=${QUALITA.buffer}`, `--x264-preset=${QUALITA.x264Preset}`, `--audio-bitrate=${QUALITA.audio}`, `--concurrency=${concRemotion}`,
-        '--image-format=png', '--color-space=bt709',
+        '--image-format=png', '--color-space=bt709', '--enforce-audio-track', // dalla 4.0.552 senza suoni non ci sarebbe nemmeno la traccia muta
         // browser già installato (es. Chrome sul PC) invece di quello che Remotion scarica
         ...(process.env.REMOTION_BROWSER ? [`--browser-executable=${process.env.REMOTION_BROWSER}`] : [])],
       { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' });

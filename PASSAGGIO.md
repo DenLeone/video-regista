@@ -1,7 +1,7 @@
 # PASSAGGIO — tutto il progetto "Regista" in un file
 
 > Scritto da Claude il 30/10/2026 per passare il progetto a un'altra AI (Grok o altre). Aggiornato il 09/11/2026 (§5-ter); §3 e §5 chiarite il 04/12/2026.
-> **Leggi questo file per primo.** Lo storico completo, giorno per giorno, è in `PROGRESSO.md`.
+> **A che punto siamo oggi: `STATO.md`.** Qui c'è com'è fatto il progetto. Lo storico completo, giorno per giorno, è in `PROGRESSO.md`.
 > Codice: https://github.com/DenLeone/video-regista (repo pubblico, ramo `main`).
 
 ---

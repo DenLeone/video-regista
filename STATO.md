@@ -1,0 +1,55 @@
+# STATO: a che punto siamo
+
+> Aggiornato il **29/12/2026**. Da leggere prima di toccare qualcosa, dopo `CLAUDE.md` (le regole). Chi unisce una modifica su `main` aggiorna questo file nella stessa PR.
+> Repo pubblico: qui niente nomi di video, cartelle o clienti.
+
+## In uso adesso
+| Cosa | Come |
+|---|---|
+| Reel | stile unico `blackden-v1`, motore `ParametricReel`, avvio dal bot Regista |
+| QA che corregge prima del render | accesa; si spegne con `REGISTA_QA_FIX=0` |
+| Ripiego tra modelli Gemini, costi del giro, `consegna.json`, progetto DaVinci | accesi |
+| Editoriale | dal bot Squadra; esce solo se la verifica dei fatti è passata |
+| Copertina Editoriale senza foto | soggetto grande sul rilievo (29/12, PR 117) |
+| Pubblicatore | lo stesso file non esce due volte; TikTok ancora in elaborazione non è un errore |
+| Giri a orario | li avvia il cron del bot, `telegram/src/giri.ts` (29/12, PR 116) |
+| Remotion 4.0.552, zod 4.6 | dal 29/12; render confrontati con la 4.0.520 |
+
+## Pronto ma SPENTO (variabili di repo)
+Non accenderli senza un sì di Denis. Mai provati con AI, foto e discorsi veri.
+
+| Variabile | Cosa accende |
+|---|---|
+| `REGISTA_CLIP_DISCORSO=1` | clip della libreria nei discorsi |
+| `REGISTA_GALLERIA=1` | foto della libreria sopra il parlato |
+| `REGISTA_MIX=1` | mette ordine tra le due (vanno accese anche loro) |
+| `METAFORE_ATTIVE=true` | foto simboliche, solo col mix |
+| `REGISTA_RILETTURA=1` | rilettura AI della regia: costava tempo e non toglieva difetti |
+
+Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «salva» → `indicizza-media` in prova → da vero con pochi file → controllo delle 30 schede campione.
+
+## Da provare dal vivo
+- Copertina nuova su un carosello vero.
+- Primo avvio a orario dal bot: guardia 7:41, riordino ogni 3 ore (al minuto 41), Editoriale 13:45.
+- Progetto `.fcpxml` aperto in DaVinci su Windows e `node pc\verifica-catalogo.mjs` sul PC.
+- Mappe e ombra dei sottotitoli su fondo chiaro nel primo Reel vero.
+
+## Da fare
+- Den usa ancora i vecchi input di `regista.yml`: quando passa al codice richiesta si tolgono (e con loro il nome nel titolo del giro).
+- Il bot Squadra scrive «5–10 minuti» per l'Editoriale: la mediana vera è 17 (`EDITOR_MERGE_NOTES.md`).
+- `scripts/archivio.mjs`, `da-montare`: un registro rovinato vale ancora «vuoto», e i video già montati tornano tra quelli da montare.
+- `scripts/riordino.mjs`: con uno stato rovinato avvisa a ogni giro finché il file non è sistemato.
+- `editoriale/accoda.mjs`: l'avviso dice «JSON rotto» anche quando è Drive che non risponde.
+- `CLAUDE.md` è lungo (oltre 500 righe): da accorciare solo se lo chiede Denis.
+
+## Per non fare danni
+1. Un ramo e una PR per volta; `npm run controlli` prima di unire. `main` è quello che usano i giri veri.
+2. Unire su `main` una modifica a `telegram/**`, `scripts/**`, `stili/**` può ripubblicare il bot: dopo, guardare i giri `bot` e `controlli`.
+3. Un giro già partito non cambia: usa il codice di quando è partito. I giri nuovi usano subito `main`.
+4. Una modifica a `package-lock.json` o al Dockerfile ricostruisce l'immagine dei montaggi (giro `immagine`): se fallisce resta in uso quella di prima.
+5. Versioni di Remotion tutte uguali tra loro. Prima di cambiarle: still e un video, prima e dopo.
+6. Se la Guardia avvisa di un file cancellato, controllare la PR: può essere voluto.
+7. Niente giri a pagamento, montaggi o pubblicazioni «per provare» senza un sì di Denis.
+
+## Dove sta cosa
+`CLAUDE.md` regole · `STYLE-GUIDE.md` stile dei video · `PASSAGGIO.md` com'è fatto il progetto · `PROGRESSO.md`, `NOTTE-*.md` e `VELOCITA.md` storico, non lo stato attuale.

@@ -18,17 +18,17 @@
     "controlli": "npx --yes -p typescript@5.9.3 tsc -p tsconfig.json --noEmit && for f in scripts/*.mjs scripts/lib/*.mjs scripts/clona-stile/*.mjs scripts/stili/*.mjs editoriale/*.mjs stili/*.mjs; do [ -e \"$f\" ] || continue; node --experimental-strip-types --check \"$f\" || exit 1; done && npm run -s test && npm run -s app:check"
   },
   "dependencies": {
-    "@remotion/bundler": "4.0.520",
-    "@remotion/cli": "4.0.520",
-    "@remotion/google-fonts": "4.0.520",
-    "@remotion/layout-utils": "^4.0.520",
-    "@remotion/renderer": "4.0.520",
+    "@remotion/bundler": "4.0.552",
+    "@remotion/cli": "4.0.552",
+    "@remotion/google-fonts": "4.0.552",
+    "@remotion/layout-utils": "4.0.552",
+    "@remotion/renderer": "4.0.552",
     "@tabler/icons-react": "^3.31.0",
     "react": "19.2.1",
     "react-dom": "19.2.1",
-    "remotion": "4.0.520",
+    "remotion": "4.0.552",
     "sharp": "^0.35.6",
-    "zod": "^4.4.3"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/react": "19.2.2",

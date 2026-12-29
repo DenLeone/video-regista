@@ -1,5 +1,6 @@
 # video-regista — PROGRESSO
 
+> **Storico.** Lo stato di oggi è in `STATO.md`.
 > File di passaggio tra sessioni (ufficio / casa / in giro). Aggiornato da Claude a ogni passo.
 > Ultimo aggiornamento: **2026-10-28 sera** — social manager: TikTok collegato (sandbox), /social gira nell’allarme del DO. **Manca IG_TOKEN** (vedi "28/10: social manager" → Stato).
 
