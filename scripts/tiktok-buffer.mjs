@@ -94,7 +94,8 @@ export async function attendiPost(chiave, voce, segnaFatto, log) {
   return { ok: false, inAttesa: true, errore: 'TikTok non ha ancora finito dopo 15 minuti: di solito il video esce lo stesso. Guarda sul tuo profilo prima di riprovare.' };
 }
 
-/** d.ttModo: 'diretto' = video normale; 'prodotto' = con l'etichetta «Partnership retribuita», il prodotto si collega poi nell'app. */
+/** d.ttModo: 'diretto' = video normale; 'prodotto' = uguale, ma il bot ricorda di collegare il prodotto nell'app.
+ *  Niente etichetta «Partnership retribuita» da qui (Denis 29/12): la mette TikTok col prodotto collegato. */
 export async function pubblicaDiretto({ d, chiave, dati, durata, segna, segnaFatto, log }) {
   if (durata > MAX_SECONDI) throw new Error('il video dura più di 10 minuti: TikTok non lo accetta da fuori. Usa «solo bozza»');
   const c = await canaleTikTok(chiave);
@@ -107,7 +108,7 @@ export async function pubblicaDiretto({ d, chiave, dati, durata, segna, segnaFat
       i: {
         channelId: c.id, text: d.didascalia || '', schedulingType: 'automatic', mode: 'shareNow', needsApproval: false,
         assets: [{ video: { id: assetId, metadata: { thumbnailOffset: Math.max(0, Math.round(d.copertina || 0)) } } }],
-        metadata: { tiktok: { isBrandedContent: voce.prodotto } },
+        metadata: { tiktok: { isBrandedContent: false } },
       },
     }, []);
     post = r?.post;

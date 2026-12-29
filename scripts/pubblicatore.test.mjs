@@ -241,11 +241,11 @@ test('TikTok diretto: esce online col testo e la copertina, si segna prima di pu
   });
 });
 
-test('TikTok con prodotto: l\'etichetta della pubblicità c\'è', async () => {
+test('TikTok con prodotto: nessuna etichetta da qui, ma l\'esito dice che il prodotto va collegato', async () => {
   const b = bufferFinto();
   await conMondo(b.regola, async (m) => {
     const r = await tk(m, { ttModo: 'prodotto' });
-    assert.deepEqual([r.avviso.tiktok.prodotto, b.creati[0].metadata.tiktok.isBrandedContent], [true, true], r.log);
+    assert.deepEqual([r.avviso.tiktok.prodotto, b.creati[0].metadata.tiktok.isBrandedContent], [true, false], r.log);
   });
 });
 
