@@ -23,3 +23,8 @@ declare module 'node:crypto' {
 declare module 'node:module' {
   export function register(specificatore: string, genitore?: string | URL): void;
 }
+declare module 'node:fs' {
+  export function readFileSync(file: URL, codifica: 'utf8'): string;
+  export function writeFileSync(file: URL | string, testo: string): void;
+}
+declare const process: { env: Record<string, string | undefined> };

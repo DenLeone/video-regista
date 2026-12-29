@@ -9,7 +9,7 @@
 // Le chiavi nascono con un codice usato una volta sola (🔑 Collega il PC): il bot tiene solo la loro impronta.
 import { bytesToB64url, sha256Hex, timingSafeEqual } from './b64';
 
-type Tasto = { text: string; callback_data?: string };
+type Tasto = { text: string; callback_data?: string; style?: 'primary' | 'success' | 'danger' };
 export type Schermo = { testo: string; tasti?: Tasto[][] };
 type Stile = { id: string; nome: string };
 /** Quello che il PC racconta di sé quando è acceso: serve a proporre cartelle e stili anche mentre dorme. */
@@ -68,7 +68,6 @@ const K = {
   info: 'pc:info', chiavi: 'pc:chiavi', codice: 'pc:codice', visto: 'pc:visto:', sonno: 'pc:sonno', sveglia: 'pc:sveglia', silenzio: 'pc:silenzio',
 };
 export const kAttesaChat = (chat: string) => `attesa:${chat}`; // la stessa delle altre procedure: una domanda per volta
-const LINEA = '━━━━━━━━━━━━━━━━━━';
 const DURATE = [30, 45, 60, 90];
 /** 0 = libera: il video dura quanto il discorso (Denis 26/12). */
 const durata = (s: number) => (s ? `${s} s` : 'Libera');
@@ -83,7 +82,7 @@ const SVEGLIA_VALE = 15 * MINUTO; // dopo, il tablet smette di chiamarlo
 const RIACCESO = [30_000, 10 * MINUTO], LUNGO = 180 * MINUTO; // acceso subito dopo «sospeso»; ancora al lavoro dopo tre ore
 
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const tasto = (text: string, callback_data: string): Tasto => ({ text, callback_data });
+const tasto = (text: string, callback_data: string, style?: Tasto['style']): Tasto => ({ text, callback_data, ...(style ? { style } : {}) });
 const righe = (t: Tasto[], n: number): Tasto[][] => Array.from({ length: Math.ceil(t.length / n) }, (_, i) => t.slice(i * n, i * n + n));
 const titoloDi = (testo: string) => testo.split(/[,\n;:]/)[0].trim().slice(0, 60) || 'Video';
 function fa(ms: number): string {
@@ -208,8 +207,8 @@ async function presenza(d: DepsPc) {
   };
 }
 
-const TASTI_VIDEO = (id: string) => [[tasto('✅ Approva', `pc:ok:${id}`), tasto('✏️ Modifica', `pc:m:${id}`)]];
-const TASTI_CARD = (id: string) => [[tasto('✖️ Ferma', `pc:x:${id}`)]];
+const TASTI_VIDEO = (id: string) => [[tasto('✅ Approva', `pc:ok:${id}`, 'success'), tasto('✏️ Modifica', `pc:m:${id}`)]];
+const TASTI_CARD = (id: string) => [[tasto('⛔ Ferma', `pc:x:${id}`, 'danger')]];
 const DORMI = tasto('😴 Sospendi il PC', 'pc:dormi'), RESTA = tasto('☀️ Resta acceso', 'pc:resta'), SUBITO = tasto('😴 Sospendi subito', 'pc:subito');
 const SVEGLIA = tasto('⏰ Sveglia il PC', 'pc:sveglia');
 async function schermoPc(d: DepsPc, info: InfoPc): Promise<Schermo> {
@@ -218,9 +217,9 @@ async function schermoPc(d: DepsPc, info: InfoPc): Promise<Schermo> {
   const aspetta = p.pc && (await d.leggi<Sonno>(K.sonno))?.esito === 'lavora';
   return {
     testo: [
-      '🖥 <b>Monta sul PC</b> · DaVinci', LINEA, p.rigaPc, ...(aspetta ? ['😴 Si sospende appena ha finito'] : []), p.rigaTablet,
+      '🖥 <b>Monta sul PC</b>', p.rigaPc, ...(aspetta ? ['😴 Si sospende appena ha finito'] : []), p.rigaTablet,
       ...(aperti.length ? ['', ...aperti.map((s) => `⚙️ <b>${esc(s.titolo)}</b> · ${s.stato === 'attesa' ? 'aspetta il PC' : 'in lavorazione'}`)] : []),
-      LINEA, 'Scegli la cartella di <code>05 · Archivio</code>, o scrivimi il nome.',
+      '', 'Scegli la cartella di <code>05 · Archivio</code>, o scrivimi il nome: la monto in DaVinci.',
       '<i>Anche tutto insieme: <code>bottiglia, 45 secondi, punta sul prezzo</code></i>',
     ].join('\n'),
     tasti: [...righe(info.cartelle.slice(0, 8).map((c, i) => tasto(`📁 ${c.slice(0, 40)}`, `pc:f:${i}`)), 2), [!p.pc ? SVEGLIA : aspetta ? RESTA : DORMI], [tasto('🔄 Aggiorna', 'pc'), tasto('🔑 Ricollega', 'pc:collega')], [d.menu]],
@@ -232,7 +231,7 @@ function schermoVia(d: DepsPc, a: AttesaPc, info: InfoPc): Schermo {
   const base = (v: string) => `${v} <i>(se non l'hai scritto)</i>`;
   return {
     testo: [
-      `🖥 <b>${esc(titoloDi(a.testo || ''))}</b>`, LINEA,
+      `🖥 <b>${esc(titoloDi(a.testo || ''))}</b>`, 'Controlla e avvia.', '',
       ...(a.testo !== titoloDi(a.testo || '') ? [`✍️ ${esc(a.testo)}`] : []),
       `🎨 ${a.stile ? esc(nome(a.stile)) : base(esc(nome(info.stile)))}`,
       `⏱ ${a.durata_s === undefined ? base(durata(info.durata_s)) : durata(a.durata_s)}`,
@@ -240,18 +239,18 @@ function schermoVia(d: DepsPc, a: AttesaPc, info: InfoPc): Schermo {
       '', '<i>Per aggiungere un\'indicazione, scrivimela.</i>',
     ].join('\n'),
     tasti: [
+      [tasto('🚀 Avvia montaggio', 'pc:via', 'primary')],
       ...righe(info.stili.map((s, i) => tasto(`${s.id === a.stile ? '● ' : ''}${s.nome}`, `pc:s:${i}`)), 2),
-      [tasto(`${a.durata_s === 0 ? '● ' : ''}Libera`, 'pc:d:0')],
-      DURATE.map((s) => tasto(`${s === a.durata_s ? '● ' : ''}${durata(s)}`, `pc:d:${s}`)),
-      [tasto('🚀 Monta', 'pc:via')],
-      [tasto('◀ Cartelle', 'pc'), tasto('✖️ Annulla', 'annulla')],
+      [tasto(`${a.durata_s === 0 ? '● ' : ''}Durata libera`, 'pc:d:0')],
+      ...righe(DURATE.map((s) => tasto(`${s === a.durata_s ? '● ' : ''}${durata(s)}`, `pc:d:${s}`)), 2),
+      [tasto('◀️ Indietro', 'pc'), tasto('✖️ Annulla', 'annulla')],
     ],
   };
 }
 
 const NON_COLLEGATO = (d: DepsPc): Schermo => ({
-  testo: ['🖥 <b>Monta sul PC</b> · DaVinci', LINEA, 'Il PC non è ancora collegato.', '', 'Tocca 🔑 e scrivi il codice nel programma <b>Ultra montaggio</b>, in Impostazioni.'].join('\n'),
-  tasti: [[tasto('🔑 Collega il PC', 'pc:collega')], [d.menu]],
+  testo: ['🖥 <b>Monta sul PC</b>', 'Il PC non è ancora collegato.', '', 'Tocca 🔑 e scrivi il codice nel programma <b>Ultra montaggio</b>, in Impostazioni.'].join('\n'),
+  tasti: [[tasto('🔑 Collega il PC', 'pc:collega', 'primary')], [d.menu]],
 });
 
 async function apri(d: DepsPc, chat: string, msg?: number) {
@@ -344,7 +343,7 @@ export async function tastoPc(d: DepsPc, chat: string, data: string, msg: number
     await d.scrivi(K.codice, { impronta: await sha256Hex(codice), scade: d.adesso() + 10 * MINUTO, sbagliati: 0 });
     return d.mostra(chat, {
       testo: `🔑 <b>Codice per il PC</b>\n\n<code>${codice}</code>\n\nSul PC: Ultra montaggio → Impostazioni → Bot del regista. Vale 10 minuti e una volta sola.\n<i>Un PC già collegato si scollega.</i>`,
-      tasti: [[tasto('◀ Indietro', 'pc')]],
+      tasti: [[tasto('◀️ Indietro', 'pc'), d.menu]],
     }, msg);
   }
   if (cosa === 'x') {

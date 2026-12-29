@@ -46,15 +46,21 @@ const tastiDi = (c: Chiamata): string[] => (c.corpo.reply_markup?.inline_keyboar
 const testoDi = (c: Chiamata) => String(c.corpo.text || '');
 const premi = (data: string) => manda({ callback_query: { id: 'c', data, from: { id: 1 }, message: { chat: { id: 1 }, message_id: 5 } } });
 
-test('il pannello ha 6 intenzioni e il montaggio sul PC, non 8 tasti per funzione', async () => {
+// 28/12: «Social» apre la sua schermata (soc), la guida e le cartelle di Drive stanno in 🧰 Altro
+test('il pannello ha 6 intenzioni e il montaggio sul PC, con Nuovo video in cima', async () => {
   const [m] = await manda({ message: { chat: { id: 1 }, text: '/menu' } });
   const dati = tastiDi(m);
-  assert.deepEqual(dati.sort(), ['altro', 'guida', 'nuovo', 'pc', 'social', 'stato', 'stili', 'video'].sort());
+  assert.deepEqual(dati.sort(), ['altro', 'nuovo', 'pc', 'soc', 'stato', 'stili', 'video'].sort());
+  const righe = m.corpo.reply_markup.inline_keyboard as any[][];
+  assert.deepEqual([righe[0].length, righe[0][0].callback_data, righe[0][0].style], [1, 'nuovo', 'primary']);
+  assert.doesNotMatch(testoDi(m), /Gemini|Claude|<code>/, 'niente modelli AI né percorsi di Drive');
 });
 
-test('🧰 Altro: tutto quello che prima era nascosto ha un tasto', async () => {
+test('🧰 Altro e 📈 Social: tutto quello che prima era nascosto ha un tasto', async () => {
   const m = (await premi('altro')).find((c) => c.corpo.reply_markup)!;
-  assert.deepEqual(tastiDi(m).sort(), ['commenti', 'doc', 'imp', 'lotto', 'menu', 'mo', 'radar', 'report', 'tiktok'].sort());
+  assert.deepEqual(tastiDi(m).sort(), ['doc', 'guida', 'imp', 'lotto', 'menu', 'mo'].sort());
+  const so = (await premi('soc')).find((c) => c.corpo.reply_markup)!;
+  assert.deepEqual(tastiDi(so).sort(), ['commenti', 'menu', 'radar', 'report', 'social', 'tiktok'].sort());
   const [c] = await manda({ message: { chat: { id: 1 }, text: '/altro' } });
   assert.match(testoDi(c), /Altro/);
 });
@@ -62,7 +68,7 @@ test('🧰 Altro: tutto quello che prima era nascosto ha un tasto', async () => 
 test('ogni tasto dei due menu risponde (nessun punto morto)', async () => {
   const da = new Set<string>();
   for (const t of ['/menu', '/altro']) for (const d of tastiDi((await manda({ message: { chat: { id: 1 }, text: t } }))[0])) da.add(d);
-  assert.ok(da.size >= 14);
+  assert.ok(da.size >= 12);
   for (const d of da) {
     const r = await premi(d);
     assert.ok(r.some((c) => c.metodo !== 'answerCallbackQuery'), `«${d}» non ha risposto`);
@@ -136,10 +142,10 @@ test('TikTok collegato: bozza di default, si può togliere, e va nei dati del wo
   memoria.set('yt_pronto', true);
   memoria.set('tt_token', { access: 'a', scade: Date.now() + 1e6, refresh: 'r', refreshScade: Date.now() + 1e9, scope: 'user.info.basic,video.list,video.upload' });
   let m = (await premi('pub:R2')).find((c) => c.corpo.reply_markup)!;
-  assert.match(testoDi(m), /TikTok: <i>bozza nella tua app/);
+  assert.match(testoDi(m), /TikTok: ✅ <i>bozza nella tua app/);
   assert.ok(tastiPub(m).includes('pubtt:R2'));
   const etichette = (c: Chiamata): string[] => (c.corpo.reply_markup.inline_keyboard as any[][]).flat().map((b) => b.text);
-  assert.ok(etichette(m).includes('✅ Pubblica')); // tutte le piattaforme collegate: «Pubblica» e basta
+  assert.ok(etichette(m).includes('✅ Pubblica su Instagram, YouTube e TikTok')); // 28/12: il tasto dice sempre dove pubblica
   // si toglie con l'interruttore
   m = (await premi('pubtt:R2')).find((c) => c.corpo.reply_markup)!;
   assert.match(testoDi(m), /TikTok: <i>no<\/i>/);
