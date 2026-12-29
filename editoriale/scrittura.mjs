@@ -603,6 +603,24 @@ export function erroriRevisore(j, n, { slide = [], lette = new Map(), aperti = [
 /** Il tipo di rilievo senza testi: è l'unica cosa che può andare nel log pubblico. */
 export const tipoRilievo = (e) => (/dice più della fonte/.test(e) ? `${e.split(':')[0]} dice più della fonte` : /^didascalia/.test(e) ? 'didascalia senza fonte' : /^la promessa/.test(e) ? 'promessa non mantenuta' : /fuori filo/.test(e) ? `${e.split(':')[0]} fuori filo` : /italiano da rifare/.test(e) ? `${e.split(':')[0]} italiano` : /numero senza soggetto|non è nella fonte/.test(e) ? `${e.split(':')[0]} ${/numero/.test(e) ? 'numero vago' : 'senza fonte'}` : /più largo/.test(e) ? `${e.split(':')[0]} più largo della fonte` : /termine tecnico/.test(e) ? `${e.split(':')[0]} termine non spiegato` : /possibilità data/.test(e) ? `${e.split(':')[0]} possibilità data per certa` : /titolo che da solo/.test(e) ? `${e.split(':')[0]} titolo oscuro` : /interesse taciuto/.test(e) ? `${e.split(':')[0]} interesse taciuto` : /la chiusura ripete/.test(e) ? 'chiusura che ripete' : /virgolettato/.test(e) ? `${e.split(':')[0]} virgolettato` : /non ferma nessuno/.test(e) ? 'copertina che non ferma' : /niente alla copertina/.test(e) ? 'slide 2 piatta' : 'altro');
 
+// Il ripiego dell'ultimo tentativo (29/12): i testi già pagati non si buttano. Di gusto è solo ciò che sta in questo elenco; tutto il resto conta come un fatto da provare.
+const DI_GUSTO = /^(?:la promessa della copertina|la chiusura ripete|slide \d+: (?:fuori filo|italiano da rifare|numero senza soggetto|termine tecnico|titolo che da solo|copertina che non ferma|non aggiunge niente))/;
+export const diFatto = (e) => !DI_GUSTO.test(e);
+/** Lo stesso mazzo senza le frasi contestate sui fatti: si toglie soltanto, mai si riscrive. Titoli e copertina non si toccano. `aperti` = i rilievi che non avevano una frase da togliere. */
+export function togliFrasi(s, errori) {
+  const s2 = structuredClone(s), tolte = [], aperti = [];
+  for (const e of errori.filter(diFatto)) {
+    const m = /^(?:slide (\d+)|didascalia): [^«]*«([^»]+)/.exec(e), frase = spiana(m?.[2]);
+    const uguale = (f) => { const x = spiana(f); return x === frase || (frase.length > 100 && x.startsWith(frase)); }; // nei rilievi le frasi lunghe sono tagliate
+    const buone = (l) => l.filter((f) => { const via = frase && uguale(f); if (via) tolte.push(pulito(f)); return !via; });
+    const x = !m ? null : m[1] ? s2.slide[m[1] - 1] : s2;
+    for (const k of m?.[1] ? ['testo'] : ['fatti', 'metodo']) if (x?.[k]) x[k] = buone(x[k].split(FRASI)).join(' ');
+    if (m?.[1] && x?.elenco) x.elenco = buone(x.elenco);
+    if (!frase || !tolte.some(uguale)) aperti.push(e);
+  }
+  return { s: s2, tolte, aperti };
+}
+
 // ───────────────────────── 6. Shop: niente brochure, niente giudizi inventati, niente ripetizioni ─────────────────────────
 const FOTO = /(?<![\p{L}])(?:(?:nella|nelle|dalla|dalle) (?:foto|immagin\p{L}+|schermat\p{L}+)(?! (?:notturn|scattat|macro|di notte))|nell'immagine|(?:foto|immagin\p{L}+|schermat\p{L}+) (?:mostra|mostrano|raffigura)|si ved(?:e|ono)|come mostrato)/gu;
 const PROVA = /(?<![\p{L}])(?:(?:l'ho|li ho|le ho|abbiamo|ho) (?:provat|testat|usat)[aeio]|provat[aeio] (?:da|per|in)|dopo (?:\d+|una|un|due|tre|qualche) (?:giorn|settiman|mes)\p{L}+ (?:di uso|d'uso|di prova|con)|mi (?:sono trovat|ha convint|e piaciut)|ci (?:ha convint|e piaciut)|nella mia esperienza|alla prova dei fatti|nell'uso (?:reale|quotidiano)|sul campo)/gu;

@@ -21,11 +21,11 @@ import { LIMITI, PAROLE_VIETATE, paroleVietate, pulisciHashtag, senzaMarkdown } 
 import { ARCHETIPI, FONT, LAYOUT_NEWS, MAX_AUTOMATICO, SLIDE_NEWS, VOCI_ELENCO, VOCI_GRAFICO, archetipoDi, eCopertina, layoutNews } from './design.ts';
 import { boxStretto, datoForte, fotoSopraTesto, graficoPulito, renderizza, scritteSottoTesto, senzaNumero, taglioStimato } from './render.mjs';
 import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure, voltoMaggiore } from './immagini.mjs';
-import { PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, affermazioni, ritocchi, senzaProva } from './scrittura.mjs';
+import { PROMPT_PROVE, PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, affermazioni, diFatto, esaminaProve, ritocchi, senzaProva, togliFrasi } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
 import { segnaVerifica } from './qa.mjs';
 import { DIR_GALLERIA, GALLERIA, REGOLE, TEMA, avvisoScartate, candidate, elenco, paroleComuni, leggiStorico, motivoFormato, motivoVoto, salvaUso, usateIn } from './galleria.mjs';
-import { VERIFICATO, NON_VERIFICATO, avvisoNonVerificato, verificaFatti } from './verifica.mjs';
+import { VERIFICATO, NON_VERIFICATO, avvisoNonVerificato, avvisoRiserve, verificaFatti } from './verifica.mjs';
 import { ELENCO_MARCHI, marchioInQuery } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { perLog } from '../scripts/log-pubblico.mjs';
@@ -420,12 +420,28 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
   const inLog = (e) => { const dove = String(e).match(/^slide \d+/)?.[0] || ''; return /^(?:didascalia|la promessa)/.test(e) ? tipoRilievo(e) : `${dove} ${tipoRilievo(`:${e}`).trim()}`.trim(); };
   const avvisi = (s) => { for (const a of avvisiScrittura(s)) log(`avviso, ${a.split(':')[0]}`); };
   const giri = opz.tentativi || 3;
+  const lettori = []; // le bozze con le regole a posto e lette dal revisore, coi loro rilievi: se i tentativi finiscono si consegna la migliore (opz.ripiego)
+  // → i rilievi delle frasi che non hanno riscontro nemmeno alla seconda domanda; quelle provate entrano in s.prove. Gemini muto = niente: ci riprova la verifica finale
+  const riprovaDubbie = async (s, t) => {
+    const dubbie = affermazioni(s).filter((f) => (s.prove || []).some((p) => p.slide === f.slide && p.testo === f.testo && !p.trovata));
+    if (!dubbie.length) return [];
+    const esame = await chiedi(PROMPT_PROVE(dubbie, opz.fonti), { ...opz, ricerca: false, info: {}, temperatura: 0 }).then((j) => esaminaProve(j, dubbie, opz.fonti)).catch(() => null), fuori = [];
+    for (const p of esame?.elenco || []) {
+      if (p.regge && p.trovata) s.prove.push(p);
+      else fuori.push(esame.errori.find((e) => e.slide === p.slide && e.testo === p.testo)?.errore || `${p.slide ? `slide ${p.slide}` : 'didascalia'}: non è nella fonte: «${p.testo}»: toglilo o correggilo`);
+    }
+    log(`tentativo ${t}, frasi senza citazione riprovate: ${dubbie.length}, senza riscontro ${fuori.length}`);
+    return fuori;
+  };
   let mirata = null; // la scaletta con una sola slide riscritta: un giro in più, dopo l'ultimo tentativo
   for (let t = 1; t <= giri || mirata; t++) {
     const max = SLIDE_NEWS.max;
-    const s = normalizzaScaletta({ ...(mirata || await chiedi(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel, bozza, archetipo: opz.archetipo || '' }), opz)), ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema, { archetipo: opz.archetipo });
+    const grezza = mirata || await chiedi(PROMPT(tema, note, errori, opz.fonti, max, { oggi: opz.oggi, articolo: opz.articolo, ricerca: opz.ricerca, testo: opz.testo, reel: opz.reel, bozza, archetipo: opz.archetipo || '' }), opz)
+      .catch((e) => { if (!buona && !(opz.ripiego && lettori.length)) throw e; log(`tentativo ${t}: Gemini non risponde, si tiene il meglio dei tentativi già fatti`); return null; });
+    if (!grezza) break;
+    const s = normalizzaScaletta({ ...grezza, ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema, { archetipo: opz.archetipo });
     mirata = null;
-    const regole = () => [...validaScaletta(s, max), ...datiPraticiPersi(opz.fonti, s), ...(opz.articolo || opz.testo ? [...nomiFuoriFonte(s, opz.fonti), ...datiFuoriFonte(s, opz.fonti)] : [])];
+    const regole = (x = s) => [...validaScaletta(x, max), ...datiPraticiPersi(opz.fonti, x), ...(opz.articolo || opz.testo ? [...nomiFuoriFonte(x, opz.fonti), ...datiFuoriFonte(x, opz.fonti)] : [])];
     errori = regole();
     if (errori.length && errori.every((e) => TESTO_LUNGO.test(e)) && await accorciaLunghe(s, { ...opz, gemini: chiedi })) errori = regole(); // il resto va bene: si accorcia solo quella pagina e si ricontrolla
     const giro = { tentativo: t, regole: errori, revisore: 'non chiamato', rilievi: [], archetipo: s.archetipo, perche_fermarsi: s.perche_fermarsi, promessa: s.promessa || '', tesi: s.tesi, fatti: s.fatti, slide: s.slide.map(({ layout, kicker, numero, titolo, testo, elenco, domanda, grafico, disegno }) => ({ layout, kicker, numero, titolo, testo, elenco, domanda, grafico, disegno })) };
@@ -453,6 +469,9 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
         giro.prove = { affermazioni: prove.elenco, ...(prove.dubbie.length ? { dubbie: prove.dubbie } : {}), ...(mancano.length ? { mancano: mancano.map((f) => `${f.id}. ${f.testo}`) } : {}) };
         log(`tentativo ${t}, frasi di supporto: ${prove.elenco.filter((x) => x.regge).length} su ${prove.elenco.length} reggono${prove.dubbie.length ? `, ${prove.dubbie.length} con una citazione che nella fonte non si trova` : ''}${mancano.length ? `, ATTENZIONE senza risposta: ${mancano.map((f) => f.id).join(', ')}` : ''}`);
       }
+      // le frasi promosse con una citazione che nella fonte non c'è fermavano il carosello dopo le foto, già pagate (29/12): si riprovano adesso, finché si possono correggere
+      if (parere && !parere.some(diFatto)) parere.push(...await riprovaDubbie(s, t));
+      if (parere) lettori.push({ s, rilievi: [...parere], regole });
       if (parere) chiavi.forEach((k, i) => lette.set(k, new Set(aperti.filter((x) => x.slide === i + 1).map((x) => x.tipo))));
       if (ignorati.length) giro.ignorati = ignorati;
       for (const e of ignorati) log(`tentativo ${t}, ignorato (slide già letta e identica): ${inLog(e)}`);
@@ -478,7 +497,28 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     }
   }
   if (buona) { log(`il ritocco non è riuscito: resta la versione già approvata (revisore: ${buona.revisore})`); avvisi(buona); return Object.assign(buona, { tentativi }); }
+  const salvata = opz.ripiego && migliorBozza(lettori);
+  if (salvata) {
+    if (!salvata.aperti.length) salvata.aperti = await riprovaDubbie(salvata, tentativi.length);
+    log(`tentativi finiti: si consegna la bozza migliore, ${salvata.aperti.length} rilievi sui fatti, ${salvata.riserve.length} riserve, ${salvata.tolte.length} frasi tolte`);
+    avvisi(salvata);
+    return Object.assign(salvata, { tentativi });
+  }
   throw Object.assign(new Error(`scaletta non valida dopo ${giri} tentativi${tentativi.length > giri ? ' e una correzione mirata' : ''} (${errori.length} errori)`), { errori, tentativi });
+}
+
+/**
+ * La bozza con meno rilievi sui fatti, poi con meno riserve, poi la più recente; null se il revisore non ne ha letta nessuna. Le frasi contestate sui fatti si tolgono,
+ * se senza di loro le regole reggono. `aperti` = rilievi sui fatti rimasti: non si pubblica. `riserve` = cose da guardare: decide Denis, mai a orario.
+ */
+export function migliorBozza(lettori) {
+  const pronte = lettori.map(({ s, rilievi, regole }) => {
+    const riserve = rilievi.filter((e) => !diFatto(e)), taglio = togliFrasi(s, rilievi);
+    taglio.s.caption = captionRovesciata(taglio.s);
+    return taglio.tolte.length && !regole(taglio.s).length ? { ...taglio, riserve } : { s, tolte: [], aperti: rilievi.filter(diFatto), riserve };
+  });
+  const m = pronte.reverse().sort((a, b) => a.aperti.length - b.aperti.length || a.tolte.length + a.riserve.length - b.tolte.length - b.riserve.length)[0];
+  return m ? Object.assign(m.s, { revisore: 'non superato', aperti: m.aperti, riserve: m.riserve, tolte: m.tolte }) : null;
 }
 
 // ── 2. correzioni di una slide sola ─────────────────────────────────────────────────
@@ -1187,7 +1227,7 @@ async function main() {
   let scaletta;
   if (suo) {
     log(`testo di Denis: ${suo.length} caratteri`);
-    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: suo, oggi, archetipo, testo: true, tentativi: TENTATIVI_FONTE });
+    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: suo, oggi, archetipo, testo: true, tentativi: TENTATIVI_FONTE, ripiego: true });
   } else if (link) {
     articolo = letto?.url === link.url ? letto : await leggiLink(link.url);
     const l = articolo.lettura;
@@ -1196,10 +1236,10 @@ async function main() {
     if (!l.completa) throw senzaFonte(`articolo letto solo in parte (${l.motivo})`, { lettura: l });
     titolo = articolo.titolo || link.url;
     const note = [scelto.note, link.nota].filter(Boolean).join(' · ');
-    scaletta = await chiediScaletta(titolo, note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
+    scaletta = await chiediScaletta(titolo, note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE, ripiego: true }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
   } else {
     articolo = await perTema(scelto.tema);
-    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
+    scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE, ripiego: true }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
   }
   // la stessa fonte, con la data, in didascalia e sull'ultima pagina
   // la sola fonte che si può citare è quella letta: col testo incollato non se ne scrive nessuna
@@ -1210,7 +1250,9 @@ async function main() {
   fontDiDenis(path.join(ROOT, 'work', 'editoriale-font'));
   const galleria = galleriaDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'), { oggi });
   const rapporto = [], ricerche = [], riepilogo = {}; // foto valutate (motivo e punteggio), query usate e conteggi: vanno in stato.json su Drive, nel log solo i conteggi
-  const trovate = await aggiungiImmagini(scaletta, { galleria, articolo: articolo?.immagini || [], fonte: articolo?.testo || '', log, rapporto, ricerche, riepilogo });
+  const { aperti = [], riserve = [], tolte = [] } = scaletta, daGuardare = [...riserve, ...tolte.map((f) => `frase tolta perché diceva più della fonte: «${f}»`)];
+  if (aperti.length) { log('fatti ancora aperti: non si potrà pubblicare, niente ricerca di foto'); for (const x of scaletta.slide) if (x.layout === 'scena') x.layout = 'testo'; }
+  const trovate = aperti.length ? 0 : await aggiungiImmagini(scaletta, { galleria, articolo: articolo?.immagini || [], fonte: articolo?.testo || '', log, rapporto, ricerche, riepilogo });
   telemetria.fase('pagine');
   // ogni prova ha la sua cartella, con l'ora: due giri sullo stesso tema non si sovrascrivono (24/12)
   let cartella = PROVA ? cartellaProva(oggi, oraRoma(), scaletta.slug) : `${prefissoCartella(oggi)}${scaletta.slug}`;
@@ -1226,7 +1268,7 @@ async function main() {
   fs.writeFileSync(path.join(dir, 'caption.txt'), caption + '\n');
   telemetria.fase('verifica e invio');
   // 🔒 i testi definitivi contro la fonte: senza «verificato» niente tasto, niente orario e pubblica-ig.mjs lo rifiuta
-  const verifica = await verificaFatti({ scaletta, caption, fonti: articolo ? fontiArticolo(articolo) : suo, fonteLetta: articolo ? fonteArticolo(articolo) : '', indirizzo: articolo?.url || '', completa: articolo ? articolo.lettura.completa : true, chiedi: (p) => gemini(p, { temperatura: 0 }) });
+  const verifica = await verificaFatti({ scaletta, caption, fonti: articolo ? fontiArticolo(articolo) : suo, fonteLetta: articolo ? fonteArticolo(articolo) : '', indirizzo: articolo?.url || '', completa: articolo ? articolo.lettura.completa : true, aperti, chiedi: (p) => gemini(p, { temperatura: 0 }) });
   segnaVerifica(dir, verifica);
   const verificato = verifica.esito === VERIFICATO;
   log(`verifica dei fatti: ${verifica.esito}, ${verifica.frasi.provate} frasi su ${verifica.frasi.totale} con riscontro, ${verifica.motivi.length} motivi${verifica.motivi.length ? ` (${Object.entries(Object.groupBy(verifica.motivi, (m) => m.tipo)).map(([k, v]) => `${k} ${v.length}`).join(', ')})` : ''}`);
@@ -1234,12 +1276,12 @@ async function main() {
   if (!verificato && !PROVA) cartella = cartellaProva(oggi, oraRoma(), `${scaletta.slug} - ${NON_VERIFICATO}`);
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, analisi, ...r }) => r), null, 2));
-  const stato = { stato: !verificato ? NON_VERIFICATO : PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(link ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica, durata: durataGiro(), telemetria: telemetria.riassunto(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo, galleria: usateIn(scaletta.slide) };
+  const stato = { stato: !verificato ? NON_VERIFICATO : PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(daGuardare.length ? { riserve: daGuardare } : {}), ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(link ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica, durata: durataGiro(), telemetria: telemetria.riassunto(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo, galleria: usateIn(scaletta.slide) };
   // il primo orario libero di oggi: 13:30 col giro di pubblicazione, 17:30 / 20:30 li pubblica il bot
   // oltre 10 pagine l'API di Instagram non pubblica: si carica a mano dall'app, che ne accetta di più
   const troppe = pagine.length > MAX_AUTOMATICO;
   if (troppe) { stato.pubblicazione = `a mano: ${pagine.length} pagine, in automatico al massimo ${MAX_AUTOMATICO}`; log(`${pagine.length} pagine: oltre ${MAX_AUTOMATICO} si pubblica solo a mano`); }
-  const ora = PROVA ? ORARI[0] : troppe ? '' : orarioLibero(0, minutiRoma());
+  const ora = PROVA ? ORARI[0] : troppe || daGuardare.length ? '' : orarioLibero(0, minutiRoma());
   if (ora !== ORARI[0]) stato.programmato = ora || 'a mano';
   fs.writeFileSync(path.join(dir, 'stato.json'), JSON.stringify(stato, null, 2));
   const vere = scaletta.slide.filter((s) => s.immagine).length;
@@ -1258,6 +1300,7 @@ async function main() {
     await avvisa(avvisoNonVerificato(verifica, cartella));
     return;
   }
+  if (daGuardare.length) await avvisa(avvisoRiserve(daGuardare)); // i fatti reggono, il resto lo decide Denis: mai a orario
   if (PROVA) { // la prova non tocca il piano e il giro automatico non la pubblica; su Telegram ha i tasti solo se gira su main (provaConTasti)
     const ok = await inviaAnteprima({ dir, data: oggi, cartella, caption, verificato, prova: true });
     log(!ok ? 'prova: anteprima non inviata' : provaConTasti() ? 'prova: anteprima inviata, «Pubblica ora» la pubblica davvero' : 'prova: anteprima inviata senza tasti, solo da guardare');
