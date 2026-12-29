@@ -79,7 +79,12 @@ export function posti(d) {
   const lista = Array.from({ length: n }, (_, i) => ({ x: X0 + (i % per) * passo, y: y0 + Math.floor(i / per) * riga, w, h, stato: i < n - d.parte ? 'pieno' : d.vuoti ? 'vuoto' : 'acceso' }));
   return { sotto: y0 + riga * file - 44 + 56, posti: lista };
 }
-const posa = (o, p) => { const [bx, by, bw] = o.b, k = p.w / bw; return { k, t: `translate(${(p.x - bx * k).toFixed(1)} ${(p.y - by * k).toFixed(1)}) scale(${k.toFixed(4)})` }; };
+/** Copertina senza foto: il soggetto (logo od oggetto) riempie la metà alta, un po' a destra: piccolo e in mezzo al vuoto la pagina era asettica (Denis, 29/12). b = riquadro del tracciato. */
+export function postoCopertina([, , bw, bh]) {
+  const k = Math.min(790 / bw, 530 / bh), w = bw * k, h = bh * k;
+  return { x: Math.min(NEWS.w * 0.57, NEWS.x1 - w / 2) - w / 2, y: 425 - h / 2, w, h };
+}
+export const posa = (o, p) => { const [bx, by, bw] = o.b, k = p.w / bw; return { k, t: `translate(${(p.x - bx * k).toFixed(1)} ${(p.y - by * k).toFixed(1)}) scale(${k.toFixed(4)})` }; };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /** Il disegno fermo, in SVG: nel video gli oggetti pieni li rifà Three.js con lo spessore (scena3d.js), tratteggio e frase restano questi. */

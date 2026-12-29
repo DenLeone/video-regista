@@ -3,11 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ARCHETIPI, NEWS } from './design.ts';
-import { ELENCO_OGGETTI, disegnoDi, disegnoPulito, erroriDisegno, oggettoNel, posti, quoteNel } from './oggetti.mjs';
+import { ELENCO_OGGETTI, disegnoDi, disegnoPulito, erroriDisegno, oggettoNel, posti, postoCopertina, quoteNel, tracciatoOggetto } from './oggetti.mjs';
 import { fantasma, scena3d } from './anima.mjs';
 import { carica } from './pagina.mjs';
 import { apriBrowser, htmlSlide, scritteSottoTesto } from './render.mjs';
-import { misuraContrasto, sfondoDi } from './sfondi.mjs';
+import { inciso, misuraContrasto, sfondoDi, sfondoHtml } from './sfondi.mjs';
 import { PROMPT_REVISORE, affermazioni, contrastoNascosto, erroriScrittura, quotaPerTutti, ritocchi } from './scrittura.mjs';
 import { esitoControlloFoto, promptControlloFoto, voltoEstraneo } from './filtro-foto.mjs';
 import { PROMPT, aggiungiImmagini, normalizzaScaletta, validaScaletta } from './genera.mjs';
@@ -116,4 +116,19 @@ test('foto: via gli sconosciuti in primo piano e le scritte sotto il testo, anch
   assert.equal(scritteSottoTesto({ ...fine, layout: 'scena' }, { righe: [[0.3, 0.8, 0.3, 0.05]] }, taglio), '', 'qui il testo sta sotto la foto');
   assert.match(esitoControlloFoto({ soggetto: true, contesto: true, scritte: true }).motivo, /scritte grandi/);
   assert.match(promptControlloFoto({ slide: fine }), /"scritte":true\|false/); assert.doesNotMatch(promptControlloFoto({ slide: { layout: 'scena' } }), /"scritte"/);
+});
+
+test('copertina senza foto (29/12): un soggetto solo riempie la metà alta, sul rilievo, dentro i margini; le scritte larghe non si incidono', () => {
+  for (const id of ELENCO_OGGETTI) {
+    const { b } = tracciatoOggetto(id), p = postoCopertina(b);
+    assert.ok(p.x >= NEWS.x0 && p.x + p.w <= NEWS.x1 + 0.5 && p.y >= 130 && p.y + p.h <= NEWS.copertina.fotoY1 - 60, `${id}: fuori posto`);
+    assert.ok(p.h > 525 || p.w > 785, `${id}: troppo piccolo`);
+    assert.ok(Math.abs(p.w / p.h - b[2] / b[3]) < 0.01, `${id}: deformato`);
+  }
+  const solo = { layout: 'copertina', titolo: 'Le bollette finte scendono', disegno: { oggetto: 'fulmine' } }, h = sfondoHtml(sfondoDi(solo));
+  assert.match(h, /data-oggetto="fulmine" data-segno="curve"/);
+  assert.match(h, /clip-path="url\(#sc\)"/);
+  const s = scena3d(solo, 0);
+  assert.deepEqual([s.tipo, s.posto.inciso, s.logo.d === tracciatoOggetto('fulmine').d], ['scena', true, true]);
+  assert.equal(inciso({ b: [0, 0, 24, 4] }), false);
 });
