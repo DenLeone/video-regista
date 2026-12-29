@@ -488,8 +488,8 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Instagram (`scripts/ig-pubblica.mjs`, comune col carosello): il contenitore si segna PRIMA di `media_publish`; dopo un errore si chiede il suo stato e si riprova solo con lo STESSO contenitore.
   Carosello: `in_corso` in `stato.json`. Quando il post è fuori, un guasto di Drive o del bot è un avviso, mai «non pubblicato».
 - **TikTok pubblicato davvero (29/12, `scripts/tiktok-buffer.mjs`)**: con Buffer (piano gratuito, app già approvata da TikTok); la nostra app da sola fa solo bozze, e TikTok non approva app per un solo account.
-  La accende il secret `BUFFER_API_KEY` sul Worker; senza, bozze come prima. Il tipo di video lo sceglie Denis col tasto verde, mai il codice: `ttModo` `diretto` | `prodotto` (etichetta «Partnership
-  retribuita»); assente = bozza. Il prodotto di TikTok Shop si collega a mano nell'app entro 30 giorni (Toolkit → Collega prodotti). L'id del file caricato va nel registro PRIMA di pubblicare: serve a ritrovare il post.
+  La accende il secret `BUFFER_API_KEY` sul Worker; senza, bozze come prima. Il tipo di video lo sceglie Denis col tasto verde, mai il codice: `ttModo` `diretto` | `prodotto` (nessuna
+  etichetta da qui, Denis 29/12: il bot ricorda solo di collegare subito il prodotto); assente = bozza. Il prodotto di TikTok Shop si collega a mano nell'app entro 30 giorni (Toolkit → Collega prodotti). L'id del file caricato va nel registro PRIMA di pubblicare: serve a ritrovare il post.
 - I giri in attesa non si annullano fra loro (`queue: max`) e lo step finisce prima del job, così l'avviso parte sempre. Le prove usano servizi finti: mai un giro vero per provare.
 
 ## «📤 Pubblica»: un video qualsiasi, copertina e testo (29/12)

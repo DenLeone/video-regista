@@ -421,7 +421,7 @@ type Card = {
 };
 // pubblica: dati del video finito (dal workflow) e scelte di Denis per Instagram/YouTube;
 // pubblicato: 'in corso' o il riepilogo con i link
-// TikTok (29/12): 'diretto' = video normale, 'prodotto' = con l'etichetta della pubblicità, il prodotto si collega poi nell'app; assente = bozza
+// TikTok (29/12): 'diretto' = video normale, 'prodotto' = uguale, ma dopo ricorda di collegare il prodotto nell'app; assente = bozza
 type ModoTikTok = 'diretto' | 'prodotto';
 type Pubblica = {
   fileId: string; file?: string; didascalia: string; copertina?: number; copertinaId?: string; youtube?: { titolo?: string; descrizione?: string } | null;
@@ -2020,7 +2020,7 @@ async function schermoPubblica(env: Env, runId: string, memo: RunMemo): Promise<
       `📸 Instagram: ${!c.ig ? manca : ig ? `✅ ${esc(PROVA[imp.prova].nome)}` : no}`,
       `▶️ YouTube Shorts: ${c.yt === false ? manca : yt ? `✅ «${esc(p.youtube?.titolo || memo.nome)}»` : no}`,
       `🎵 TikTok: ${!c.tt ? manca : sceglieModo ? '✅ online subito, con la didascalia' : tt ? '✅ <i>bozza nella tua app: testo e copertina li metti tu</i>' : no}`,
-      ...(sceglieModo ? ['<i>🛍 Con prodotto = ci guadagni qualcosa: TikTok mostra «Partnership retribuita», e il prodotto lo colleghi tu dopo, nell\'app.</i>'] : []),
+      ...(sceglieModo ? ['<i>🛍 Con prodotto = esce senza etichetta: collega subito il prodotto nell\'app, ti mando i passi.</i>'] : []),
       ...(ig ? [avvisoFinestraReel()] : []), '',
       p.didascalia ? `<b>Didascalia</b> (vale anche su YouTube)\n<blockquote expandable>${esc(p.didascalia)}</blockquote>` : '⚠️ <b>Manca la didascalia</b>: scrivila con ✏️, oppure pubblica senza.',
     ].join('\n'),
@@ -2101,7 +2101,7 @@ async function tastoPubblica(env: Env, chat: string, azione: string, runId: stri
 
 type EsitoPiattaforma = { ok: boolean; link?: string; errore?: string; saltato?: boolean; prova?: boolean; privato?: boolean; bozza?: boolean; inAttesa?: boolean; diretto?: boolean; prodotto?: boolean };
 // TikTok Shop, Accademia UE (18/05/2026): i video senza prodotto degli ultimi 30 giorni si collegano dall'app, solo con prodotti in vetrina
-const COLLEGA_PRODOTTO = '\n\n🛍 <b>Ora collega il prodotto</b> (entro 30 giorni)\nApp TikTok → TikTok Shop Creator Center → Toolkit → <b>Collega prodotti</b> → <b>Collega</b> su questo video → scegli il prodotto.\n<i>Deve essere già nella tua vetrina. Una volta messo non si cambia più.</i>';
+const COLLEGA_PRODOTTO = '\n\n🛍 <b>Collega subito il prodotto</b>: finché non lo fai il video è senza etichetta\nApp TikTok → TikTok Shop Creator Center → Toolkit → <b>Collega prodotti</b> → <b>Collega</b> su questo video → scegli il prodotto.\n<i>Deve essere già nella tua vetrina. Una volta messo non si cambia più. Se dopo non vedi l\'etichetta della commissione, accendi tu la divulgazione dei contenuti nelle impostazioni del post.</i>';
 async function onPubblicato(env: Env, n: { nonce?: string; nome?: string; instagram?: EsitoPiattaforma; youtube?: EsitoPiattaforma; tiktok?: EsitoPiattaforma; spostato?: boolean; errore?: string; run_url?: string }) {
   const k = `pub:${String(n.nonce || '').replace(/[^0-9a-f]/gi, '')}`;
   const p = n.nonce ? await leggi<{ runId: string; chat: string; msg?: number }>(env, k) : undefined;

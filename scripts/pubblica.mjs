@@ -4,8 +4,8 @@
 // DATI (JSON dal bot): { nonce, nome, file, fileId, didascalia, titolo, descrizioneYt, copertina, copertinaId, ig, yt, tt, prova, squadra }
 // tt: TikTok come BOZZA nella casella dell'app (Upload API, permesso video.upload; chiave dal bot su /tt-token).
 //   L'API delle bozze non accetta testo né copertina: li mette Denis nell'app (la Squadra glieli manda pronti).
-// ttModo (dal bot, 29/12): 'diretto' = video normale pubblicato subito con Buffer | 'prodotto' = idem, con l'etichetta della pubblicità,
-//   e il prodotto si collega poi nell'app TikTok | assente = bozza (scripts/tiktok-buffer.mjs)
+// ttModo (dal bot, 29/12): 'diretto' = video normale pubblicato subito con Buffer | 'prodotto' = idem, e il prodotto
+//   si collega poi nell'app TikTok (nessuna etichetta da qui, Denis 29/12) | assente = bozza (scripts/tiktok-buffer.mjs)
 // descrizioneYt: descrizione per YouTube (se manca si usa la didascalia)
 // squadra: avviato dal 📤 Pubblicatore di Den Squadra: l'esito si scrive anche su Drive in
 //   02 · Fatti/<nome>/_squadra/pubblicato.json (la Squadra lo legge da lì; il bot Regista lo ignora: nonce non suo)
