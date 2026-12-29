@@ -37,16 +37,16 @@ test('pulizia: niente chiavi, indirizzi, progetto, email, testi del prompt o com
   assert.ok(lungo.length < 260 && !lungo.includes('AIza'), lungo);
 });
 
-test('gemini(): il 429 dice contatore e chiave una volta per modello, e i tentativi restano quelli', async () => {
+test('gemini(): il 429 dice contatore e chiave una volta per modello, e se è finita la quota del giorno non si riprova', async () => {
   const { gemini } = await import('./genera.mjs');
   const env = { GEMINI_API_KEY_GRATIS: 'gratis-1234567', GEMINI_API_KEY: 'altra-1234567' }, righe = [], vero = console.log;
   let n = 0;
   const fetch = async (_u, o) => { n++; return o.headers['x-goog-api-key'] === env.GEMINI_API_KEY_GRATIS ? new Response(corpo(`Quota for ${env.GEMINI_API_KEY_GRATIS}: testo segretissimo del mio carosello`, [{ '@type': `${T}QuotaFailure`, violations: [{ quotaId: 'PerDay-FreeTier' }] }]), { status: 429 }) : Response.json({ candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] }); };
   console.log = (...a) => righe.push(a.join(' '));
   try { assert.deepEqual(await gemini('testo segretissimo del mio carosello', { fetch, env, attese: [0, 0] }), { ok: true }); } finally { console.log = vero; }
-  assert.equal(n, 4, 'tre tentativi con la prima chiave, uno con la seconda');
+  assert.equal(n, 2, 'un tentativo con la prima chiave, uno con la seconda');
   const t = righe.join('\n');
-  assert.equal(t.match(/: 429/g).length, 3);
+  assert.equal(t.match(/: 429/g).length, 1);
   assert.equal(t.match(/chiave gratuita, 429: quotaId: PerDay-FreeTier · message: «Quota for \[chiave\]: \[testo\]»/g)?.length, 1, t);
   assert.doesNotMatch(t, /1234567|segretissimo/);
 });

@@ -301,6 +301,8 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Galleria di Denis, catalogo e telemetria (28/12)**: la galleria (`Foto stock`, piena dal 26/12) si sceglie dal nome del file e, quando c'è, dalla scheda di `catalogo-media.json`
   (`editoriale/media.mjs`; senza schede si va avanti coi nomi). Servono 2 punti: una parola del titolo o un nome proprio; mai il file di un marchio che la pagina non nomina. Una verticale va bene
   a tutta pagina (`dato`, `chiusura`); in `chiusura` una orizzontale resta intera in alto e sfuma nel fondo (`fotoAlta`). La sede di chi la pagina nomina passa con 7 invece di 8, una volta a carosello. Una foto uscita in un video (`_media-usi/`) riposa 30 giorni, e viceversa.
+  **Chiave a pagamento solo di riserva (Denis 29/12, `giriGemini`)**: testi su 3.8 e 3.6 Flash gratis, poi a pagamento, Lite per ultimo; controllo delle foto da Flash-Lite gratis; con la ricerca Google
+  prima la chiave a pagamento (gratis non cerca). Quota del giorno finita = subito il modello dopo. Vale anche per lo Shop, che tiene il suo elenco. Mai la chiave gratuita di NVIDIA: le condizioni vietano la produzione.
   Modelli fissi con `EDITORIALE_MODELLI`; righe `[ai]`, `tempi:` e costi in `editoriale/telemetria.mjs`, riassunto in `stato.json`. Prova visiva senza AI né Drive: `editoriale/prova-visiva.mjs`.
 - **Meno giri persi (28/12; prima 8 su 21, test `editoriale/recupero.test.mjs`)**: se l'unico errore è il testo oltre 40 parole si accorcia solo quella pagina e si ricontrolla (`accorciaLunghe`);
   se l'ultimo tentativo si ferma su una slide sola si riscrive quella e il revisore la rilegge, una volta (`correggiSlide`); GDELT riprova dopo 12 e 24 s, poi ci si ferma con un errore chiaro
