@@ -481,6 +481,11 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Motore in `riordino-guarda.mjs` (`RIORDINO_MOTORE`): `nvidia` solo prove (30 file, una cartella, niente nomi, niente immagini con volti, nessun ripiego su Gemini), `ollama` sul PC, `gemini-gratis`, `gemini` solo con l'ok. L'audio non va a nessuna AI.
 - Il B-roll ordinato entra in `catalogo-media.json` con `base: "drive"` (percorso da «Il mio Drive»); senza `base` resta relativo ad Assets. I montaggi scelgono ancora solo dalla libreria.
 - `scaricaBrollProdotto` legge anche le sottocartelle di `B-roll/` (non quelle «_…»).
+- **🌙 In background (Denis 29/12: «sono già divisi per cartelle i prodotti»; `scripts/riordino-fondo.mjs`)**: su tutto 05, guarda e NON sposta. Il prodotto è la cartella. Modi `fondo-prova` (40 file da tutte le
+  cartelle, pagina da controllare, catalogo intatto), `fondo-si`, `fondo-no`, `fondo` (un passaggio, dal cron del bot al minuto 11: ogni 3 ore, ogni ora in prova; `giroFondo` in giri.ts). Spento di base, si accende solo dal bot.
+  Il cloud scrive coda e catalogo; il PC (`pc/sorter-fondo.mjs`, solo Ollama) lascia un file per clip in `_riordino/fondo/<PROMPT_ID>/`, quando il PC è fermo da 5 minuti e la scheda video è libera. Mai due che scrivono lo stesso file.
+  Nel catalogo entra anche il parlato: `girato: { ruolo, scena }`. I montaggi non scelgono ancora da lì.
+- Fuori posto = la clip mostra un prodotto che ha già un'ALTRA cartella (mai file di `B-roll/` né parlato montato): si apre con l'anteprima di sempre (`fuori: si`) e si sposta solo dopo ✅.
 
 ## Pubblicatore: mai due volte lo stesso post (28/12, test `scripts/pubblicatore.test.mjs`)
 - Reel, YouTube e TikTok (`scripts/pubblica.mjs`): `02 · Fatti/<video>/_squadra/registro-pubblicazione.json` ricorda per piattaforma il file (ID di Drive), il contenitore o il caricamento già

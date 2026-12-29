@@ -48,3 +48,23 @@ test('ogni notizia ha un messaggio con tasti vivi; dati rotti = 400', async () =
   await assert.rejects(() => notizia({ tipo: 'anteprima' }));
   assert.match(testoDi(ultimo(await premi('so:ok:sparito'))), /Ordina girato/);
 });
+
+test('in background: spento → prova → errori segnati → acceso → fuori posto; il passaggio muto non scrive in chat', async () => {
+  azzera();
+  assert.ok(dati(ultimo(await premi('so'))).includes('so:fondo'));
+  assert.deepEqual(dati(ultimo(await premi('so:fondo'))).slice(0, 1), ['so:fpro']); // prima la prova, poi tutto
+  const lancio = (e: { lanci: { inputs: unknown }[] }) => (e.lanci[0].inputs as { inputs: Record<string, string> }).inputs;
+  assert.deepEqual(lancio(await premi('so:fpro')), { modo: 'fondo-prova' });
+  assert.match(testoDi(ultimo(await notizia({ tipo: 'fondo', fase: 'prova', totale: 40, fatti: 0, muto: false }))), /sorter-fondo\.mjs --avvio/);
+  const fine = await notizia({ tipo: 'fondo', fase: 'provato', totale: 40, fatti: 40, letti: 38, fuori: 1, archivio: 9000, gb: 1900, secondi: 30, muto: false }, true);
+  assert.ok(fine.chiamate.some((c) => c.metodo === 'sendDocument')); assert.match(testoDi(ultimo(fine)), /9\.000 \(1\.900 GB\): circa 75 ore, cioè 3 giorni/);
+  await premi('so:ferr'); assert.match(testoDi(ultimo(await scrivi('39'))), /da 1 a 38/);
+  assert.match(testoDi(ultimo(await scrivi('2, 5'))), /36 su 38<\/b> \(95%\)/);
+  assert.deepEqual(lancio(await premi('so:fsi')), { modo: 'fondo-si', sbagliati: '2,5' });
+  const acceso = { tipo: 'fondo', fase: 'acceso', totale: 9000, fatti: 1200, nonLetti: 3, fuori: 2, secondi: 30, ultimo: '2026-12-29T10:00:00Z' };
+  assert.equal(messaggi(await notizia({ ...acceso, muto: true })).length, 0);
+  const s = ultimo(await premi('so:fondo')); assert.match(testoDi(s), /1\.200 file guardati su 9\.000/); assert.doesNotMatch(testoDi(s), /undefined|NaN/);
+  assert.deepEqual(lancio(await premi('so:ffuo')), { modo: 'anteprima', fuori: 'si' });
+  assert.deepEqual(lancio(await premi('so:fagg')), { modo: 'fondo', rispondi: 'si' }); assert.deepEqual(lancio(await premi('so:fno')), { modo: 'fondo-no' });
+  for (const n of [{ fase: 'acceso', totale: 5, fatti: 5 }, { fase: 'acceso', totale: 5, fatti: 0 }, { fase: 'spento' }]) { const m = ultimo(await notizia({ tipo: 'fondo', ...n })); assert.ok(bottoni(m).length); assert.doesNotMatch(testoDi(m), /undefined|NaN/); }
+});

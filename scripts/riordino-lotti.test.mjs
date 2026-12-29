@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { CatalogoSchema, errori } from './catalogo-media.mjs';
 import { MOTORI, PROMPT_SORTER, scegliMotore } from './riordino-guarda.mjs';
 import { inventarioSorter, possibili, scegliLotto, trovaCartella } from './riordino-lotti.mjs';
+import { CODA_FONDO, RISPOSTE_FONDO, unisci } from './riordino-fondo.mjs';
 import { decidi, leggiVerdetto, misura, righe, ruoloDi } from './riordino-struttura.mjs';
 
 // ───────────── le regole ─────────────
@@ -121,6 +122,9 @@ elif cmd == 'rcat':
     p = loc(rem[0]); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write(sys.stdin.read())
 elif cmd == 'copyto':
     d = loc(rem[1]); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copyfile(loc(rem[0]), d)
+elif cmd == 'copy':
+    da, qui = loc(rem[0]), a[2]
+    for n in open(a[a.index('--files-from-raw') + 1]).read().split(): shutil.copyfile(os.path.join(da, n), os.path.join(qui, n))
 elif cmd == 'moveto':
     g = os.path.join(D, '..', 'guasto')
     if os.path.exists(g):
@@ -258,4 +262,75 @@ test('Ollama: il cloud lascia la coda, il PC risponde, l\'anteprima riparte da l
   const pc = await new Promise((ok) => execFile('node', [path.resolve('pc/sorter.mjs')], { cwd: radice, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PYTHON: path.join(bin, 'pyfinto'), DRIVE_LOCALE: '', OLLAMA_HOST: `http://127.0.0.1:${ollama.address().port}` } }, (e, o, x) => ok(o + x)));
   ollama.close(); assert.match(pc, /Guardati 1, non letti 0/, pc);
   await lancia('anteprima', {}, env); assert.partialDeepStrictEqual(messaggi.at(-1), { tipo: 'anteprima', totale: 1, daSpostare: 1, motore: 'ollama' });
+});
+
+// ───────────── 🌙 in background ─────────────
+const F_DIR = () => path.join(drive, RISPOSTE_FONDO), codaFondo = () => leggi(CODA_FONDO).file, stato = () => leggi(`${S}/fondo.json`);
+/** il PC vero (pc/sorter-fondo.mjs --ora) con un'Ollama finta: dice quello che c'è nel nome del file */
+async function pcGuarda(prodotto = {}) {
+  const viste = [], ollama = http.createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d)); q.on('end', () => {
+    if (q.url === '/api/tags') return r.end(JSON.stringify({ models: [{ name: 'gemma4:12b' }] }));
+    const n = JSON.parse(b).messages[0].content.split('nome del file: ')[1]; viste.push(n);
+    r.end(JSON.stringify({ message: { content: JSON.stringify([{ n: 1, mostra: 'una mano sul tavolo', oggetti: ['mano'], scena: 'uso', ambiente: 'casa', persona_parla: /p_/.test(n), sicurezza: 0.95, voto: 7, letto: true, ...(prodotto[n] || {}) }]) } }));
+  }); }).listen(0);
+  await new Promise((ok) => setTimeout(ok, 30));
+  const log = await new Promise((ok) => execFile('node', ['pc/sorter-fondo.mjs', '--ora'], { timeout: 60_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: radice, PYTHON: path.join(bin, 'pyfinto'), DRIVE_LOCALE: drive, OLLAMA_HOST: `http://127.0.0.1:${ollama.address().port}`, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent('const f=globalThis.fetch;globalThis.fetch=(u,o)=>String(u).includes("generate_204")?Promise.resolve(new Response(null,{status:204})):f(u,o)')}` } }, (e, o, x) => ok(o + x)));
+  ollama.close(); return { viste, log };
+}
+
+test('in background, prova: campione da ogni cartella, pagina coi numeri, catalogo intatto, niente si sposta', async () => {
+  fs.rmSync(path.join(drive, A), { recursive: true }); fs.rmSync(path.join(drive, S), { recursive: true }); fs.rmSync(path.join(drive, '00 · Preparazione/catalogo-media.json'), { force: true });
+  for (const f of ['Zeta K10/p_uno.mp4', 'Zeta K10/B-roll/mani.mp4', 'Zeta K10/B-roll/Dettagli/vicino.mp4', 'Omega X2/due.mp4', 'Omega X2/rotto_1.mp4', 'Omega X2/nota.wav', '_Editoriale/slide.jpg', '_Da controllare/Omega X2/boh.mp4', '_B-roll generico/Natura/mare.mp4']) scrivi(`${A}/${f}`);
+  scrivi(`${A}/Zeta K10/zcopia.mp4`, fs.readFileSync(path.join(drive, A, 'Zeta K10/p_uno.mp4'), 'utf8'));
+  prima = albero();
+  const r = await lancia('fondo-prova'); assert.equal(r.codice, 0, r.log); assert.doesNotMatch(r.log, /zeta|omega|mani|mare/i);
+  assert.partialDeepStrictEqual(messaggi.at(-1), { tipo: 'fondo', fase: 'prova', totale: 6, fatti: 0, muto: false });
+  assert.equal(new Set(codaFondo().slice(0, 3).map((f) => f.path.split('/')[0])).size, 3); // un file per cartella a turno
+  const { log, viste } = await pcGuarda(); assert.equal(fs.readdirSync(F_DIR()).length, 6, log); assert.equal(viste.length, 5); assert.match(log, /Un file non si legge/);
+  assert.equal((await lancia('fondo')).codice, 0);
+  const m = messaggi.at(-1); assert.partialDeepStrictEqual(m, { fase: 'provato', totale: 6, fatti: 6, letti: 5, fuori: 0, archivio: 6 }); assert.ok(m.secondi > 0);
+  assert.match(m.pagina, /una mano sul tavolo\. Ripresa: In uso\. Qualità 7 su 10/); assert.match(m.pagina, /data:image\/jpeg/);
+  assert.ok(!esiste('00 · Preparazione/catalogo-media.json')); assert.deepEqual([albero(), codaFondo()], [prima, []]);
+});
+
+test('acceso: le risposte buone entrano nel catalogo, quelle bocciate no, e quello già visto non si riguarda', async () => {
+  const bocciata = stato().righe[0], r = await lancia('fondo-si', { sbagliati: '1' }); assert.equal(r.codice, 0, r.log); assert.doesNotMatch(r.log, /zeta|omega|mani|mare/i);
+  assert.partialDeepStrictEqual(messaggi.at(-1), { fase: 'acceso', totale: 6, fatti: 6, nonLetti: 2, fuori: 0, muto: false });
+  const cat = leggi('00 · Preparazione/catalogo-media.json'); assert.deepEqual(errori(CatalogoSchema, cat), []);
+  assert.deepEqual([Object.keys(cat.media).length, cat.media[bocciata]], [4, undefined]);
+  for (const s of Object.values(cat.media)) assert.deepEqual([s.base, s.girato.scena, s.girato.ruolo], ['drive', 'uso', /p_uno/.test(s.percorso) ? 'parlato' : 'broll']);
+  const n = messaggi.length; assert.equal((await lancia('fondo')).codice, 0); assert.deepEqual([messaggi.length, messaggi.at(-1).muto], [n + 1, true]); // niente di nuovo: il bot si aggiorna in silenzio
+  assert.deepEqual([codaFondo(), albero()], [[], prima]);
+});
+
+test('girato nuovo e file fuori posto: si propone, si sposta solo con l\'ok, senza richiamare l\'AI', async () => {
+  scrivi(`${A}/Omega X2/p_sbagliato.mp4`); scrivi(`${A}/Omega X2/B-roll/confronto.mp4`); scrivi(`${A}/Omega X2/p_terzo.mp4`); prima = albero();
+  await lancia('fondo'); assert.equal(codaFondo().length, 3);
+  const zeta = { marca: 'Zeta', modello: 'K10' };
+  await pcGuarda({ 'p_sbagliato.mp4': zeta, 'confronto.mp4': zeta, 'p_terzo.mp4': { marca: 'Mai', modello: 'Vista 9' } });
+  await lancia('fondo', { rispondi: 'si' });
+  assert.partialDeepStrictEqual(messaggi.at(-1), { fase: 'acceso', totale: 9, fatti: 9, fuori: 1, muto: false }); // il B-roll e un prodotto senza cartella no
+  assert.deepEqual(albero(), prima);
+  const n = chieste.length, r = await lancia('anteprima', { fuori: 'si' }, { RIORDINO_MOTORE: 'nvidia' }); assert.equal(r.codice, 0, r.log);
+  assert.partialDeepStrictEqual(messaggi.at(-1), { tipo: 'anteprima', totale: 1, daSpostare: 1 }); assert.equal(chieste.length, n);
+  await lancia('sposta', { lotto: messaggi.at(-1).lotto }); assert.ok(esiste(`${A}/Zeta K10/p_sbagliato.mp4`));
+  await lancia('fondo');
+  assert.deepEqual([stato().fuori, codaFondo()], [{}, []]);
+  assert.ok(Object.values(leggi('00 · Preparazione/catalogo-media.json').media).some((s) => s.percorso === `${A}/Zeta K10/p_sbagliato.mp4`)); // il catalogo segue il file
+});
+
+test('spento: coda vuota, il passaggio dopo non fa niente; Drive fermo non cancella lo stato', async () => {
+  await lancia('fondo-no'); assert.partialDeepStrictEqual(messaggi.at(-1), { fase: 'spento', fatti: 9 }); assert.deepEqual(codaFondo(), []);
+  const f = path.join(drive, S, 'fondo.json'); fs.writeFileSync(f, '{"fase":"acc'); const n = messaggi.length;
+  assert.equal((await lancia('fondo')).codice, 1); assert.deepEqual([fs.readFileSync(f, 'utf8'), messaggi.length], ['{"fase":"acc', n]); // automatico: nessun messaggio
+  assert.equal((await lancia('fondo', { rispondi: 'si' })).codice, 1); assert.equal(messaggi.at(-1).tipo, 'errore');
+});
+
+test('unisci: il file nuovo con lo stesso nome prende il posto di quello sparito, con le correzioni di Denis', () => {
+  const md5 = (c) => c.repeat(32), g = { v: V({ scena: 'uso' }), voce: 0, misure: {}, motore: 'ollama', modello: 'm', scheda: { mostra: 'una mano', oggetti: ['mano'], metafore: [], concetti: [], evita: [] } };
+  const uno = F('Zeta/a.mp4', { id: 'vecchio', md5: md5('a') }), due = F('Zeta/a.mp4', { id: 'nuovo', md5: md5('b') }), ora = '2026-12-29T10:00:00Z';
+  const c = unisci(null, [uno], new Map([[md5('a'), g]]), ora).catalogo; c.media[md5('a')].manuale = { voto: 9 };
+  assert.deepEqual(Object.keys(unisci(c, [due], new Map(), ora).catalogo.media), [md5('a')]); // non ancora guardato: la scheda vecchia aspetta
+  const r = unisci(c, [due], new Map([[md5('b'), g]]), ora).catalogo;
+  assert.deepEqual(errori(CatalogoSchema, r), []); assert.deepEqual([Object.keys(r.media), r.media[md5('b')].manuale], [[md5('b')], { voto: 9 }]);
 });

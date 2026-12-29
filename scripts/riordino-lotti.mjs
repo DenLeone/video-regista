@@ -2,6 +2,7 @@
 //   anteprima  guarda al massimo MAX_FILE file di 05 (di una cartella, o i prossimi) e manda su Telegram la pagina: file, cartella proposta, motivo, sicurezza
 //   sposta     dopo l'ok di Denis: sposta il lotto, senza le righe segnate come sbagliate
 //   salta      chiude il lotto senza spostare niente
+//   fondo…     il giro in background su tutto l'archivio, che guarda e non sposta (riordino-fondo.mjs)
 //   rimetti    riporta ogni file del lotto dov'era (per ID di Drive: vale anche se il giornale si è perso)
 // Regole di Denis: mai cancellare, sovrascrivere o rinominare un file, i doppioni solo segnalati, le cartelle vuote restano. Un file già deciso non si riguarda.
 // Spostare su Drive tiene lo stesso ID: i collegamenti in 01 e 02 e i montaggi, che cercano per ID, li trovano ancora. Quelli in uso non si toccano.
@@ -16,16 +17,17 @@ import { leggiJsonDrive } from './drive-stato.mjs';
 import { apriDrive, componiScheda } from './indicizza-media.mjs';
 import { perLog } from './log-pubblico.mjs';
 import { ARCHIVIO, ATTESA_CARICAMENTO_MS, esegui, fileInUso, leggiJson, norm, rclone, remoto, scriviJson, STATO_DIR, tipoDi } from './riordino.mjs';
-import { costo, guarda, PROMPT_ID, scegliMotore } from './riordino-guarda.mjs';
+import { costo, guarda, MOTORI, PROMPT_ID, scegliMotore } from './riordino-guarda.mjs';
 import { CONTROLLARE, GENERICO, misura, originali, righe } from './riordino-struttura.mjs';
 
 export const TETTO = 200; // MAX_FILE non va oltre
-const SORTER = `${STATO_DIR}/sorter.json`, CLIP = `${STATO_DIR}/sorter-clip.json`, MISURA = `${STATO_DIR}/misura.json`, GIORNALE = `${STATO_DIR}/giornale.json`;
+export const SORTER = `${STATO_DIR}/sorter.json`, CLIP = `${STATO_DIR}/sorter-clip.json`;
+const MISURA = `${STATO_DIR}/misura.json`, GIORNALE = `${STATO_DIR}/giornale.json`;
 export const CODA_PC = `${STATO_DIR}/coda-pc.json`, RISPOSTE_PC = `${STATO_DIR}/risposte-pc.json`;
 const fileLotto = (id) => `${STATO_DIR}/lotti/${id}.json`, paginaLotto = (id) => `${STATO_DIR}/lotti/${id}.html`;
-const log = (...a) => console.log('[sorter]', ...a);
+export const log = (...a) => console.log('[sorter]', ...a);
 const cartellaDi = (p) => p.slice(0, p.lastIndexOf('/'));
-class Spiega extends Error {} // un messaggio per Denis, senza niente di riservato: finisce su Telegram così com'è
+export class Spiega extends Error {} // un messaggio per Denis, senza niente di riservato: finisce su Telegram così com'è
 
 // ───────────── inventario e scelta del lotto ─────────────
 /** righe di `rclone lsjson -R --hash` → { file: quelli su cui il sorter può lavorare, occupati: ogni nome presente, doppi: stesso nome due volte nella stessa cartella } */
@@ -79,21 +81,20 @@ export function trovaCartella(chiesta, elenco) {
 // ───────────── la pagina ─────────────
 const html = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const NOMI = { sposta: 'Da spostare', incerto: 'Incerti: vanno in «Da controllare»', resta: 'Già al loro posto', doppione: 'Doppioni: solo segnalati', non_letto: 'Non guardati: restano dove sono' };
-export function pagina(lotto, mini = {}) {
-  const c = misura(lotto.righe);
+export function pagina(lotto, mini = {}, { nomi = NOMI, titolo = `Anteprima: ${lotto.righe.length} file`, testo = 'Non ho spostato niente. Se una cartella è sbagliata, segna il numero giallo e scrivilo al bot con «✏️ Ci sono errori».' } = {}) {
   const riga = (r) => `<article class="${r.esito}"><b class="n">${r.n}</b>${mini[r.id] ? `<img alt="" src="data:image/jpeg;base64,${mini[r.id]}">` : '<div class="v">niente immagine</div>'}<div class="t"><h3>${html(r.da.split('/').pop())}</h3>
 <p>Ora: ${html(cartellaDi(r.da))}</p>${r.a ? `<p class="a">Va in: <b>${html(cartellaDi(r.a))}</b></p>` : ''}<p>${html(r.motivo)}</p><p class="s">${r.ruolo === 'parlato' ? 'Parlato' : r.ruolo === 'broll' ? 'B-roll' : ''}${r.sicurezza != null && r.esito !== 'doppione' ? `${r.ruolo ? ' · ' : ''}sicurezza ${Math.round(r.sicurezza * 100)}%` : ''}</p></div></article>`;
   return `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Anteprima del girato</title>
 <style>body{font:16px/1.45 system-ui,sans-serif;background:#141416;color:#f4f1ea;margin:0;padding:16px}main{max-width:1200px;margin:auto}h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 12px}p{margin:0 0 6px;color:#c9c5bb}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}article{position:relative;background:#1f1f22;border-radius:12px;overflow:hidden}img,.v{display:block;width:100%;height:190px;object-fit:contain;background:#0b0b0c}.v{display:grid;place-items:center;color:#8d897f}
 .n{position:absolute;top:8px;left:8px;background:#f5b041;color:#141416;border-radius:8px;padding:2px 10px;font-size:18px}.t{padding:12px 14px}h3{font-size:15px;margin:0 0 6px;overflow-wrap:anywhere}.a b{color:#f4f1ea}.s{font-size:14px;margin:0}</style>
-<main><h1>Anteprima: ${c.totale} file</h1><p>Non ho spostato niente. Se una cartella è sbagliata, segna il numero giallo e scrivilo al bot con «✏️ Ci sono errori».</p>
-${Object.keys(NOMI).map((e) => { const x = lotto.righe.filter((r) => r.esito === e); return x.length ? `<h2>${NOMI[e]} (${x.length})</h2><div class="g">${x.map(riga).join('\n')}</div>` : ''; }).join('\n')}</main></html>\n`;
+<main><h1>${titolo}</h1><p>${testo}</p>
+${Object.keys(nomi).map((e) => { const x = lotto.righe.filter((r) => r.esito === e); return x.length ? `<h2>${nomi[e]} (${x.length})</h2><div class="g">${x.map(riga).join('\n')}</div>` : ''; }).join('\n')}</main></html>\n`;
 }
 
 // ───────────── bot ─────────────
 const NOTIFY = () => process.env.NOTIFY_URL || '';
-async function manda(dati, foglio) {
+export async function manda(dati, foglio) {
   if (!NOTIFY()) return;
   const corpo = new FormData(); corpo.append('dati', JSON.stringify(dati));
   if (foglio) corpo.append('pagina', new Blob([foglio], { type: 'text/html' }), 'anteprima.html');
@@ -107,26 +108,28 @@ async function richiesta(ing) {
   let cartella = String(process.env.CARTELLA || '');
   if (ing.richiesta) { const { alBot } = await import('./richiesta.mjs'); cartella = (await alBot({}, `?id=${ing.richiesta}`))[ing.richiesta]?.cartella || ''; if (!cartella) throw new Spiega('la richiesta è scaduta: ripeti dal bot'); }
   const lotto = String(ing.lotto || process.env.LOTTO || ''); if (lotto && !/^[a-z0-9]{4,20}$/.test(lotto)) throw new Spiega('numero del lotto non valido');
-  return { cartella, lotto, sbagliati: [...new Set(String(ing.sbagliati || process.env.SBAGLIATI || '').split(/\D+/).filter(Boolean).map(Number))], massimo: Math.min(TETTO, Math.max(1, Math.trunc(Number(ing.max_file || process.env.MAX_FILE)) || 30)) };
+  return { cartella, lotto, fuori: ing.fuori === 'si', rispondi: ing.rispondi === 'si', sbagliati: [...new Set(String(ing.sbagliati || process.env.SBAGLIATI || '').split(/\D+/).filter(Boolean).map(Number))], massimo: Math.min(TETTO, Math.max(1, Math.trunc(Number(ing.max_file || process.env.MAX_FILE)) || 30)) };
 }
-const elenca = () => leggiJsonDrive(() => rclone('lsjson', '-R', '--files-only', '--hash', '--fast-list', remoto(ARCHIVIO)), []);
+export const elenca = () => leggiJsonDrive(() => rclone('lsjson', '-R', '--files-only', '--hash', '--fast-list', remoto(ARCHIVIO)), []);
 
 // ───────────── anteprima ─────────────
-async function anteprima({ cartella, massimo }) {
-  const stato = leggiJson(SORTER, { chiusi: {} }), motore = scegliMotore(), entro = Date.now() + (Number(process.env.BUDGET_MINUTI) || 300) * 60_000;
+async function anteprima({ cartella, massimo, fuori }) {
+  // fuori posto (giro in background): li ha già guardati il PC, qui non serve nessuna AI
+  const stato = leggiJson(SORTER, { chiusi: {} }), motore = fuori ? { ...MOTORI.ollama, nome: 'ollama' } : scegliMotore(), entro = Date.now() + (Number(process.env.BUDGET_MINUTI) || 300) * 60_000;
   let lotto = stato.lotto ? leggiJson(fileLotto(stato.lotto), null) : null;
   if (lotto && ['spostando', 'rimettendo'].includes(lotto.fase)) throw new Spiega('c\'è un lotto a metà: premi di nuovo il suo tasto e lo finisco');
   if (lotto?.fase === 'pronto') { // una per volta: quella già pronta si rimanda uguale
     await manda({ ...datiAnteprima(lotto), giaPronta: true }, leggiPagina(lotto.id)); log('c\'è già un\'anteprima da decidere: rimandata'); return;
   }
+  if (fuori && lotto) throw new Spiega('c\'è un\'altra anteprima a metà: finiscila con «▶️ Continua», poi torna qui');
   const elenco = elenca(), clip = leggiJson(CLIP, {});
   if (!lotto) {
     if (motore.soloCartella && !cartella) throw new Spiega('la chiave di prova si usa solo su un campione: scegli una cartella');
     const vera = cartella ? trovaCartella(cartella, elenco) : '';
     if (cartella && !vera) throw new Spiega('non trovo questa cartella in 05 · Archivio, o ce n\'è più d\'una con quel nome: scrivila come su Drive');
     const registri = {}; for (const r of elenco.filter((x) => x.Path.endsWith(`/${REGISTRO}`))) registri[r.Path] = leggiJson(`${ARCHIVIO}/${r.Path}`, {}, 'un registro di 05');
-    const { file, doppi } = inventarioSorter(elenco, { chiusi: stato.chiusi, montati: giaMontati(registri), cartella: vera });
-    const scelta = scegliLotto(file, { massimo: Math.min(massimo, motore.massimo || TETTO), cartella: vera, protetti: fileInUso(), visti: clip, motore: motore.nome });
+    const { file, doppi } = inventarioSorter(elenco, { chiusi: stato.chiusi, montati: giaMontati(registri), cartella: vera }), segnati = fuori ? leggiJson(`${STATO_DIR}/fondo.json`, {}).fuori || {} : null;
+    const scelta = scegliLotto(segnati ? file.filter((f) => segnati[f.id] === f.path && clip[f.md5]?.v) : file, { massimo: Math.min(massimo, motore.massimo || TETTO), cartella: vera, protetti: fileInUso(), visti: clip, motore: motore.nome });
     log(`${file.length} file in 05, ${scelta.lotto.length} in questo lotto, ${scelta.restano} dopo; in uso ${scelta.conti.inUso}, arrivati da poco ${scelta.conti.recenti}, stesso nome due volte ${doppi}`);
     if (!scelta.lotto.length) { await manda({ tipo: 'vuoto', ...scelta.conti }); return; }
     lotto = { id: Date.now().toString(36), fase: 'analisi', creato: new Date().toISOString(), motore: motore.nome, cartella: vera, restano: scelta.restano, file: scelta.lotto.map((f) => f.id) };
@@ -211,11 +214,11 @@ function controlla(mosse, prima) {
 export function aggiornaCatalogo(catalogo, voci, adesso) {
   const media = structuredClone(catalogo?.media || {}); let nuove = 0, scartate = 0;
   const percorsi = new Map(Object.entries(media).map(([k, s]) => [s.fileId, k]));
-  for (const { md5, id, path: p, tipo, byte, g } of voci) {
+  for (const { md5, id, path: p, tipo, byte, g, girato, manuale } of voci) {
     const percorso = `${ARCHIVIO}/${p}`, c = percorsi.get(id);
     if (c) { if (media[c].base === 'drive') media[c].percorso = percorso; continue; }
     if (!md5 || media[md5] || !g?.scheda) continue; // stesso file già in libreria, o mai descritto
-    const s = { ...componiScheda({ fileId: id, percorso, byte, tipo, misure: g.misure }, g.scheda, { motore: g.motore, modello: g.modello, adesso }), base: 'drive' };
+    const s = { ...componiScheda({ fileId: id, percorso, byte, tipo, misure: g.misure }, g.scheda, { motore: g.motore, modello: g.modello, adesso, manuale }), base: 'drive', ...(girato && Object.keys(girato).length ? { girato } : {}) };
     s.analisi.prompt = g.prompt || PROMPT_ID;
     if (errori(SchedaSchema, s).length) { scartate++; continue; }
     media[md5] = s; nuove++;
@@ -288,9 +291,12 @@ async function salta({ lotto: id, sbagliati }) {
 
 export async function giro(modo) {
   const ing = evento();
-  try { await { anteprima, sposta, salta, rimetti }[modo](await richiesta(ing)); } catch (e) {
+  try {
+    if (modo.startsWith('fondo')) await (await import('./riordino-fondo.mjs')).fondo(modo, await richiesta(ing)); else await { anteprima, sposta, salta, rimetti }[modo](await richiesta(ing));
+  } catch (e) {
     log(`errore: ${perLog(e)}`); // il messaggio intero va solo a Denis
-    await manda({ tipo: 'errore', modo, ...(/^[a-z0-9]{4,20}$/.test(ing.lotto || '') ? { lotto: ing.lotto } : {}), testo: e instanceof Spiega ? e.message : perLog(e) }).catch(() => {});
+    // un passaggio automatico che cade riparte da solo tre ore dopo: a Denis si scrive solo se l'ha chiesto lui
+    if (modo !== 'fondo' || ing.rispondi === 'si') await manda({ tipo: 'errore', modo, ...(/^[a-z0-9]{4,20}$/.test(ing.lotto || '') ? { lotto: ing.lotto } : {}), testo: e instanceof Spiega ? e.message : perLog(e) }).catch(() => {});
     process.exitCode = 1;
   }
 }
