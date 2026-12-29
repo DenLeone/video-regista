@@ -87,7 +87,7 @@ export function decidi(stato, { manuale, qa = null }) {
   return { fai: true };
 }
 
-const rifiuto = (cartella, perche, qa) => { const m = elencoMotivi(qa?.verifica); return `⛔ <b>Non pubblico «${cartella.replace(/[<>&]/g, '')}»</b>: ${perche}.${m ? `\n${m}` : ''}\nRifallo col link di un articolo.`; };
+const rifiuto = (cartella, perche, qa) => { const m = elencoMotivi(qa?.verifica); return `⛔ <b>Non pubblico «${cartella.replace(/[<>&]/g, '')}»</b>: ${perche}.${m ? `\n${m}` : ''}\nRifallo con un testo che riporta questi dati.`; };
 
 // la cartella in 03 · Da pubblicare: per nome esatto (tasti del bot, anche le prove) o la prima della data
 export function scegliCartella(cartelle, { data, cartella = '' }) {

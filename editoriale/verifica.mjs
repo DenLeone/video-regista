@@ -12,15 +12,17 @@ const uguale = (a, b) => String(a || '').replace(/^fonte:\s*/i, '').replace(/\s+
 /**
  * → { esito, fonte: { letta, citata, indirizzo }, frasi: { totale, provate }, motivi: [{ tipo, dove, testo, perche }] }
  * scaletta.prove = le frasi già provate dal revisore; `fonti` = il testo che aveva davanti; `fonteLetta` = testata e data dell'articolo letto ('' = nessun articolo);
+ * `testoDiDenis` = la fonte è il testo mandato da lui (29/12): vale come letta anche senza testata, ma non si cita niente che lui non abbia scritto;
  * `aperti` = rilievi sui fatti che il revisore non ha mai chiuso: bloccano sempre, anche se una seconda domanda desse un altro parere;
  * `chiedi(prompt)` = Gemini, usato una volta sola e solo per le frasi non ancora provate.
  */
-export async function verificaFatti({ scaletta, caption = '', fonti = '', fonteLetta = '', indirizzo = '', completa = true, aperti = [], chiedi = null } = {}) {
+export async function verificaFatti({ scaletta, caption = '', fonti = '', fonteLetta = '', indirizzo = '', completa = true, testoDiDenis = false, aperti = [], chiedi = null } = {}) {
   const motivi = [], slide = scaletta?.slide || [];
   const aggiungi = (tipo, dove, testo, perche) => { if (!motivi.some((m) => m.tipo === tipo && m.dove === dove && m.testo === testo)) motivi.push({ tipo, dove, testo: breve(testo, 300), perche: breve(perche, 400) }); };
 
   // 1. la fonte: un articolo letto per intero, ed è quello che si cita
-  if (!fonteLetta) aggiungi('fonte', 'carosello', '', fonti.trim() ? 'testo incollato senza link: rimanda testo e link dell\'articolo nello stesso messaggio' : 'nessun articolo letto');
+  const letta = fonteLetta || (testoDiDenis && fonti.trim() ? 'il tuo testo' : '');
+  if (!letta) aggiungi('fonte', 'carosello', '', 'nessun testo letto');
   else if (!completa) aggiungi('fonte', 'carosello', fonteLetta, 'articolo letto solo in parte');
   const riga = /^\s*fonte:\s*(.+)$/im.exec(caption)?.[1] || '';
   for (const [dove, citata] of [...slide.map((x, i) => [luogo(i + 1), x.fonte]), ['didascalia', riga]]) if (citata && !uguale(citata, fonteLetta)) aggiungi('attribuzione', dove, citata, fonteLetta ? `la fonte letta è «${fonteLetta}»` : 'fonte citata ma mai letta');
@@ -52,7 +54,7 @@ export async function verificaFatti({ scaletta, caption = '', fonti = '', fonteL
 
   return {
     esito: motivi.length ? NON_VERIFICATO : VERIFICATO,
-    fonte: { letta: fonteLetta, citata: riga, ...(indirizzo ? { indirizzo } : {}) },
+    fonte: { letta, citata: riga, ...(indirizzo ? { indirizzo } : {}) },
     frasi: { totale: frasi.length, provate: frasi.filter((f) => provate.has(chiave(f))).length },
     motivi,
   };
@@ -93,4 +95,4 @@ Niente «Pubblica ora», e la pubblicazione lo rifiuta anche a orario.
 <b>Senza riscontro nella fonte (${verifica?.motivi?.length || 0}):</b>
 ${elencoMotivi(verifica)}
 
-Fonte letta: ${verifica?.fonte?.letta ? html(verifica.fonte.letta) : 'nessuna'}. ${verifica?.motivi?.length && verifica.motivi.every((m) => m.perche === MUTA) ? 'Gemini non ha risposto al controllo: rilancia più tardi con lo stesso link.' : 'Rilancialo col link di un articolo che riporta questi dati.'}${cartella ? `\nCartella: <b>${html(cartella)}</b>` : ''}`;
+Fonte letta: ${verifica?.fonte?.letta ? html(verifica.fonte.letta) : 'nessuna'}. ${verifica?.motivi?.length && verifica.motivi.every((m) => m.perche === MUTA) ? 'Gemini non ha risposto al controllo: rilancia più tardi con lo stesso testo.' : 'Rimanda il testo con dentro anche questi dati.'}${cartella ? `\nCartella: <b>${html(cartella)}</b>` : ''}`;

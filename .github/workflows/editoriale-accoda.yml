@@ -1,11 +1,7 @@
 name: editoriale-accoda
 
-# 📰 Editoriale: un link mandato sul bot entra nel piano su Drive (00 · Preparazione/piano-editoriale.json)
-# col primo giorno libero; il prossimo /carosello senza tema lo usa (editoriale/accoda.mjs).
-# Link e nota restano fuori dal log (repo pubblico): lo script li legge dal file dell'evento.
-# Niente «concurrency»: GitHub annullerebbe i link in attesa. Due giri insieme: lo script scrive, aspetta 20 s,
-# rilegge, e se il suo link è stato sovrascritto lo rimette.
-# Secret: RCLONE_CONF, NOTIFY_URL, NOTIFY_TOKEN (già presenti).
+# 📰 Editoriale: i link non si usano più (Denis 29/12). Resta perché il bot Squadra può ancora avviarlo: risponde che serve il testo.
+# Gli input restano dichiarati, se no GitHub rifiuta il lancio del bot. Secret: NOTIFY_URL, NOTIFY_TOKEN.
 on:
   workflow_dispatch:
     inputs:
@@ -36,19 +32,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Drive (rclone)
-        env:
-          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
-        run: |
-          bash scripts/rclone.sh
-          mkdir -p ~/.config/rclone
-          printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
-
       - uses: actions/setup-node@v5
         with:
           node-version: 22
 
-      - name: Accoda
+      - name: Avviso
         env:
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
           NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}

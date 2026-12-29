@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tema:
-        description: 'Tema del carosello (vuoto = dal piano su Drive: 00 · Preparazione/piano-editoriale.json)'
+        description: 'Il testo dell''articolo, se il bot non lo manda in «testo». Un argomento o un link da soli non bastano'
         required: false
         default: ''
       reel_collegato:
@@ -26,7 +26,7 @@ on:
         type: boolean
         default: false
       testo:
-        description: 'Testo incollato da Denis nella Squadra (copione, appunti): la fonte unica del carosello'
+        description: 'Il testo di Denis (articolo, copione, appunti), almeno 600 caratteri: la fonte unica del carosello'
         required: false
         default: ''
       risposta:
