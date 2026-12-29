@@ -1,13 +1,11 @@
 name: guardia
 
 # 🛡️ Guardia (19/11, dopo la notte di Grok): a ogni push su main controlla che nessun file importante sia stato
-# troncato, cancellato o rotto (scripts/guardia.mjs); ogni mattina prova i token di Claude e le chiavi Gemini
+# troncato, cancellato o rotto (scripts/guardia.mjs); ogni mattina alle 7:41 (la avvia il bot su Cloudflare, telegram/src/giri.ts) prova i token di Claude e le chiavi Gemini
 # (scripts/guardia-chiavi.mjs). Avvisa Denis sul bot Regista solo quando c'è qualcosa da fare.
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: '41 6 * * *'
   workflow_dispatch:
 
 permissions:

@@ -35,7 +35,7 @@ export function spiegaErrore(stato, corpo) {
 }
 
 async function chiedi(url, token) {
-  const r = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+  const r = await fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(spiegaErrore(r.status, j));
   return j;
@@ -50,7 +50,7 @@ export function curvaDa(righe) {
 export async function numeriYouTube() {
   const { YT_CLIENT_ID: id, YT_CLIENT_SECRET: segreto, YT_REFRESH_TOKEN: rinnovo } = process.env;
   if (!id || !segreto || !rinnovo) return { video: [], errori: ['YouTube: non collegato (mancano i secret YT_*)'] };
-  const t = await fetch(OAUTH(), { method: 'POST', body: new URLSearchParams({ client_id: id, client_secret: segreto, refresh_token: rinnovo, grant_type: 'refresh_token' }) });
+  const t = await fetch(OAUTH(), { method: 'POST', body: new URLSearchParams({ client_id: id, client_secret: segreto, refresh_token: rinnovo, grant_type: 'refresh_token' }), signal: AbortSignal.timeout(30_000) });
   const tj = await t.json().catch(() => ({}));
   if (!t.ok || !tj.access_token) return { video: [], errori: [spiegaErrore(t.status, tj)] };
   const token = tj.access_token;

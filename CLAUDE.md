@@ -493,3 +493,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   video finale (percorso, id, link), durata, fps, formato, stile, costi, asset usati (ruolo, percorso su Drive, secondi a schermo), correzioni della QA. Mai nelle prove.
 - Costi da `work/telemetria-giro.json`: se manca sono `null` (non misurati, non «gratis») e la consegna resta valida. Si scrive per ultimo, dopo la telemetria.
 - Un campo nuovo = `schemaVersion` nuovo. Nel log solo conteggi: i nomi stanno solo nel file su Drive.
+
+## Workflow, registri su Drive e giri a orario (29/12, dopo l'audit)
+- **Orari**: i giri di GitHub a orario li avvia il cron del Worker (`telegram/src/giri.ts`): guardia 7:41 e Editoriale 13:45 di Roma, riordino ogni 3 ore. Un orario
+  nuovo si aggiunge lì, mai con `schedule:`: quello di GitHub partiva 5–10 ore dopo o saltava.
+- **Strumenti**: rclone si installa solo con `scripts/rclone.sh` (versione e SHA256 fissi, uguali nel Dockerfile); mai `curl … | sudo bash`. wrangler a versione fissa in `bot.yml`.
+- **Testi liberi**: si leggono dall'evento con `jq` da `GITHUB_EVENT_PATH`, mai in titolo, coda o `env:` (`scripts/workflow-privacy.test.mjs`). Le ricette di `lab/` non hanno cartelle
+  vere di Drive: quelle si provano da un ramo locale. Una coda con nome fisso vuole `queue: max`. Gli errori di rclone in un log pubblico passano da `perLog` (`scripts/log-pubblico.mjs`).
+- **Registri su Drive**: un JSON di stato si legge con `scripts/drive-stato.mjs`. Solo il file assente vale vuoto; con `DriveIlleggibile` non si riscrive niente.
+- **Rete**: ogni `fetch` nuovo ha `signal: AbortSignal.timeout(…)`.
+- **TikTok ancora in elaborazione** dopo l'attesa (`inAttesa`) non è un errore: il giro resta verde e il bot lo dice.

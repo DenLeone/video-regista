@@ -46,7 +46,7 @@ async function avvisa(testo) {
   if (!url) return;
   const corpo = process.env.GUARDIA_SQUADRA ? { tipo: 'squadra', nome: 'Guardia', testo: `🛡️ <b>Guardia</b>\n${testo.replace(/&/g, '&amp;').replace(/</g, '&lt;')}`, ok: false }
     : { tipo: 'avviso', nome: 'Guardia', testo };
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: JSON.stringify(corpo) }).catch((e) => ({ status: e.message }));
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(30_000) }).catch((e) => ({ status: e.message }));
   console.log(`bot: ${r.status}`);
 }
 

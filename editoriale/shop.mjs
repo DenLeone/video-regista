@@ -448,7 +448,7 @@ async function avvisaShop(testo) {
   if (await allaSquadra('editoriale-shop-avviso', { testo, chiave: process.env.CHIAVE || '' })) return;
   if (!process.env.NOTIFY_URL) return;
   await fetch(process.env.NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' },
-    body: JSON.stringify({ tipo: 'avviso', nome: 'Editoriale Shop', testo }) }).catch(() => {});
+    body: JSON.stringify({ tipo: 'avviso', nome: 'Editoriale Shop', testo }), signal: AbortSignal.timeout(30_000) }).catch(() => {});
 }
 
 async function main() {

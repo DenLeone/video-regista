@@ -33,12 +33,8 @@ const INNOCUI = new Set(['action', 'ai', 'archivio', 'azione', 'chi', 'coda', 'c
   'nonce', 'ora', 'origine', 'passo', 'prova', 'qualita', 'quanti', 'r2', 'ricetta', 'richiesta', 'risoluzione', 'risposta', 'ritmo', 'scena', 'secondi', 'solo_sottotitoli', 'stili', 'style_id']);
 // Quello che c'era già il 28/12 e resta, col perché. Una voce che non serve più non fa fallire niente: si può togliere
 const ECCEZIONI = {
-  'doc169.yml': [['sorgente', 'uscita', 'brief', 'musica', 'titoli', 'redazione'], 'li toglie la PR 113'],
-  'tre-reel.yml': [['sorgente', 'brief'], 'li toglie la PR 113'],
   'regista.yml': [['cartella', 'brief'], 'vecchi input, finché Den non usa solo il codice (il brief sta solo nella coda dei render di prova)'],
-  'veloce.yml': [['cartella', 'brief'], 'da decidere: sistemarlo come documentario.yml o toglierlo'],
-  'stile.yml': [['drive', 'salva'], 'solo prove a mano; dal bot arriva `r2`, un codice'],
-  'fogli-video.yml': [['percorso'], 'solo a mano: da sistemare'],
+  'stile.yml': [['salva'], 'è nel titolo: Den riconosce da lì la fine dello studio'],
   'motion.yml': [['testi'], 'dal bot arriva un codice; il JSON coi testi solo a mano'],
   'vetrina.yml': [['prompt'], 'testo di una scena che sta già nel repo'],
   'catalogo-media.yml': [['salva'], 'è un sì/no'],
@@ -171,4 +167,10 @@ test('stile-correggi: il bot riceve lo stile intero, nel log solo il codice', ()
   const b = gira('stile-correggi.yml', 'Correggi lo stile', nuova(), { GITHUB_EVENT_PATH: path.join(dir, 'rotto.json') });
   assert.equal(b.codice, 1);
   assert.match(b.out, /non sono JSON valido/);
+});
+
+test('le ricette del laboratorio non hanno cartelle vere di Drive', () => {
+  const lab = path.join(ROOT, 'lab');
+  const conNomi = fs.readdirSync(lab).filter((f) => f.endsWith('.json') && /"(00|01|02|03|05) · /.test(fs.readFileSync(path.join(lab, f), 'utf8')));
+  assert.equal(conNomi.length, 0, 'ricette con un percorso di Drive');
 });

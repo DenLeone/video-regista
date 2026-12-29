@@ -54,9 +54,9 @@ export async function trascrivi(src, dir = WORK) {
   form.append('response_format', 'verbose_json');
   form.append('timestamp_granularities[]', 'segment');
   form.append('timestamp_granularities[]', 'word');
-  const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY || ''}` }, body: form });
+  const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY || ''}` }, body: form, signal: AbortSignal.timeout(300_000) });
   if (!r.ok) throw errore(`trascrizione: Groq ${r.status}`);
-  const j = await r.json();
+  const j = await r.json().catch(() => { throw errore('trascrizione: risposta di Groq non valida'); });
   return { frasi: (j.segments || []).map((g) => ({ a: +g.start.toFixed(2), b: +g.end.toFixed(2), t: g.text.trim() })),
     parole: (j.words || []).map((w) => ({ w: String(w.word).trim(), a: +w.start.toFixed(2), b: +w.end.toFixed(2) })) };
 }

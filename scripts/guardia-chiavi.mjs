@@ -69,7 +69,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   if (!azioni.length) { console.log('chiavi: tutto a posto'); process.exit(0); }
   if (process.env.NOTIFY_URL) {
     const r = await fetch(process.env.NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' },
-      body: JSON.stringify({ tipo: 'avviso', nome: 'Guardia', testo: azioni.join('\n\n').replace(/<[^>]+>/g, '') }) }).catch((e) => ({ status: e.message }));
+      body: JSON.stringify({ tipo: 'avviso', nome: 'Guardia', testo: azioni.join('\n\n').replace(/<[^>]+>/g, '') }), signal: AbortSignal.timeout(30_000) }).catch((e) => ({ status: e.message }));
     console.log(`bot: ${r.status}`);
   }
   process.exit(1);

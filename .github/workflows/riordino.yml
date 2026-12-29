@@ -13,13 +13,12 @@ on:
         description: 'vai = parte (poi continua da solo) | prova = solo il piano, non sposta niente | continua | annulla = rimette tutto com''era | ferma'
         required: false
         default: 'vai'
-  # ogni 3 ore controlla se c'è da riprendere (un giro già finito non fa niente: ~1 minuto) e, una volta al giorno, se è arrivato girato nuovo
-  schedule:
-    - cron: '41 */3 * * *'
+  # ogni 3 ore, al minuto 41, lo avvia il bot su Cloudflare (giriProgrammati in telegram/src/giri.ts; 29/12: il cron di GitHub ne saltava metà): controlla se c'è da riprendere (un giro già finito non fa niente: ~1 minuto) e, una volta al giorno, se è arrivato girato nuovo
 
 concurrency:
   group: riordino
   cancel-in-progress: false
+  queue: max # un «annulla» in attesa non si perde se arriva il giro delle 3 ore
 
 permissions:
   contents: read
@@ -35,7 +34,7 @@ jobs:
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
         run: |
-          curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+          bash scripts/rclone.sh
           mkdir -p ~/.config/rclone
           printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
 

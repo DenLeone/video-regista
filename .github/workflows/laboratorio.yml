@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       ricetta:
-        description: 'Ricetta (file JSON nel repo, es. lab/12k-catalogo.json)'
+        description: 'Ricetta (file JSON nel repo, es. lab/blackden.json)'
         required: true
-        default: 'lab/12k-varianti.json'
+        default: 'lab/docvert-fermi.json'
 
 # cartelle di Drive (rinominate da Denis il 20/10): le legge anche scripts/cartelle.mjs
 env:
@@ -43,7 +43,7 @@ jobs:
           USA_IMMAGINE: ${{ vars.USA_IMMAGINE }}
         run: |
           if [ "$USA_IMMAGINE" != "1" ]; then
-            curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+            bash scripts/rclone.sh
           fi
           mkdir -p ~/.config/rclone
           printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf

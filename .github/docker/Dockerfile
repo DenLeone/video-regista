@@ -72,7 +72,14 @@ RUN mkdir -p /usr/local/share/fonts/regista \
 
 # rclone e gh (il rilancio del workflow, dentro al container, non ha il gh del runner).
 ARG GH_VERSION=2.67.0
-RUN curl -fsSL https://rclone.org/install.sh | bash \
+# stessa versione e impronta di scripts/rclone.sh (il contesto della build non ha gli script)
+ARG RCLONE_VERSION=1.76.1
+ARG RCLONE_SHA256=76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
+RUN curl -fL --retry 3 --retry-all-errors -o /tmp/rclone.zip \
+         "https://github.com/rclone/rclone/releases/download/v${RCLONE_VERSION}/rclone-v${RCLONE_VERSION}-linux-amd64.zip" \
+    && echo "${RCLONE_SHA256}  /tmp/rclone.zip" | sha256sum -c \
+    && unzip -q -j /tmp/rclone.zip "rclone-v${RCLONE_VERSION}-linux-amd64/rclone" -d /usr/local/bin \
+    && chmod 755 /usr/local/bin/rclone && rm /tmp/rclone.zip \
     && curl -fL --retry 3 --retry-all-errors -o /tmp/gh.tar.gz \
          "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
     && tar -xzf /tmp/gh.tar.gz -C /tmp \

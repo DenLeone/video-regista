@@ -234,7 +234,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/regista-rclone
-          key: rclone-v1-${{ runner.os }}
+          key: rclone-v2-${{ runner.os }}
 
       - name: Drive (rclone)
         id: drive
@@ -247,7 +247,7 @@ jobs:
             if [ -x "$salvato" ] && "$salvato" version >/dev/null 2>&1; then
               sudo install -m 755 "$salvato" /usr/local/bin/rclone
             else
-              curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+              bash scripts/rclone.sh
               mkdir -p "$(dirname "$salvato")" && cp "$(command -v rclone)" "$salvato" || true
             fi
           fi
@@ -835,7 +835,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/regista-rclone
-          key: rclone-v1-${{ runner.os }}
+          key: rclone-v2-${{ runner.os }}
       - name: Drive (rclone)
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
@@ -845,7 +845,7 @@ jobs:
             if [ -x "$salvato" ] && "$salvato" version >/dev/null 2>&1; then
               sudo install -m 755 "$salvato" /usr/local/bin/rclone
             else
-              curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+              bash scripts/rclone.sh
             fi
           fi
           mkdir -p ~/.config/rclone
@@ -995,7 +995,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/regista-rclone
-          key: rclone-v1-${{ runner.os }}
+          key: rclone-v2-${{ runner.os }}
       - name: Drive (rclone)
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
@@ -1005,7 +1005,7 @@ jobs:
             if [ -x "$salvato" ] && "$salvato" version >/dev/null 2>&1; then
               sudo install -m 755 "$salvato" /usr/local/bin/rclone
             else
-              curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+              bash scripts/rclone.sh
             fi
           fi
           mkdir -p ~/.config/rclone
