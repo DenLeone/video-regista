@@ -3,6 +3,8 @@
 //   { "schemaVersion": 1, "aggiornato": "<ISO>", "media": { "<md5>": scheda } }
 // - Chiave = MD5 del contenuto (lo dà Drive): un file rinominato o spostato tiene la sua scheda.
 // - `percorso` = relativo ad Assets e sempre con «/» («Sfondi e B-roll/9-16/x.mp4»): così com'è lo legge anche Ultra su Windows.
+// - `base: "drive"` (29/12, sorter del girato) = `percorso` parte da «Il mio Drive» («05 · Archivio/…»): B-roll dell'archivio, non della libreria. Senza `base` vale Assets.
+//   Chi sceglie foto e clip della libreria guarda solo «Sfondi e B-roll/…», quindi le schede dell'archivio non cambiano niente ai montaggi.
 // - `oggetti` = cose che si VEDONO, `metafore` = cosa può voler dire per simbolo: mai la stessa parola in tutti e due.
 // - `manuale` = le correzioni di Denis: vincono sui campi dell'AI e nessuno script le riscrive.
 // - Un campo che non c'è vuol dire «non lo so ancora» (lo riempie scripts/indicizza-media.mjs), mai un valore inventato.
@@ -46,6 +48,7 @@ const descrizione = {
 export const SchedaSchema = z.strictObject({
   tipo: z.enum(['video', 'immagine']),
   fileId: z.string().min(1),
+  base: z.literal('drive').optional(),
   percorso: z.string().refine(percorsoValido, 'percorso non normalizzato: relativo ad Assets, con «/»'),
   byte: z.number().int().positive(),
   w: z.number().int().positive().optional(),

@@ -352,21 +352,32 @@ export function scaricaBrollProdotto({ rclone, R, nome, dest, isMedia, dir, ids 
   if (!prodotto) return 0;
   const dove = `${R}:${DIR_ARCHIVIO}/${prodotto}/${BROLL}`;
   let file;
-  try { file = JSON.parse(rclone('lsjson', dove, '--files-only')).filter(isMedia); } catch { return 0; }
+  // 29/12: anche le sottocartelle (B-roll/Dettagli, B-roll/In uso…, le fa il sorter); mai quelle «_…» (_doppioni). `nuovo` = nome nella cartella
+  // del montaggio, piatta: due file con lo stesso nome in sottocartelle diverse → «2 - nome», in ordine di percorso (uguale su ogni macchina)
+  try { file = JSON.parse(rclone('lsjson', dove, '-R', '--files-only')).filter((f) => isMedia(f) && !String(f.Path).split('/').slice(0, -1).some((x) => x.startsWith('_'))); } catch { return 0; }
+  const presi = new Set();
+  for (const f of file.sort((a, b) => a.Path.split('/').length - b.Path.split('/').length || (a.Path < b.Path ? -1 : 1))) {
+    f.nuovo = f.Name;
+    for (let k = 2; presi.has(f.nuovo.toLowerCase()); k++) f.nuovo = `${k} - ${f.Name}`;
+    presi.add(f.nuovo.toLowerCase());
+  }
   const presenti = new Set(fs.readdirSync(dest));
-  const tutti = file.filter((f) => !presenti.has(f.Name) && !presenti.has(PREFISSO_BROLL + f.Name));
+  const tutti = file.filter((f) => !presenti.has(f.Name) && !presenti.has(PREFISSO_BROLL + f.nuovo));
   const da = limitaBroll(tutti);
   if (da.length < tutti.length) log(`B-roll del prodotto: ne porto ${da.length} su ${tutti.length} (i più recenti, tetto ${Math.round(da.reduce((t, f) => t + (Number(f.Size) || 0), 0) / 1e9 * 10) / 10} GB): il resto resta in 05`);
   if (!da.length) return 0;
   const tmp = path.join(dest, '_broll-archivio');
   fs.mkdirSync(tmp, { recursive: true });
   const elenco = path.join(path.dirname(dest), `.broll-${process.pid}.txt`);
-  fs.writeFileSync(elenco, da.map((f) => f.Name).join('\n') + '\n');
+  fs.writeFileSync(elenco, da.map((f) => f.Path).join('\n') + '\n');
   try {
-    rclone('copy', dove, tmp, '--files-from-raw', elenco, '--max-depth', '1', '--transfers', '8', '--multi-thread-streams', '8');
+    rclone('copy', dove, tmp, '--files-from-raw', elenco, '--transfers', '8', '--multi-thread-streams', '8');
     let n = 0;
-    for (const f of fs.readdirSync(tmp)) { fs.renameSync(path.join(tmp, f), path.join(dest, PREFISSO_BROLL + f)); n++; }
-    for (const f of da) if (ids && f.ID) ids.set(PREFISSO_BROLL + f.Name, idVero(f.ID));
+    for (const f of da) {
+      if (!fs.existsSync(path.join(tmp, f.Path))) continue;
+      fs.renameSync(path.join(tmp, f.Path), path.join(dest, PREFISSO_BROLL + f.nuovo)); n++;
+    }
+    for (const f of da) if (ids && f.ID) ids.set(PREFISSO_BROLL + f.nuovo, idVero(f.ID));
     log(`B-roll dall'archivio del prodotto: ${n}`);
     return n;
   } catch {

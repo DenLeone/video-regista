@@ -34,6 +34,7 @@ import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './s
 import { sha256Hex, timingSafeEqual } from './b64';
 import { giriProgrammati, type GiroProgrammato } from './giri';
 import { comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
+import { notiziaSorter, tastoSorter, testoSorter, type AttesaSorter, type DepsSorter } from './sorter';
 import { ANNULLA, aCoppie, dettagli, errore, esc, fondo, link, MENU, pagina, tasto, titolo, tronca, vuoto, type Button, type Kb, type Schermo } from './ui';
 import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
 
@@ -858,6 +859,7 @@ type Passo = 'cartella' | 'stile' | 'serie' | 'sponsor' | 'sponsor_testo' | 'dur
 type Attesa =
   | AttesaMotion
   | AttesaPc
+  | AttesaSorter
   | { tipo: 'nuovo'; passo: Passo; dati: Brief; msg?: number; modifica?: boolean; pagina?: number }
   | { tipo: 'lotto'; scelte: string[]; stile?: string; msg?: number; pagina?: number }
   | { tipo: 'nome_raccolta'; poi: 'subito' | 'domande' | 'scheda'; msg?: number }
@@ -916,12 +918,13 @@ const SCHERMO_ALTRO: Schermo = {
     '📦 <b>Più video</b>: tante cartelle, partono insieme',
     '🎞 <b>Documentario</b>: video lungo in più capitoli, o 3 reel da un video lungo',
     '✨ <b>Motion</b>: loghi e titoli animati',
+    '🗂 <b>Ordina girato</b>: riconosce i file di 05 · Archivio e li mette in cartelle, dopo il tuo ok',
     '⚙️ <b>Impostazioni</b>: stile di sempre, AI, pubblicazione, collegamenti',
     '❓ <b>Guida</b>: come funziona e tutti i comandi'].join('\n'),
   tasti: [
     [tasto('📦 Più video', 'lotto'), tasto('🎞 Documentario', 'doc')],
     [tasto('✨ Motion', 'mo'), tasto('⚙️ Impostazioni', 'imp')],
-    [tasto('❓ Guida', 'guida')],
+    [tasto('🗂 Ordina girato', 'so'), tasto('❓ Guida', 'guida')],
     [link('📂 Da editare', URL_97), link('📂 Fatti', URL_98)],
     [MENU],
   ],
@@ -1485,6 +1488,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
   }
   if (attesa?.tipo === 'nuovo' && A_TESTO.includes(attesa.passo) && text) return rispondiPasso(env, chat, attesa, text, undefined, true);
   if (attesa?.tipo === 'pc' && text) return testoPc(depsPc(env), chat, attesa, text);
+  if (attesa?.tipo === 'sorter' && text) return testoSorter(depsSorter(env), chat, attesa, text);
   if (await proponiCartella(env, chat, text)) return;
   return invia(env, chat, await pannello(env, chat));
 }
@@ -1607,6 +1611,7 @@ async function onCallback(env: Env, cb: Callback) {
   if (data.startsWith('g:')) { await avviso(); return mostra(env, chat, sezioneGuida(data.slice(2)), msgId); }
   if (data === 'annulla') { await avviso('Annullato'); await mem(env).cancella(kAttesa(chat)); return mostra(env, chat, await pannello(env, chat), msgId); }
   if (data === 'pc' || data.startsWith('pc:')) return tastoPc(depsPc(env), chat, data, msgId, avviso);
+  if (data === 'so' || data.startsWith('so:')) return tastoSorter(depsSorter(env), chat, data, msgId, avviso);
   if (data === 'nuovo') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} }, msgId); }
   if (data === 'lotto') { await avviso(); return mostraLotto(env, chat, { tipo: 'lotto', scelte: [] }, msgId); }
   if (data === 'video' || data.startsWith('video:')) { await avviso(); return mostra(env, chat, await schermoVideo(env, Number(data.slice(6))), msgId); }
@@ -2670,6 +2675,22 @@ async function schermoTikTok(env: Env): Promise<Schermo> {
   };
 }
 
+// 🗂 sorter del girato (src/sorter.ts): il nome della cartella resta nella memoria del bot, a GitHub va un codice
+const depsSorter = (env: Env): DepsSorter => ({
+  leggi: <T,>(k: string) => leggi<T>(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), cancella: (k) => mem(env).cancella(k),
+  invia: (chat, s) => invia(env, chat, s), mostra: (chat, s, msg) => mostra(env, chat, s, msg), chats: autorizzati(env),
+  async documento(chat, file) {
+    const f = new FormData();
+    f.append('chat_id', chat); f.append('document', file, 'Anteprima del girato.html');
+    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: f, signal: AbortSignal.timeout(120_000) });
+  },
+  async lancia(inputs, cartella) {
+    const richiesta = cartella ? crypto.randomUUID().replace(/-/g, '') : '';
+    if (cartella) await mem(env).salvaRichiesta(richiesta, { cartella });
+    const r = await gh(env, '/actions/workflows/riordino.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { ...inputs, ...(richiesta ? { richiesta } : {}) } }) });
+    return r.status === 204 ? '' : erroreGh(r);
+  },
+});
 // 🖥 Monta sul PC (pc.ts)
 const depsPc = (env: Env): DepsPc => ({
   leggi: (k) => leggi(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), cancella: (k) => mem(env).cancella(k),
@@ -2894,11 +2915,12 @@ export default {
       await mem(env).scrivi(K_STATO_SQUADRA, r.salvato satisfies StatoSalvato);
       return new Response('ok');
     }
-    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi')) {
+    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi' || url.pathname === '/sorter')) {
       if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
       if (url.pathname === '/notify') { await onNotify(env, (await req.json()) as Notify); return new Response('ok'); }
       if (url.pathname === '/foto-profilo') return new Response(await onFotoProfilo(env, await req.formData()));
       if (url.pathname === '/copertina') return new Response(await onCopertina(env, await req.formData()));
+      if (url.pathname === '/sorter') return notiziaSorter(depsSorter(env), await req.formData());
       if (url.pathname === '/editoriale') return onEditoriale(env, await req.formData());
       // esito dello studio di uno stile (workflow stile.yml): bozza nell'app e avviso su Telegram
       if (url.pathname === '/stile-esito') return riceviEsitoStile(env, creaOps(), await req.json().catch(() => ({})));

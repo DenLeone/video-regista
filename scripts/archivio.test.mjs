@@ -28,7 +28,7 @@ function driveFinto(file = {}) {
     if (cmd === 'copy') {
       const dir = via(a[0]);
       const lista = fs.readFileSync(a[a.indexOf('--files-from-raw') + 1], 'utf8').split('\n').filter(Boolean);
-      for (const n of lista) fs.writeFileSync(path.join(a[1], n), 'x');
+      for (const n of lista) { fs.mkdirSync(path.dirname(path.join(a[1], n)), { recursive: true }); fs.writeFileSync(path.join(a[1], n), n); }
       return '';
     }
     throw new Error(`comando non previsto: ${cmd}`);
@@ -118,6 +118,21 @@ test('prima del montaggio: arrivano tutti i B-roll del prodotto, tranne quelli g
   assert.deepEqual(fs.readdirSync(dest).sort(), ['B1.mp4', `${PREFISSO_BROLL}VECCHIO.mp4`]);
   assert.equal(scaricaBrollProdotto({ rclone, R: 'gdrive', nome: 'Nuovo', dest, isMedia }), 0);
   fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('B-roll nelle sottocartelle del sorter: arrivano tutti, piatti, coi due omonimi distinti e l\'ID giusto', () => {
+  const { rclone } = driveFinto({
+    '05 · Archivio/Zeta K10/B-roll/a.mp4': { size: 5, id: 'i1' },
+    '05 · Archivio/Zeta K10/B-roll/Dettagli/a.mp4': { size: 5, id: 'i2' },
+    '05 · Archivio/Zeta K10/B-roll/In uso/b.mp4': { size: 5, id: 'i3' },
+    '05 · Archivio/Zeta K10/B-roll/_doppioni/c.mp4': { size: 5, id: 'i4' },
+  });
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'archivio-')), ids = new Map();
+  assert.equal(scaricaBrollProdotto({ rclone, R: 'gdrive', nome: 'Zeta K10', dest, isMedia, ids }), 3);
+  const P = PREFISSO_BROLL;
+  assert.deepEqual(Object.fromEntries(fs.readdirSync(dest).map((n) => [n, fs.readFileSync(path.join(dest, n), 'utf8')])), { [`${P}a.mp4`]: 'a.mp4', [`${P}2 - a.mp4`]: 'Dettagli/a.mp4', [`${P}b.mp4`]: 'In uso/b.mp4' });
+  assert.deepEqual(Object.fromEntries(ids), { [`${P}a.mp4`]: 'i1', [`${P}2 - a.mp4`]: 'i2', [`${P}b.mp4`]: 'i3' });
+  fs.rmSync(dest, { recursive: true, force: true });
 });
 
 test('lancio da 05: collegamenti in 01, B-roll e Parlato saltati, poi a fine montaggio si ordina in 05', () => {

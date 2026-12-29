@@ -13,6 +13,8 @@ const nomeFile = (p) => String(p ?? '').split(/[\\/]/).pop();
 
 /** `percorso` di catalogo-media.json (relativo ad Assets) → percorso su Drive */
 export const percorsoAssets = (percorso) => `${DIR_ASSETS}/${normalizzaPercorso(percorso)}`;
+/** Una scheda del catalogo → percorso su Drive: con `base: "drive"` (girato di 05 · Archivio) il percorso è già intero */
+export const percorsoScheda = (s) => (s.base === 'drive' ? normalizzaPercorso(s.percorso) : percorsoAssets(s.percorso));
 /** Windows non accetta <>:"|?*\ né nomi che finiscono con punto o spazio: Google Drive per desktop ci mette «_». «／» è come rclone scrive una barra dentro un nome */
 export const nomeWindows = (nome) => String(nome).replace(/[<>:"|?*\\／\u0000-\u001f]/g, '_').replace(/[. ]$/, '_');
 /** percorso su Drive → percorso sul PC, con «/» (Windows, Node e DaVinci lo accettano) */
