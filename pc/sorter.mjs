@@ -5,12 +5,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BASE_PC, percorsoPc } from '../scripts/percorsi-drive.mjs';
+import { percorsoPc } from '../scripts/percorsi-drive.mjs';
 import { guarda, MOTORI } from '../scripts/riordino-guarda.mjs';
 import { CODA_PC, RISPOSTE_PC } from '../scripts/riordino-lotti.mjs';
 import { ARCHIVIO } from '../scripts/riordino.mjs';
 
-const base = process.env.DRIVE_LOCALE || BASE_PC, qui = (p) => percorsoPc(p, base);
+const qui = (p) => percorsoPc(p); // DRIVE_LOCALE, se no G:/Il mio Drive
 const leggi = (p, vuoto) => (fs.existsSync(qui(p)) ? JSON.parse(fs.readFileSync(qui(p), 'utf8')) : vuoto);
 const coda = leggi(CODA_PC, null);
 if (!coda?.file?.length) { console.log('Nessuna coda: nel bot premi «🗂 Ordina girato» e avvia un\'anteprima.'); process.exit(0); }
