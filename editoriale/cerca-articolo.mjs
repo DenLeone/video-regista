@@ -41,9 +41,10 @@ async function interroga(query, fetchFn) {
 
 /**
  * Il tema → { articolo, esito }. `articolo` ha la stessa forma di estraiArticolo ed è letto per intero; null se niente regge.
+ * `escludi` = il sito che ha già rifiutato la lettura: non si ritenta.
  * Si cerca prima in italiano con 4 parole, poi con 3 e 2, infine in tutte le lingue. Vale solo un articolo che parla davvero del tema.
  */
-export async function cercaArticolo(tema, { fetchFn = globalThis.fetch, estrai = estraiArticolo, pausa = attendi, minimo = 0.6 } = {}) {
+export async function cercaArticolo(tema, { fetchFn = globalThis.fetch, estrai = estraiArticolo, pausa = attendi, minimo = 0.6, escludi = '' } = {}) {
   const parole = paroleDaCercare(tema), esito = { ricerche: 0, trovati: 0, letti: 0, errori: [] }, provati = new Set();
   if (parole.length < 2) return { articolo: null, esito: { ...esito, motivo: 'tema troppo generico' } };
   const giri = [...new Set([4, 3, 2].map((n) => parole.slice(0, n).join(' ')))].map((q) => `${q} sourcelang:italian`);
@@ -59,7 +60,7 @@ export async function cercaArticolo(tema, { fetchFn = globalThis.fetch, estrai =
     }
     esito.trovati += lista.length;
     const testate = new Set();
-    const buoni = lista.map((a) => ({ ...a, voto: copertura(tema, a.titolo) })).filter((a) => a.voto > 0 && !provati.has(a.url)).sort((a, b) => b.voto - a.voto)
+    const buoni = lista.map((a) => ({ ...a, voto: copertura(tema, a.titolo) })).filter((a) => a.voto > 0 && !provati.has(a.url) && dominio(a.url) !== escludi).sort((a, b) => b.voto - a.voto)
       .filter((a) => { const d = dominio(a.url); return !testate.has(d) && testate.add(d); });
     for (const a of buoni) {
       if (esito.letti >= ARTICOLI_DA_LEGGERE) return { articolo: null, esito: { ...esito, motivo: 'nessun articolo leggibile sul tema' } };

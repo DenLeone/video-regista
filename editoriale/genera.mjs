@@ -29,7 +29,7 @@ import { VERIFICATO, NON_VERIFICATO, avvisoNonVerificato, avvisoRiserve, verific
 import { ELENCO_MARCHI, marchioInQuery } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { perLog } from '../scripts/log-pubblico.mjs';
-import { trovaLink, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
+import { TESTO_MINIMO, trovaLink, dominio, estraiArticolo, fontiArticolo } from './estrai-articolo.mjs';
 import { cercaArticolo } from './cerca-articolo.mjs';
 import { inputEvento } from './accoda.mjs';
 import { avvisa, allaSquadra } from './squadra.mjs';
@@ -1192,11 +1192,48 @@ export async function perTema(tema, cerca = cercaArticolo) {
   return articolo;
 }
 
+/** Le parole della notizia scritte nell'indirizzo («/tech/il-comune-sposta-il-mercato-12345.html»): è tutto ciò che si sa di un articolo che non si apre. '' = l'indirizzo non dice niente. */
+export function temaDaLink(url) {
+  let pezzi = [];
+  try { pezzi = decodeURIComponent(new URL(url).pathname).split('/'); } catch { /* indirizzo rotto */ }
+  const parole = pezzi.map((p) => p.replace(/\.\w{2,5}$/, '').split(/[-_+\s]+/).filter((w) => /^\p{L}[\p{L}'’]*$/u.test(w) || /^\d{1,4}$/.test(w))).sort((a, b) => b.length - a.length)[0] || [];
+  return parole.length >= 4 ? parole.join(' ') : '';
+}
+/**
+ * Il link di Denis; se il sito non lo lascia leggere (403, abbonati, testo a metà) si cerca gratis la stessa notizia su un'altra testata, mai sullo stesso sito (29/12).
+ * L'articolo trovato porta `alPostoDi`: il carosello lo dice e non parte da solo. Se non si trova, l'errore è quello di prima.
+ */
+export async function leggiOCerca(link, { leggi = leggiLink, cerca = cercaArticolo } = {}) {
+  let errore;
+  try {
+    const a = await leggi(link.url);
+    if (a.lettura.completa) return a;
+    errore = senzaFonte(`articolo letto solo in parte (${a.lettura.motivo})`, { lettura: a.lettura });
+  } catch (e) { if (!e.fermo) throw e; errore = e; }
+  const tema = temaDaLink(link.url) || link.nota || '';
+  log(`il link non si legge: cerco la stessa notizia altrove${tema ? '' : ', ma indirizzo e nota non dicono di che parla'}`);
+  const a = tema && await perTema(tema, (t) => cerca(t, { minimo: 0.7, escludi: dominio(link.url) })).catch(() => null);
+  if (a) return { ...a, alPostoDi: link.url };
+  throw senzaFonte(`${errore.fermo.perche}; cercata la stessa notizia altrove, non trovata`, errore.fermo.lettura ? { lettura: errore.fermo.lettura } : {});
+}
+
+/**
+ * Testo dell'articolo e link nello stesso messaggio (scelta di Denis, 29/12): vale come articolo letto, che il testo sia quello lo garantisce lui. null = manca il link o il testo è troppo corto.
+ * Le frasi si controllano su ciò che ha incollato; si pubblica solo col tasto.
+ */
+export function articoloIncollato(grezzo) {
+  const link = trovaLink(grezzo), testo = String(grezzo || '').replace(/https?:\/\/\S+/g, ' ').trim().slice(0, TESTO_MAX);
+  if (!link || testo.length < TESTO_MINIMO) return null;
+  return { url: link.url, titolo: temaDaTesto(testo), testata: dominio(link.url), data: '', testo, immagini: [], lettura: { completa: true, incollata: true, parole: contaParole(testo) }, via: 'incollato' };
+}
+
 async function main() {
   telemetria.fase('testi');
   // un link che non si legge si scopre prima di tutto il resto: niente Drive, niente Gemini (28/12)
-  const subito = inputEvento('testo').trim() ? null : trovaLink(process.argv.slice(2).join(' ') || inputEvento('tema'));
-  const letto = subito && await leggiLink(subito.url);
+  // il bot può mandare testo e link insieme sia come «testo» sia come «tema»
+  const incollato = articoloIncollato(inputEvento('testo')) || (inputEvento('testo').trim() ? null : articoloIncollato(inputEvento('tema')));
+  const subito = incollato || inputEvento('testo').trim() ? null : trovaLink(process.argv.slice(2).join(' ') || inputEvento('tema'));
+  const letto = subito && await leggiOCerca(subito);
   await controllaOpenCV(); // senza, ci si ferma subito: mai un carosello senza foto per colpa dell'ambiente
   const oggi = oggiRoma();
   const pub = remote(DIR_PUBBLICARE);
@@ -1219,9 +1256,9 @@ async function main() {
   const usati = leggiJson(remote(DIR_PREPARAZIONE, USATI)) || [];
   const voluto = inputEvento('archetipo').trim().toLowerCase(), archetipo = voluto in ARCHETIPI ? voluto : ''; // vuoto o «auto» = lo sceglie chi scrive
   // il testo incollato da Denis nella Squadra: anche lui dall'evento, mai in env né nel log (solo la lunghezza)
-  const suo = inputEvento('testo').trim().slice(0, TESTO_MAX);
+  const suo = incollato ? '' : inputEvento('testo').trim().slice(0, TESTO_MAX);
   // il tema dal bot arriva nell'evento del workflow, non in env: le env finiscono nell'intestazione del log pubblico
-  const scelto = scegliTema({ diretto: process.argv.slice(2).join(' ') || inputEvento('tema') || temaDaTesto(suo) || process.env.TEMA, piano: leggiJson(remote(DIR_PREPARAZIONE, PIANO)), usati, oggi });
+  const scelto = scegliTema({ diretto: incollato?.titolo || process.argv.slice(2).join(' ') || inputEvento('tema') || temaDaTesto(suo) || process.env.TEMA, piano: leggiJson(remote(DIR_PREPARAZIONE, PIANO)), usati, oggi });
   if (!scelto) {
     log('nessun tema: niente carosello oggi');
     await avvisa(`📰 Nessun tema per oggi: aggiungilo in <b>${DIR_PREPARAZIONE}/${PIANO}</b> o premi <b>📰 Editoriale</b> nella Squadra.`);
@@ -1229,18 +1266,21 @@ async function main() {
   }
 
   // un link (mandato da Denis su Telegram) = l'articolo è la fonte unica; senza link se ne cerca uno sul tema. Nessun articolo = ci si ferma qui
-  const link = suo ? null : trovaLink(scelto.tema);
+  const link = suo || incollato ? null : trovaLink(scelto.tema);
   let articolo = null, titolo = scelto.tema;
   let scaletta;
   if (suo) {
     log(`testo di Denis: ${suo.length} caratteri`);
     scaletta = await chiediScaletta(scelto.tema, scelto.note, { reel, fonti: suo, oggi, archetipo, testo: true, tentativi: TENTATIVI_FONTE, ripiego: true });
+  } else if (incollato) {
+    articolo = incollato;
+    log(`articolo incollato da Denis: ${articolo.testo.length} caratteri`);
+    scaletta = await chiediScaletta(articolo.titolo, '', { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE, ripiego: true }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
   } else if (link) {
-    articolo = letto?.url === link.url ? letto : await leggiLink(link.url);
+    articolo = letto && subito.url === link.url ? letto : await leggiOCerca(link);
     const l = articolo.lettura;
     log(`articolo: ${articolo.testo.length} caratteri, ${articolo.immagini.length} foto, via ${articolo.via}`);
     log(`lettura: ${l.completa ? 'completa' : `INCOMPLETA (${l.motivo})`}, ${l.paragrafi} paragrafi, ${l.parole} parole${l.dichiarate ? ` su ${l.dichiarate} dichiarate dalla pagina` : ', lunghezza non dichiarata dalla pagina'}${l.tagliata ? ', testo tagliato al nostro limite' : ''}${l.tolte ? `, tolte ${l.tolte} righe di menu e altri articoli` : ''}`);
-    if (!l.completa) throw senzaFonte(`articolo letto solo in parte (${l.motivo})`, { lettura: l });
     titolo = articolo.titolo || link.url;
     const note = [scelto.note, link.nota].filter(Boolean).join(' · ');
     scaletta = await chiediScaletta(titolo, note, { reel, fonti: fontiArticolo(articolo), oggi, archetipo, articolo: true, tentativi: TENTATIVI_FONTE, ripiego: true }).catch((e) => { throw Object.assign(e, { fonte: { lettura: articolo.lettura, testo_fonte: articolo.testo } }); });
@@ -1257,7 +1297,7 @@ async function main() {
   fontDiDenis(path.join(ROOT, 'work', 'editoriale-font'));
   const galleria = galleriaDiDenis(titolo, path.join(ROOT, 'work', 'editoriale-foto'), { oggi });
   const rapporto = [], ricerche = [], riepilogo = {}; // foto valutate (motivo e punteggio), query usate e conteggi: vanno in stato.json su Drive, nel log solo i conteggi
-  const { aperti = [], riserve = [], tolte = [] } = scaletta, daGuardare = [...riserve, ...tolte.map((f) => `frase tolta perché diceva più della fonte: «${f}»`)];
+  const { aperti = [], riserve = [], tolte = [] } = scaletta, daGuardare = [...(incollato ? ['i fatti sono controllati sul testo che hai incollato, non sul sito'] : []), ...(articolo?.alPostoDi ? [`il tuo link non si legge: ho usato la stessa notizia da ${articolo.testata}, «${taglia(articolo.titolo, 120)}». Controlla che sia quella: ${articolo.url}`] : []), ...riserve, ...tolte.map((f) => `frase tolta perché diceva più della fonte: «${f}»`)];
   if (aperti.length) { log('fatti ancora aperti: non si potrà pubblicare, niente ricerca di foto'); for (const x of scaletta.slide) if (x.layout === 'scena') x.layout = 'testo'; }
   const trovate = aperti.length ? 0 : await aggiungiImmagini(scaletta, { galleria, articolo: articolo?.immagini || [], fonte: articolo?.testo || '', log, rapporto, ricerche, riepilogo });
   telemetria.fase('pagine');
@@ -1283,7 +1323,7 @@ async function main() {
   if (!verificato && !PROVA) cartella = cartellaProva(oggi, oraRoma(), `${scaletta.slug} - ${NON_VERIFICATO}`);
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)
   fs.writeFileSync(path.join(dir, 'scaletta.json'), JSON.stringify(scaletta.slide.map(({ immagine, analisi, ...r }) => r), null, 2));
-  const stato = { stato: !verificato ? NON_VERIFICATO : PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(daGuardare.length ? { riserve: daGuardare } : {}), ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(link ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica, durata: durataGiro(), telemetria: telemetria.riassunto(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo, galleria: usateIn(scaletta.slide) };
+  const stato = { stato: !verificato ? NON_VERIFICATO : PROVA ? 'prova' : 'pronto', data: oggi, tema: scelto.tema, ...(reel ? { reel_collegato: reel } : {}), slide: pagine.length, archetipo: scaletta.archetipo, perche_fermarsi: scaletta.perche_fermarsi, impatto: scaletta.impatto || 'non dichiarato dalla fonte', revisore: scaletta.revisore || 'saltato', tentativi: scaletta.tentativi || [], ...(daGuardare.length ? { riserve: daGuardare } : {}), ...(articolo ? { lettura: { via: articolo.via, ...articolo.lettura }, ...(incollato || (link && !articolo.alPostoDi) ? {} : { articolo_trovato: articolo.url }), testo_fonte: articolo.testo } : {}), verifica, durata: durataGiro(), telemetria: telemetria.riassunto(), video, render3d, anteprima_inviata: false, foto: rapporto, fotoTolte, ricerche, fotoRiepilogo: riepilogo, galleria: usateIn(scaletta.slide) };
   // il primo orario libero di oggi: 13:30 col giro di pubblicazione, 17:30 / 20:30 li pubblica il bot
   // oltre 10 pagine l'API di Instagram non pubblica: si carica a mano dall'app, che ne accetta di più
   const troppe = pagine.length > MAX_AUTOMATICO;
