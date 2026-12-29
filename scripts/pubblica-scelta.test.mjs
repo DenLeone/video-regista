@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { motivoVoce } from './prepara-pubblica.mjs';
 import { candidati, CARTELLE, elencoVideo, istanti, leggiRisposta, motori, promptPer, scheda, sfumaDa } from './pubblica-scelta.mjs';
 
 const BUONA = { fotogramma: 2, titolo: 'Il microfono che costa poco', oro: 'poco', descrizione: 'Questo microfono costa poco e si sente bene. L\'ho provato sulla scrivania per una settimana, senza toccare niente e senza filtri.\nTu lo useresti per i tuoi video, sÃ¬ o no?',
@@ -79,4 +80,10 @@ test('PC: la domanda passa da Drive e risponde Ollama; PC muto o Ollama chiuso â
     assert.equal(await giro(dir, { log: () => {} }), 0); assert.equal(await muta, null);
     assert.match(righe.at(-1), /non risponde/); assert.deepEqual(fs.readdirSync(dir), []);
   } finally { srv.closeAllConnections(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('voce non trascritta: nel log pubblico solo il tipo di errore, mai percorsi o nomi', () => {
+  const e = Object.assign(new Error('Command failed: python3 pc/trascrivi.py /tmp/Nome Segreto/voce.wav'), { stderr: 'Traceback (most recent call last):\n  File "x.py", line 3\nhttpx2.ConnectError: Nome Segreto non risponde\n' });
+  assert.equal(motivoVoce(e), 'httpx2.ConnectError');
+  assert.doesNotMatch(motivoVoce(Object.assign(new Error(e.message), { stderr: 'Nome Segreto' })), /Segreto/);
 });

@@ -47,6 +47,9 @@ async function elenco() {
   await alBot({ tipo: 'elenco', cartelle: Object.fromEntries(letti) });
 }
 
+/** Perché la voce non è stata trascritta, per il log pubblico: solo il tipo d'errore di Python, mai il messaggio (ha i percorsi). */
+export const motivoVoce = (e) => String(e?.stderr || '').trim().split('\n').reverse().map((r) => r.match(/^([\w.]+(?:Error|Exception|Interrupt))\b/)?.[1]).find(Boolean) || perLog(e);
+
 /** Cosa dice: prima il testo del montaggio fatto dal bot (già corretto), se no Whisper qui sulla macchina. L'audio non esce. */
 async function ascolta(video, info, casa, dir) {
   if (casa.startsWith(`${CARTELLE['02']}/`)) {
@@ -54,7 +57,10 @@ async function ascolta(video, info, casa, dir) {
   }
   if (!info.audio) return '';
   const wav = path.join(dir, 'voce.wav'), json = path.join(dir, 'parole.json');
-  await ffmpeg('-i', video, '-t', '600', '-vn', '-ac', '1', '-ar', '16000', wav); // i primi 10 minuti bastano per una didascalia
+  // i primi 10 minuti bastano per una didascalia. Più tracce (iPhone: audio spaziale che ffmpeg non sempre legge + stereo): la prima che va, come in trascrivi.py
+  let letta = false;
+  for (let k = 0; k < 4 && !letta; k++) letta = await ffmpeg('-i', video, '-t', '600', '-map', `0:a:${k}`, '-vn', '-ac', '1', '-ar', '16000', wav).then(() => true, () => false);
+  if (!letta) throw new Error('nessuna traccia audio leggibile');
   await esegui(PYTHON, [path.join(ROOT, 'pc/trascrivi.py'), wav, json, '--modello', info.durata > 240 ? 'small' : 'medium'], { timeout: 15 * 60_000 });
   const parole = JSON.parse(fs.readFileSync(json, 'utf8'));
   log(`testo: ${parole.length} parole da Whisper`);
@@ -114,7 +120,8 @@ export async function prepara(dati) {
       for (const [i, t] of tempi.entries()) await ffmpeg('-ss', String(t), '-i', video, '-frames:v', '1', '-vf', `${filtroTecnico(info.colore)},scale=w='min(540,iw)':h=-2`, '-q:v', '2', foto[i]).catch(() => {});
       return JSON.parse((await esegui(PYTHON, [path.join(QUI, 'copertina-candidati.py'), ...foto], { timeout: 15 * 60_000, maxBuffer: 32 * MB })).stdout.trim().split('\n').at(-1));
     };
-    const misure = await guarda(), detto = await ascolta(video, info, casa, dir).catch((e) => { log(`voce non trascritta: ${perLog(e)}`); return ''; });
+    let sorda = false;
+    const misure = await guarda(), detto = await ascolta(video, info, casa, dir).catch((e) => { sorda = true; log(`voce non trascritta: ${motivoVoce(e)}`); return ''; });
     const scelti = candidati(misure, tempi, { saltati: v.saltati || [] });
     if (!scelti.length) throw new Error('non riesco a leggere i fotogrammi di questo video');
     log(`fotogrammi: ${misure.filter(Boolean).length} guardati, ${misure.filter((m) => m?.viso).length} col volto, ${scelti.length} candidati`);
@@ -144,7 +151,7 @@ export async function prepara(dati) {
     const copertinaId = JSON.parse(await rclone('lsjson', `${REMOTE}:${casa}/copertina-pubblicatore.jpg`))[0]?.ID || '';
     const avvisi = [
       ...(testi ? [] : ['Nessuna AI ha risposto: il testo manca.']), ...usati.errori.map((e) => `Testo da guardare: ${e}`),
-      ...(detto ? [] : ['Non ho sentito parlato: il testo viene solo dalle immagini.']),
+      ...(detto ? [] : [sorda ? 'Non sono riuscito a trascrivere la voce: il testo viene solo dalle immagini, controllalo.' : 'Non ho sentito parlato: il testo viene solo dalle immagini.']),
       ...(info.w > info.h ? ['Il video è orizzontale: su Reel e Shorts esce con le bande.'] : []),
       ...(info.byte > 300 * 1e6 ? [`Pesa ${Math.round(info.byte / 1e6)} MB: Instagram accetta fino a 300 MB.`] : []),
       ...(info.durata > 180 ? ['Dura più di 3 minuti: su YouTube non vale come Short.'] : []),
