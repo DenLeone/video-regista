@@ -16,6 +16,7 @@
 | Copertina Editoriale senza foto | soggetto grande sul rilievo (29/12, PR 117) |
 | Pubblicatore | lo stesso file non esce due volte; TikTok ancora in elaborazione non è un errore |
 | Giri a orario | li avvia il cron del bot, `telegram/src/giri.ts` (29/12, PR 116) |
+| Scelta del video da pubblicare («📤 Pubblica» nel bot Regista) | un video qualsiasi di 02, 03, 05 o 29 → copertina 9:16 e un blocco di testo con 5 hashtag, poi la schermata di sempre; scrive Ollama se il PC è acceso, se no Gemini gratuito (29/12) |
 | Sorter del girato («🗂 Ordina girato» nel bot Regista) | anteprima a lotti di 30, sposta solo dopo ✅, si annulla con un tasto; per ora con la chiave NVIDIA di prova, su una cartella alla volta (29/12) |
 | Ispettore, ricontrollo di ogni giorno | spento: chiamava Gemini a pagamento da solo. Lo riaccende `RIORDINO_AUTO=1` (29/12) |
 | Remotion 4.0.552, zod 4.6 | dal 29/12; render confrontati con la 4.0.520 |
@@ -35,6 +36,7 @@ Non accenderli senza un sì di Denis. Mai provati con AI, foto e discorsi veri.
 Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «salva» → `indicizza-media` in prova → da vero con pochi file → controllo delle 30 schede campione.
 
 ## Da provare dal vivo
+- «📤 Pubblica»: il primo elenco e il primo video veri; sul PC, una volta, `git pull` e `node pc\pubblicatore.mjs --avvio`, poi guardare quanto ci mette Ollama e se risponde entro 75 s.
 - Sorter: il campione di 30 file con la chiave NVIDIA e la misura giusti/sbagliati/incerti, poi velocità e precisione di Ollama sul PC. Fino ad allora niente resto dell'archivio.
 - Copertina nuova su un carosello vero.
 - Ripiego dei testi dell'Editoriale: provato con dati finti, il primo caso vero è da guardare.

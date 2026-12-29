@@ -131,6 +131,8 @@ export async function controllo(m: Magazzino, impronta: string, ora: number): Pr
   return { chi, ordini: ordini.sort((a, b) => a.quando - b.quando), ferma, pc: ora - visto < PC_ACCESO, ...(fresco && (chi === 'tablet' || !fresco.preso) ? { sonno: fresco } : {}), ...(sveglia ? { sveglia } : {}), ...(avviso ? { avviso } : {}) };
 }
 
+/** Il PC è acceso adesso? (📤 Pubblica: se sì il testo lo scrive Ollama) */
+export const pcAcceso = async (leggi: (k: string) => Promise<number | undefined>, ora: number) => ora - ((await leggi(`${K.visto}pc`)) || 0) < PC_ACCESO;
 /** Le richieste che aspettano ancora che il PC si accenda. */
 async function aperte(m: Magazzino, ordini: Ordine[], ora: number): Promise<{ chiave: string; r: Scheda | Sveglia }[]> {
   const v = (await m.get(K.sveglia)) as Sveglia | undefined;

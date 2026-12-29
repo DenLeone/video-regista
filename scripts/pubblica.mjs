@@ -56,7 +56,9 @@ export async function json(r, cosa) {
 }
 
 // ---------- registro: cosa è già partito o uscito, per file e per piattaforma ----------
-const fileRegistro = (d) => remote(OUT_DIR, d.nome, '_squadra', 'registro-pubblicazione.json');
+// casa: la cartella di servizio di un video scelto fuori da 02 (scripts/pubblica-scelta.mjs, 29/12); senza, quella del montaggio
+const casaDi = (d) => (/^00 · Preparazione\/_pubblica\/[\w-]+$/.test(d.casa || '') ? d.casa : `${OUT_DIR}/${d.nome}`);
+const fileRegistro = (d) => remote(casaDi(d), '_squadra', 'registro-pubblicazione.json');
 function leggiRegistro(d) {
   try { return JSON.parse(rclone('cat', fileRegistro(d))) || {}; } catch (e) {
     if (e instanceof SyntaxError || e.status === 3 || e.status === 4) return {}; // 3 e 4 = non c'è ancora
@@ -356,8 +358,9 @@ async function main() {
     // il video passa in 03 · Da pubblicare solo quando TUTTE le piattaforme chieste sono andate (o saltate):
     // se una fallisce resta in 02, così si può ritentare (12/11: Anker, Instagram e TikTok falliti)
     const chieste = [d.ig && esito.instagram, d.yt && esito.youtube, d.tt && esito.tiktok].filter(Boolean);
-    const giaIn03 = String(d.percorso || '').startsWith(`${PUB_DIR}/`);
-    if (!giaIn03 && chieste.some((x) => x.ok) && chieste.every((x) => x.ok || x.saltato)) {
+    // si sposta solo da 02: un video scelto in 03, in 05 (archivio) o in 29 (Ultra) resta dov'è
+    const resta = Boolean(d.percorso) && !d.percorso.startsWith(`${OUT_DIR}/`);
+    if (!resta && chieste.some((x) => x.ok) && chieste.every((x) => x.ok || x.saltato)) {
       try { rclone('moveto', sorgente, remote(PUB_DIR, d.file)); esito.spostato = true; } catch (e) { log('video non spostato in 99', perLog(e)); }
     }
   } catch (e) {
@@ -366,7 +369,7 @@ async function main() {
   if (avvisi.length && !d.squadra) esito.errore = [esito.errore, ...avvisi].filter(Boolean).join(' · '); // la Squadra toglie il link da sola
   // anche dal bot Regista (17/11): l'📊 Analista della squadra abbina i numeri ai montaggi dai link qui dentro
   if (d.squadra || chiesteOk(esito)) {
-    try { execFileSync('rclone', ['rcat', remote(OUT_DIR, d.nome, '_squadra', 'pubblicato.json')], { input: JSON.stringify({ ...esito, quando: new Date().toISOString() }), stdio: 'pipe' }); } catch (e) { log('esito per la Squadra non scritto', perLog(e)); }
+    try { execFileSync('rclone', ['rcat', remote(casaDi(d), '_squadra', 'pubblicato.json')], { input: JSON.stringify({ ...esito, quando: new Date().toISOString() }), stdio: 'pipe' }); } catch (e) { log('esito per la Squadra non scritto', perLog(e)); }
   }
   await avvisaBot(esito);
   // TikTok ancora in elaborazione (29/12: 8 giri rossi su 10 erano questo) è un'attesa, non un errore: il bot la mostra con ⏳

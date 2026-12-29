@@ -50,7 +50,7 @@ const premi = (data: string) => manda({ callback_query: { id: 'c', data, from: {
 test('il pannello ha 6 intenzioni e il montaggio sul PC, con Nuovo video in cima', async () => {
   const [m] = await manda({ message: { chat: { id: 1 }, text: '/menu' } });
   const dati = tastiDi(m);
-  assert.deepEqual(dati.sort(), ['altro', 'nuovo', 'pc', 'soc', 'stato', 'stili', 'video'].sort());
+  assert.deepEqual(dati.sort(), ['altro', 'nuovo', 'pc', 'soc', 'stato', 'stili', 'pv'].sort());
   const righe = m.corpo.reply_markup.inline_keyboard as any[][];
   assert.deepEqual([righe[0].length, righe[0][0].callback_data, righe[0][0].style], [1, 'nuovo', 'primary']);
   assert.doesNotMatch(testoDi(m), /Gemini|Claude|<code>/, 'niente modelli AI né percorsi di Drive');
