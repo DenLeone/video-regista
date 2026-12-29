@@ -507,6 +507,14 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - All'AI vanno il testo detto e un foglio di 8 fotogrammi piccoli. Voce (Whisper), volti (YuNet) e scritte (RapidOCR) si misurano sulla macchina. I sottotitoli già nel video si sfumano sotto il titolo, mai sul viso.
 - Test: `scripts/pubblica-scelta.test.mjs`, `telegram/test/scegli-video.test.ts`.
 
+## 🥊 Sfida dei ganci (29/12, `scripts/sfida-ganci.mjs`, `telegram/src/sfida.ts`, test accanto)
+- Tasto a parte nel riepilogo del montaggio («Sfida ganci: sì» nel brief), spento di base: senza, il giro è identico a prima. Solo `ParametricReel`. Diverso da «3 ganci» (`ganci-matrice.mjs`), dove cambia la grafica e la voce resta.
+- A = il video di sempre. B e C si aprono con un'altra frase intera detta più avanti (C su immagini veloci del girato), poi parte lo stesso corpo senza il titolo di A. Regia, tagli e corpo si fanno una volta: si rendono solo due teste e
+  i primi secondi. Una proposta che non regge si scarta (frase non nel montato, cifra non detta, chiusura, rimando): meglio due aperture che una promessa falsa. Un errore qui non ferma mai il video principale.
+- File `… - SFIDA B.mp4` in `02 · Fatti/<video>`. Nel registro del pubblicatore ogni prova ha la sua voce (`instagram-A/B/C`), ma lo stesso file non esce due volte nemmeno passando da «📤 Pubblica». Una prova non sposta il video in 03.
+- **Esce solo col tocco di Denis**, solo su Instagram, sempre reel di prova `MANUAL`, stessa didascalia e stessa copertina. Vincitore (`REGOLA`, `verdetto`): dopo 3 giorni, almeno 200 visualizzazioni a testa, quota di chi resta dopo 3 secondi
+  (100 − `reels_skip_rate`), stacco oltre 2 errori standard; se no «troppo vicine». Senza quel dato la visione media (+15%), detta come indizio. Il bot avvisa una volta e propone: sceglie Denis. «Condividi con tutti» si fa solo dall'app di Instagram.
+
 ## Percorsi verso DaVinci e Ultra (28/12)
 - `scripts/percorsi-drive.mjs` (test in `davinci.test.mjs`): un percorso si scrive sempre come su Drive, con «/» e senza disco; quello del PC si calcola alla fine
   (`percorsoPc`: `DRIVE_LOCALE`, di base `G:/Il mio Drive`, caratteri vietati da Windows → `_`). `percorso` di `catalogo-media.json` → `percorsoAssets`.

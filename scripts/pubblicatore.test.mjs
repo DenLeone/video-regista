@@ -139,6 +139,18 @@ test('Reel: il giro di prima è morto mentre pubblicava → il nuovo chiede a In
   assert.equal(m.quante(PUBBLICA), 1, 'se non era uscito, si pubblica');
 }));
 
+test('sfida dei ganci: tre aperture = tre post e tre voci nel registro; un secondo tocco non ne fa altri, e il video resta in 02', async () => conMondo(undefined, async (m) => {
+  for (const [sfida, fileId] of [['A', 'f1'], ['B', 'f2'], ['C', 'f3'], ['A', 'f1'], ['B', 'f2']]) {
+    const r = await reel(m, { sfida, fileId, prova: 'MANUAL' });
+    assert.deepEqual([r.codice, r.avviso.instagram.id, r.avviso.instagram.prova, r.avviso.spostato], [0, 'post', true, undefined], r.log);
+  }
+  assert.equal(m.quante(PUBBLICA), 3);
+  assert.deepEqual(Object.keys(m.leggi(REGISTRO)).sort(), ['instagram-A', 'instagram-B', 'instagram-C']);
+  assert.ok(fs.existsSync(path.join(m.disco, VIDEO)));
+  assert.equal((await reel(m)).avviso.instagram.gia, true, 'lo stesso file non esce nemmeno col Pubblica di sempre');
+  assert.equal(m.quante(PUBBLICA), 3);
+}));
+
 test('video scelto da 29: esce una volta sola, resta dov\'è, registro ed esito nella sua cartella di servizio', async () => conMondo(undefined, async (m) => {
   const percorso = `29 - Ultra montaggio/${NOME}.mp4`, casa = '00 · Preparazione/_pubblica/IDFINTO01';
   m.scrivi(percorso, 'video finto');
