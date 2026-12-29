@@ -101,6 +101,16 @@ async function insightsIg(d: DepsSocial, base: string, id: string, t: string, co
 // in percentuale, anche se l'API la desse come frazione
 const salto = (v?: number) => (v === undefined || !Number.isFinite(v) || v <= 0 ? undefined : Math.round((v <= 1 ? v * 100 : v) * 10) / 10);
 
+/** I numeri di alcuni reel per ID (🥊 sfida dei ganci), nello stesso ordine; undefined = Instagram non li dà per quello. */
+export async function numeriReel(d: DepsSocial, ids: string[]): Promise<({ views: number; salto?: number; visioneMedia?: number } | undefined)[]> {
+  if (!d.igToken) return ids.map(() => undefined);
+  const { base } = await accountIg(d.fetch, d.igToken, d.igUtente);
+  return Promise.all(ids.map(async (id) => {
+    const i = await insightsIg(d, base, id, encodeURIComponent(d.igToken!), true).catch(() => undefined);
+    return i?.views === undefined ? undefined : { views: i.views, salto: salto(i[SALTO_IG]), visioneMedia: i.ig_reels_avg_watch_time ? Math.round(i.ig_reels_avg_watch_time / 100) / 10 : undefined };
+  }));
+}
+
 export async function videoInstagram(d: DepsSocial, quanti = 15): Promise<Video[]> {
   if (!d.igToken) throw new Error('Instagram: manca la chiave (secret IG_TOKEN)');
   const t = encodeURIComponent(d.igToken);

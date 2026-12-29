@@ -413,6 +413,7 @@ Come si accende ogni cosa (brief o `stile.txt`) e dove sta il codice.
 | 🥁 Stacchi verso i B-roll sulla battuta | sempre, con la musica | `scripts/beat.mjs` `tagliABattuta` |
 | 🛑 Critico del gancio | sempre (solo avvisi con camera fissa e Kal) | `scripts/controlli-video.mjs` |
 | 🎣 Hook Matrix (3 aperture) | «3 ganci» nel brief o «Ganci: 3» nello stile | `scripts/ganci-matrice.mjs` |
+| 🥊 Sfida dei ganci (3 aperture da provare su Instagram) | tasto nel riepilogo del bot, «Sfida ganci: sì» nel brief | `scripts/sfida-ganci.mjs`, `telegram/src/sfida.ts` |
 | 🎣 Varianti col gancio detto diverso (il vecchio «3 ganci») | «3 ganci parlati» | `regista.mjs` `vuoleTreGanci` |
 | 🧱 2.5D: titoli e schede dietro la persona | «Scritte dietro di me: sì» con la persona ritagliata | `src/SuMisura.tsx`, `src/Hollywood.tsx` `Profondita` |
 | 🔭 Rack focus | sempre, sotto schede e prove | `src/hollywood.ts` `fuoco` |

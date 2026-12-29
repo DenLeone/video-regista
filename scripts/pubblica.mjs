@@ -7,6 +7,8 @@
 // ttModo (dal bot, 29/12): 'diretto' = video normale pubblicato subito con Buffer | 'prodotto' = idem, e il prodotto
 //   si collega poi nell'app TikTok (nessuna etichetta da qui, Denis 29/12) | assente = bozza (scripts/tiktok-buffer.mjs)
 // descrizioneYt: descrizione per YouTube (se manca si usa la didascalia)
+// sfida: 'A' | 'B' | 'C' = una delle aperture della 🥊 sfida dei ganci (solo Instagram, reel di prova): il video resta in 02 e nel registro
+//   ha una voce sua («instagram-B»), così le tre non si cancellano a vicenda
 // squadra: avviato dal 📤 Pubblicatore di Den Squadra: l'esito si scrive anche su Drive in
 //   02 · Fatti/<nome>/_squadra/pubblicato.json (la Squadra lo legge da lì; il bot Regista lo ignora: nonce non suo)
 // copertina: ms del fotogramma di copertina; copertinaId: la copertina fatta dal regista (jpg su Drive), se c'è vince lei
@@ -133,14 +135,17 @@ export async function accountIg(token, utente) {
 export const linkDrive = (id) => `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
 
 async function instagram(d, registro, avvisi) {
-  const gia = registro.instagram?.fileId === d.fileId ? registro.instagram : null;
-  if (gia?.ok) { log('Instagram: questo video è già uscito, non lo ripeto'); return { ok: true, link: gia.link, prova: gia.prova, gia: true }; }
+  // uscito come video o come prova della sfida è lo stesso: un file va su Instagram una volta sola
+  const chi = /^[ABC]$/.test(d.sfida || '') ? `instagram-${d.sfida}` : 'instagram';
+  const mie = Object.entries(registro).filter(([k, v]) => k.startsWith('instagram') && v?.fileId === d.fileId).map(([, v]) => v);
+  const gia = mie.find((v) => v.ok) || mie.find((v) => v.contenitore) || null;
+  if (gia?.ok) { log('Instagram: questo video è già uscito, non lo ripeto'); return { ok: true, id: gia.id, link: gia.link, prova: gia.prova, gia: true }; }
   const chiave = await chiaveInstagram();
   const token = chiave.token;
   IG_FB = /^EA/.test(token);
   const me = await accountIg(token, chiave.utente);
   const io = me.io, base = IG(), prova = Boolean(provaIg(d.prova));
-  const fatto = async (id, da, inProva) => segnaFatto(d, registro, 'instagram', { ok: true, link: await linkDelPost({ base, io, token, id, didascalia: d.didascalia, da }) || `https://www.instagram.com/${me.username || ''}`, prova: inProva });
+  const fatto = async (id, da, inProva) => segnaFatto(d, registro, chi, { ok: true, ...(id ? { id } : {}), link: await linkDelPost({ base, io, token, id, didascalia: d.didascalia, da }) || `https://www.instagram.com/${me.username || ''}`, prova: inProva });
   // un giro di prima si è fermato proprio mentre pubblicava: il suo contenitore dice se il post è uscito
   if (gia?.contenitore && recente(gia, ORE_CONTENITORE)) {
     const s = await statoContenitore(gia.contenitore, { base, token }).catch((e) => { throw new Error(`c'è una pubblicazione iniziata prima e non riesco a sapere se è uscita (${e.message}): guarda su Instagram e riprova tra poco`); });
@@ -168,7 +173,7 @@ async function instagram(d, registro, avvisi) {
       if (i > 60) throw new Error('Instagram non ha finito di elaborare il video in 10 minuti');
     }
     const da = Date.now();
-    segna(d, registro, 'instagram', { contenitore: contenitore.id, prova }); // prima di pubblicare: se il giro muore qui, il prossimo lo sa
+    segna(d, registro, chi, { contenitore: contenitore.id, prova }); // prima di pubblicare: se il giro muore qui, il prossimo lo sa
     const media = await pubblicaContenitore({ base, io, token, contenitore: contenitore.id, log });
     log(`Instagram: pubblicato${prova ? ` come reel di prova (${provaIg(d.prova)})` : ' come Reel normale'}`);
     return await fatto(media.id, da, prova);
@@ -373,7 +378,7 @@ async function main() {
     // se una fallisce resta in 02, così si può ritentare (12/11: Anker, Instagram e TikTok falliti)
     const chieste = [d.ig && esito.instagram, d.yt && esito.youtube, d.tt && esito.tiktok].filter(Boolean);
     // si sposta solo da 02: un video scelto in 03, in 05 (archivio) o in 29 (Ultra) resta dov'è
-    const resta = Boolean(d.percorso) && !d.percorso.startsWith(`${OUT_DIR}/`);
+    const resta = Boolean(d.sfida) || Boolean(d.percorso) && !d.percorso.startsWith(`${OUT_DIR}/`);
     if (!resta && chieste.some((x) => x.ok) && chieste.every((x) => x.ok || x.saltato)) {
       try { rclone('moveto', sorgente, remote(PUB_DIR, d.file)); esito.spostato = true; } catch (e) { log('video non spostato in 99', perLog(e)); }
     }
@@ -382,7 +387,7 @@ async function main() {
   }
   if (avvisi.length && !d.squadra) esito.errore = [esito.errore, ...avvisi].filter(Boolean).join(' · '); // la Squadra toglie il link da sola
   // anche dal bot Regista (17/11): l'📊 Analista della squadra abbina i numeri ai montaggi dai link qui dentro
-  if (d.squadra || chiesteOk(esito)) {
+  if (!d.sfida && (d.squadra || chiesteOk(esito))) {
     try { execFileSync('rclone', ['rcat', remote(casaDi(d), '_squadra', 'pubblicato.json')], { input: JSON.stringify({ ...esito, quando: new Date().toISOString() }), stdio: 'pipe' }); } catch (e) { log('esito per la Squadra non scritto', perLog(e)); }
   }
   await avvisaBot(esito);

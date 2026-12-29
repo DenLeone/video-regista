@@ -72,6 +72,7 @@ import { correggiGancio, pausaMassimaTraParole, silenzioPiuLungoNeiPezzi } from 
 import { vuoleHollywood } from './hollywood.mjs';
 import { LIVELLO_MUSICA, mixFinale } from './mix-finale.mjs';
 import { argomentiUnione, FINE_APERTURA, pianiAperture, vuoleMatrice } from './ganci-matrice.mjs';
+import { argomentiSfida, argomentiSuoni, clipDellaSfida, musicaSpostata, nonSiPuo, PROMPT_SFIDA, propsCorpo, propsTesta, scegliAperture, vuoleSfida } from './sfida-ganci.mjs';
 import { PROMPT_PROVE, stileConProve } from './prove-visive.mjs';
 import { vuoleCarrello, applicaCarrello } from './carrello.mjs';
 import { aggiungi, daiFase, dollari, registra, riassunto, riepilogoMarkdown, tokenGemini, voceClaude, VOCI } from './telemetria.mjs';
@@ -2118,6 +2119,7 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   // 🧩 motore unico (11/12): le 4 grafiche di ParametricReel (stili/moduli.ts), con le regole anti-spam
   if (stileCorrente === 'ParametricReel') p += `\n\n${PROMPT_MODULI}`;
   if (vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) p += '\n\n## 3 GANCI (Hook Matrix)\nDenis vuole tre aperture visive dello stesso video: la cifra (il tuo gancio), una prova visiva e una domanda. Scrivi in cima alla regia `"gancio_domanda": "<domanda o contrasto, al massimo 6 parole, con le parole di Denis>"` (es. «Vale davvero 40 €?»). Se puoi, metti almeno una prova visiva (vedi PROVE VISIVE) nel video.';
+  if (vuoleSfida(BRIEF_PIENO)) p += `\n\n${PROMPT_SFIDA}`;
   p += sezioneSerie(BRIEF_PIENO);
   p += `\n\n## ${REGOLA_ZONE}\nNei video verticali scegli «top» e posizioni dentro queste zone, guardando nei fogli provino dove sta la faccia in quell'inquadratura.`;
   // 📘 Style Guide di itsblackden (Denis, 1/12: «le regole voglio che le segua il Regista»): intera, in ogni montaggio. L'AI la segue
@@ -3057,6 +3059,42 @@ async function qaFotogrammi(pp, tratto = null) {
     pp.correzioni.push(...r.correzioni);
     fs.writeFileSync(pp.file, JSON.stringify(pp.adapted.props, null, 1));
   } catch (e) { log('QA fotogrammi saltata: fotogrammi non resi,', e.name); }
+}
+
+// 🥊 B e C: due teste e i primi secondi del corpo resi qui, il resto è il video già fatto (scripts/sfida-ganci.mjs). Un errore non ferma mai il video principale
+async function apertureSfida({ sfida, pp, piano, stile, principale, outFile, nome, brief }) {
+  const fatte = [], usati = [principale, `${principale}.wav`], fps = piano.fps || 30;
+  const ff = (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const props = pp?.adapted.props, no = props ? nonSiPuo(props) : 'mancano i dati del render';
+    if (no) { log(`🥊 sfida saltata: ${no}`); return fatte; }
+    await fase(nome, '🥊 Sfida dei ganci: le altre aperture', 'render');
+    await pacchettoPronto;
+    const rendi = (che, p, frames) => {
+      const f = path.join(WORK, `sfida-${che}.json`), v = path.join(WORK, `sfida-${che}.mp4`);
+      fs.writeFileSync(f, JSON.stringify(p)); usati.push(v);
+      renderizza(v, stile, { props: f, frames });
+      return v;
+    };
+    const c = propsCorpo(props), corpo = rendi('corpo', c.props, `0-${c.frame - 1}`);
+    for (const ap of sfida.aperture) {
+      const file = path.basename(outFile).replace(/\.mp4$/i, ` - SFIDA ${ap.lettera}.mp4`), out = path.join(path.dirname(outFile), file);
+      try {
+        const t = propsTesta(props, ap), frameTesta = Math.round(t.durationSec * fps), d = frameTesta / fps;
+        const testa = rendi(ap.lettera, t, `0-${frameTesta - 1}`);
+        ff('ffmpeg', argomentiSfida({ testa, frameTesta, corpo, frame: c.frame, principale, out, fps, bitrate: QUALITA.videoBitrate }));
+        let sfx = null;
+        if (fs.existsSync(`${principale}.wav`)) { sfx = path.join(WORK, `sfida-${ap.lettera}.wav`); usati.push(sfx); ff('ffmpeg', argomentiSuoni(`${principale}.wav`, d, sfx)); }
+        const musica = piano.musica?.sidechain ? musicaSpostata({ ...piano.musica, file: path.join(ROOT, 'public', piano.musica.file) }, d) : null;
+        mixFinale(out, { musica, sfx, totale: probe(out).durata, vuoto: piano.vuoto?.at == null ? undefined : piano.vuoto.at + d, run: ff, log });
+        if (vuoleCarrello(brief || '')) await applicaCarrello({ video: out, log });
+        dichiaraColori(out);
+        fatte.push({ lettera: ap.lettera, tipo: ap.tipo, titolo: ap.titolo, file, durata: +probe(out).durata.toFixed(1), testa: d });
+      } catch (e) { fs.rmSync(out, { force: true }); log(`🥊 apertura ${ap.lettera} non riuscita (uscita ${e.status ?? e.name})`); }
+    }
+    log(`🥊 sfida dei ganci: ${fatte.length + 1} versioni pronte`);
+  } catch (e) { log(`🥊 sfida non riuscita, resta il video principale (uscita ${e.status ?? e.name})`); } finally { for (const f of usati) fs.rmSync(f, { force: true }); }
+  return fatte;
 }
 
 function renderizza(out, stile = STILI[0], { props = path.join(WORK, 'piano.json'), frames = null } = {}) {
@@ -4911,6 +4949,14 @@ async function main() {
         ultronPrima?.pulisci(); ultronPrima = null; // il render intero vuole tutta la CPU e il disco: Ultron dopo, come sempre
       }
     }
+    // 🥊 sfida dei ganci (scripts/sfida-ganci.mjs): le aperture B e C si scelgono sul piano; chi riunisce i pezzi taglia anche le loro clip
+    let sfida = null;
+    if (!mio && stile === 'ParametricReel' && !SOLO_SOTTOTITOLI && !PROVA_SECONDI && !VARIANTE && vuoleSfida(BRIEF_PIENO)) {
+      sfida = scegliAperture(piano, regia);
+      log(`🥊 sfida dei ganci: ${sfida.aperture.length + 1} aperture${sfida.avvisi.length ? ` (${sfida.avvisi.join('; ')})` : ''}`);
+      if (pezzi && sfida.aperture.length) solo = new Set([...solo, ...clipDellaSfida(piano, sfida.aperture)]);
+    }
+    else if (vuoleSfida(BRIEF_PIENO) && stile !== 'ParametricReel' && !PROVA_SECONDI) piano.note = ['⚠️ Sfida dei ganci saltata: funziona con blackden-v1 e con gli stili salvati', piano.note].filter(Boolean).join(' · ');
     if (SOLO_SOTTOTITOLI) {
       const perFile = new Map(analisi.sorgenti.filter((s) => s.tipo === 'video').map((s) => [s.file, s]));
       const lavori = piano.clips.map((c, i) => async () => {
@@ -4935,7 +4981,8 @@ async function main() {
       if (!pezzi) await preparaGerarchia(piano, solo, analisi);
       if (!pezzi) await ritagliPersona(piano, solo);
       if (!pezzi) await gerarchiaJsonDopoRitagli(piano);
-      if (!pezzi) { await misuraViso(piano, solo); await misuraInserti(piano); }
+      if (!pezzi) await misuraViso(piano, solo);
+      if (!pezzi || sfida?.aperture.length) await misuraInserti(piano);
       // 🖼️ foto e screenshot a tutto schermo in 3D (7/12): se una scena non riesce resta la scheda 2D. Il motore unico le disegna da sé
       // (src/stili/InsertoReel.tsx): la scena 3D finiva dentro una scheda da 620 px, e ognuna costava più di un minuto
       if (!pezzi && stile !== 'ParametricReel') {
@@ -5110,6 +5157,9 @@ async function main() {
       } catch (e) { log('Ultron saltato, il video resta senza motion graphic:', e.message.slice(0, 200)); }
       finally { if (ultronPrima) { ultronPrima.pulisci(); fs.rmSync(SCARICO, { recursive: true, force: true }); } }
     }
+    // 🥊 le aperture della sfida partono dal video prima della musica: ognuna ha il suo mix, senza salti sulla giunta
+    const primaDelMix = sfida?.aperture.length ? outFile.replace(/(\.mp4)?$/i, '.sfida.mp4') : null;
+    if (primaDelMix) for (const [da, a] of [[outFile, primaDelMix], [sfxGrafiche, `${primaDelMix}.wav`]]) if (fs.existsSync(da)) fs.copyFileSync(da, a);
     // 🎚️ mix finale (4/12, scripts/mix-finale.mjs): musica e SFX delle grafiche con sidechain sulla voce, loudnorm −14 LUFS, limiter −1 dBTP
     // In solo_sottotitoli l'audio originale resta intatto al 100%: nessun loudnorm o ricodifica.
     if (!SOLO_SOTTOTITOLI) {
@@ -5124,6 +5174,8 @@ async function main() {
     if (!SOLO_SOTTOTITOLI && !PROVA_SECONDI && vuoleCarrello(brief || '')) {
       try { await applicaCarrello({ video: outFile, log }); } catch (e) { log('carrello saltato, il video resta com\'era:', e.message.slice(0, 200)); }
     }
+    const versioniSfida = primaDelMix ? await misura('sfida dei ganci', () => apertureSfida({ sfida, pp, piano, stile, principale: primaDelMix, outFile, nome, brief })) : [];
+    if (sfida && versioniSfida.length < 2) piano.note = [`⚠️ Sfida dei ganci: ${versioniSfida.length ? 'una sola apertura in più' : 'nessuna apertura in più'}, le altre non reggevano`, piano.note].filter(Boolean).join(' · ');
     // 🎣 Hook Matrix (scripts/ganci-matrice.mjs): le aperture 2 e 3, solo i primi 3 s rendati e attaccati al corpo del principale
     const aperture = [];
     if (!SOLO_SOTTOTITOLI && !PROVA_SECONDI && !VARIANTE && vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) {
@@ -5188,6 +5240,7 @@ async function main() {
     // Sono processi già partiti: la copertina (Remotion) occupa il processo, gli altri no.
     log('carico il video su Drive e, insieme, didascalie, copertina, anteprima e note');
     const uploadVideo = cronometra('video su Drive', inSottofondo('rclone', ['copyto', outFile, remote(DEST, nome, finale)]));
+    for (const v of versioniSfida) await inSottofondo('rclone', ['copyto', path.join(path.dirname(outFile), v.file), remote(DEST, nome, v.file)]).catch((e) => { v.persa = true; log('🥊 apertura non caricata', String(e.message).split('\n')[0]); });
     for (const file of aperture) await inSottofondo('rclone', ['copyto', file, remote(DEST, nome, path.basename(file))]).catch((e) => log('🎣 apertura non caricata', String(e.message).split('\n')[0]));
     const anteprimaP = cronometra('anteprima', process.env.NOTIFY_URL ? codificaAnteprima(outFile, durataN) : Promise.resolve(null));
     // l'anteprima parte per Telegram appena è pronta, mentre si finiscono note e copertina
@@ -5266,6 +5319,7 @@ async function main() {
 
     let fileId = null;
     try { fileId = JSON.parse(run('rclone', ['lsjson', remote(OUT_DIR, nome, finale)]))[0]?.ID || null; } catch (e) { log('ID del video su Drive non trovato', e.message); }
+    for (const v of versioniSfida) try { v.fileId = v.persa ? null : JSON.parse(run('rclone', ['lsjson', remote(OUT_DIR, nome, v.file)]))[0]?.ID || null; } catch (e) { log('ID di un\'apertura non trovato', String(e.message).split('\n')[0]); }
     let copertinaId = null;
     if (fileCopertina) try { copertinaId = JSON.parse(run('rclone', ['lsjson', remote(OUT_DIR, nome, path.basename(fileCopertina))]))[0]?.ID || null; } catch (e) { log('ID della copertina su Drive non trovato', e.message); }
 
@@ -5280,6 +5334,8 @@ async function main() {
       // 16:9 (Kal Orizzontale, 23/11): il bot lo dice a Telegram, che se no lo mostra stirato in verticale
       ...((() => { try { const d = probe(outFile); return d.w > d.h ? { orizzontale: true, ...(Math.abs(d.w / d.h - 4 / 3) < 0.05 ? { quattroTerzi: true } : {}) } : {}; } catch { return {}; } })()),
       ...(PROVA_SECONDI ? { prova: PROVA_SECONDI } : {}),
+      // 🥊 il bot propone la sfida solo se c'è almeno un'altra apertura arrivata su Drive
+      ...(fileId && versioniSfida.some((v) => v.fileId) ? { sfida: [{ lettera: 'A', tipo: 'principale', titolo: pp.adapted.props.hook.text, file: finale, fileId }, ...versioniSfida.filter((v) => v.fileId).map(({ persa, testa, ...v }) => ({ ...v, copertina: Math.round((tempoCopertina(piano, durataN) + testa) * 1000) }))] } : {}),
       ...(fileId && !PROVA_SECONDI ? { pubblica: { fileId, file: finale, didascalia: didascalie?.instagram || '', copertina: Math.round(tempoCopertina(piano, durataN) * 1000), ...(copertinaId ? { copertinaId } : {}), youtube: didascalie ? { titolo: didascalie.youtube_titolo, descrizione: didascalie.youtube_descrizione } : null } } : {}),
     };
     // anteprima: prima provo il video in chat, se non passa mando la foto

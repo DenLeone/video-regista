@@ -35,9 +35,10 @@ import { sha256Hex, timingSafeEqual } from './b64';
 import { giriProgrammati, giroFondo, type GiroProgrammato } from './giri';
 import { pcAcceso, comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
 import { notiziaScegli, tastoScegli, testoScegli, type AttesaScegli, type DepsScegli } from './scegli-video';
+import { controllaSfide, esitoSfida, ricordaSfida, tastoSfida, type Apertura, type DepsSfida } from './sfida';
 import { K_FONDO, notiziaSorter, tastoSorter, testoSorter, type AttesaSorter, type DepsSorter, type Fondo } from './sorter';
 import { ANNULLA, aCoppie, dettagli, errore, esc, fondo, link, MENU, pagina, tasto, titolo, tronca, vuoto, type Button, type Kb, type Schermo } from './ui';
-import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
+import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, numeriReel, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
 
 export interface Env {
   TELEGRAM_BOT_TOKEN: string;
@@ -733,7 +734,7 @@ async function schermoStili(env: Env): Promise<Schermo> {
 // tasti, senza cercarlo tra i messaggi. video/foto: file_id di Telegram, si rimanda all'istante.
 type VideoFatto = {
   runId: string; nome: string; file?: string; stile?: string; durata?: number; prova?: number; link?: string;
-  runUrl?: string; quando: number; video?: string; foto?: string; corpo: string;
+  runUrl?: string; quando: number; video?: string; foto?: string; corpo: string; sfida?: boolean;
 };
 const MAX_VIDEO = 12;
 const versioneDi = (nome: string, file?: string, prova?: number) =>
@@ -769,7 +770,7 @@ async function schermoVideo(env: Env, quale = 0): Promise<Schermo> {
 }
 
 async function rimandaVideo(env: Env, chat: string, v: VideoFatto) {
-  const tasti = tastiRisultato(v.runId, v.runUrl, { prova: v.prova, stile: v.stile, link: v.link });
+  const tasti = tastiRisultato(v.runId, v.runUrl, { prova: v.prova, stile: v.stile, link: v.link, sfida: v.sfida });
   if (v.video || v.foto) {
     const r = await tg(env, v.video ? 'sendVideo' : 'sendPhoto', {
       chat_id: chat, [v.video ? 'video' : 'photo']: v.video || v.foto, caption: v.corpo, parse_mode: 'HTML', reply_markup: tastiera(tasti),
@@ -865,6 +866,7 @@ type Brief = {
   serie?: string; // blackden-v1 (10/12): GOD MODE, FERMATELO, VALE I SOLDI? ('' = la sceglie la regia)
   formato?: ScelteFormato; // 📐 uscita dei video orizzontali: 16:9 o 4:3 (9:16 = verticale, nessun parametro)
   carosello?: boolean; // 🗂 carosello «Parte 2» il giorno dopo: la didascalia rimanda alle prove
+  sfida?: boolean; // 🥊 tre aperture dello stesso video da provare su Instagram (src/sfida.ts)
 };
 // Le 3 serie fisse dei Reel (blackden-v1): stessi nomi di SERIE in editoriale/tema.ts
 export const SERIE_REEL = ['GOD MODE', 'FERMATELO', 'VALE I SOLDI?'] as const;
@@ -1088,6 +1090,7 @@ const nav = (a: Attesa & { tipo: 'nuovo' }): Button[] => {
 function riassunto(d: Brief, imp: Imp): string {
   const opz = [
     d.carosello ? '🗂 carosello domani' : '',
+    d.sfida ? '🥊 sfida dei ganci: 3 aperture, qualche minuto in più' : '',
     d.sponsor ? `💰 ${esc(d.sponsor)}` : '',
     d.durata ? `⏱ ${esc(d.durata)}` : '',
     d.tono ? `🎭 ${esc(d.tono)}` : '',
@@ -1206,6 +1209,7 @@ async function schermoPasso(env: Env, a: Attesa & { tipo: 'nuovo' }): Promise<Sc
             tasto(d.carosello ? '🗂 Carosello domani ✓' : '🗂 Carosello domani', 'w:car'),
             ...(haAltriStili ? [tasto(d.confronta?.length ? `👁 Confronta (${d.confronta.length})` : '👁 Confronta stili', 'w:con')] : []),
           ]),
+          [tasto(d.sfida ? '🥊 Sfida dei ganci ✓' : '🥊 Sfida dei ganci', 'w:sf')],
           [tasto('⚙️ Altre opzioni', 'w:opz')],
           nav(a),
         ],
@@ -1260,7 +1264,7 @@ async function rispondiPasso(env: Env, chat: string, a: Attesa & { tipo: 'nuovo'
 
 export const componiBrief = (d: Brief, stileBase: string) => [
   `Stile: ${d.stile || stileBase}`,
-  d.serie ? `Serie: ${d.serie}` : '', d.carosello ? 'Carosello: sì' : '',
+  d.serie ? `Serie: ${d.serie}` : '', d.carosello ? 'Carosello: sì' : '', d.sfida ? 'Sfida ganci: sì' : '',
   d.sponsor ? `Sponsor: ${d.sponsor}` : '',
   d.durata ? `Durata: ${d.durata}` : '', d.tono ? `Tono: ${d.tono}` : '',
   d.giudizio ? (d.giudizio === '-' ? 'Giudizio finale: nessuno, niente scritta di esito' : `Giudizio finale: ${d.giudizio}`) : '',
@@ -1628,6 +1632,7 @@ async function onCallback(env: Env, cb: Callback) {
   if (data === 'annulla') { await avviso('Annullato'); await mem(env).cancella(kAttesa(chat)); return mostra(env, chat, await pannello(env, chat), msgId); }
   if (data === 'pc' || data.startsWith('pc:')) return tastoPc(depsPc(env), chat, data, msgId, avviso);
   if (data === 'pv' || data.startsWith('pv:')) return tastoScegli(depsScegli(env), chat, data, msgId, avviso);
+  if (data.startsWith('sf:')) return tastoSfida(depsSfida(env), chat, data, msgId, avviso);
   if (data === 'so' || data.startsWith('so:')) return tastoSorter(depsSorter(env), chat, data, msgId, avviso);
   if (data === 'nuovo') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} }, msgId); }
   if (data === 'lotto') { await avviso(); return mostraLotto(env, chat, { tipo: 'lotto', scelte: [] }, msgId); }
@@ -1877,6 +1882,11 @@ async function onCallback(env: Env, cb: Callback) {
       await avviso(carosello ? 'Carosello domani: la didascalia rimanda alle prove' : 'Niente carosello collegato');
       return vaiAPasso(env, chat, { ...a, dati: { ...a.dati, carosello }, passo: 'riepilogo', modifica: false }, msgId);
     }
+    if (azione === 'sf') {
+      const sfida = !a.dati.sfida;
+      await avviso(sfida ? 'Tre aperture dello stesso video: qualche minuto in più' : 'Una sola apertura, come sempre');
+      return vaiAPasso(env, chat, { ...a, dati: { ...a.dati, sfida }, passo: 'riepilogo', modifica: false }, msgId);
+    }
     if (azione === 'st') {
       const senzaTagli = !a.dati.senzaTagli;
       await avviso(senzaTagli ? 'Senza tagli: il video resta intero' : 'Con i tagli della regia');
@@ -1921,7 +1931,8 @@ async function onCallback(env: Env, cb: Callback) {
   if (azione === 'ok') {
     await avviso('Approvato ✔︎');
     await mem(env).scrivi(`run:${runId}`, { ...memo, approvato: true });
-    return tg(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: msgId, reply_markup: { inline_keyboard: [[tasto('📤 Pubblica', `pub:${runId}`, 'primary')], [tasto('✅ Approvato', 'noop'), tasto('➕ Altre azioni', `piu:${runId}`)], [link('📂 Drive', URL_98)]] } });
+    const v = ((await leggi<VideoFatto[]>(env, 'video')) || []).find((x) => x.runId === runId);
+    return tg(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: msgId, reply_markup: { inline_keyboard: [[tasto('📤 Pubblica', `pub:${runId}`, 'primary')], ...rigaSfida(runId, v), [tasto('✅ Approvato', 'noop'), tasto('➕ Altre azioni', `piu:${runId}`)], [link('📂 Drive', URL_98)]] } });
   }
   // ➕ gli altri tasti, sullo stesso messaggio
   if (azione === 'piu' || azione === 'meno') {
@@ -2099,14 +2110,15 @@ async function tastoPubblica(env: Env, chat: string, azione: string, runId: stri
   if (err) return mostra(env, chat, { testo: errore('La pubblicazione non è partita', err), tasti: [[tasto('🔁 Riprova', `${azione}:${runId}`)], [tasto('◀️ Indietro', `pubr:${runId}`), MENU]] }, msgId);
 }
 
-type EsitoPiattaforma = { ok: boolean; link?: string; errore?: string; saltato?: boolean; prova?: boolean; privato?: boolean; bozza?: boolean; inAttesa?: boolean; diretto?: boolean; prodotto?: boolean };
+type EsitoPiattaforma = { ok: boolean; id?: string; link?: string; errore?: string; saltato?: boolean; prova?: boolean; privato?: boolean; bozza?: boolean; inAttesa?: boolean; diretto?: boolean; prodotto?: boolean };
 // TikTok Shop, Accademia UE (18/05/2026): i video senza prodotto degli ultimi 30 giorni si collegano dall'app, solo con prodotti in vetrina
 const COLLEGA_PRODOTTO = '\n\n🛍 <b>Collega subito il prodotto</b>: finché non lo fai il video è senza etichetta\nApp TikTok → TikTok Shop Creator Center → Toolkit → <b>Collega prodotti</b> → <b>Collega</b> su questo video → scegli il prodotto.\n<i>Deve essere già nella tua vetrina. Una volta messo non si cambia più. Se dopo non vedi l\'etichetta della commissione, accendi tu la divulgazione dei contenuti nelle impostazioni del post.</i>';
 async function onPubblicato(env: Env, n: { nonce?: string; nome?: string; instagram?: EsitoPiattaforma; youtube?: EsitoPiattaforma; tiktok?: EsitoPiattaforma; spostato?: boolean; errore?: string; run_url?: string }) {
   const k = `pub:${String(n.nonce || '').replace(/[^0-9a-f]/gi, '')}`;
-  const p = n.nonce ? await leggi<{ runId: string; chat: string; msg?: number }>(env, k) : undefined;
+  const p = n.nonce ? await leggi<{ runId: string; chat: string; msg?: number; sfida?: string }>(env, k) : undefined;
   if (!p) return;
   await mem(env).cancella(k);
+  if (p.sfida) return esitoSfida(depsSfida(env), p.chat, p.runId, p.sfida, n.instagram, n.errore);
   const memo = await leggi<RunMemo>(env, `run:${p.runId}`);
   const nome = memo?.nome || n.nome || 'Il video';
   const riga = (icona: string, chi: string, e?: EsitoPiattaforma, extra = '') => !e ? ''
@@ -2177,6 +2189,7 @@ type Info = {
   scaletta?: string[]; avvisi?: string[];
   orizzontale?: boolean; // video 16:9 (Kal Orizzontale): a Telegram si dichiara 1280x720, non 720x1280
   quattroTerzi?: boolean; // video 4:3 (1440×1080): a Telegram 960x720
+  sfida?: Apertura[]; // 🥊 le altre aperture dello stesso video (A = questo)
 };
 type SceltaStile = { nome: string; stili: string[]; scelta?: string };
 // azione: com'è partito il giro (monta, render, esempi, regia, elenco); prova: secondi del render di prova
@@ -2212,7 +2225,8 @@ function didascalia(nome: string, info?: Info, testo = ''): string {
 }
 
 // tasti sotto il video: render di prova → video intero o altro stile; video vero → le azioni di ogni giorno, il resto in «Altre azioni»
-type SottoVideo = Pick<Info, 'prova' | 'stile' | 'link' | 'documentario' | 'idea'>;
+type SottoVideo = Pick<Info, 'prova' | 'stile' | 'link' | 'documentario' | 'idea'> & { sfida?: unknown };
+const rigaSfida = (runId: string, info?: SottoVideo): Kb => (info?.sfida ? [[tasto('🥊 Sfida dei ganci', `sf:apri:${runId}`)]] : []);
 const fondoVideo = (runUrl?: string, info?: SottoVideo): Button[] => [link('📂 Drive', info?.link || URL_98), ...(runUrl ? [link('🔧 Dettagli tecnici', runUrl)] : [])];
 function tastiRisultato(runId?: string, runUrl?: string, info?: SottoVideo): Kb {
   const drive = fondoVideo(runUrl, info);
@@ -2227,6 +2241,7 @@ function tastiRisultato(runId?: string, runUrl?: string, info?: SottoVideo): Kb 
   }
   return [
     [tasto('📤 Pubblica', `pub:${runId}`, 'primary')],
+    ...rigaSfida(runId, info),
     [tasto('✏️ Correggi', `fix:${runId}`), tasto('🎨 Cambia stile', `stl:${runId}`)],
     [tasto('👍 Approva', `ok:${runId}`), tasto('➕ Altre azioni', `piu:${runId}`)],
     [link('📂 Drive', info?.link || URL_98)],
@@ -2356,6 +2371,7 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
   // esito
   if (n.run_id) {
     await mem(env).scrivi(`run:${n.run_id}`, memoFinale(await leggi<RunMemo | string>(env, `run:${n.run_id}`), n.nome, n.origine, n.info, n.azione));
+    await ricordaSfida(depsSfida(env), n.run_id, n.nome, n.info?.sfida);
     const c = await cardDelGiro(env, n.run_id, n.nome);
     c.fine = n.ok ? 'ok' : 'ko';
     if (!n.ok) {
@@ -2518,6 +2534,7 @@ async function onVideo(env: Env, form: FormData) {
   if (!giaCaricato && (!video || typeof video === 'string')) return false;
   if (runId && !info?.confronta) {
     await mem(env).scrivi(`run:${runId}`, memoFinale(await leggi<RunMemo | string>(env, `run:${runId}`), nome, undefined, info, info?.prova ? 'render' : undefined));
+    await ricordaSfida(depsSfida(env), runId, nome, info?.sfida);
     const c = await cardDelGiro(env, runId, nome);
     c.fine = 'ok';
     c.corrente = 'carico';
@@ -2562,7 +2579,7 @@ async function onVideo(env: Env, form: FormData) {
   if (runId && almenoUno) {
     await ricordaVideo(env, {
       runId, nome, file: info?.file, stile: info?.stile, durata: info?.durata, prova: info?.prova, link: info?.link,
-      runUrl: runUrl || undefined, quando: Date.now(), video: fileId, corpo,
+      runUrl: runUrl || undefined, quando: Date.now(), video: fileId, corpo, ...(info?.sfida ? { sfida: true } : {}),
     });
     await avvisaApp(env, { tipo: 'video', titolo: info?.prova ? 'Prova pronta' : 'Video pronto', corpo: nome, url: `/?video=${runId}` });
   }
@@ -2718,6 +2735,33 @@ const depsSorter = (env: Env): DepsSorter => ({
     if (cartella) await mem(env).salvaRichiesta(richiesta, { cartella });
     const r = await gh(env, '/actions/workflows/riordino.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { ...inputs, ...(richiesta ? { richiesta } : {}) } }) });
     return r.status === 204 ? '' : erroreGh(r);
+  },
+});
+// 🥊 sfida dei ganci (src/sfida.ts): ogni apertura è un giro di pubblica.yml, solo Instagram e sempre reel di prova «decido io»
+const depsSfida = (env: Env): DepsSfida => ({
+  leggi: <T,>(k: string) => leggi<T>(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), chats: autorizzati(env), adesso: () => Date.now(),
+  invia: (chat, s) => invia(env, chat, s), mostra: (chat, s, msg) => mostra(env, chat, s, msg),
+  async stato(runId) {
+    const memo = await leggi<RunMemo>(env, `run:${runId}`);
+    return { didascalia: memo?.pubblica?.didascalia || '', uscito: Boolean(memo?.pubblicato), ig: (await collegamenti(env)).ig };
+  },
+  async pubblica(chat, runId, v) {
+    const memo = await leggi<RunMemo>(env, `run:${runId}`), p = memo?.pubblica;
+    if (!memo || !p) return 'Mancano i dati per pubblicare';
+    const nonce = crypto.randomUUID().replace(/-/g, '');
+    await mem(env).scrivi(`pub:${nonce}`, { runId, chat, sfida: v.lettera });
+    const dati = { nonce, sfida: v.lettera, nome: memo.nome, file: v.file, fileId: v.fileId, didascalia: p.didascalia, titolo: p.youtube?.titolo || memo.nome, copertina: v.copertina ?? p.copertina ?? 0, ...(p.copertinaId ? { copertinaId: p.copertinaId } : {}), ig: true, yt: false, tt: false, prova: PROVA.manuale.api };
+    const r = await gh(env, `/actions/workflows/${PUB_WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { dati: JSON.stringify(dati) } }) });
+    if (r.status === 204) return '';
+    await mem(env).cancella(`pub:${nonce}`);
+    return erroreGh(r);
+  },
+  numeri: async (ids) => numeriReel(await depsSocial(env), ids),
+  async prepara(runId, v) {
+    const memo = (await leggi<RunMemo>(env, `run:${runId}`))!;
+    const nuovo = { ...memo, pubblica: { ...memo.pubblica!, file: v.file, fileId: v.fileId, copertina: v.copertina ?? memo.pubblica!.copertina, ig: false } } satisfies RunMemo;
+    await mem(env).scrivi(`run:${runId}`, nuovo);
+    return schermoPubblica(env, runId, nuovo);
   },
 });
 // 📤 Pubblica un video qualsiasi (src/scegli-video.ts): il video scelto resta nella memoria del bot, a GitHub va un codice
@@ -3108,6 +3152,7 @@ export default {
     const quando = new Date(evento?.scheduledTime || Date.now());
     for (const g of giriProgrammati(quando)) ctx.waitUntil(avviaGiro(env, g).catch((e) => console.error(g.workflow, e)));
     if (quando.getUTCMinutes() === 11) ctx.waitUntil(leggi<Fondo>(env, K_FONDO).then((f) => Promise.all(giroFondo(quando, f?.fase).map((g) => avviaGiro(env, g)))).catch((e) => console.error('sorter in background', e)));
+    if (quando.getUTCMinutes() === 23 && [7, 10, 13, 16, 19].includes(quando.getUTCHours())) ctx.waitUntil(controllaSfide(depsSfida(env)).catch((e) => console.error('sfida dei ganci', e)));
     if (quando.getUTCMinutes() !== 17 || quando.getUTCHours() % 3) return;
     const lunedi = quando.getUTCDay() === 1;
     const oraIt = Number(new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', hourCycle: 'h23' }).format(quando));
