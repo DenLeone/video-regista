@@ -65,6 +65,7 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   TIKTOK_CLIENT_KEY?: string;     // app TikTok for Developers (Login Kit + Display API), per /social
   TIKTOK_CLIENT_SECRET?: string;
+  BUFFER_API_KEY?: string;        // Buffer: pubblica davvero su TikTok; senza, solo bozze
   ASSETS?: { fetch(req: Request): Promise<Response> };
   MEMORIA: DurableObjectNamespace<Memoria>;
 }
@@ -420,9 +421,11 @@ type Card = {
 };
 // pubblica: dati del video finito (dal workflow) e scelte di Denis per Instagram/YouTube;
 // pubblicato: 'in corso' o il riepilogo con i link
+// TikTok (29/12): 'diretto' = video normale, 'prodotto' = con l'etichetta della pubblicità, il prodotto si collega poi nell'app; assente = bozza
+type ModoTikTok = 'diretto' | 'prodotto';
 type Pubblica = {
   fileId: string; file?: string; didascalia: string; copertina?: number; copertinaId?: string; youtube?: { titolo?: string; descrizione?: string } | null;
-  ig?: boolean; yt?: boolean; tt?: boolean;
+  ig?: boolean; yt?: boolean; tt?: boolean; ttModo?: ModoTikTok;
   percorso?: string; casa?: string; // video scelto da Drive (src/scegli-video.ts): dov'è, e la sua cartella di servizio
 };
 // azione/secondi: com'era partito il giro (🔁 Riprova di un render di prova rifà la prova, non un montaggio)
@@ -642,13 +645,14 @@ async function schermoImpPubblicazione(env: Env): Promise<Schermo> {
 // ---------- collegamenti per 📤 Pubblica ----------
 // Instagram: la chiave la custodisce il bot (secret IG_TOKEN, poi rinnovata ogni settimana).
 // YouTube: i secret sono su GitHub, il workflow dice a ogni giro se ci sono (undefined = non ancora saputo).
-type Collegamenti = { ig: boolean; igRinnovata?: number; yt?: boolean; tt?: boolean };
+// ttBozza: la nostra app può mandare bozze; ttDiretto: c'è la chiave di Buffer. tt: almeno una delle due
+type Collegamenti = { ig: boolean; igRinnovata?: number; yt?: boolean; tt?: boolean; ttBozza?: boolean; ttDiretto?: boolean };
 async function collegamenti(env: Env): Promise<Collegamenti> {
   const chiave = await leggi<ChiaveIg>(env, 'ig_token');
   // TikTok: collegato con il permesso di caricare (video.upload) e con l'accesso non scaduto
   const tt = await leggi<ChiaveTikTok>(env, K_TT);
   const ttPronto = Boolean(tt && String(tt.scope || '').split(',').includes('video.upload') && tt.refreshScade > Date.now());
-  return { ig: Boolean(chiave?.token || env.IG_TOKEN), igRinnovata: chiave?.rinnovata, yt: await leggi<boolean>(env, 'yt_pronto'), tt: ttPronto };
+  return { ig: Boolean(chiave?.token || env.IG_TOKEN), igRinnovata: chiave?.rinnovata, yt: await leggi<boolean>(env, 'yt_pronto'), tt: ttPronto || Boolean(env.BUFFER_API_KEY), ttBozza: ttPronto, ttDiretto: Boolean(env.BUFFER_API_KEY) };
 }
 const statoIg = (c: Collegamenti) => (c.ig ? '✅' : '⚠️ da collegare');
 const statoYt = (c: Collegamenti) => (c.yt ? '✅' : c.yt === false ? '⚠️ da collegare' : '❔ da verificare');
@@ -677,7 +681,13 @@ async function schermoCollegamenti(env: Env, runId?: string): Promise<Schermo> {
         '5. GitHub → Settings → Secrets → Actions: <code>YT_CLIENT_ID</code>, <code>YT_CLIENT_SECRET</code>, <code>YT_REFRESH_TOKEN</code>.',
         'Finché Google non verifica l\'app, YouTube tiene i video privati: li rendi pubblici da YouTube Studio.',
       ]),
-      `🎵 <b>TikTok</b>: ${c.tt ? '✅ collegato (le bozze arrivano nella posta della tua app)' : '⚠️ da collegare: tocca 🎵 TikTok e usa il link (serve il permesso di caricare video)'}`,
+      `🎵 <b>TikTok</b>: ${c.ttDiretto ? '✅ pubblica davvero, con Buffer' : c.tt ? '✅ solo bozze (arrivano nella posta della tua app)' : '⚠️ da collegare: tocca 🎵 TikTok e usa il link (serve il permesso di caricare video)'}`,
+      ...(c.ttDiretto ? [] : [dettagli([
+        'Per pubblicare davvero, senza bozza (gratis):',
+        '1. buffer.com → crea un account gratuito → Channels → collega TikTok.',
+        '2. Buffer → Settings → API → crea una chiave con <b>tutti i permessi</b>.',
+        '3. Cloudflare → Workers → <code>regista-telegram</code> → Settings → Variables and Secrets → secret <code>BUFFER_API_KEY</code> con quella chiave.',
+      ])]),
     ].join('\n'),
     tasti: [
       [tasto('🔄 Verifica YouTube', runId ? `colv:${runId}` : 'colv'), tasto('🎵 TikTok', 'tiktok')],
@@ -2002,18 +2012,22 @@ async function schermoPubblica(env: Env, runId: string, memo: RunMemo): Promise<
   const { ig, yt, tt } = destinazioni(p, c);
   const daCollegare = !c.ig || c.yt === false || !c.tt;
   const scelte = elencoDest({ ig, yt, tt });
+  const sceglieModo = tt && Boolean(c.ttDiretto); // il tasto verde dice anche che tipo di video è: su TikTok cambia l'etichetta
   const no = '<i>no</i>', manca = '⚠️ <i>da collegare</i>';
   return {
     testo: [
       titolo('📤', `Pubblica ${esc(memo.nome)}`, scelte.length ? `Pronto per ${inFila(scelte)}. Niente parte finché non premi il tasto verde.` : '⚠️ Nessuna piattaforma scelta: toccane una qui sotto.'), '',
       `📸 Instagram: ${!c.ig ? manca : ig ? `✅ ${esc(PROVA[imp.prova].nome)}` : no}`,
       `▶️ YouTube Shorts: ${c.yt === false ? manca : yt ? `✅ «${esc(p.youtube?.titolo || memo.nome)}»` : no}`,
-      `🎵 TikTok: ${!c.tt ? manca : tt ? '✅ <i>bozza nella tua app: testo e copertina li metti tu</i>' : no}`,
+      `🎵 TikTok: ${!c.tt ? manca : sceglieModo ? '✅ online subito, con la didascalia' : tt ? '✅ <i>bozza nella tua app: testo e copertina li metti tu</i>' : no}`,
+      ...(sceglieModo ? ['<i>🛍 Con prodotto = ci guadagni qualcosa: TikTok mostra «Partnership retribuita», e il prodotto lo colleghi tu dopo, nell\'app.</i>'] : []),
       ...(ig ? [avvisoFinestraReel()] : []), '',
       p.didascalia ? `<b>Didascalia</b> (vale anche su YouTube)\n<blockquote expandable>${esc(p.didascalia)}</blockquote>` : '⚠️ <b>Manca la didascalia</b>: scrivila con ✏️, oppure pubblica senza.',
     ].join('\n'),
     tasti: [
-      ...(scelte.length ? [[tasto(`✅ Pubblica su ${inFila(scelte)}`, `pub!:${runId}`, 'success')]] : []),
+      ...(sceglieModo
+        ? [[tasto('✅ Pubblica: video normale', `pubn!:${runId}`, 'success')], [tasto('🛍 Pubblica: con prodotto', `pubp!:${runId}`, 'success')], ...(c.ttBozza ? [[tasto('📥 Pubblica, su TikTok solo bozza', `pubb!:${runId}`)]] : [])]
+        : scelte.length ? [[tasto(`✅ Pubblica su ${inFila(scelte)}`, `pub!:${runId}`, 'success')]] : []),
       ...aCoppie([...(c.ig ? [tasto(`${ig ? '✅' : '⬜️'} Instagram`, `pubig:${runId}`)] : []), ...(c.yt !== false ? [tasto(`${yt ? '✅' : '⬜️'} YouTube`, `pubyt:${runId}`)] : []), ...(c.tt ? [tasto(`${tt ? '✅' : '⬜️'} TikTok`, `pubtt:${runId}`)] : [])]),
       [tasto('✏️ Didascalia', `pubm:${runId}`), tasto('✏️ Titolo YouTube', `pubt:${runId}`)],
       ...(daCollegare ? [[tasto('🔗 Collega', `pubguida:${runId}`)]] : []),
@@ -2028,18 +2042,21 @@ async function confermaPubblicazione(env: Env, chat: string, runId: string, memo
   if (memo.pubblicato) return 'Già pubblicato';
   const imp = await impostazioni(env);
   const p = memo.pubblica;
-  const dest = destinazioni(p, await collegamenti(env));
+  const c = await collegamenti(env);
+  const dest = destinazioni(p, c);
+  const ttModo = dest.tt && c.ttDiretto ? p.ttModo : undefined;
   if (!dest.ig && !dest.yt && !dest.tt) return p.ig === false && p.yt === false && p.tt === false ? 'Scegli almeno una piattaforma' : 'Prima collega Instagram, YouTube o TikTok';
+  if (dest.tt && !ttModo && !c.ttBozza) return 'Per TikTok scegli dal bot: video normale o con prodotto';
   const nonce = crypto.randomUUID().replace(/-/g, '');
   const dati = {
     nonce, nome: memo.nome, file: p.file, fileId: p.fileId, didascalia: p.didascalia, titolo: p.youtube?.titolo || memo.nome,
-    copertina: p.copertina ?? 0, ...(p.copertinaId ? { copertinaId: p.copertinaId } : {}), ...(p.percorso ? { percorso: p.percorso, casa: p.casa } : {}), ig: dest.ig, yt: dest.yt, tt: dest.tt, prova: PROVA[imp.prova].api,
+    copertina: p.copertina ?? 0, ...(p.copertinaId ? { copertinaId: p.copertinaId } : {}), ...(p.percorso ? { percorso: p.percorso, casa: p.casa } : {}), ig: dest.ig, yt: dest.yt, tt: dest.tt, ...(ttModo ? { ttModo } : {}), prova: PROVA[imp.prova].api,
   };
   const r = await gh(env, `/actions/workflows/${PUB_WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { dati: JSON.stringify(dati) } }) });
   if (r.status !== 204) return `GitHub ${r.status}: ${(await r.text()).slice(0, 300)}`;
   await mem(env).scrivi(`run:${runId}`, { ...memo, pubblicato: 'in corso' } satisfies RunMemo);
   await mem(env).scrivi(`pub:${nonce}`, { runId, chat, msg: msgId });
-  const dove = [dati.ig ? `📸 Instagram (${PROVA[imp.prova].nome})` : '', dati.yt ? '▶️ YouTube Shorts' : '', dati.tt ? '🎵 TikTok (bozza nella tua app)' : ''].filter(Boolean).join('\n');
+  const dove = [dati.ig ? `📸 Instagram (${PROVA[imp.prova].nome})` : '', dati.yt ? '▶️ YouTube Shorts' : '', dati.tt ? `🎵 TikTok (${ttModo === 'prodotto' ? 'online, poi colleghi il prodotto' : ttModo ? 'online' : 'bozza nella tua app'})` : ''].filter(Boolean).join('\n');
   await mostra(env, chat, { testo: `⏳ <b>Pubblico ${esc(memo.nome)}</b>\n${dove}\n<i>2–4 minuti: ti scrivo qui i link appena è online.</i>` }, msgId);
   return null;
 }
@@ -2074,13 +2091,17 @@ async function tastoPubblica(env: Env, chat: string, azione: string, runId: stri
     }, msgId);
     return mem(env).scrivi(kAttesa(chat), { tipo: 'didascalia', runId, campo, msg: id } satisfies Attesa);
   }
-  if (azione !== 'pub!') return avviso();
+  // il tipo di video si salva nel montaggio: 🔁 Riprova lo ripete uguale
+  if (azione === 'pubn!' || azione === 'pubp!' || azione === 'pubb!') memo = { ...memo, pubblica: { ...memo.pubblica, ttModo: azione === 'pubn!' ? 'diretto' : azione === 'pubp!' ? 'prodotto' : undefined } };
+  else if (azione !== 'pub!') return avviso();
   await avviso('Avvio la pubblicazione…');
   const err = await confermaPubblicazione(env, chat, runId, memo, msgId);
-  if (err) return mostra(env, chat, { testo: errore('La pubblicazione non è partita', err), tasti: [[tasto('🔁 Riprova', `pub!:${runId}`)], [tasto('◀️ Indietro', `pubr:${runId}`), MENU]] }, msgId);
+  if (err) return mostra(env, chat, { testo: errore('La pubblicazione non è partita', err), tasti: [[tasto('🔁 Riprova', `${azione}:${runId}`)], [tasto('◀️ Indietro', `pubr:${runId}`), MENU]] }, msgId);
 }
 
-type EsitoPiattaforma = { ok: boolean; link?: string; errore?: string; saltato?: boolean; prova?: boolean; privato?: boolean; bozza?: boolean; inAttesa?: boolean };
+type EsitoPiattaforma = { ok: boolean; link?: string; errore?: string; saltato?: boolean; prova?: boolean; privato?: boolean; bozza?: boolean; inAttesa?: boolean; diretto?: boolean; prodotto?: boolean };
+// TikTok Shop, Accademia UE (18/05/2026): i video senza prodotto degli ultimi 30 giorni si collegano dall'app, solo con prodotti in vetrina
+const COLLEGA_PRODOTTO = '\n\n🛍 <b>Ora collega il prodotto</b> (entro 30 giorni)\nApp TikTok → TikTok Shop Creator Center → Toolkit → <b>Collega prodotti</b> → <b>Collega</b> su questo video → scegli il prodotto.\n<i>Deve essere già nella tua vetrina. Una volta messo non si cambia più.</i>';
 async function onPubblicato(env: Env, n: { nonce?: string; nome?: string; instagram?: EsitoPiattaforma; youtube?: EsitoPiattaforma; tiktok?: EsitoPiattaforma; spostato?: boolean; errore?: string; run_url?: string }) {
   const k = `pub:${String(n.nonce || '').replace(/[^0-9a-f]/gi, '')}`;
   const p = n.nonce ? await leggi<{ runId: string; chat: string; msg?: number }>(env, k) : undefined;
@@ -2094,7 +2115,7 @@ async function onPubblicato(env: Env, n: { nonce?: string; nome?: string; instag
   const righe = [
     riga('📸', 'Instagram', n.instagram, n.instagram?.prova ? ' come reel di prova (lo vedono prima i non follower)' : ''),
     riga('▶️', 'YouTube', n.youtube, n.youtube?.privato ? '\n<i>⚠️ YouTube lo tiene privato finché il collegamento non è verificato: rendilo pubblico da YouTube Studio.</i>' : ''),
-    riga('🎵', 'TikTok', n.tiktok, ' · 📥 <b>bozza pronta</b> nella posta della tua app TikTok: aprila, aggiungi testo e copertina e pubblica tu'),
+    riga('🎵', 'TikTok', n.tiktok, n.tiktok?.diretto ? '' : ' · 📥 <b>bozza pronta</b> nella posta della tua app TikTok: aprila, aggiungi testo e copertina e pubblica tu'),
     n.errore ? `⚠️ ${esc(tronca(n.errore, 300))}` : '',
     n.spostato ? '<i>Il video è in 03 · Da pubblicare.</i>' : '',
   ].filter(Boolean);
@@ -2102,14 +2123,15 @@ async function onPubblicato(env: Env, n: { nonce?: string; nome?: string; instag
   const links = [
     ...(n.instagram?.ok && n.instagram.link ? [link('📸 Apri su Instagram', n.instagram.link)] : []),
     ...(n.youtube?.ok && n.youtube.link ? [link('▶️ Apri su YouTube', n.youtube.link)] : []),
+    ...(n.tiktok?.ok && n.tiktok.link ? [link('🎵 Apri su TikTok', n.tiktok.link)] : []),
   ];
   if (memo) {
-    const fatto = [n.instagram?.ok ? `📸 ${n.instagram.link}` : '', n.youtube?.ok ? `▶️ ${n.youtube.link}` : '', n.tiktok?.ok ? '🎵 TikTok: bozza nella tua app' : ''].filter(Boolean).join('\n');
+    const fatto = [n.instagram?.ok ? `📸 ${n.instagram.link}` : '', n.youtube?.ok ? `▶️ ${n.youtube.link}` : '', n.tiktok?.ok ? (n.tiktok.diretto ? `🎵 ${n.tiktok.link || 'TikTok: online'}` : '🎵 TikTok: bozza nella tua app') : ''].filter(Boolean).join('\n');
     // pubblicato da una parte sola: l'altra si può ritentare (il video è già in 99, quindi solo da qui)
     await mem(env).scrivi(`run:${p.runId}`, { ...memo, pubblicato: riuscito ? fatto : undefined } satisfies RunMemo);
   }
   await mostra(env, p.chat, {
-    testo: `${riuscito ? '✅' : '⚠️'} <b>${esc(nome)}${riuscito ? ' è uscito' : ' non è uscito'}</b>\n${righe.join('\n')}${n.tiktok?.ok && memo?.pubblica?.didascalia ? `\n\n🎵 <b>Testo per la bozza TikTok</b> (tocca per copiare):\n<pre>${esc(tronca(memo.pubblica.didascalia, 2000))}</pre>` : ''}`,
+    testo: `${riuscito ? '✅' : '⚠️'} <b>${esc(nome)}${riuscito ? ' è uscito' : ' non è uscito'}</b>\n${righe.join('\n')}${n.tiktok?.ok && n.tiktok.prodotto ? COLLEGA_PRODOTTO : ''}${n.tiktok?.ok && !n.tiktok.diretto && memo?.pubblica?.didascalia ? `\n\n🎵 <b>Testo per la bozza TikTok</b> (tocca per copiare):\n<pre>${esc(tronca(memo.pubblica.didascalia, 2000))}</pre>` : ''}`,
     tasti: [
       ...(links.length ? [links] : []),
       [...(!riuscito ? [tasto('🔁 Riprova', `pub!:${p.runId}`)] : []), ...(n.run_url ? [link('🔧 Dettagli tecnici', n.run_url)] : [])],
@@ -3021,7 +3043,9 @@ export default {
     }
     if (req.method === 'GET' && url.pathname === '/tt-token') {
       if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
-      try { return Response.json(await chiaveCaricamentoTikTok(await depsSocial(env))); } catch (e) { return Response.json({ token: null, motivo: (e as Error).message }); }
+      // chiave di Buffer a parte: vale anche se il collegamento per le bozze è scaduto
+      const bozze = await depsSocial(env).then(chiaveCaricamentoTikTok).catch((e) => ({ token: null, motivo: (e as Error).message }));
+      return Response.json({ ...bozze, ...(env.BUFFER_API_KEY ? { buffer: env.BUFFER_API_KEY } : {}) });
     }
 
     // verifica del sito per l'app TikTok for Developers (URL prefix, 11/11): firma pubblica, non segreta.
