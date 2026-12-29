@@ -335,7 +335,7 @@ function estraiVero(tmp) {
 
 async function avvisa(testo) {
   if (!process.env.NOTIFY_URL) return;
-  await fetch(process.env.NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: JSON.stringify({ tipo: 'avviso', nome: 'Ispettore', testo }) }).catch(() => null);
+  await fetch(process.env.NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: JSON.stringify({ tipo: 'avviso', nome: 'Ispettore', testo }), signal: AbortSignal.timeout(30_000) }).catch(() => null);
 }
 
 export async function main() {

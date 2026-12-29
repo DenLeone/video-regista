@@ -369,7 +369,8 @@ async function main() {
     try { execFileSync('rclone', ['rcat', remote(OUT_DIR, d.nome, '_squadra', 'pubblicato.json')], { input: JSON.stringify({ ...esito, quando: new Date().toISOString() }), stdio: 'pipe' }); } catch (e) { log('esito per la Squadra non scritto', perLog(e)); }
   }
   await avvisaBot(esito);
-  if (esito.errore || [esito.instagram, esito.youtube, esito.tiktok].some((x) => x && !x.ok && !x.saltato)) process.exitCode = 1;
+  // TikTok ancora in elaborazione (29/12: 8 giri rossi su 10 erano questo) è un'attesa, non un errore: il bot la mostra con ⏳
+  if (esito.errore || [esito.instagram, esito.youtube, esito.tiktok].some((x) => x && !x.ok && !x.saltato && !x.inAttesa)) process.exitCode = 1;
 }
 
 const chiesteOk = (e) => [e.instagram, e.youtube, e.tiktok].some((x) => x?.ok);

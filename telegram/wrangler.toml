@@ -23,7 +23,8 @@ redact_query_string = true
 # ogni minuto: la sorveglianza del tablet e del PC di casa (src/pc.ts). Un cron solo, il piano gratuito ne ha pochi per
 # account: i lavori social li fa partire scheduled() in src/index.ts, ogni 3 ore al minuto 17 (UTC).
 # Alle 6:17 il piano social (/social), il lunedì anche rinnovo della chiave Instagram e
-# report della settimana; negli altri giri (9–23 in Italia) "sta esplodendo" e commenti nuovi
+# report della settimana; negli altri giri (9–23 in Italia) "sta esplodendo" e commenti nuovi.
+# Dal 29/12 anche i giri di GitHub a orario: src/giri.ts
 [triggers]
 crons = ["* * * * *"]
 

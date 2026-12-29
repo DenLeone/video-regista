@@ -158,7 +158,7 @@ const R2_ID = (process.env.R2_ID || '').trim();
 const DA_R2 = /^[A-Za-z0-9_-]{8,80}$/.test(R2_ID);
 const CHIAVI_TELEGRAM = Boolean(process.env.TG_API_ID && process.env.TG_API_HASH && process.env.TELEGRAM_BOT_TOKEN);
 const SRC_DIR = process.env.ORIGINE === '98' || CORREZIONE ? OUT_DIR : IN_DIR;
-// Render diviso su più macchine (veloce.yml, 10/11). PEZZO="i/N": questa macchina taglia, ritaglia e
+// Render diviso su più macchine (10/11). PEZZO="i/N": questa macchina taglia, ritaglia e
 // renderizza solo il tratto i di N e carica video e audio su Drive, in _regista/pezzi/<giro>. UNISCI=1:
 // questa macchina li scarica e li riunisce al posto di tagli e render (se ne manca uno, giro normale).
 // I pezzi passano da Drive e non dagli artifact di GitHub: il repo è pubblico, il girato no.
@@ -4353,7 +4353,7 @@ async function confrontaStili(nome, analisi, testoMateriale, fogliUsati) {
   while (Date.now() < fino && !scelta) {
     await attesa(5000);
     try {
-      const r = await fetch(`${url}?run=${encodeURIComponent(process.env.GITHUB_RUN_ID || '')}`, { headers: { 'x-regista-token': token } });
+      const r = await fetch(`${url}?run=${encodeURIComponent(process.env.GITHUB_RUN_ID || '')}`, { headers: { 'x-regista-token': token }, signal: AbortSignal.timeout(30_000) });
       if (!r.ok) continue;
       scelta = String((await r.json())?.scelta || '');
     } catch { /* riprovo */ }
@@ -5405,7 +5405,7 @@ async function caricaSuTelegram(anteprimaMp4, durata) {
   if (!token || !process.env.NOTIFY_URL) return null;
   try {
     const base = process.env.NOTIFY_URL.replace(/\/notify$/, '');
-    const r0 = await fetch(`${base}/chat-anteprima`, { headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' } });
+    const r0 = await fetch(`${base}/chat-anteprima`, { headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, signal: AbortSignal.timeout(30_000) });
     const chat = r0.ok ? (await r0.json()).chat : null;
     if (!chat) return null;
     const form = new FormData();
@@ -5415,13 +5415,13 @@ async function caricaSuTelegram(anteprimaMp4, durata) {
     form.append('duration', String(Math.round(durata)));
     form.append('video', new Blob([fs.readFileSync(anteprimaMp4)], { type: 'video/mp4' }), 'anteprima.mp4');
     const t = Date.now();
-    const r = await fetch(`https://api.telegram.org/bot${token}/sendVideo`, { method: 'POST', body: form });
+    const r = await fetch(`https://api.telegram.org/bot${token}/sendVideo`, { method: 'POST', body: form, signal: AbortSignal.timeout(180_000) });
     const j = await r.json().catch(() => ({}));
     const fileId = j?.result?.video?.file_id;
     if (!r.ok || !fileId) { log(`anteprima diretta non riuscita (${r.status})`); return null; }
     log(`anteprima su Telegram in ${Math.round((Date.now() - t) / 1000)} s`);
     fetch(`https://api.telegram.org/bot${token}/deleteMessage`, { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ chat_id: chat, message_id: j.result.message_id }) }).catch(() => {});
+      body: JSON.stringify({ chat_id: chat, message_id: j.result.message_id }), signal: AbortSignal.timeout(30_000) }).catch(() => {});
     return fileId;
   } catch (e) { log('anteprima diretta non riuscita', String(e.message).split('\n')[0]); return null; }
 }

@@ -91,7 +91,7 @@ async function caricaSuGemini(file, chiave) {
       'x-goog-api-key': chiave, 'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
       'X-Goog-Upload-Header-Content-Length': String(size), 'X-Goog-Upload-Header-Content-Type': 'video/mp4', 'content-type': 'application/json',
     },
-    body: JSON.stringify({ file: { display_name: 'riferimento-stile' } }),
+    body: JSON.stringify({ file: { display_name: 'riferimento-stile' } }), signal: AbortSignal.timeout(30_000),
   });
   if (!inizio.ok) throw new Error(`Gemini non apre il caricamento: HTTP ${inizio.status}`);
   const url = inizio.headers.get('x-goog-upload-url');
@@ -99,12 +99,12 @@ async function caricaSuGemini(file, chiave) {
   const fine = await json(await fetch(url, {
     method: 'POST',
     headers: { 'Content-Length': String(size), 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' },
-    body: fs.readFileSync(file),
+    body: fs.readFileSync(file), signal: AbortSignal.timeout(300_000),
   }), 'caricamento su Gemini');
   let f = fine.file;
   for (let i = 0; f?.state === 'PROCESSING' && i < 60; i++) {
     await attesa(5000);
-    f = await json(await fetch(`${GEMINI}/v1beta/${f.name}`, { headers: { 'x-goog-api-key': chiave } }), 'stato del video su Gemini');
+    f = await json(await fetch(`${GEMINI}/v1beta/${f.name}`, { headers: { 'x-goog-api-key': chiave }, signal: AbortSignal.timeout(30_000) }), 'stato del video su Gemini');
   }
   if (f?.state !== 'ACTIVE') throw new Error(`Gemini non ha elaborato il video (${f?.state || 'stato sconosciuto'})`);
   return f;
@@ -239,7 +239,7 @@ async function rispondi(dati) {
   const url = process.env.NOTIFY_URL.replace(/\/notify$/, '/stile-esito');
   for (let i = 1; i <= 3; i++) {
     try {
-      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: JSON.stringify({ r2: R2_ID, ...dati }) });
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: JSON.stringify({ r2: R2_ID, ...dati }), signal: AbortSignal.timeout(30_000) });
       log(`esito al bot: ${r.status}`);
       if (r.ok) return;
     } catch (e) { log('esito al bot non riuscito', e.message); }
@@ -292,7 +292,7 @@ async function main() {
     await rispondi({ ok: false, errore: e.message.slice(0, 300) });
     process.exitCode = 1;
   } finally {
-    if (fileGemini?.name && chiave) await fetch(`${GEMINI}/v1beta/${fileGemini.name}`, { method: 'DELETE', headers: { 'x-goog-api-key': chiave } }).catch(() => {});
+    if (fileGemini?.name && chiave) await fetch(`${GEMINI}/v1beta/${fileGemini.name}`, { method: 'DELETE', headers: { 'x-goog-api-key': chiave }, signal: AbortSignal.timeout(30_000) }).catch(() => {});
   }
 }
 

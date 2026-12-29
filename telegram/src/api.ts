@@ -301,7 +301,7 @@ async function tokenDrive(env: Segreti, ops: Ops): Promise<string | null> {
     client_id: env.DRIVE_CLIENT_ID, client_secret: env.DRIVE_CLIENT_SECRET,
     refresh_token: env.DRIVE_REFRESH_TOKEN, grant_type: 'refresh_token',
   });
-  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(30_000) });
   if (!r.ok) return null;
   const j = await r.json() as { access_token?: string; expires_in?: number };
   if (!j.access_token) return null;

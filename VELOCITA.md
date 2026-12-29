@@ -30,13 +30,13 @@ Telegram manda un messaggio solo alla fine: «Analisi pronta».
 
 I tratti già montati (`v.ts` + audio) vanno su R2 (`pezzi/<giro>/`), non su Drive. Chi riunisce li scarica da lì. Se R2 non risponde, si torna a Drive come prima. A fine giro si cancellano sia da R2 sia da Drive.
 
-Vale per `regista.yml` e per `veloce.yml`. Il girato originale non cambia posto.
+Vale per `regista.yml`. Il girato originale non cambia posto.
 
 ### 4. Fogli provino in parallelo
 I fotogrammi di una clip partono 4 alla volta, fino a 3 clip insieme.
 
 ### 5. Otto macchine
-Default 8 in `regista.yml` e in `veloce.yml`.
+Default 8 in `regista.yml`.
 
 ## Cosa non ho messo
 

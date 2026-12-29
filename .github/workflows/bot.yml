@@ -23,9 +23,13 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('bot-pr-{0}', github.ref) || 'bot' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   controlla:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -40,6 +44,7 @@ jobs:
     needs: controlla
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       # su main si ripubblica solo se è cambiato qualcosa che finisce nel Worker (telegram/ e i file che importa);
@@ -81,5 +86,5 @@ jobs:
           fi
           # secret CLOUDFLARE_ACCOUNT_ID vuoto: vale account_id di wrangler.toml
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
-          npx --yes wrangler@4 deploy
-          if [ -n "$STATO_APP_CHIAVE" ]; then printf '%s' "$STATO_APP_CHIAVE" | npx --yes wrangler@4 secret put STATO_APP_CHIAVE; fi
+          npx --yes wrangler@4.177.0 deploy
+          if [ -n "$STATO_APP_CHIAVE" ]; then printf '%s' "$STATO_APP_CHIAVE" | npx --yes wrangler@4.177.0 secret put STATO_APP_CHIAVE; fi

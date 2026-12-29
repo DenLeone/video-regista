@@ -180,6 +180,11 @@ test('TikTok: una bozza ancora in elaborazione si aspetta, non se ne carica un\'
   assert.deepEqual([r.codice, r.avviso.tiktok.ok, m.quante('POST /v2/post/publish/inbox/video/init/')], [0, true, 0], r.log);
 }));
 
+test('TikTok: dopo l\'attesa sta ancora elaborando → non è un errore, il giro resta verde e il bot lo dice', async () => conMondo((k) => (k === 'POST /v2/post/publish/status/fetch/' ? { corpo: { data: { status: 'PROCESSING_UPLOAD' } } } : null), async (m) => {
+  const r = await reel(m, { tt: true });
+  assert.deepEqual([r.codice, r.avviso.instagram.ok, r.avviso.tiktok.ok, r.avviso.tiktok.inAttesa], [0, true, false, true], r.log);
+}));
+
 // ---------- carosello ----------
 const DIR = `03 · Da pubblicare/${CAROSELLO}`, ARCHIVIO = `05 · Archivio/_Editoriale/${CAROSELLO}`;
 const QA = { verifica: { esito: 'verificato', motivi: [], fonte: { letta: true } } };

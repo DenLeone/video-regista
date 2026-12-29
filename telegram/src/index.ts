@@ -32,6 +32,7 @@ import { commentiNuovi, controllaEsplosioni, K_RADAR, kCommento, nascondiComment
 import type { ChiaveTikTok } from './social';
 import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './squadra-stato';
 import { sha256Hex, timingSafeEqual } from './b64';
+import { giriProgrammati, type GiroProgrammato } from './giri';
 import { comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
 import { ANNULLA, aCoppie, dettagli, errore, esc, fondo, link, MENU, pagina, tasto, titolo, tronca, vuoto, type Button, type Kb, type Schermo } from './ui';
 import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
@@ -2122,7 +2123,7 @@ async function rinnovaChiaveInstagram(env: Env) {
   const token = await chiaveInstagram(env);
   // la chiave di sistema del login unificato (EAA…) non scade: niente da rinnovare
   if (!token || chiaveFacebook(token)) return;
-  const r = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(token)}`);
+  const r = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(30_000) });
   const j = (await r.json().catch(() => ({}))) as { access_token?: string; error?: { message?: string } };
   if (r.ok && j.access_token) { await mem(env).scrivi('ig_token', { token: j.access_token, rinnovata: Date.now(), base: pulisciChiave(env.IG_TOKEN) } satisfies ChiaveIg); return; }
   for (const chat of autorizzati(env)) {
@@ -2361,7 +2362,7 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
       form.append('reply_markup', JSON.stringify(tastiera(tasti)));
       if (fotoId) form.append('photo', fotoId);
       else form.append('photo', new Blob([Uint8Array.from(atob(n.foto), (ch) => ch.charCodeAt(0))], { type: 'image/jpeg' }), 'anteprima.jpg');
-      const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: form });
+      const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: form, signal: AbortSignal.timeout(120_000) });
       if (r.ok) {
         const j = (await r.json()) as { result?: { photo?: { file_id: string }[] } };
         fotoId ??= j.result?.photo?.at(-1)?.file_id;
@@ -2400,11 +2401,11 @@ async function onCopertina(env: Env, form: FormData) {
     out.append('caption', `🖼 <b>Copertina</b> — ${esc(nome)}\nSu Instagram la metto io quando pubblichi dal bot. Per TikTok: salva il file qui sotto e caricalo come copertina.`);
     out.append('parse_mode', 'HTML');
     out.append('photo', foto, 'copertina.jpg');
-    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: out });
+    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: out, signal: AbortSignal.timeout(120_000) });
     const doc = new FormData();
     doc.append('chat_id', chat);
     doc.append('document', foto, `${nome || 'video'} - copertina.jpg`);
-    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: doc });
+    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: doc, signal: AbortSignal.timeout(120_000) });
     if (testi) await invia(env, chat, { testo: testi });
   }
   return 'ok';
@@ -2427,7 +2428,7 @@ async function onEditoriale(env: Env, form: FormData) {
     const pagine = foto.map((f) => video.find((v) => v.name.replace(/\.mp4$/, '') === f.name.replace(/\.jpg$/, '')) || f);
     album.append('media', JSON.stringify(pagine.map((f, i) => ({ type: f.name.endsWith('.mp4') ? 'video' : 'photo', media: `attach://p${i}` }))));
     pagine.forEach((f, i) => album.append(`p${i}`, f, f.name.endsWith('.mp4') ? `${String(i + 1).padStart(2, '0')}.mp4` : `${String(i + 1).padStart(2, '0')}.jpg`));
-    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMediaGroup`, { method: 'POST', body: album });
+    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMediaGroup`, { method: 'POST', body: album, signal: AbortSignal.timeout(120_000) });
     // prova (campo «prova»): stessa anteprima ma senza tasti, «Pubblica ora» pubblicherebbe il carosello vero di oggi
     const id = await invia(env, chat, prova
       ? { testo: `🧪 <b>Prova del carosello</b> · ${foto.length} pagine\nSolo da guardare: non si pubblica.\n\n<pre>${esc(caption.slice(0, 3000))}</pre>` }
@@ -2448,7 +2449,7 @@ async function onFotoProfilo(env: Env, form: FormData) {
   const imposta = new FormData();
   imposta.append('photo', JSON.stringify({ type: 'static', photo: 'attach://foto' }));
   imposta.append('foto', foto, 'avatar.jpg');
-  const r = (await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/setMyProfilePhoto`, { method: 'POST', body: imposta })).json()) as { ok: boolean; description?: string };
+  const r = (await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/setMyProfilePhoto`, { method: 'POST', body: imposta, signal: AbortSignal.timeout(120_000) })).json()) as { ok: boolean; description?: string };
   const testo = r.ok
     ? '🎬 <b>Nuova foto profilo impostata.</b>\nSe non la vedi subito, chiudi e riapri la chat.'
     : `🎬 <b>Foto profilo del bot</b>\nNon sono riuscito a impostarla da solo (<code>${esc(r.description || 'errore')}</code>): mettila da @BotFather → /mybots → Edit Bot → Edit Botpic, mandando questa foto.`;
@@ -2458,12 +2459,12 @@ async function onFotoProfilo(env: Env, form: FormData) {
     out.append('caption', testo);
     out.append('parse_mode', 'HTML');
     out.append('photo', foto, 'avatar.jpg');
-    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: out });
+    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: out, signal: AbortSignal.timeout(120_000) });
     // come file, per poterla salvare in qualità piena
     const doc = new FormData();
     doc.append('chat_id', chat);
     doc.append('document', foto, 'regista-den.jpg');
-    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: doc });
+    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: doc, signal: AbortSignal.timeout(120_000) });
   }
   return r.ok ? 'ok' : `non impostata: ${r.description}`;
 }
@@ -2515,7 +2516,7 @@ async function onVideo(env: Env, form: FormData) {
     if (tasti.length) out.append('reply_markup', JSON.stringify(tastiera(tasti)));
     if (fileId) out.append('video', fileId);
     else if (video && typeof video !== 'string') out.append('video', video, `${nome}.mp4`);
-    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendVideo`, { method: 'POST', body: out });
+    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendVideo`, { method: 'POST', body: out, signal: AbortSignal.timeout(120_000) });
     if (r.ok) {
       almenoUno = true;
       const j = (await r.json()) as { result?: { video?: { file_id: string } } };
@@ -2812,6 +2813,14 @@ function creaOps(): Ops {
   };
 }
 
+// un secondo tentativo se GitHub non risponde; un doppio avvio non fa danni (giri.ts)
+async function avviaGiro(env: Env, g: GiroProgrammato): Promise<void> {
+  const manda = () => gh(env, `/actions/workflows/${g.workflow}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', ...(g.inputs ? { inputs: g.inputs } : {}) }) }).catch(() => null);
+  let r = await manda();
+  if (!r || r.status >= 500) r = await manda();
+  if (r?.status !== 204) console.error(`${g.workflow} non avviato: ${r?.status ?? 'rete'}`);
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(req.url);
@@ -3016,9 +3025,11 @@ export default {
   // minuto 17. Alle 6:17 UTC il piano del mattino (il lunedì anche rinnovo della chiave Instagram e report
   // della settimana); negli altri giri, tra le 9 e le 23 italiane, "sta esplodendo". I commenti nuovi non
   // arrivano più da soli (Denis, 09/11: troppi messaggi, non li usava): restano /commenti e il tasto 💬
+  // Dal 29/12 avvia anche i giri di GitHub a orario (giri.ts)
   async scheduled(evento: { scheduledTime?: number }, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
     ctx.waitUntil(sorveglia(depsPc(env)).catch((e) => console.error(e)));
     const quando = new Date(evento?.scheduledTime || Date.now());
+    for (const g of giriProgrammati(quando)) ctx.waitUntil(avviaGiro(env, g).catch((e) => console.error(g.workflow, e)));
     if (quando.getUTCMinutes() !== 17 || quando.getUTCHours() % 3) return;
     const lunedi = quando.getUTCDay() === 1;
     const oraIt = Number(new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', hourCycle: 'h23' }).format(quando));
