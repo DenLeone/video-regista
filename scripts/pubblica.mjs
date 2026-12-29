@@ -4,6 +4,8 @@
 // DATI (JSON dal bot): { nonce, nome, file, fileId, didascalia, titolo, descrizioneYt, copertina, copertinaId, ig, yt, tt, prova, squadra }
 // tt: TikTok come BOZZA nella casella dell'app (Upload API, permesso video.upload; chiave dal bot su /tt-token).
 //   L'API delle bozze non accetta testo né copertina: li mette Denis nell'app (la Squadra glieli manda pronti).
+// ttModo (dal bot, 29/12): 'diretto' = video normale pubblicato subito con Buffer | 'prodotto' = idem, con l'etichetta della pubblicità,
+//   e il prodotto si collega poi nell'app TikTok | assente = bozza (scripts/tiktok-buffer.mjs)
 // descrizioneYt: descrizione per YouTube (se manca si usa la didascalia)
 // squadra: avviato dal 📤 Pubblicatore di Den Squadra: l'esito si scrive anche su Drive in
 //   02 · Fatti/<nome>/_squadra/pubblicato.json (la Squadra lo legge da lì; il bot Regista lo ignora: nonce non suo)
@@ -25,6 +27,7 @@ import { execFileSync } from 'child_process';
 import { DIR_FATTI, DIR_PUBBLICARE } from './cartelle.mjs';
 import { ORE_CONTENITORE, conRiprove, dorme as attesa, linkDelPost, pubblicaContenitore, statoContenitore } from './ig-pubblica.mjs';
 import { perLog } from './log-pubblico.mjs';
+import { attendiPost, pubblicaDiretto, ritrovaPost } from './tiktok-buffer.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const WORK = path.join(ROOT, 'work');
@@ -257,16 +260,27 @@ export function pezziTikTok(dim) {
 export async function tiktok(d, scarica, registro = {}) {
   if (!process.env.NOTIFY_URL) throw new Error('manca NOTIFY_URL');
   const gia = registro.tiktok?.fileId === d.fileId ? registro.tiktok : null;
-  if (gia?.ok) { log('TikTok: la bozza di questo video c\'è già, non la ripeto'); return { ok: true, bozza: true, gia: true }; }
+  if (gia?.ok) { log('TikTok: questo video c\'è già, non lo ripeto'); return { ok: true, gia: true, ...(gia.diretto ? { diretto: true, prodotto: gia.prodotto, link: gia.link } : { bozza: true }) }; }
   const c = await conRiprove(process.env.NOTIFY_URL.replace(/\/notify$/, '/tt-token'), { headers: { 'x-regista-token': process.env.NOTIFY_TOKEN || '' } }, 'chiave TikTok dal bot');
-  if (!c.token) return { ok: false, saltato: true, errore: c.motivo || 'TikTok non collegato' };
+  const diretto = d.ttModo === 'diretto' || d.ttModo === 'prodotto', fatto = (v) => segnaFatto(d, registro, 'tiktok', v);
+  if ((diretto || gia?.diretto) && !c.buffer) throw new Error('per pubblicare davvero su TikTok manca la chiave di Buffer (BUFFER_API_KEY su Cloudflare)');
+  // un post diretto di un giro di prima, di cui si è persa la fine: se è uscito o sta uscendo non se ne fa un altro, nemmeno come bozza
+  if (gia?.diretto) {
+    const p = await ritrovaPost(c.buffer, gia, d.didascalia);
+    if (p && p.status !== 'error') { log('TikTok: c\'è già un post di questo video, aspetto quello'); return attendiPost(c.buffer, { ...gia, postId: p.id }, fatto, log); }
+  }
   const h = { authorization: `Bearer ${c.token}`, 'content-type': 'application/json; charset=UTF-8' };
   const stato = (id) => conRiprove(`${TT()}/v2/post/publish/status/fetch/`, { method: 'POST', headers: h, body: JSON.stringify({ publish_id: id }) }, 'stato TikTok', { pause: [] });
   // un caricamento di prima che TikTok sta ancora elaborando: si aspetta quello, un altro farebbe due bozze
-  if (gia?.publishId && recente(gia, 24)) {
+  if (gia?.publishId && c.token && recente(gia, 24)) {
     const st = (await stato(gia.publishId).catch(() => null))?.data?.status;
     if (st && st !== 'FAILED') { log('TikTok: c\'è già un caricamento di questo video, aspetto quello'); return attendiBozza(d, registro, gia.publishId, stato); }
   }
+  if (diretto) {
+    const dati = fs.readFileSync(scarica());
+    return pubblicaDiretto({ d, chiave: c.buffer, dati, durata: durataMp4(dati), segna: (v) => segna(d, registro, 'tiktok', v), segnaFatto: fatto, log });
+  }
+  if (!c.token) return { ok: false, saltato: true, errore: c.motivo || 'TikTok non collegato' };
   const dati = fs.readFileSync(scarica());
   const { chunk, totale } = pezziTikTok(dati.length);
   const init = await json(await rete(`${TT()}/v2/post/publish/inbox/video/init/`, {

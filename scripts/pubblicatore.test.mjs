@@ -95,7 +95,7 @@ async function mondo(regola = () => null) {
   m.gira = async (script, args = [], inputs = {}, env = {}) => {
     fs.writeFileSync(path.join(dir, 'evento.json'), JSON.stringify({ inputs }));
     const p = spawn(process.execPath, ['--experimental-strip-types', path.join(dir, 'repo', script), ...args], { cwd: dir, env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir, DISCO: disco, RUNNER_TEMP: dir, GITHUB_EVENT_PATH: path.join(dir, 'evento.json'),
-      NOTIFY_URL: `${qui}/notify`, IG_BASE: qui, DRIVE_BASE: qui, YT_UPLOAD_BASE: qui, OAUTH_URL: `${qui}/token`, TT_BASE: qui, YT_CLIENT_ID: 'a', YT_CLIENT_SECRET: 'b', YT_REFRESH_TOKEN: 'c', PUBBLICA_ATTESE: '0.0005', ...env } });
+      NOTIFY_URL: `${qui}/notify`, IG_BASE: qui, DRIVE_BASE: qui, YT_UPLOAD_BASE: qui, OAUTH_URL: `${qui}/token`, TT_BASE: qui, BUFFER_BASE: `${qui}/buffer`, BUFFER_UPLOAD_BASE: qui, YT_CLIENT_ID: 'a', YT_CLIENT_SECRET: 'b', YT_REFRESH_TOKEN: 'c', PUBBLICA_ATTESE: '0.0005', ...env } });
     let log = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { log += d; });
     const codice = await new Promise((ok) => p.on('close', ok));
     for (const x of [NOME, TESTO, 'Zaffiro']) assert.ok(!log.includes(x), `nel log c'è un dato riservato:\n${log}`);
@@ -196,6 +196,97 @@ test('TikTok: dopo l\'attesa sta ancora elaborando → non è un errore, il giro
   const r = await reel(m, { tt: true });
   assert.deepEqual([r.codice, r.avviso.instagram.ok, r.avviso.tiktok.ok, r.avviso.tiktok.inAttesa], [0, true, false, true], r.log);
 }));
+
+// ---------- TikTok pubblicato davvero, con Buffer (29/12) ----------
+/** Buffer finto: `b.posts` sono i post nati, `b.creati` le richieste di crearne uno, `b.crea` cambia la risposta. */
+function bufferFinto(x = {}) {
+  const b = { posts: [], creati: [], pezzi: [], canali: [{ id: 'ig', service: 'instagram' }, { id: 'tk', service: 'tiktok' }], esito: 'sent', chiave: 'buf', ...x };
+  b.regola = (k, volta, { corpo, testate, m }) => {
+    if (k === 'GET /tt-token') return { corpo: { token: 'tt', ...(b.chiave ? { buffer: b.chiave } : {}) } };
+    if (k === 'POST /uploads') return { stato: 201, testate: { location: '/uploads/u1' } };
+    if (k === 'PATCH /uploads/u1') { const r = b.pezzo?.(volta); if (r) return r; b.pezzi.push([testate['upload-offset'], corpo.length]); return { corpo: { id: 'file1', status: 'ready' } }; }
+    if (k === 'HEAD /uploads/u1') return { testate: { 'upload-offset': '0' } };
+    if (k !== 'POST /buffer') return null;
+    assert.equal(testate.authorization, 'Bearer buf');
+    const { query, variables: v } = JSON.parse(corpo.toString());
+    if (query.includes('organizations')) return { corpo: { data: { account: { organizations: [{ id: 'o1' }] } } } };
+    if (query.includes('channels(')) return { corpo: { data: { channels: b.canali } } };
+    if (query.includes('createPost')) {
+      b.creati.push(v.i);
+      b.segnato = m.leggi(REGISTRO).tiktok; // cosa c'era nel registro prima di pubblicare
+      const post = { id: `p${b.creati.length}`, status: b.esito, text: v.i.text, createdAt: new Date().toISOString(), schedulingType: b.tipo || 'automatic', externalLink: 'https://tk.test/v/1', error: { message: 'video non valido' }, assets: [{ id: 'file1' }] };
+      const r = b.crea?.(post);
+      if (r) return r;
+      b.posts.push(post);
+      return { corpo: { data: { createPost: { __typename: 'PostActionSuccess', post: { id: post.id } } } } };
+    }
+    if (query.includes('posts(')) return { corpo: { data: { posts: { edges: b.posts.map((node) => ({ node })) } } } };
+    return { corpo: { data: { post: b.posts.find((p) => p.id === v.i.id) } } };
+  };
+  return b;
+}
+const tk = (m, x = {}) => reel(m, { ig: false, tt: true, ttModo: 'diretto', copertina: 1234.4, ...x });
+
+test('TikTok diretto: esce online col testo e la copertina, si segna prima di pubblicare, e un secondo tocco non lo ripete', async () => {
+  const b = bufferFinto();
+  await conMondo(b.regola, async (m) => {
+    const r = await tk(m);
+    assert.deepEqual([r.codice, r.avviso.tiktok], [0, { ok: true, link: 'https://tk.test/v/1', diretto: true, prodotto: false, assetId: 'file1', canale: 'tk', org: 'o1', quando: r.avviso.tiktok.quando, postId: 'p1' }], r.log);
+    assert.deepEqual(b.creati, [{ channelId: 'tk', text: TESTO, schedulingType: 'automatic', mode: 'shareNow', needsApproval: false, assets: [{ video: { id: 'file1', metadata: { thumbnailOffset: 1234 } } }], metadata: { tiktok: { isBrandedContent: false } } }]);
+    assert.deepEqual([b.pezzi, b.segnato.assetId, b.segnato.postId], [[['0', 11]], 'file1', undefined]);
+    assert.equal(m.quante('POST /v2/post/publish/inbox/video/init/'), 0, 'nessuna bozza');
+    const percorso = `03 · Da pubblicare/${NOME}.mp4`;
+    for (const ttModo of ['prodotto', undefined]) { const due = await tk(m, { ttModo, percorso }); assert.deepEqual([due.avviso.tiktok.gia, due.avviso.tiktok.diretto, b.creati.length], [true, true, 1], due.log); }
+    assert.equal(m.quante('POST /v2/post/publish/inbox/video/init/'), 0, 'né come bozza');
+  });
+});
+
+test('TikTok con prodotto: l\'etichetta della pubblicità c\'è', async () => {
+  const b = bufferFinto();
+  await conMondo(b.regola, async (m) => {
+    const r = await tk(m, { ttModo: 'prodotto' });
+    assert.deepEqual([r.avviso.tiktok.prodotto, b.creati[0].metadata.tiktok.isBrandedContent], [true, true], r.log);
+  });
+});
+
+test('TikTok diretto: la risposta si perde ma il post c\'è → si ritrova; se non si trova non si riprova da soli', async () => {
+  const b = bufferFinto({ crea: (p) => { b.posts.push(p); return 'cade'; } });
+  await conMondo(b.regola, async (m) => { const r = await tk(m); assert.deepEqual([r.codice, r.avviso.tiktok.ok, b.creati.length], [0, true, 1], r.log); });
+  const c = bufferFinto({ crea: () => ({ stato: 500, corpo: {} }) });
+  await conMondo(c.regola, async (m) => { const r = await tk(m); assert.equal(r.codice, 1); assert.match(r.avviso.tiktok.errore, /Guarda sul tuo profilo/); assert.equal(c.creati.length, 1, r.log); });
+});
+
+test('TikTok diretto: il giro di prima è morto dopo aver pubblicato → il post si ritrova dal file, non se ne fa un altro', async () => {
+  const b = bufferFinto();
+  b.posts.push({ id: 'p9', status: 'sent', text: 'altro', createdAt: new Date().toISOString(), schedulingType: 'automatic', assets: [{ id: 'file1' }] });
+  await conMondo(b.regola, async (m) => {
+    m.scrivi(REGISTRO, { tiktok: { fileId: 'f1', diretto: true, assetId: 'file1', canale: 'tk', org: 'o1', quando: new Date().toISOString() } });
+    const r = await tk(m, { ttModo: undefined });
+    assert.deepEqual([r.avviso.tiktok.ok, r.avviso.tiktok.postId, b.creati.length, m.quante('POST /v2/post/publish/inbox/video/init/')], [true, 'p9', 0, 0], r.log);
+  });
+});
+
+test('TikTok diretto: un pezzo che cade si riprende da dove era', async () => {
+  const b = bufferFinto({ pezzo: (volta) => (volta === 1 ? { stato: 503 } : null) });
+  await conMondo(b.regola, async (m) => { const r = await tk(m); assert.deepEqual([r.codice, b.pezzi, b.creati.length], [0, [['0', 11]], 1], r.log); });
+});
+
+test('TikTok diretto: gli errori si dicono chiari, il video resta in 02 e niente si dà per online', async () => {
+  const casi = [
+    [{ chiave: '' }, /BUFFER_API_KEY/], [{ canali: [] }, /nessun account TikTok/], [{ canali: [{ id: 'a', service: 'tiktok' }, { id: 'b', service: 'tiktok' }] }, /più account/],
+    [{ canali: [{ id: 'a', service: 'tiktok', isDisconnected: true }] }, /ricollegato/], [{ esito: 'error' }, /video non valido/], [{ tipo: 'notification' }, /promemoria/],
+    [{ crea: () => ({ corpo: { data: { createPost: { __typename: 'InvalidInputError', message: 'troppi hashtag' } } } }) }, /^Buffer: troppi hashtag$/],
+    [{ crea: () => ({ corpo: { errors: [{ message: 'x', extensions: { code: 'UNAUTHORIZED' } }] } }) }, /non accetta la chiave/],
+  ];
+  for (const [x, atteso] of casi) {
+    const b = bufferFinto(x);
+    await conMondo(b.regola, async (m) => {
+      const r = await tk(m);
+      assert.equal(r.codice, 1, r.log); assert.match(r.avviso.tiktok.errore, atteso); assert.equal(r.avviso.tiktok.ok, false);
+      assert.ok(fs.existsSync(path.join(m.disco, VIDEO)), 'il video resta in 02');
+    });
+  }
+});
 
 // ---------- carosello ----------
 const DIR = `03 · Da pubblicare/${CAROSELLO}`, ARCHIVIO = `05 · Archivio/_Editoriale/${CAROSELLO}`;

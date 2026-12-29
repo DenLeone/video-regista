@@ -202,6 +202,55 @@ test('esito dal workflow: la bozza TikTok si annuncia con il testo da incollare;
   assert.doesNotMatch(t2, /TikTok: ❌/);
 });
 
+// ---- 🎵 TikTok pubblicato davvero, con la chiave di Buffer (29/12) ----
+const conBuffer = async (f: () => Promise<void>) => { env.BUFFER_API_KEY = 'buf'; try { await f(); } finally { delete env.BUFFER_API_KEY; } };
+const notificaPub = async (nonce: string, corpo: object) => {
+  memoria.set(`pub:${nonce}`, { runId: 'R7', chat: '1', msg: 9 });
+  chiamate.length = 0;
+  await bot.fetch(new Request('https://bot.test/notify', { method: 'POST', headers: { 'x-regista-token': env.NOTIFY_TOKEN, 'content-type': 'application/json' }, body: JSON.stringify({ tipo: 'pubblicato', nonce, nome: 'Ajazz AK820', ...corpo }) }), env, { waitUntil: () => {} });
+  return testoTutto(chiamate.filter((c) => /^send|^edit/.test(c.metodo)));
+};
+
+test('TikTok con Buffer: il tasto chiede che video è, e la scelta va nei dati del workflow', async () => conBuffer(async () => {
+  memoria.set('tt_token', { access: 'a', scade: Date.now() + 1e6, refresh: 'r', refreshScade: Date.now() + 1e9, scope: 'video.upload' });
+  for (const [tasto, modo, detto] of [['pubn!', 'diretto', /TikTok \(online\)/], ['pubp!', 'prodotto', /poi colleghi il prodotto/], ['pubb!', undefined, /TikTok \(bozza/]] as const) {
+    memoria.set('run:R7', memoPub());
+    const m = (await premi('pub:R7')).find((c) => c.corpo.reply_markup)!;
+    assert.match(testoDi(m), /TikTok: ✅ online subito/);
+    assert.ok(tastiPub(m).includes(`${tasto}:R7`) && !tastiPub(m).includes('pub!:R7'));
+    lanciati.length = 0;
+    const r = await premi(`${tasto}:R7`);
+    assert.equal(JSON.parse(lanciati[0].corpo.inputs.dati).ttModo, modo);
+    assert.match(testoTutto(r), detto);
+  }
+  // TikTok tolto: torna il tasto di sempre
+  memoria.set('run:R7', memoPub({ tt: false }));
+  assert.ok(tastiPub((await premi('pub:R7')).find((c) => c.corpo.reply_markup)!).includes('pub!:R7'));
+}));
+
+test('TikTok con Buffer ma senza bozze: senza scelta non parte niente; la chiave la dà solo a chi ha il tesserino', async () => conBuffer(async () => {
+  memoria.delete('tt_token');
+  memoria.set('run:R7', memoPub());
+  assert.ok(!tastiPub((await premi('pub:R7')).find((c) => c.corpo.reply_markup)!).includes('pubb!:R7'));
+  lanciati.length = 0;
+  assert.match(testoTutto(await premi('pub!:R7')), /video normale o con prodotto/);
+  assert.equal(lanciati.length, 0);
+  const chiedi = (t: string) => bot.fetch(new Request('https://bot.test/tt-token', { headers: { 'x-regista-token': t } }), env, { waitUntil: () => {} });
+  assert.equal((await chiedi('sbagliato')).status, 401);
+  const j = await (await chiedi(env.NOTIFY_TOKEN)).json() as { token: null; buffer?: string };
+  assert.deepEqual([j.token, j.buffer], [null, 'buf']);
+}));
+
+test('esito TikTok online: link, e solo col prodotto i passi per collegarlo; niente testo da incollare', async () => {
+  memoria.set('run:R7', memoPub());
+  let t = await notificaPub('aaa111', { tiktok: { ok: true, diretto: true, prodotto: false, link: 'https://tk/x' } });
+  assert.match(t, /TikTok: ✅ online/);
+  assert.doesNotMatch(t, /bozza|Collega prodotti/);
+  assert.match((memoria.get('run:R7') as { pubblicato: string }).pubblicato, /https:\/\/tk\/x/);
+  t = await notificaPub('aaa222', { tiktok: { ok: true, diretto: true, prodotto: true, link: '' } });
+  assert.match(t, /Collega prodotti/);
+});
+
 // ---- 📱 stato della Squadra per l'app ----
 const invia_ = (corpo: unknown, chiave?: string, env_: any = env) => bot.fetch(new Request('https://bot.test/squadra-stato', { method: 'POST', headers: { 'content-type': 'application/json', ...(chiave ? { 'x-squadra-chiave': chiave } : {}) }, body: typeof corpo === 'string' ? corpo : JSON.stringify(corpo) }), env_, { waitUntil: () => {} });
 const STATO = { quando: '2026-11-26T12:00:00.000Z', stato: { agenti: { regista: { stato: 'lavora', cosa: 'DA NON SALVARE' } }, passi: ['🗂️ Archivista'],
