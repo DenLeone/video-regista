@@ -4,7 +4,7 @@
 // anche quando WebGL non parte: curve e logo nella metà alta, dove non c'è testo.
 import { COLORI, NEWS, layoutNews } from './design.ts';
 import { marchioDi, tracciato } from './loghi.mjs';
-import { conQuota, disegnoHtml, disegnoPulito, oggettoNel } from './oggetti.mjs';
+import { conQuota, disegnoHtml, disegnoPulito, oggettoNel, posa, postoCopertina, tracciatoOggetto } from './oggetti.mjs';
 import { quoteDi } from './scrittura.mjs';
 
 export const OPACITA = { logo: 0.12, segno: 0.15 }; // logo: tetto valido ovunque, anche dietro kicker, fonte e contatore (contrasto in qa.json)
@@ -46,13 +46,13 @@ export function sfondoDi(slide, i = 0, slides = [slide], conFoto = Boolean(slide
   const disegno = layoutNews(slide) === 'copertina' ? disegnoPulito(slide.disegno) : null;
   if (conQuota(disegno)) return { logo: null, segno: '', seme: 0, copertina: true, disegno }; // la quota è la notizia: vince anche sul logo
   const layout = layoutNews(slide), logo = layout === 'copertinaDati' ? null : marchioDi(slide, slides); // col grafico il logo sarebbe di troppo
-  return { logo, segno: logo && layout !== 'copertina' ? '' : layout === 'dato' ? 'griglia' : 'curve', seme: i * 1.7, ...(layout === 'copertina' ? { copertina: true, ...(!logo && disegno ? { disegno, segno: '' } : {}) } : {}) }; // rilievo e curve: solo se non c'è né marchio né oggetto
+  return { logo, segno: logo && layout !== 'copertina' ? '' : layout === 'dato' ? 'griglia' : 'curve', seme: i * 1.7, ...(layout === 'copertina' ? { copertina: true, ...(!logo && disegno ? { disegno } : {}) } : {}) }; // il soggetto (marchio od oggetto) sta sempre sul rilievo
 }
 
 export function sfondoHtml(f) {
   if (!f) return '';
+  if (f.copertina && !conQuota(f.disegno)) return copertinaFerma(f);
   if (f.disegno) return disegnoHtml(f.disegno);
-  if (f.copertina) return copertinaFerma(f);
   const l = f.logo && tracciato(f.logo);
   const segno = f.segno ? `<path class="segno" d="${f.segno === 'curve' ? curve(0, f.seme) : griglia()}" stroke="${COLORI.accento}" stroke-opacity="${OPACITA.segno}" stroke-width="1.5" fill="none"/>` : '';
   // scala uguale sui due assi: il logo non si deforma mai. Quelli compatti escono un po' dal bordo; le scritte larghe (Sony, Samsung) restano intere
@@ -66,15 +66,21 @@ export function sfondoHtml(f) {
   return `<svg class="sfondo" data-logo="${l ? f.logo : ''}" data-segno="${f.segno}" data-seme="${f.seme}" width="${NEWS.w}" height="${NEWS.h}" viewBox="0 0 ${NEWS.w} ${NEWS.h}" style="position:absolute;inset:0;z-index:0"><defs><linearGradient id="sf" x1="0" y1="0" x2="1" y2="1"><stop offset=".35" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="sm" maskUnits="userSpaceOnUse" x="0" y="0" width="${NEWS.w}" height="${NEWS.h}"><rect width="${NEWS.w}" height="${NEWS.h}" fill="url(#sf)"/></mask></defs><g mask="url(#sm)">${segno}${logo}</g></svg>`;
 }
 
-/** La metà alta della copertina senza foto, disegnata in SVG: qui non c'è testo, quindi logo pieno e linee ben visibili. */
+/** Il tracciato in primo piano sulla copertina senza foto: il marchio, se no l'oggetto. null = solo rilievo. */
+export const soggettoCopertina = (f) => (f?.logo ? tracciato(f.logo) : f?.disegno ? tracciatoOggetto(f.disegno.oggetto) : null);
+
+/** Le scritte larghe (Samsung, Sony) restano lisce: incise non si leggono. */
+export const inciso = (l) => l.b[2] / l.b[3] <= 2.5;
+
+/** La metà alta della copertina senza foto, disegnata in SVG: qui non c'è testo, quindi soggetto pieno e grande, inciso dalle stesse curve del fondo. */
 function copertinaFerma(f) {
-  const l = f.logo && tracciato(f.logo), y1 = NEWS.copertina.fotoY1;
+  const l = soggettoCopertina(f), y1 = NEWS.copertina.fotoY1;
   let logo = '';
   if (l) {
-    const [bx, by, bw, bh] = l.b, k = Math.min(330 / bh, 620 / bw);
-    logo = `<g class="filigrana"><path transform="translate(${(NEWS.w / 2 - (bx + bw / 2) * k).toFixed(1)} ${(455 - (by + bh / 2) * k).toFixed(1)}) scale(${k.toFixed(3)})" d="${l.d}"${l.regola ? ` fill-rule="${l.regola}"` : ''} fill="${COLORI.testo}"/></g>`;
+    const { t } = posa(l, postoCopertina(l.b)), regola = l.regola ? ` fill-rule="${l.regola}" clip-rule="${l.regola}"` : '';
+    logo = `<g class="filigrana"><clipPath id="sc"><path transform="${t}" d="${l.d}"${regola}/></clipPath><path transform="${t}" d="${l.d}"${regola} fill="${COLORI.testo}"/>${inciso(l) ? `<g clip-path="url(#sc)"><path transform="translate(0 -480)" d="${curve(0, f.seme)}" stroke="${COLORI.fondo}" stroke-opacity=".55" stroke-width="3" fill="none"/></g>` : ''}</g>`;
   }
-  return `<svg class="sfondo" data-logo="${l ? f.logo : ''}" data-segno="curve" data-seme="${f.seme}" width="${NEWS.w}" height="${y1}" viewBox="0 0 ${NEWS.w} ${y1}" style="position:absolute;left:0;top:0;z-index:0"><defs><linearGradient id="sf" x1="0" y1="0" x2="0" y2="1"><stop offset=".14" stop-color="#000"/><stop offset=".45" stop-color="#fff"/><stop offset=".8" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="sm" maskUnits="userSpaceOnUse" x="0" y="0" width="${NEWS.w}" height="${y1}"><rect width="${NEWS.w}" height="${y1}" fill="url(#sf)"/></mask></defs><g mask="url(#sm)"><g transform="translate(0 -480)"><path class="segno" d="${curve(0, f.seme)}" stroke="${COLORI.accento}" stroke-opacity=".45" stroke-width="2" fill="none"/></g></g>${logo}</svg>`;
+  return `<svg class="sfondo" data-logo="${f.logo || ''}"${f.disegno ? ` data-oggetto="${f.disegno.oggetto}"` : ''} data-segno="curve" data-seme="${f.seme}" width="${NEWS.w}" height="${y1}" viewBox="0 0 ${NEWS.w} ${y1}" style="position:absolute;left:0;top:0;z-index:0"><defs><linearGradient id="sf" x1="0" y1="0" x2="0" y2="1"><stop offset=".14" stop-color="#000"/><stop offset=".45" stop-color="#fff"/><stop offset=".8" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="sm" maskUnits="userSpaceOnUse" x="0" y="0" width="${NEWS.w}" height="${y1}"><rect width="${NEWS.w}" height="${y1}" fill="url(#sf)"/></mask></defs><g mask="url(#sm)"><g transform="translate(0 -480)"><path class="segno" d="${curve(0, f.seme)}" stroke="${COLORI.accento}" stroke-opacity=".45" stroke-width="2" fill="none"/></g></g>${logo}</svg>`;
 }
 
 // ── contrasto vero: la pagina fotografata senza testi, il punto più chiaro dietro ogni scritta ──

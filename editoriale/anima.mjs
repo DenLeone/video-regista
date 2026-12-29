@@ -11,11 +11,11 @@ import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { ANIMATE, COLORI, NEWS, eCopertina, layoutNews } from './design.ts';
 import { tracciato } from './loghi.mjs';
-import { posti, tracciatoOggetto } from './oggetti.mjs';
+import { conQuota, posti, postoCopertina, tracciatoOggetto } from './oggetti.mjs';
 import { due } from './pagina.mjs';
 import { perLog } from '../scripts/log-pubblico.mjs';
 import { segnaVideo } from './qa.mjs';
-import { curve, misuraContrasto, sfondoDi } from './sfondi.mjs';
+import { curve, misuraContrasto, sfondoDi, inciso, soggettoCopertina } from './sfondi.mjs';
 import { BARRA, barra, boxFoto, htmlSlide, apriBrowser, numeroDaContare } from './render.mjs';
 
 export const DURATA = 6; // secondi
@@ -106,8 +106,8 @@ export function scena3d(slide, i, slides = [slide]) {
   const base = { durata: DURATA, seme, colori: { fondo: COLORI.fondo, testo: COLORI.testo, accento: COLORI.accento } };
   if (layout === 'copertinaDati') return { ...base, tipo: 'dati', box: { x: 0, y: 0, w: NEWS.w, h: NEWS.h } };
   const box = boxFoto('copertina', conFoto ? slide.fotoLarga : undefined);
-  if (!conFoto && f?.disegno) return { ...base, tipo: 'oggetti', box, logo: { d: tracciatoOggetto(f.disegno.oggetto).d, b: tracciatoOggetto(f.disegno.oggetto).b }, posti: posti(f.disegno).posti };
-  if (!conFoto) return { ...base, tipo: 'scena', box, logo: l };
+  if (!conFoto && conQuota(f?.disegno)) return { ...base, tipo: 'oggetti', box, logo: { d: tracciatoOggetto(f.disegno.oggetto).d, b: tracciatoOggetto(f.disegno.oggetto).b }, posti: posti(f.disegno).posti };
+  if (!conFoto) { const s = soggettoCopertina(f); return { ...base, tipo: 'scena', box, logo: s, posto: s && { ...postoCopertina(s.b), inciso: inciso(s) } }; }
   const r = slide.riquadri || [], v = r[0], centro = v ? { x: v.x + v.w / 2, y: v.y + v.h / 2 } : { x: box.w / 2, y: box.h * 0.45 };
   return { ...base, tipo: 'foto', box, logo: l, posto: l ? angoloLibero(r, box, l.b) : null, foto: { src: slide.immagine, taglio: slide.taglio, centro: [centro.x - box.x, centro.y - box.y], raggio: v ? Math.max(130, Math.max(v.w, v.h) * 0.75) : 260, zoom: zoomSicuro(r, centro, box) } };
 }

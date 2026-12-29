@@ -2,8 +2,8 @@
 // Tutto dipende solo da t: niente requestAnimationFrame, niente orologio, niente numeri casuali. Stesso t = stesso fotogramma.
 //   foto    la foto vera su un piano: avvicinamento lento attorno al volto, soggetto e sfondo si muovono di pochi pixel in modo diverso,
 //           logo estruso nell'angolo libero (mai su volti, header o titolo)
-//   scena   senza foto: rilievo con curve di livello e il logo estruso in primo piano, luce radente fredda
-//   oggetti senza foto né marchio, o quando il fatto è una quota: gli oggetti del disegno (oggetti.mjs) con lo spessore, ognuno al suo posto
+//   scena   senza foto: rilievo con curve di livello e il soggetto (logo od oggetto) grande in primo piano, inciso dalle stesse curve
+//   oggetti quando il fatto è una quota: gli oggetti del disegno (oggetti.mjs) con lo spessore, ognuno al suo posto
 //   dati    il rilievo resta appena visibile dietro al grafico
 // Colori scritti già in sRGB (ShaderMaterial senza gestione del colore): escono identici al CSS della pagina.
 import * as THREE from 'three';
@@ -27,22 +27,22 @@ window.__motore3d = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) 
 const RILIEVO = `
 uniform float seme, fase;
 float quota(vec2 p){ return .62*sin(.52*p.x+seme)*cos(.47*p.y+seme*1.3+fase*.5) + .30*sin(1.15*p.x-.72*p.y+seme*2.+fase) + .14*sin(2.1*p.x+1.6*p.y+seme*.7-fase*.8) + .05*sin(4.3*p.x-3.1*p.y+seme); }`;
-function rilievo(forza) {
+function rilievo(forza, segno = 0.42) {
   const g = new THREE.PlaneGeometry(26, 20, 300, 230); g.rotateX(-Math.PI / 2);
   return new THREE.Mesh(g, new THREE.ShaderMaterial({
-    uniforms: { seme: { value: C.seme }, fase: { value: 0 }, fondo: { value: FONDO }, avorio: { value: AVORIO }, accento: { value: ACCENTO }, forza: { value: forza }, basso: { value: C.tipo === 'dati' ? -200 : 0 }, alto: { value: H }, luce: { value: new THREE.Vector3() } },
+    uniforms: { seme: { value: C.seme }, fase: { value: 0 }, fondo: { value: FONDO }, avorio: { value: AVORIO }, accento: { value: ACCENTO }, forza: { value: forza }, segno: { value: segno }, basso: { value: C.tipo === 'dati' ? -200 : 0 }, alto: { value: H }, luce: { value: new THREE.Vector3() } },
     vertexShader: `${RILIEVO}
       varying float vQ; varying vec3 vN; varying float vD;
       void main(){ vec3 p=position; float e=.05; vQ=quota(p.xz); p.y+=vQ;
         vN=normalize(vec3(vQ-quota(position.xz+vec2(e,0.)), e, vQ-quota(position.xz+vec2(0.,e))));
         vec4 m=modelViewMatrix*vec4(p,1.); vD=-m.z; gl_Position=projectionMatrix*m; }`,
-    fragmentShader: `uniform vec3 fondo, avorio, accento, luce; uniform float forza, basso, alto; varying float vQ, vD; varying vec3 vN;
+    fragmentShader: `uniform vec3 fondo, avorio, accento, luce; uniform float forza, segno, basso, alto; varying float vQ, vD; varying vec3 vN;
       void main(){
         float f=vQ*9., w=fwidth(f), d=abs(fract(f-.5)-.5)/w, riga=(1.-smoothstep(.55,1.5,d))*(1.-smoothstep(.35,.8,w));
         float n5=abs(mod(floor(f+.5),5.)); float grossa=step(n5,.5);
         float l=max(0.,dot(normalize(vN),normalize(luce)));
         vec3 c=fondo+vec3(.085,.105,.118)*pow(l,1.6);
-        c=mix(c, mix(avorio,accento,grossa), riga*mix(.42,1.,grossa)*(.45+.55*l));
+        c=mix(c, mix(avorio,accento,grossa), riga*mix(segno,1.,grossa)*(segno+(1.-segno)*l));
         float nebbia=smoothstep(6.5,15.,vD), giu=smoothstep(basso,basso+150.,gl_FragCoord.y), su=1.-smoothstep(alto-250.,alto-90.,gl_FragCoord.y);
         gl_FragColor=vec4(mix(fondo,c,(1.-nebbia)*giu*su*forza),1.);
       }`,
@@ -50,7 +50,7 @@ function rilievo(forza) {
 }
 
 // ── il logo: il tracciato SVG estruso, tinta unita, mai deformato ──
-function logo(l, altezza, { faccia = AVORIO, spessore = 2.2, fianco = ACCENTO, largo = altezza * 1.9 } = {}) {
+function logo(l, altezza, { faccia = AVORIO, spessore = 2.2, fianco = ACCENTO, largo = altezza * 1.9, inciso = 0 } = {}) {
   const dati = new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${l.d}"${l.regola ? ` fill-rule="${l.regola}"` : ''}/></svg>`);
   const forme = dati.paths.flatMap((p) => SVGLoader.createShapes(p));
   const [bx, by, bw, bh] = l.b, k = Math.min(altezza / bh, largo / bw), u = Math.max(bw, bh) / 24; // u = 1 per i loghi (riquadro 24×24)
@@ -59,11 +59,15 @@ function logo(l, altezza, { faccia = AVORIO, spessore = 2.2, fianco = ACCENTO, l
   g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
     side: THREE.DoubleSide, transparent: true,
-    uniforms: { avorio: { value: faccia }, accento: { value: fianco }, fondo: { value: FONDO }, luce: { value: new THREE.Vector3() }, vista: { value: 1 } },
-    vertexShader: 'varying vec3 vN, vL; void main(){ vL=normal; vN=mat3(modelMatrix)*normal; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: `uniform vec3 avorio, accento, fondo, luce; uniform float vista; varying vec3 vN, vL;
+    uniforms: { avorio: { value: faccia }, accento: { value: fianco }, fondo: { value: FONDO }, luce: { value: new THREE.Vector3() }, vista: { value: 1 }, inciso: { value: inciso }, seme: { value: C.seme }, fase: { value: 0 } },
+    vertexShader: 'varying vec3 vN, vL; varying vec2 vP; void main(){ vP=position.xy/150.; vL=normal; vN=mat3(modelMatrix)*normal; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: `${RILIEVO} uniform vec3 avorio, accento, fondo, luce; uniform float vista, inciso; varying vec3 vN, vL; varying vec2 vP;
       void main(){ float faccia=step(.7,abs(normalize(vL).z)); float l=abs(dot(normalize(vN),normalize(luce)));
-        vec3 c=mix(mix(fondo,accento,.18+.42*l), avorio*(.60+.40*l), faccia); gl_FragColor=vec4(c,vista); }`,
+        vec3 davanti=avorio*(inciso>.5?.74+.26*l:.60+.40*l);
+        if(inciso>.5){ // le curve del rilievo scavate nella faccia: un solco scuro e il suo filo di luce
+          float q=quota(vP), f=q*7., w=fwidth(f), d=abs(fract(f-.5)-.5)/w;
+          davanti*=.88+.12*smoothstep(-1.,1.,q); davanti=mix(davanti,fondo,.62*(1.-smoothstep(1.1,2.2,d))); }
+        vec3 c=mix(mix(fondo,accento,inciso>.5?.30+.70*l:.18+.42*l), davanti, faccia); gl_FragColor=vec4(c,vista); }`,
   }));
   m.userData = { w: bw * k, h: bh * k };
   return m;
@@ -104,8 +108,8 @@ if (C.tipo === 'foto') {
     m.userData = { ...m.userData, ...p, i, cx: p.x + p.w / 2, cy: p.y + p.h / 2 }; davanti.add(m); return m;
   });
 } else {
-  terra = rilievo(C.tipo === 'dati' ? 0.24 : 1); sfondo.add(terra);
-  if (C.tipo === 'scena' && C.logo) { marchio = logo(C.logo, 1.3); davanti.add(marchio); }
+  terra = rilievo(C.tipo === 'dati' ? 0.24 : 1, C.tipo === 'scena' && !C.logo ? 0.8 : 0.42); sfondo.add(terra);
+  if (C.tipo === 'scena' && C.logo) { marchio = logo(C.logo, C.posto.h, { largo: C.posto.w, spessore: C.posto.inciso ? 3.2 : 1.2, inciso: C.posto.inciso ? 1 : 0 }); davanti.add(marchio); }
 }
 
 window.__tre = (t) => {
@@ -139,12 +143,12 @@ window.__tre = (t) => {
   u.fase.value = 0.55 * p; u.luce.value.set(-0.95 + 0.7 * p, 0.42, -0.35);
   vista.position.set(-1.5 + 2.4 * p, 2.75 - 0.25 * p, 7.1 - 0.7 * p); vista.lookAt(0.15, 0.55, 0);
   if (marchio) {
-    marchio.position.set(0.35, 1.02 - 0.14 * (1 - giro), 1.35);
-    marchio.rotation.set(0.03, -0.62 + 0.28 * giro + 0.72 * p, 0);
-    marchio.material.uniforms.luce.value.set(-0.85 + 1.5 * p, 0.4, 0.7); marchio.material.uniforms.vista.value = 1;
+    inPagina(marchio, C.posto.x + C.posto.w / 2, C.posto.y + C.posto.h / 2 + 14 * (1 - giro));
+    marchio.rotation.set(0.10, -0.55 + 0.22 * giro + 0.68 * p, 0);
+    const m = marchio.material.uniforms; m.luce.value.set(-0.85 + 1.5 * p, 0.4, 0.7); m.fase.value = 0.9 * p;
   }
   R.render(sfondo, vista);
-  if (marchio) { R.clearDepth(); R.render(davanti, vista); } // il logo sempre davanti: una collina non lo taglia mai
+  if (marchio) { R.clearDepth(); R.render(davanti, pixel); } // il logo sempre davanti: una collina non lo taglia mai
 };
 window.__tre(0);
 const errore = gl.getError(), rotti = R.info.programs.filter((x) => x.diagnostics && !x.diagnostics.runnable);
