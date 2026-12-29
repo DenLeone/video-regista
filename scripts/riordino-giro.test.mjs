@@ -27,12 +27,16 @@ a = sys.argv[1:]
 def loc(x): return os.path.join(D, x.split(':', 1)[1])
 rem = [x for x in a if x.startswith('gdrive:')]
 cmd = a[0]
+# Drive fermo: il file «guasto» dice su quali percorsi (un pezzo del percorso per riga)
+g = os.path.join(os.path.dirname(D), 'guasto')
+if cmd in ('cat', 'lsjson') and os.path.exists(g) and any(x and x in rem[0] for x in open(g).read().split('\\n')):
+    sys.stderr.write('ERROR : ' + rem[0] + ': dial tcp: i/o timeout\\n'); sys.exit(1)
 def info(base, p):
     s = os.stat(p)
     return {'Path': os.path.relpath(p, base), 'Name': os.path.basename(p), 'Size': s.st_size, 'ModTime': datetime.datetime.fromtimestamp(s.st_mtime, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'IsDir': os.path.isdir(p)}
 if cmd == 'cat':
     p = loc(rem[0])
-    if not os.path.isfile(p): sys.exit(1)
+    if not os.path.isfile(p): sys.stderr.write('directory not found\\n'); sys.exit(4)
     sys.stdout.write(open(p).read())
 elif cmd == 'rcat':
     p = loc(rem[0]); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write(sys.stdin.read())
@@ -68,6 +72,8 @@ fs.writeFileSync(path.join(bin, 'ffmpeg'), '#!/bin/bash\nout="${@: -1}"\nif [[ "
 // Gemini finto: il prodotto lo dice la cartella, il parlato il nome del file («p_…»)
 const richieste = [];
 let fermaAlRaggruppa = false; // il bot che segna «fermato» su Drive mentre il giro raggruppa i prodotti
+let guastoAlRaggruppa = ''; // Drive che si ferma mentre il giro raggruppa i prodotti
+const guasta = (pezzo) => fs.writeFileSync(path.join(radice, 'guasto'), pezzo);
 let senzaCredito = false; // la chiave con il credito finito: 429 «prepayment credits are depleted» a ogni richiesta
 const gemini = http.createServer((q, r) => {
   let b = ''; q.on('data', (d) => (b += d));
@@ -78,6 +84,7 @@ const gemini = http.createServer((q, r) => {
     const testi = parts.filter((p) => p.text).map((p) => p.text);
     const clip = testi.map((t) => /^Clip (\d+) \((\w+), cartella «(.*)», file «(.*)»\):$/.exec(t)).filter(Boolean)
       .map((m) => ({ k: Number(m[1]), prodotto: /Anker/.test(m[3]) ? 'Anker powerbank' : /Moero/.test(m[3]) ? 'Moero' : '', parlato: m[4].startsWith('p_'), conf: /Anker|Moero/.test(m[3]) ? 0.9 : 0.1 }));
+    if (!clip.length && guastoAlRaggruppa) guasta(guastoAlRaggruppa);
     if (!clip.length && fermaAlRaggruppa) {
       const f = path.join(drive, '00 · Preparazione/_riordino/stato.json');
       fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), fase: 'fermato' }));
@@ -91,7 +98,7 @@ const bot = http.createServer((q, r) => { let b = ''; q.on('data', (d) => (b += 
 await new Promise((ok) => gemini.listen(0, ok));
 await new Promise((ok) => bot.listen(0, ok));
 
-const lancia = (modo) => new Promise((ok) => execFile('node', [path.resolve('scripts/riordino.mjs')], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DRIVE: drive, MODO: modo, PAUSA_MS: '0', GEMINI_API_KEY: 'x',
+const lancia = (modo) => new Promise((ok) => execFile('node', [path.resolve('scripts/riordino.mjs')], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DRIVE: drive, MODO: modo, PAUSA_MS: '0', DRIVE_ATTESA_MS: '0', GEMINI_API_KEY: 'x',
   GEMINI_URL: `http://127.0.0.1:${gemini.address().port}`, NOTIFY_URL: `http://127.0.0.1:${bot.address().port}/notify`, NOTIFY_TOKEN: 't', RUNNER_TEMP: radice }, timeout: 60_000 }, (e, out, err) => ok({ codice: e?.code ?? 0, out, err })));
 
 const A = '05 · Archivio';
@@ -221,6 +228,53 @@ test('credito Gemini finito: si ferma subito, avvisa una volta al giorno, ripren
   assert.equal(r3.codice, 0, r3.err);
   assert.ok(!/mi fermo/.test(r3.out));
   assert.equal(JSON.parse(fs.readFileSync(fStato, 'utf8')).fase, 'finito');
+});
+
+// 28/12: un errore di Drive non vale più come «file vuoto»
+test('Drive fermo o JSON rotto su stato, giornale, registri o montaggi in corso: zero spostamenti, stato e giornale intatti, avviso senza percorsi', async () => {
+  const S = '00 · Preparazione/_riordino', fStato = path.join(drive, S, 'stato.json'), fGiornale = path.join(drive, S, 'giornale.json');
+  // c'è lavoro da fare (una clip da spostare) e un giornale con dentro qualcosa
+  scrivi(`${A}/Anker 3/b_z.mp4`); scrivi(`${A}/Moero/_archivio.json`, JSON.stringify({ 'p_m.mp4': { video: 'Moero' } }));
+  fs.writeFileSync(fStato, JSON.stringify({ fase: 'finito', prossimo: '2020-01-01T00:00:00Z' }));
+  const giornale = fs.readFileSync(fGiornale, 'utf8'), file = albero(A);
+  assert.ok(JSON.parse(giornale).length > 0);
+  const casi = [['stato.json', /stato\.json non si legge/], ['giornale.json', /giornale\.json non si legge/], ['_archivio.json', /un registro di 05 non si legge/], ['01 · Da editare', /montaggi in corso non si legge/]];
+  for (const [pezzo, motivo] of casi) {
+    guasta(pezzo);
+    const stato = fs.readFileSync(fStato, 'utf8');
+    const r = await lancia('continua');
+    assert.equal(r.codice, 1, `${pezzo}: ${r.out}`);
+    assert.match(avvisi.at(-1), motivo);
+    for (const t of [avvisi.at(-1), r.out, r.err]) assert.ok(!/gdrive|Moero|Anker|Preparazione/.test(t), t);
+    assert.deepEqual(albero(A), file, pezzo);
+    assert.equal(fs.readFileSync(fGiornale, 'utf8'), giornale, pezzo);
+    // i montaggi in corso si leggono dopo il riconoscimento: lì lo stato ha già l'avanzamento, ma tiene i campi di prima
+    if (pezzo !== '01 · Da editare') assert.equal(fs.readFileSync(fStato, 'utf8'), stato, pezzo);
+    else assert.partialDeepStrictEqual(JSON.parse(fs.readFileSync(fStato, 'utf8')), { fase: 'riconoscimento', prossimo: '2020-01-01T00:00:00Z' });
+  }
+  // «annulla» e «ferma» col file illeggibile: non riscrivono niente
+  guasta('giornale.json');
+  assert.equal((await lancia('annulla')).codice, 1);
+  guasta('stato.json');
+  assert.equal((await lancia('ferma')).codice, 1);
+  fs.rmSync(path.join(radice, 'guasto'));
+  assert.equal(JSON.parse(fs.readFileSync(fStato, 'utf8')).fase, 'riconoscimento'); // né «fermato» né «annullato»
+  // JSON rotto: lo stesso
+  fs.writeFileSync(fGiornale, '[{"da":"Anker');
+  assert.equal((await lancia('continua')).codice, 1);
+  assert.equal(fs.readFileSync(fGiornale, 'utf8'), '[{"da":"Anker');
+  fs.writeFileSync(fGiornale, giornale);
+  // lo stato non si legge più proprio quando si controlla il «ferma»: niente spostamenti
+  guastoAlRaggruppa = 'stato.json';
+  assert.equal((await lancia('continua')).codice, 1);
+  guastoAlRaggruppa = '';
+  fs.rmSync(path.join(radice, 'guasto'));
+  assert.deepEqual(albero(A), file);
+  assert.equal(fs.readFileSync(fGiornale, 'utf8'), giornale);
+  // Drive torna: il giro riprende e sposta, e il giornale si allunga
+  assert.equal((await lancia('continua')).codice, 0);
+  assert.ok(!esiste(`${A}/Anker 3/b_z.mp4`));
+  assert.ok(JSON.parse(fs.readFileSync(fGiornale, 'utf8')).length > JSON.parse(giornale).length);
 });
 
 test('fine', () => { gemini.close(); bot.close(); fs.rmSync(radice, { recursive: true, force: true }); });

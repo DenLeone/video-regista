@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { trascrivi } from './doc169.mjs';
+import { perLog } from './log-pubblico.mjs';
 import { lancia } from './richiesta.mjs';
 import { pathToFileURL } from 'node:url';
 
@@ -56,6 +57,7 @@ export function pulisciMomenti(lista, frasi, durata, quanti) {
   const fuori = [];
   for (const m of [...(lista || [])]) {
     if (!frasi.length) break;
+    if ([m?.da, m?.a].some((t) => t == null || t === '' || Number.isNaN(Number(t)))) continue; // senza un tempo vero si agganciava alla prima frase
     const inizio = frasi.reduce((x, f) => (Math.abs(f.a - m.da) < Math.abs(x.a - m.da) ? f : x));
     const fine = frasi.reduce((x, f) => (Math.abs(f.b - m.a) < Math.abs(x.b - m.a) ? f : x));
     const da = Math.max(0, inizio.a - 0.25), a = Math.min(durata, fine.b + 0.4);
@@ -118,14 +120,18 @@ export async function main() {
     // copia senza ricodifica (parte dal fotogramma chiave prima: il Regista toglie comunque le pause in testa);
     // il nome del file resta quello del telefono, così il Regista riconosce dispositivo e LOG
     const pezzo = path.join(WORK, `${path.parse(src).name}_reel${i + 1}${ext}`);
-    run('ffmpeg', ['-y', '-v', 'error', '-ss', String(m.da), '-i', src, '-t', String(+(m.a - m.da).toFixed(2)), '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy',
-      '-map_metadata', '0', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', pezzo]);
-    run('rclone', ['copyto', pezzo, `${REMOTE}:${DA_EDITARE}/${cartella}/${path.basename(pezzo)}`]);
+    try { // 28/12: un reel che non si taglia o non si copia non ferma gli altri
+      run('ffmpeg', ['-y', '-v', 'error', '-ss', String(m.da), '-i', src, '-t', String(+(m.a - m.da).toFixed(2)), '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy',
+        '-map_metadata', '0', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', pezzo]);
+      run('rclone', ['copyto', pezzo, `${REMOTE}:${DA_EDITARE}/${cartella}/${path.basename(pezzo)}`]);
+    } catch (e) { esiti.push({ ...m, stile, cartella, partito: false }); log(`reel ${i + 1} saltato: ${perLog(e)}`); continue; }
     const brief = [`Stile: ${stile}`, 'Durata: 30-45 s', ...(orizzontale ? ['Formato: 16:9, clip orizzontale'] : []), `Note: reel tagliato dal video lungo «${nome}». Aggancio: «${m.gancio}». Tieni tutto il filo del discorso`, process.env.BRIEF || ''].filter(Boolean).join('. ');
     const partito = await lanciaRegista(cartella, brief.slice(0, 900));
     esiti.push({ ...m, stile, cartella, partito });
     log(`reel ${i + 1} · ${stile} · ${m.da}–${m.a} s · «${m.titolo}»${partito ? '' : ' · Regista NON partito'}`);
   }
+  // il registro si salva lo stesso; con zero reel partiti il giro è rosso (prima finiva verde e nessuno lo sapeva)
+  if (!esiti.some((x) => x.partito)) { console.log(`::error::[pubblico] nessun reel in montaggio su ${esiti.length}`); process.exitCode = 1; }
   const registro = path.join(WORK, 'tre-reel.json');
   fs.writeFileSync(registro, JSON.stringify({ sorgente, momenti: esiti }, null, 1));
   run('rclone', ['copyto', registro, `${REMOTE}:12 · Risorse/_registri/tre-reel-${process.env.GITHUB_RUN_ID || 'locale'}.json`]);

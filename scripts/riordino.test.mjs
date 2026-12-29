@@ -213,3 +213,31 @@ test('inventario: il parlato registrato come montato è già a posto (niente Gem
   const inv = inventario(righe, new Set(['CreateMate/VOCE.mp4']));
   assert.deepEqual(inv.map((c) => [c.nome, c.giaPosto]), [['VOCE.mp4', true], ['NUOVO.mp4', false]]);
 });
+
+// 🔒 il log di riordino.yml è pubblico e non passa da muto.sh (28/12)
+test('log: clip, destinazioni e spostamenti falliti senza percorsi, né nel messaggio né nell\'errore di rclone', async () => {
+  const righe = [];
+  const log = (...a) => righe.push(a.join(' '));
+  const rotto = () => { throw Object.assign(new Error('Command failed: rclone moveto gdrive:05 · Archivio/Zaffiro/a.mp4\nERROR : Zaffiro'), { status: 1 }); };
+  const { deps } = driveFinto([riga('Zaffiro/a.mp4'), riga('Zaffiro/b.mp4'), riga('Opale/b.mp4')]);
+  await riconosci(inventario([riga('Zaffiro/a.mp4')]), {}, { ...deps, log, estrai: async () => rotto(), chiedi: async () => ({}) }, { pausaMs: 0 });
+  await riconosci(inventario([riga('Zaffiro/a.mp4')]), {}, { ...deps, log, estrai: async () => ({ jpg: 'x' }), chiedi: async () => JSON.parse('Zaffiro') }, { pausaMs: 0 });
+  await raggruppa({ Zaffiro: 1, Opale: 2 }, { log, chiedi: async () => JSON.parse('Zaffiro') });
+  await esegui([{ da: 'Zaffiro/a.mp4', a: 'Opale/a.mp4' }, { da: 'Zaffiro/b.mp4', a: 'Opale/b.mp4' }], [], { ...deps, log, sposta: rotto });
+  assert.equal(righe.length, 5);
+  assert.ok(!/Zaffiro|Opale|gdrive|\.mp4/.test(righe.join('\n')), righe.join('\n'));
+  assert.match(righe[0], /clip non letta: comando non riuscito \(codice 1\)/);
+});
+
+test('esecuzione interrotta (stop, tempo finito, Drive giù): il giornale ha tutte le mosse fatte, anche meno di 25', async () => {
+  const mosse = Array.from({ length: 12 }, (_, i) => ({ da: `A/${i}.mp4`, a: `B/${i}.mp4` }));
+  const casi = [[() => { let n = 0; return async () => n++ > 0; }, false], [() => { let n = 0; return async () => { if (n++) throw new Error('stato.json non si legge'); return false; }; }, true]];
+  for (const [stop, lancia] of casi) {
+    const { deps, files } = driveFinto(mosse.map((m) => riga(m.da)));
+    let salvato = null;
+    const giro = esegui(mosse, [], { ...deps, salvaGiornale: async (g) => { salvato = [...g]; } }, { stop: stop() });
+    if (lancia) await assert.rejects(giro, /non si legge/); else assert.equal((await giro).interrotto, true);
+    assert.equal([...files.keys()].filter((k) => k.startsWith('B/')).length, 10);
+    assert.equal(salvato?.length, 10);
+  }
+});

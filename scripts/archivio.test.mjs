@@ -473,3 +473,61 @@ test('limitaBroll: al massimo 30 file e 4 GB, i più recenti, stesso ordine su o
   assert.equal(limitaBroll(file.map((f) => ({ ...f, Size: 1e9 }))).length, 4);
   assert.equal(limitaBroll(file.slice(0, 5)).length, 5, 'pochi file: tutti');
 });
+
+// ---------- registro che non si legge (28/12): prima valeva «vuoto» e a fine montaggio si riscriveva col solo file nuovo ----------
+const REG = '05 · Archivio/P/_archivio.json';
+const conRegistro = (lettura) => {
+  const f = driveFinto({ '01 · Da editare/P/VOCE.mp4': { size: 5 }, '01 · Da editare/P/B1.mp4': { size: 6 }, '05 · Archivio/P/VECCHIO.mp4': { size: 9 }, [REG]: { size: 60, testo: JSON.stringify({ 'VECCHIO.mp4': { video: 'P vecchio' } }) } });
+  const scritture = [];
+  const rclone = (cmd, ...a) => {
+    if (cmd === 'copyto' && a[1].endsWith('_archivio.json')) scritture.push(a[1]);
+    if (cmd === 'cat' && a[0].endsWith('_archivio.json') && lettura !== undefined) { if (lettura instanceof Error) throw lettura; return lettura; }
+    return f.rclone(cmd, ...a);
+  };
+  return { d: f.d, rclone, scritture };
+};
+const TIMEOUT = Object.assign(new Error('rclone terminato con codice 1: dial tcp: i/o timeout'), { exitCode: 1 });
+const ASSENTE = Object.assign(new Error('rclone terminato con codice 3'), { exitCode: 3 });
+
+test('fine montaggio: registro non letto (rete, JSON rotto, 0 byte) = i file si spostano ma il registro non si riscrive', () => {
+  for (const guasto of [TIMEOUT, '{"VECCH', '']) {
+    const { d, rclone, scritture } = conRegistro(guasto);
+    const righe = [];
+    const e = archiviaOriginali({ rclone, R: 'gdrive', dir: '01 · Da editare', nome: 'P', analisi, isMedia, log: (t) => righe.push(t) });
+    assert.equal(e.registroNonSalvato, true);
+    assert.deepEqual([e.parlato, e.broll], [1, 1]);
+    assert.deepEqual(scritture, []);
+    assert.equal(JSON.parse(d.get(REG).testo)['VECCHIO.mp4'].video, 'P vecchio');
+    assert.match(righe[0], /registro NON aggiornato/);
+  }
+});
+
+test('fine montaggio: registro assente = nuovo; letto = si aggiunge', () => {
+  const a = conRegistro(ASSENTE);
+  assert.equal(archiviaOriginali({ rclone: a.rclone, R: 'gdrive', dir: '01 · Da editare', nome: 'P', analisi, isMedia }).registroNonSalvato, undefined);
+  assert.deepEqual(Object.keys(JSON.parse(a.d.get(REG).testo)), ['VOCE.mp4']);
+  const b = conRegistro();
+  archiviaOriginali({ rclone: b.rclone, R: 'gdrive', dir: '01 · Da editare', nome: 'P', analisi, isMedia });
+  assert.deepEqual(Object.keys(JSON.parse(b.d.get(REG).testo)), ['VECCHIO.mp4', 'VOCE.mp4']);
+});
+
+test('«Manda il resto»: registro non letto = file su Drive, registro: false e niente riscrittura', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'resto-'));
+  fs.writeFileSync(path.join(dir, 'ALTRO.mp4'), 'x');
+  const { d, rclone, scritture } = conRegistro(TIMEOUT);
+  assert.deepEqual(aggiungiAlParlato({ rclone, R: 'gdrive', prodotto: 'P', video: 'P', dir, file: ['ALTRO.mp4'] }), { usati: ['ALTRO.mp4'], registro: false });
+  assert.ok(d.has('05 · Archivio/P/ALTRO.mp4'));
+  assert.deepEqual(scritture, []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('lancio da 05: registro non letto = si ferma con un motivo chiaro, senza collegamenti; da zero va lo stesso', () => {
+  const opz = { R: 'gdrive', sorgente: 'P', dir: '01 · Da editare', nome: 'P nuovo', isMedia, scrivi: () => {}, opzRegistro: { attesaMs: 0 } };
+  for (const [guasto, motivo] of [[TIMEOUT, /Drive non risponde/], ['{"VECCH', /rovinato/]]) {
+    const { d, rclone } = conRegistro(guasto);
+    assert.throws(() => collegaDaArchivio({ rclone, ...opz }), (e) => /^non riesco a leggere il registro/.test(e.message) && motivo.test(e.message) && !/VECCH/.test(e.message));
+    assert.ok(![...d.keys()].some((k) => k.startsWith('01 · Da editare/P nuovo')));
+    assert.equal(collegaDaArchivio({ rclone, ...opz, daZero: true }), 1);
+  }
+  assert.equal(collegaDaArchivio({ rclone: conRegistro(ASSENTE).rclone, ...opz }), 1);
+});

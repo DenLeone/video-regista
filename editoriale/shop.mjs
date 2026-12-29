@@ -33,6 +33,7 @@ import { inputEvento } from './accoda.mjs';
 import { ZONA } from '../scripts/zone.mjs';
 import { probe, filtroTecnico } from '../scripts/colore.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
+import { leggiJsonDrive } from '../scripts/drive-stato.mjs';
 export { cssShop, htmlShop } from './shop-pagine.mjs';
 export { MANCA_FOTO, assegnaFoto, marchio, renderizzaShop, slideShop };
 
@@ -531,7 +532,10 @@ let archivio = null; // le cartelle di 05, lette una volta per giro
 async function fabbrica(auto) {
   const oggi = oggiRoma();
   let registro = {};
-  try { registro = JSON.parse(rclone('cat', remote(REGISTRO_SHOP))) || {}; } catch { /* primo giro */ }
+  // 28/12: solo il file assente è il primo giro. Con Drive fermo si rifacevano prodotti già fatti e il registro si riscriveva quasi vuoto
+  try { registro = leggiJsonDrive(() => rclone('cat', remote(REGISTRO_SHOP)), {}) || {}; } catch (e) {
+    throw new Error(`il registro dei prodotti già fatti non si legge (${e.message}): non ho generato niente`);
+  }
   const rifai = /^rifai:([\w-]{10,})$/.exec(auto)?.[1]; // a mano: «rifai:<ID cartella>» toglie il prodotto dal registro e lo rifà
   if (rifai) { delete registro[rifai]; log('rifaccio un prodotto: tolto dal registro'); }
   if (fattiOggi(registro, oggi) >= SHOP_AL_GIORNO) { log(`oggi già ${SHOP_AL_GIORNO}`); return; }

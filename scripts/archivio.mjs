@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DriveIlleggibile, leggiJsonDrive } from './drive-stato.mjs';
 
 export const DIR_ARCHIVIO = process.env.DIR_ARCHIVIO || '05 · Archivio';
 export const BROLL = 'B-roll';
@@ -27,8 +28,14 @@ export const idVero = (id) => (id ? String(id).split('\t')[0] : null);
 // «Stampa 2» (nome libero del rilancio, nomeLibero) è lo stesso video di «Stampa»; «X5 Video 01» e «X5 Video 03» no
 const chiaveVideo = (x) => pulisci(x).toLowerCase();
 export const stessoVideo = (registrato, nome) => chiaveVideo(registrato) === chiaveVideo(nome) || chiaveVideo(registrato) === chiaveVideo(nome).replace(/\s+[2-9]$/, '');
-export function leggiRegistro(rclone, R, prodotto) {
-  try { return JSON.parse(rclone('cat', `${R}:${DIR_ARCHIVIO}/${prodotto}/${REGISTRO}`)) || {}; } catch { return {}; }
+// 28/12: {} solo se il registro non c'è; Drive fermo o JSON rotto = errore (prima valeva {} e a fine montaggio il registro si riscriveva col
+// solo file nuovo: i video già montati tornavano «da montare»). Una prova sola: il rclone del Regista riprova già da sé
+export function leggiRegistro(rclone, R, prodotto, opzioni = { prove: 1 }) {
+  return leggiJsonDrive(() => rclone('cat', `${R}:${DIR_ARCHIVIO}/${prodotto}/${REGISTRO}`), {}, opzioni) || {};
+}
+// per chi poi lo riscrive: null = non leggibile, quindi non si tocca
+function registroDaAggiornare(rclone, R, prodotto) {
+  try { return leggiRegistro(rclone, R, prodotto); } catch (e) { if (e instanceof DriveIlleggibile) return null; throw e; }
 }
 function scriviRegistro(rclone, R, prodotto, reg) {
   const tmp = path.join(os.tmpdir(), `registro-${process.pid}-${Date.now()}.json`);
@@ -88,11 +95,11 @@ const nomi = (rclone, dove) => {
 function archiviatore({ rclone, R, prodotto, nome, analisi }) {
   const tipo = tipiFile(analisi);
   const cartelle = { [BROLL]: `${DIR_ARCHIVIO}/${prodotto}/${BROLL}`, [PARLATO]: `${DIR_ARCHIVIO}/${prodotto}` };
-  const reg = leggiRegistro(rclone, R, prodotto);
+  const reg = registroDaAggiornare(rclone, R, prodotto);
   let cambiato = false;
   const registra = (dove, id) => {
     const k = dove.slice(cartelle[PARLATO].length + 1);
-    reg[k] = { video: pulisci(nome), ...(idVero(id) ? { id: idVero(id) } : {}) };
+    if (reg) reg[k] = { video: pulisci(nome), ...(idVero(id) ? { id: idVero(id) } : {}) };
     cambiato = true;
   };
   const gia = { [BROLL]: nomi(rclone, `${R}:${cartelle[BROLL]}`), [PARLATO]: nomi(rclone, `${R}:${cartelle[PARLATO]}`) };
@@ -116,10 +123,10 @@ function archiviatore({ rclone, R, prodotto, nome, analisi }) {
     if (t === PARLATO && !doppio) registra(`${dest}/${nuovo}`, id);
     return `${dest}/${nuovo}`;
   };
-  const fine = () => { if (cambiato && !scriviRegistro(rclone, R, prodotto, reg)) esito.registroNonSalvato = true; };
+  const fine = () => { if (cambiato && !(reg && scriviRegistro(rclone, R, prodotto, reg))) esito.registroNonSalvato = true; };
   return { sposta, esito, fine };
 }
-const riassunto = (e) => `archivio: ${e.broll} B-roll e ${e.parlato} parlato in 05${e.giaAPosto ? `, ${e.giaAPosto} già a posto` : ''}${e.lasciati ? `, ${e.lasciati} non usati lasciati dov'erano` : ''}${e.doppioni ? `, ${e.doppioni} doppioni messi da parte` : ''}${e.senzaCollegamento ? `, ${e.senzaCollegamento} senza collegamento` : ''}${e.falliti ? `, ${e.falliti} NON spostati` : ''}`;
+const riassunto = (e) => `archivio: ${e.broll} B-roll e ${e.parlato} parlato in 05${e.giaAPosto ? `, ${e.giaAPosto} già a posto` : ''}${e.lasciati ? `, ${e.lasciati} non usati lasciati dov'erano` : ''}${e.doppioni ? `, ${e.doppioni} doppioni messi da parte` : ''}${e.senzaCollegamento ? `, ${e.senzaCollegamento} senza collegamento` : ''}${e.falliti ? `, ${e.falliti} NON spostati` : ''}${e.registroNonSalvato ? ', registro NON aggiornato' : ''}`;
 
 // Fine montaggio: i file veri di <dir>/<nome> vanno nell'archivio del prodotto, al loro posto un collegamento.
 // Se il collegamento non riesce il file è comunque al sicuro in 05.
@@ -172,11 +179,17 @@ export function scegliParlato(tutti, { nome, reg = {}, daZero = false, isMedia =
   return { file: delVideo.length ? delVideo : inParlato, layout: 'Parlato' };
 }
 
-export function collegaDaArchivio({ rclone, R, sorgente, dir, nome, isMedia, scrivi, daZero = false, log = () => {} }) {
+export function collegaDaArchivio({ rclone, R, sorgente, dir, nome, isMedia, scrivi, daZero = false, log = () => {}, opzRegistro = {} }) {
   const base = `${DIR_ARCHIVIO}/${sorgente}`;
   let tutti;
   try { tutti = JSON.parse(rclone('lsjson', `${R}:${base}`, '-R', '--files-only')); } catch { throw new Error('non riesco a leggere la cartella di 05'); }
-  const reg = daZero ? {} : leggiRegistro(rclone, R, sorgente);
+  let reg = {};
+  if (!daZero) {
+    try { reg = leggiRegistro(rclone, R, sorgente, opzRegistro); } catch (e) {
+      throw new Error(e?.motivo === 'rotto' ? `non riesco a leggere il registro della cartella di 05 (${REGISTRO} è rovinato): sistemalo, o rilancia da zero`
+        : 'non riesco a leggere il registro della cartella di 05 (Drive non risponde): riprova tra qualche minuto');
+    }
+  }
   const { file, layout } = scegliParlato(tutti, { nome, reg, daZero, isMedia });
   if (!file.length) throw new Error(daZero ? 'nella cartella di 05 non c\'è nessun video da montare, né alla radice né in Parlato/ (i B-roll da soli non bastano)'
     : 'nella cartella di 05 non c\'è girato da montare (fuori da B-roll e dal parlato di altri video)');
@@ -521,7 +534,8 @@ export function aggiungiAlParlato({ rclone, R, prodotto, video, dir, file }) {
   }
   let ids = new Map();
   try { ids = idPerNome(JSON.parse(rclone('lsjson', `${R}:${base}`, '--files-only'))); } catch { /* ID ritrovati al prossimo giro */ }
-  const reg = leggiRegistro(rclone, R, prodotto);
+  const reg = registroDaAggiornare(rclone, R, prodotto);
+  if (!reg) return { usati, registro: false };
   for (const f of usati) reg[f] = { video: pulisci(video), id: ids.get(f) || null };
   return { usati, registro: scriviRegistro(rclone, R, prodotto, reg) };
 }
