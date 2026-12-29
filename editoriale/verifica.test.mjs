@@ -70,7 +70,7 @@ test('nome inventato nella didascalia o in un\'etichetta: fermato come nelle sli
 });
 
 test('nessun articolo letto o letto a metà: mai verificato', async () => {
-  assert.equal((await verifica(provate(buona()), { fonteLetta: '', fonti: TESTO })).motivi[0].perche, 'i testi nascono da un testo incollato: nessun articolo letto');
+  assert.equal((await verifica(provate(buona()), { fonteLetta: '', fonti: TESTO })).motivi[0].perche, 'testo incollato senza link: rimanda testo e link dell\'articolo nello stesso messaggio');
   assert.match((await verifica(provate(buona()), { completa: false })).motivi[0].perche, /solo in parte/);
   assert.equal((await verificaFatti()).esito, 'non verificato');
 });

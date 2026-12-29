@@ -20,7 +20,7 @@ export async function verificaFatti({ scaletta, caption = '', fonti = '', fonteL
   const aggiungi = (tipo, dove, testo, perche) => { if (!motivi.some((m) => m.tipo === tipo && m.dove === dove && m.testo === testo)) motivi.push({ tipo, dove, testo: breve(testo, 300), perche: breve(perche, 400) }); };
 
   // 1. la fonte: un articolo letto per intero, ed è quello che si cita
-  if (!fonteLetta) aggiungi('fonte', 'carosello', '', fonti.trim() ? 'i testi nascono da un testo incollato: nessun articolo letto' : 'nessun articolo letto');
+  if (!fonteLetta) aggiungi('fonte', 'carosello', '', fonti.trim() ? 'testo incollato senza link: rimanda testo e link dell\'articolo nello stesso messaggio' : 'nessun articolo letto');
   else if (!completa) aggiungi('fonte', 'carosello', fonteLetta, 'articolo letto solo in parte');
   const riga = /^\s*fonte:\s*(.+)$/im.exec(caption)?.[1] || '';
   for (const [dove, citata] of [...slide.map((x, i) => [luogo(i + 1), x.fonte]), ['didascalia', riga]]) if (citata && !uguale(citata, fonteLetta)) aggiungi('attribuzione', dove, citata, fonteLetta ? `la fonte letta è «${fonteLetta}»` : 'fonte citata ma mai letta');
@@ -86,7 +86,7 @@ export function elencoMotivi(verifica, { massimo = 2400 } = {}) {
 export const avvisoRiserve = (riserve) => `👀 <b>Carosello da guardare prima di pubblicare</b>
 I fatti sono verificati. Non parte da solo: decidi tu se va bene.
 
-${riserve.slice(0, 8).map((r) => `• ${html(breve(r.replace(/^slide (\d+)/, 'pagina $1'), 260))}`).join('\n')}`;
+${riserve.slice(0, 8).map((r) => `• ${html(breve(r.replace(/^slide (\d+)/, 'pagina $1'), 500))}`).join('\n')}`;
 export const avvisoNonVerificato = (verifica, cartella = '') => `⛔ <b>Carosello NON verificato: non si può pubblicare</b>
 Niente «Pubblica ora», e la pubblicazione lo rifiuta anche a orario.
 

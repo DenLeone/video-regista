@@ -1,7 +1,7 @@
 // 🛟 I quattro motivi per cui 8 giri su 21 si sono fermati tra il 26 e il 28/12, con dati finti: pagina oltre 40 parole, un solo rilievo, ricerca rifiutata, link illeggibile.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chiediScaletta, leggiLink, perTema, slideSola } from './genera.mjs';
+import { articoloIncollato, chiediScaletta, leggiLink, leggiOCerca, perTema, slideSola, temaDaLink } from './genera.mjs';
 import { cercaArticolo } from './cerca-articolo.mjs';
 import { estraiArticolo } from './estrai-articolo.mjs';
 
@@ -92,4 +92,35 @@ test('link illeggibile: ci si ferma dicendo che cosa ha risposto il sito, senza 
     [() => { throw new Error('rete'); }, /non si raggiunge/],
   ]) await assert.rejects(con(diretta), (e) => motivo.test(e.message) && /senza fonte/.test(e.message) && !e.message.includes('gazzettafinta') && e.fermo.stato === 'senza fonte');
   assert.equal((await leggiLink(URL_, async () => articolo())).titolo, 'Borgofinto, il mercato cambia piazza');
+});
+
+test('link bloccato: si cerca la stessa notizia altrove, mai sullo stesso sito, e l\'articolo dice di essere un sostituto', async () => {
+  const url = 'https://www.sitochiuso.it/cronaca/2026/12/comune-borgofinto-sposta-mercato-piazza-inventata-123456.html', vero = console.log, righe = [], aperti = [];
+  assert.equal(temaDaLink(url), 'comune borgofinto sposta mercato piazza inventata');
+  for (const x of ['https://a.it/p/123456', 'https://a.it/', 'https://a.it/news/mercato-nuovo', 'boh']) assert.equal(temaDaLink(x), '', x);
+  const chiuso = async () => { throw Object.assign(new Error('x'), { fermo: { stato: 'senza fonte', perche: 'il sito blocca la lettura, HTTP 403' } }); };
+  const cerca = (lista) => (t, o) => cercaArticolo(t, { ...o, pausa: async () => {}, fetchFn: async () => risposta(200, JSON.stringify({ articles: lista })), estrai: async (u) => { aperti.push(u); return { ...articolo(), url: u }; } });
+  const suo = { url: 'https://sitochiuso.it/altra', title: 'Borgofinto, il mercato in piazza Inventata' }, altra = { url: 'https://gazzettafinta.it/a', title: 'Borgofinto, il mercato cambia piazza' };
+  console.log = (...x) => righe.push(x.join(' '));
+  try {
+    const a = await leggiOCerca({ url, nota: '' }, { leggi: chiuso, cerca: cerca([suo, altra]) });
+    assert.deepEqual([a.url, a.alPostoDi, aperti], [altra.url, url, [altra.url]]);
+    const meta = async () => ({ ...articolo(), lettura: { completa: false, motivo: 'per abbonati' } });
+    assert.equal((await leggiOCerca({ url, nota: '' }, { leggi: meta, cerca: cerca([altra]) })).alPostoDi, url);
+    await assert.rejects(leggiOCerca({ url, nota: '' }, { leggi: chiuso, cerca: cerca([]) }), (e) => /HTTP 403; cercata la stessa notizia altrove, non trovata/.test(e.message) && e.fermo.stato === 'senza fonte');
+    await assert.rejects(leggiOCerca({ url: 'https://a.it/p/1', nota: '' }, { leggi: chiuso, cerca: async () => assert.fail('niente da cercare') }), /HTTP 403/);
+    const buono = await leggiOCerca({ url, nota: '' }, { leggi: async () => articolo(), cerca: async () => assert.fail('non serve') });
+    assert.equal(buono.alPostoDi, undefined);
+  } finally { console.log = vero; }
+  assert.ok(!/borgofinto|sitochiuso|gazzettafinta/i.test(righe.join(' ')), 'nel log pubblico niente notizia né indirizzi');
+});
+
+test('testo e link insieme valgono come articolo; senza link, o con due righe, no', () => {
+  const lungo = `Borgofinto, il mercato cambia piazza\n${'Il Comune sposta il mercato in piazza Inventata. '.repeat(40)}`;
+  for (const x of [`${lungo}\nhttps://www.gazzettafinta.it/a`, `https://www.gazzettafinta.it/a\n${lungo}`]) {
+    const a = articoloIncollato(x);
+    assert.deepEqual([a.url, a.testata, a.titolo, a.lettura.completa], ['https://www.gazzettafinta.it/a', 'gazzettafinta.it', 'Borgofinto, il mercato cambia piazza', true]);
+    assert.ok(!a.testo.includes('http'));
+  }
+  assert.equal(articoloIncollato(lungo), null); assert.equal(articoloIncollato('https://gazzettafinta.it/a parla del mercato'), null); assert.equal(articoloIncollato(''), null);
 });

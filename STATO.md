@@ -12,6 +12,7 @@
 | Editoriale | dal bot Squadra; esce solo se la verifica dei fatti è passata |
 | Editoriale, tentativi finiti | esce la bozza migliore invece di un errore: coi tasti se i fatti reggono, senza se no; mai a orario (29/12) |
 | Editoriale, chiavi Gemini | prima i modelli gratuiti, quella a pagamento solo di riserva (29/12) |
+| Editoriale, link bloccato | cerca la stessa notizia altrove, gratis; oppure testo e link incollati insieme. Mai a orario (29/12) |
 | Copertina Editoriale senza foto | soggetto grande sul rilievo (29/12, PR 117) |
 | Pubblicatore | lo stesso file non esce due volte; TikTok ancora in elaborazione non è un errore |
 | Giri a orario | li avvia il cron del bot, `telegram/src/giri.ts` (29/12, PR 116) |

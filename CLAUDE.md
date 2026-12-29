@@ -311,6 +311,9 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   Le frasi contestate sui fatti si tolgono (`togliFrasi`: mai riscritte, mai titoli). Restano solo rilievi di gusto (`DI_GUSTO`): carosello coi tasti, senza orario, e l'elenco delle cose da guardare. Resta
   un fatto aperto: niente ricerca di foto, anteprima senza tasti, «non verificato» anche se un secondo parere lo promuove. La verifica dei fatti è la stessa di prima. Le frasi con una citazione che nella fonte non c'è
   si riprovano prima delle foto, non dopo. L'errore resta se il link non si legge (nessuna spesa) o se nessuna bozza è arrivata al revisore.
+- **Link che non si legge (29/12, `leggiOCerca`)**: con 403, abbonati o testo a metà si cerca gratis (GDELT) la stessa notizia su un'altra testata, dalle parole dell'indirizzo; mai lo stesso sito, mai aggirare il blocco.
+  Il carosello dice quale articolo ha usato, lo cita come fonte e non parte mai da solo. Se non si trova: errore come prima, zero spesa.
+  **Testo e link nello stesso messaggio** (`articoloIncollato`, scelta di Denis 29/12): il testo incollato vale come articolo letto, la fonte è il sito del link, si pubblica solo col tasto. Testo senza link: resta «non verificato».
 - Qualità dei testi e delle foto (12/12, dal caso MCU): `editoriale/qualita.mjs` (puro): il numero gigante in copertina c'è SOLO se è nel titolo
   (elenco numerato coerente) o ha un'`etichetta` legata al titolo, altrimenti `normalizzaScaletta` lo toglie (`numeroTolto`); niente fatti ripetuti fra
   slide di mezzo (≥ 2 entità in comune), niente date diverse (mese) per lo stesso fatto, e se la copertina promette una «guida/selezione/elenco» una
