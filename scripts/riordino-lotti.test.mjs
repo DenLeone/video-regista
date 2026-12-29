@@ -253,7 +253,9 @@ test('Ollama: il cloud lascia la coda, il PC risponde, l\'anteprima riparte da l
   assert.equal((await lancia('anteprima', {}, env)).codice, 0); assert.equal(messaggi.at(-1).tipo, 'pc');
   const ollama = http.createServer((q, r) => { q.resume(); q.on('end', () => r.end(JSON.stringify({ message: { content: JSON.stringify([{ n: 1, mostra: 'una via', oggetti: ['via'], ambiente: 'citta', sicurezza: 0.95 }]) } }))); }).listen(0);
   await new Promise((ok) => setTimeout(ok, 30));
-  const pc = await new Promise((ok) => execFile('node', ['pc/sorter.mjs'], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PYTHON: path.join(bin, 'pyfinto'), DRIVE_LOCALE: drive, OLLAMA_HOST: `http://127.0.0.1:${ollama.address().port}` } }, (e, o, x) => ok(o + x)));
+  // come sul PC di Denis: nessuna variabile, il Drive è «G:/Il mio Drive» (qui una cartella finta con quel nome)
+  fs.mkdirSync(path.join(radice, 'G:')); fs.symlinkSync(drive, path.join(radice, 'G:', 'Il mio Drive'));
+  const pc = await new Promise((ok) => execFile('node', [path.resolve('pc/sorter.mjs')], { cwd: radice, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PYTHON: path.join(bin, 'pyfinto'), DRIVE_LOCALE: '', OLLAMA_HOST: `http://127.0.0.1:${ollama.address().port}` } }, (e, o, x) => ok(o + x)));
   ollama.close(); assert.match(pc, /Guardati 1, non letti 0/, pc);
   await lancia('anteprima', {}, env); assert.partialDeepStrictEqual(messaggi.at(-1), { tipo: 'anteprima', totale: 1, daSpostare: 1, motore: 'ollama' });
 });
