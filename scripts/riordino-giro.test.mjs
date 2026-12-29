@@ -98,8 +98,8 @@ const bot = http.createServer((q, r) => { let b = ''; q.on('data', (d) => (b += 
 await new Promise((ok) => gemini.listen(0, ok));
 await new Promise((ok) => bot.listen(0, ok));
 
-const lancia = (modo) => new Promise((ok) => execFile('node', [path.resolve('scripts/riordino.mjs')], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DRIVE: drive, MODO: modo, PAUSA_MS: '0', DRIVE_ATTESA_MS: '0', GEMINI_API_KEY: 'x',
-  GEMINI_URL: `http://127.0.0.1:${gemini.address().port}`, NOTIFY_URL: `http://127.0.0.1:${bot.address().port}/notify`, NOTIFY_TOKEN: 't', RUNNER_TEMP: radice }, timeout: 60_000 }, (e, out, err) => ok({ codice: e?.code ?? 0, out, err })));
+const lancia = (modo, altro = {}) => new Promise((ok) => execFile('node', [path.resolve('scripts/riordino.mjs')], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DRIVE: drive, MODO: modo, PAUSA_MS: '0', RIORDINO_AUTO: '1', DRIVE_ATTESA_MS: '0', GEMINI_API_KEY: 'x',
+  GEMINI_URL: `http://127.0.0.1:${gemini.address().port}`, NOTIFY_URL: `http://127.0.0.1:${bot.address().port}/notify`, NOTIFY_TOKEN: 't', RUNNER_TEMP: radice, ...altro }, timeout: 60_000 }, (e, out, err) => ok({ codice: e?.code ?? 0, out, err })));
 
 const A = '05 · Archivio';
 scrivi(`${A}/Anker powerbank/p_a.mp4`); scrivi(`${A}/Anker powerbank/b_a.mp4`);
@@ -271,6 +271,12 @@ test('Drive fermo o JSON rotto su stato, giornale, registri o montaggi in corso:
   fs.rmSync(path.join(radice, 'guasto'));
   assert.deepEqual(albero(A), file);
   assert.equal(fs.readFileSync(fGiornale, 'utf8'), giornale);
+  // 29/12: finito e senza RIORDINO_AUTO, il giro delle 3 ore non chiama Gemini (a pagamento) da solo
+  const fase = fs.readFileSync(fStato, 'utf8'), chiamate = richieste.length;
+  fs.writeFileSync(fStato, JSON.stringify({ fase: 'finito', prossimo: '2020-01-01T00:00:00Z' }));
+  assert.match((await lancia('continua', { RIORDINO_AUTO: '' })).out, /ricontrollo automatico spento/);
+  assert.deepEqual([richieste.length, albero(A)], [chiamate, file]);
+  fs.writeFileSync(fStato, fase);
   // Drive torna: il giro riprende e sposta, e il giornale si allunga
   assert.equal((await lancia('continua')).codice, 0);
   assert.ok(!esiste(`${A}/Anker 3/b_z.mp4`));

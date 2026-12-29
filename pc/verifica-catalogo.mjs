@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CATALOGO_MEDIA, CatalogoSchema, errori } from '../scripts/catalogo-media.mjs';
-import { BASE_PC, percorsoAssets, percorsoPc } from '../scripts/percorsi-drive.mjs';
+import { BASE_PC, percorsoPc, percorsoScheda } from '../scripts/percorsi-drive.mjs';
 
 export function verificaCatalogo(catalogo, { base = BASE_PC(), stat = fs.statSync } = {}) {
   const schema = errori(CatalogoSchema, catalogo);
@@ -15,7 +15,7 @@ export function verificaCatalogo(catalogo, { base = BASE_PC(), stat = fs.statSyn
   const visti = new Map(); // per Windows «A.mp4» e «a.mp4» sono lo stesso file
   const guarda = (f) => { try { return stat(f); } catch { return null; } };
   for (const s of Object.values(catalogo.media)) {
-    const file = percorsoPc(percorsoAssets(s.percorso), base), chiave = file.toLowerCase();
+    const file = percorsoPc(percorsoScheda(s), base), chiave = file.toLowerCase();
     const no = (motivo) => esito.problemi.push({ percorso: s.percorso, motivo });
     esito.schede++;
     if (visti.has(chiave)) { no(`su Windows è lo stesso nome di «${visti.get(chiave)}»`); continue; }

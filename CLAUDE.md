@@ -485,6 +485,16 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Import delle descrizioni B-roll del 23/12 (`_broll-catalogo.json`, che resta com'è): `scripts/importa-broll.mjs`, workflow `catalogo-media.yml` solo a mano (prova di base,
   «salva» per scrivere). Riconosce il file dall'ID di Drive e dal peso, non tocca le schede che ci sono già, si ferma se il catalogo su Drive non è valido o non si legge.
 
+## Sorter del girato (29/12, `scripts/riordino-lotti.mjs`, test accanto)
+- Estende `riordino.mjs` coi modi `anteprima`, `sposta`, `salta`, `rimetti` (tasto «🗂 Ordina girato», `telegram/src/sorter.ts`). `vai/prova/continua/annulla/ferma` restano dell'Ispettore di Den.
+- **Struttura approvata da Denis** (`riordino-struttura.mjs`, puro): `05 · Archivio/<Marca Modello>/` col parlato, `B-roll/{Dettagli, In uso, Unboxing, Schermate, Altro}`, `_B-roll generico/<soggetto>`,
+  `_Da controllare/<cartella d'origine>` per gli incerti; i discorsi senza prodotto restano dove sono.
+- **Mai**: cancellare, sovrascrivere, rinominare, togliere cartelle vuote. Doppioni (stesso MD5) solo segnalati; omonimo diverso → sottocartella col nome della cartella d'origine. File in uso (01 e schede in 00) o arrivati da meno di 3 ore: fermi.
+- Il piano, con gli ID di Drive, si salva prima di spostare: `rimetti` funziona anche dopo un giro interrotto. Dopo ogni spostamento si ricontrolla che ogni ID sia al suo posto.
+- Motore in `riordino-guarda.mjs` (`RIORDINO_MOTORE`): `nvidia` solo prove (30 file, una cartella, niente nomi, niente immagini con volti, nessun ripiego su Gemini), `ollama` sul PC, `gemini-gratis`, `gemini` solo con l'ok. L'audio non va a nessuna AI.
+- Il B-roll ordinato entra in `catalogo-media.json` con `base: "drive"` (percorso da «Il mio Drive»); senza `base` resta relativo ad Assets. I montaggi scelgono ancora solo dalla libreria.
+- `scaricaBrollProdotto` legge anche le sottocartelle di `B-roll/` (non quelle «_…»).
+
 ## Pubblicatore: mai due volte lo stesso post (28/12, test `scripts/pubblicatore.test.mjs`)
 - Reel, YouTube e TikTok (`scripts/pubblica.mjs`): `02 · Fatti/<video>/_squadra/registro-pubblicazione.json` ricorda per piattaforma il file (ID di Drive), il contenitore o il caricamento già
   avviato e l'esito. Lo stesso file non esce due volte. Per ripubblicarlo apposta: via la voce di quella piattaforma dal registro. Registro illeggibile = ci si ferma prima di pubblicare.

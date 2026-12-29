@@ -39,7 +39,7 @@ export function annota(k, v) {
 // 28/12: attesa che raddoppia (2, 4, 8, 16, 20 s: ~50 s in tutto; prima 4 tentativi in 12 s, meno di un riavvio del bot). Si riprova solo
 // quello che può passare da solo (rete, 429, 5xx); per il resto il motivo dice cosa controllare
 const RIMEDI = { 401: 'NOTIFY_TOKEN non è quello del bot', 403: 'NOTIFY_TOKEN non è quello del bot', 404: 'NOTIFY_URL sbagliato o bot da aggiornare' };
-async function alBot(opzioni, coda = '') {
+export async function alBot(opzioni, coda = '') {
   const url = process.env.NOTIFY_URL;
   if (!url) throw new Error('manca NOTIFY_URL');
   try {

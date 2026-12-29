@@ -114,6 +114,7 @@ const tg = (update: unknown) => fai(new Request('https://bot.test/tg', { method:
 export const scrivi = (text: string, altro = {}) => tg({ message: { chat: { id: 1 }, message_id: 3, text, ...altro } });
 export const premi = (data: string) => tg({ callback_query: { id: 'c', data, message: { chat: { id: 1 }, message_id: 5 } } });
 export const notifica = (corpo: unknown) => fai(new Request('https://bot.test/notify', { method: 'POST', headers: { 'x-regista-token': 'n' }, body: JSON.stringify(corpo) }));
+export const spedisci = (rotta: string, f: FormData) => fai(new Request(`https://bot.test${rotta}`, { method: 'POST', headers: { 'x-regista-token': 'n' }, body: f }));
 export const spedisciVideo = (campi: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(campi)) f.append(k, v); return fai(new Request('https://bot.test/video', { method: 'POST', headers: { 'x-regista-token': 'n' }, body: f })); };
 
 export const messaggi = (e: Esito) => e.chiamate.filter((c) => /^(send|editMessage(Text|Caption))/.test(c.metodo));

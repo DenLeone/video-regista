@@ -14,6 +14,7 @@
 //                   vecchie rimaste VUOTE (cestino di Drive: mai un file cancellato, mai una cartella con dentro qualcosa)
 //   «annulla» rimette tutto com'era dal giornale. Non tocca: file di cartelle modificate da meno di 3 ore (forse in caricamento),
 //   file usati da un montaggio in corso (01 · Da editare), clip di cui il prodotto non è chiaro (restano dove sono, in lista).
+// 🗂 Sorter a lotti (29/12, tasto «Ordina girato» del bot Regista): i modi «anteprima», «sposta», «salta», «rimetti» stanno in riordino-lotti.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
@@ -37,8 +38,8 @@ export const SOGLIA_CONFIDENZA = 0.6;
 export const ATTESA_CARICAMENTO_MS = 3 * 3600_000; // cartelle modificate da meno: forse stanno ancora arrivando
 const diServizio = (nome) => String(nome).startsWith('_') || String(nome).startsWith('.');
 
-const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '');
-const pulisciNome = (t) => String(t || '').replace(/[\\/:*?"<>|#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50).trim();
+export const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '');
+export const pulisciNome = (t) => String(t || '').replace(/[\\/:*?"<>|#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50).trim();
 
 // ───────────── 1. inventario ─────────────
 /** righe di `rclone lsjson -R --files-only` su 05 → clip e file di servizio. montati = parlato già montato (registri del
@@ -63,7 +64,9 @@ function inventarioCoiRegistri() {
   const righe = JSON.parse(rclone('lsjson', '-R', '--files-only', '--fast-list', remoto(ARCHIVIO)));
   const registri = {};
   for (const r of righe.filter((x) => x.Name === REGISTRO)) registri[r.Path] = leggiJson(`${ARCHIVIO}/${r.Path}`, {}, 'un registro di 05');
-  return inventario(righe, giaMontati(registri));
+  // quello che ha già ordinato il sorter a lotti non si sposta un'altra volta (qui i nomi seguono altre regole)
+  const ordinati = Object.values(leggiJson(`${STATO_DIR}/sorter.json`, {}).chiusi || {}).filter((x) => ['spostato', 'resta'].includes(x.e)).map((x) => x.p);
+  return inventario(righe, new Set([...giaMontati(registri), ...ordinati]));
 }
 export const chiaveClip = (c) => `${c.path}|${c.size}|${c.mod}`;
 
@@ -235,7 +238,7 @@ export async function esegui(mosse, giornale, deps, { scadenza = Infinity, stop 
       if (!(await deps.esiste(m.da))) { saltate++; continue; } // già spostato o sparito
       if (await deps.esiste(m.a)) { saltate++; deps.log('destinazione già occupata: file saltato'); continue; }
       try { await deps.sposta(m.da, m.a); } catch (err) { saltate++; deps.log(`uno spostamento non riuscito: ${perLog(err)}`); continue; }
-      giornale.push({ da: m.da, a: m.a, quando: new Date(deps.adesso()).toISOString() });
+      giornale.push({ da: m.da, a: m.a, quando: new Date(deps.adesso()).toISOString(), ...(m.lotto ? { lotto: m.lotto } : {}) });
       fatte++;
       if (fatte % 25 === 0) await deps.salvaGiornale(giornale);
     }
@@ -285,13 +288,13 @@ export function esitoPerFabbrica(tuttiProdotti, giaFatti = []) {
 }
 
 // ───────────── Drive e Gemini veri (nel workflow) ─────────────
-const rclone = (...a) => String(execFileSync('rclone', a, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }));
-const remoto = (p) => `${REMOTE}:${p}`;
+export const rclone = (...a) => String(execFileSync('rclone', a, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }));
+export const remoto = (p) => `${REMOTE}:${p}`;
 // `vuoto` solo se il file non c'è. Drive fermo o JSON rotto = errore e il giro si ferma (28/12): prima un giornale non letto si riscriveva vuoto
 // («annulla» non rimetteva più niente) e uno stato non letto nascondeva il «ferma» di Denis. `chi` sta nell'avviso: mai un percorso
-const illeggibile = (chi, e) => new Error(`${chi} non si legge (${e.message}): non sposto niente`);
-const leggiJson = (dove, vuoto, chi = path.posix.basename(dove)) => { try { return leggiJsonDrive(() => rclone('cat', remoto(dove)), vuoto); } catch (e) { throw illeggibile(chi, e); } };
-const scriviJson = (dove, oggetto) => execFileSync('rclone', ['rcat', remoto(dove)], { input: JSON.stringify(oggetto, null, 1), stdio: ['pipe', 'pipe', 'pipe'] });
+export const illeggibile = (chi, e) => new Error(`${chi} non si legge (${e.message}): non sposto niente`);
+export const leggiJson = (dove, vuoto, chi = path.posix.basename(dove)) => { try { return leggiJsonDrive(() => rclone('cat', remoto(dove)), vuoto); } catch (e) { throw illeggibile(chi, e); } };
+export const scriviJson = (dove, oggetto) => execFileSync('rclone', ['rcat', remoto(dove)], { input: JSON.stringify(oggetto, null, 1), stdio: ['pipe', 'pipe', 'pipe'] });
 const log = (...a) => console.log('[riordino]', ...a);
 
 async function chiediGeminiVero(parts) {
@@ -333,6 +336,21 @@ function estraiVero(tmp) {
   };
 }
 
+/** File di 05 usati da un montaggio in corso: il loro percorso è scritto nei file dei lavori di 01 e nelle schede della Squadra in 00.
+ * Nessuna cartella = nessun lavoro aperto; un errore di Drive invece ferma il giro: i file in uso non sarebbero più protetti. */
+export function fileInUso() {
+  const protetti = new Set();
+  try {
+    for (const dir of [DIR_EDITARE, PREP]) {
+      for (const f of leggiJsonDrive(() => rclone('lsjson', '-R', '--files-only', remoto(dir), '--include', '*/_regista/archivio.json', '--include', '*/_squadra/scheda.json'), [])) {
+        const t = leggiTestoDrive(() => rclone('cat', remoto(`${dir}/${f.Path}`))) || '';
+        for (const m of t.matchAll(new RegExp(`${ARCHIVIO.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/([^"\\\\]+)`, 'g'))) protetti.add(m[1]);
+      }
+    }
+  } catch (e) { throw illeggibile('l\'elenco dei montaggi in corso', e); }
+  return protetti;
+}
+
 async function avvisa(testo) {
   if (!process.env.NOTIFY_URL) return;
   await fetch(process.env.NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regista-token': process.env.NOTIFY_TOKEN || '' }, body: JSON.stringify({ tipo: 'avviso', nome: 'Ispettore', testo }), signal: AbortSignal.timeout(30_000) }).catch(() => null);
@@ -340,6 +358,7 @@ async function avvisa(testo) {
 
 export async function main() {
   let modo = String(process.env.MODO || 'continua').toLowerCase(); // vai | prova | continua | annulla | ferma
+  if (['anteprima', 'sposta', 'salta', 'rimetti'].includes(modo)) return (await import('./riordino-lotti.mjs')).giro(modo); // il sorter del bot Regista: stato e regole suoi
   const t0 = Date.now();
   const scadenza = t0 + (Number(process.env.BUDGET_MINUTI) || 300) * 60_000;
   const stato = leggiJson(`${STATO_DIR}/stato.json`, {});
@@ -366,6 +385,8 @@ export async function main() {
   // quando c'è già un giro finito e non è ora di ricontrollare, «continua» non fa niente; dopo una prova finita
   // aspetta ▶️ Riordina (prima la rifaceva ogni giorno, con lo stesso messaggio)
   if (modo === 'continua' && (!stato.fase || ['fermato', 'annullato'].includes(stato.fase) || (stato.fase === 'finito' && (stato.prova || Date.now() < Date.parse(stato.prossimo || 0))))) { log(`niente da fare (${stato.fase || 'mai avviato'}${stato.prova ? ', prova' : ''})`); return; }
+  // il ricontrollo di ogni giorno chiama Gemini a pagamento da solo: spento di base (Denis 29/12, «nessuna chiamata a pagamento senza il mio ok»)
+  if (modo === 'continua' && stato.fase === 'finito' && process.env.RIORDINO_AUTO !== '1') { log('ricontrollo automatico spento (RIORDINO_AUTO): non spendo niente'); return; }
   const giornale = leggiGiornale(); // prima di scrivere lo stato e di riconoscere le clip: se non si legge ci si ferma qui
   if (modo === 'vai' || modo === 'prova') scriviJson(`${STATO_DIR}/stato.json`, { ...stato, fase: 'scansione', avviato: new Date().toISOString(), prova: modo === 'prova', annulla: false });
   const prova = modo === 'prova' || (modo === 'continua' && stato.prova);
@@ -409,14 +430,7 @@ export async function main() {
   const conteggi = {};
   for (const c of clips) { const r = cache[chiaveClip(c)]; if (r?.p && r.c >= SOGLIA_CONFIDENZA) conteggi[r.p] = (conteggi[r.p] || 0) + 1; }
   const mappa = await raggruppa(conteggi, { chiedi: chiediGeminiVero, log });
-  // file usati da un montaggio in corso: il loro percorso è scritto nei file dei lavori di 01 · Da editare
-  const protetti = new Set();
-  try { // nessuna cartella = nessun lavoro aperto; un errore di Drive invece ferma il giro: i file in uso non sarebbero più protetti
-    for (const f of leggiJsonDrive(() => rclone('lsjson', '-R', '--files-only', remoto(DIR_EDITARE), '--include', '*/_regista/archivio.json', '--include', '*/_squadra/scheda.json'), [])) {
-      const t = leggiTestoDrive(() => rclone('cat', remoto(`${DIR_EDITARE}/${f.Path}`))) || '';
-      for (const m of t.matchAll(new RegExp(`${ARCHIVIO.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/([^"\\\\]+)`, 'g'))) protetti.add(m[1]);
-    }
-  } catch (e) { throw illeggibile('l\'elenco dei montaggi in corso', e); }
+  const protetti = fileInUso();
   const piano = pianifica(clips, cache, mappa, { protetti });
   const prodotti = perProdotto(piano.mosse);
   scriviJson(`${STATO_DIR}/piano.json`, { quando: new Date().toISOString(), prodotti, dubbie: piano.dubbie.slice(0, 300), saltate: piano.saltate.slice(0, 300), aPosto: piano.aPosto, mosse: piano.mosse.length });

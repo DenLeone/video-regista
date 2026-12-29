@@ -99,17 +99,17 @@ Rispondi SOLO con un array JSON, un oggetto per elemento, in italiano, parole mi
  "movimento": "<solo per i video: cosa cambia tra i fotogrammi, massimo 8 parole>"}
 Il nome del file può dirti che luogo, persona o prodotto è; se contraddice l'immagine, vale l'immagine. Non inventare marche, luoghi o persone che non si riconoscono.`;
 
-const intestazione = (e, i) => `Elemento ${i + 1} (${e.tipo === 'video' ? `video, ${e.fotogrammi} fotogrammi` : 'foto'}), nome del file: ${path.posix.basename(e.percorso)}`;
+export const intestazione = (e, i) => `Elemento ${i + 1} (${e.tipo === 'video' ? `video, ${e.fotogrammi} fotogrammi` : 'foto'}), nome del file: ${path.posix.basename(e.percorso)}`;
 
 /** Chi risponde. Ogni motore riceve gli elementi ({ jpeg, tipo, percorso, fotogrammi }) e ridà { testo, input, output }. */
 export const MOTORI = {
   gemini: {
     modello: 'gemini-3.5-flash-lite', perRichiesta: PER_RICHIESTA,
-    corpo: (elementi) => ({ contents: [{ role: 'user', parts: [{ text: PROMPT }, ...elementi.flatMap((e, i) => [{ text: intestazione(e, i) }, { inline_data: { mime_type: 'image/jpeg', data: e.jpeg.toString('base64') } }])] }],
+    corpo: (elementi, { prompt = PROMPT } = {}) => ({ contents: [{ role: 'user', parts: [{ text: prompt }, ...elementi.flatMap((e, i) => [{ text: intestazione(e, i) }, { inline_data: { mime_type: 'image/jpeg', data: e.jpeg.toString('base64') } }])] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } }),
-    async chiedi(modello, elementi) {
+    async chiedi(modello, elementi, opz) {
       const { chiamaGemini } = await import('./regista.mjs');
-      const r = await chiamaGemini(modello, JSON.stringify(this.corpo(elementi)), { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY }, { timeoutMs: 90_000 });
+      const r = await chiamaGemini(modello, JSON.stringify(this.corpo(elementi, opz)), { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY }, { timeoutMs: 90_000 });
       if (!r.risposta) throw Object.assign(new Error('l\'AI non risponde'), { fermo: Boolean(r.credito) });
       const j = await r.risposta.json(), u = j.usageMetadata || {};
       return { testo: (j.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join(''), input: u.promptTokenCount || 0, output: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) };
@@ -118,10 +118,10 @@ export const MOTORI = {
   // Ultra (gemma4 in locale): MOTORE=ollama. Un file per volta, i modelli piccoli confondono le immagini tra loro
   ollama: {
     modello: 'gemma4:12b', perRichiesta: 1,
-    corpo: (elementi, modello) => ({ model: modello, stream: false, format: FORMATO, options: { temperature: 0.2 },
-      messages: [{ role: 'user', content: `${PROMPT}\n${elementi.map(intestazione).join('\n')}`, images: elementi.map((e) => e.jpeg.toString('base64')) }] }),
-    async chiedi(modello, elementi) {
-      const r = await fetch(`${process.env.OLLAMA_HOST || 'http://127.0.0.1:11434'}/api/chat`, { method: 'POST', body: JSON.stringify(this.corpo(elementi, modello)), signal: AbortSignal.timeout(5 * 60_000) });
+    corpo: (elementi, modello, { prompt = PROMPT, formato = FORMATO } = {}) => ({ model: modello, stream: false, format: formato, options: { temperature: 0.2 },
+      messages: [{ role: 'user', content: `${prompt}\n${elementi.map(intestazione).join('\n')}`, images: elementi.map((e) => e.jpeg.toString('base64')) }] }),
+    async chiedi(modello, elementi, opz) {
+      const r = await fetch(`${process.env.OLLAMA_HOST || 'http://127.0.0.1:11434'}/api/chat`, { method: 'POST', body: JSON.stringify(this.corpo(elementi, modello, opz)), signal: AbortSignal.timeout(5 * 60_000) });
       if (!r.ok) throw new Error('l\'AI non risponde');
       const j = await r.json();
       return { testo: j.message?.content || '', input: j.prompt_eval_count || 0, output: j.eval_count || 0 };
@@ -192,7 +192,7 @@ export async function riduciFoto(file) {
 }
 
 /** `fonte` = un file o un indirizzo http: si salta ai punti giusti, il resto non si scarica. */
-export async function foglioVideo(fonte, dir, { timeout = 90_000 } = {}) {
+export async function foglioVideo(fonte, dir, { timeout = 90_000, lato = LATO } = {}) {
   const entro = Date.now() + timeout, resta = () => Math.max(1, entro - Date.now());
   const p = JSON.parse(await comando('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height,avg_frame_rate:stream_side_data=rotation:format=duration', '-of', 'json', fonte], { timeout: resta() }));
   const v = p.streams?.find((s) => s.codec_type === 'video'), durata = Number(p.format?.duration) || 0;
@@ -200,7 +200,7 @@ export async function foglioVideo(fonte, dir, { timeout = 90_000 } = {}) {
   const girato = Math.abs(Number(v.side_data_list?.find((x) => x.rotation != null)?.rotation || 0)) % 180 === 90;
   const [w, h] = girato ? [v.height, v.width] : [v.width, v.height], [a, b] = String(v.avg_frame_rate).split('/').map(Number), fps = b ? +(a / b).toFixed(3) : 0;
   const quanti = durata < 8 ? 4 : 6, colonne = quanti === 4 ? 2 : w > h ? 2 : 3, righe = quanti / colonne;
-  const cella = Math.min(LATO / colonne / w, LATO / righe / h), cw = Math.round(w * cella), ch = Math.round(h * cella);
+  const cella = Math.min(lato / colonne / w, lato / righe / h), cw = Math.round(w * cella), ch = Math.round(h * cella);
   const nomi = Array.from({ length: quanti }, (_, i) => path.join(dir, `f${i}.jpg`));
   await comando('ffmpeg', ['-y', '-v', 'error', ...nomi.flatMap((_, i) => ['-ss', ((durata * (i + 0.5)) / quanti).toFixed(2), '-i', fonte]),
     ...nomi.flatMap((n, i) => ['-map', `${i}:v:0`, '-frames:v', '1', '-vf', `scale=${cw}:${ch},setsar=1`, '-pix_fmt', 'yuvj420p', '-q:v', '3', n])], { timeout: resta() });
@@ -210,7 +210,7 @@ export async function foglioVideo(fonte, dir, { timeout = 90_000 } = {}) {
 }
 
 /** Drive come sito locale (rclone serve http): ffmpeg legge solo i pezzi che gli servono. null = non è partito, si scarica. */
-async function apriDrive(cartella) {
+export async function apriDrive(cartella) {
   const porta = await new Promise((ok, no) => { const s = net.createServer().on('error', no).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
   const p = spawn('rclone', ['serve', 'http', cartella, '--addr', `127.0.0.1:${porta}`, '--read-only'], { stdio: 'ignore' }); let morto = false;
   p.on('error', () => { morto = true; }).on('exit', () => { morto = true; });
