@@ -35,6 +35,7 @@ env:
 concurrency:
   group: editoriale-shop
   cancel-in-progress: false
+  queue: max # la Fabbrica e un «Genera» a mano possono sovrapporsi: nessun giro in attesa si perde
 
 permissions:
   contents: read

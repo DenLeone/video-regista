@@ -117,8 +117,8 @@ test('giro automatico: se quello di oggi è già in archivio non ne esce un altr
   fs.writeFileSync(path.join(dir, 'rclone'), `#!/bin/bash
 echo "$*" >> '${registro}'
 case "$1 $2" in
+  *_Editoriale) [ -n "$ARCHIVIO" ] && echo "[{\\"Name\\":\\"$ARCHIVIO\\"}]" || exit 3 ;;
   "lsjson "*) echo '[{"Name":"Editoriale - 2026-12-26 - b"}]' ;;
-  "lsf "*) [ -n "$ARCHIVIO" ] && echo "$ARCHIVIO/" || exit 3 ;;
   *stato.json) echo '${stato}' ;;
   *) exit 3 ;;
 esac

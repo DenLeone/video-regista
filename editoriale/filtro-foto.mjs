@@ -103,9 +103,10 @@ export function voltoEstraneo(c = {}, volto = 0, nomi = [], noti = null) {
  * Dalla risposta del controllo visivo per UNA immagine: { ok, motivo, punteggio, intrinseco, primoPiano }.
  * Scarta logo, banner e testo predominante (verdetti `intrinseco`: valgono per l'immagine, non per la slide, quindi si possono memorizzare per indirizzo);
  * in copertina scarta anche collage e split-screen (verrebbero tagliati ai lati); con `soglia` scarta le foto fuori tema o non riconoscibili.
+ * `sopra` = la foto finisce prima del testo (fotoSopraTesto): le scritte al suo interno non danno fastidio.
  * Una risposta illeggibile, o senza punteggi, non scarta (i metadati hanno già filtrato).
  */
-export function esitoControlloFoto(j, { soglia = null, copertina = false, volto = null } = {}) {
+export function esitoControlloFoto(j, { soglia = null, copertina = false, volto = null, sopra = false } = {}) {
   if (!j || typeof j !== 'object') return { ok: true, motivo: '', punteggio: null, intrinseco: false, primoPiano: false };
   const num = (x) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Math.max(0, Math.min(10, Number(x))));
   const punteggio = { pertinenza: num(j.pertinenza), riconoscibile: num(j.riconoscibile) };
@@ -117,7 +118,7 @@ export function esitoControlloFoto(j, { soglia = null, copertina = false, volto 
   if (j.testoDominante === true) return no('testo predominante', true);
   if (j.mappaFitta === true) return no('mappa, schema o documento illeggibile da telefono', true);
   if (j.generataAI === true) return no('immagine generata con l\'AI', true);
-  if (j.scritte === true) return no('scritte grandi nella foto: finirebbero sotto il testo');
+  if (j.scritte === true && !sopra) return no('scritte grandi nella foto: finirebbero sotto il testo');
   const lontani = volto > 0 && volto < VOLTO.piccolo; // volti misurati, tutti minuscoli: passanti sullo sfondo
   if (copertina && j.nonCitato === true && !lontani) return no('in copertina il volto di una persona che il titolo non nomina');
   if (j.generica === true) return no('foto generica da archivio: meglio la pagina tipografica');
@@ -144,6 +145,6 @@ export function esitiDaBatch(j, n, opzioni = {}) {
   const voci = Array.isArray(j?.immagini) ? j.immagini : Array.isArray(j) ? j : n === 1 && j && typeof j === 'object' && 'soggetto' in j ? [j] : []; // a volte manca l'involucro
   return Array.from({ length: n }, (_, i) => {
     const v = voci.find((x) => Number(x?.n) === i + 1) ?? (voci.length === n ? voci[i] : null);
-    return v && typeof v === 'object' ? esitoControlloFoto(v, { ...opzioni, volto: opzioni.volti?.[i] ?? null }) : { ...esitoControlloFoto(null), senzaControllo: true };
+    return v && typeof v === 'object' ? esitoControlloFoto(v, { ...opzioni, volto: opzioni.volti?.[i] ?? null, sopra: opzioni.sopra?.[i] === true }) : { ...esitoControlloFoto(null), senzaControllo: true };
   });
 }

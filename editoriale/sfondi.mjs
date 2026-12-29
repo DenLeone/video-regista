@@ -103,3 +103,25 @@ export async function misuraContrasto(pagina, { punta = 0.999 } = {}) { // punta
     });
   }, { png, TESTI, min: CONTRASTO, punta });
 }
+
+// Quanta parte della foto sopra il testo ha dei contorni (0–1). Misurate il 28/12: la fascia sfocata bocciata da Denis 0,006, le pagine buone da 0,05 in su
+export const DETTAGLIO_MINIMO = 0.02;
+const SOTTO_TESTATA = 110;
+/** Che cosa si vede davvero della foto fra la testata e l'inizio del testo (`cima`), sfumature comprese. */
+export async function dettaglioVisibile(pagina, cima) {
+  const alto = Math.round(cima) - SOTTO_TESTATA;
+  if (!(alto >= 40)) return 0;
+  await pagina.addStyleTag({ content: '.solo-foto .contenuto{opacity:0!important}' });
+  await pagina.evaluate(() => document.documentElement.classList.add('solo-foto'));
+  const png = (await pagina.screenshot({ type: 'png', clip: { x: 0, y: SOTTO_TESTATA, width: NEWS.w, height: alto } })).toString('base64');
+  return pagina.evaluate(async (png) => {
+    document.documentElement.classList.remove('solo-foto');
+    const im = new Image(); im.src = 'data:image/png;base64,' + png; await im.decode();
+    const c = document.createElement('canvas'), w = c.width = Math.round(im.width / 5), h = c.height = Math.round(im.height / 5); // rimpicciolita: contano le forme, non la grana
+    const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data, g = (i, j) => { const k = 4 * (j * w + i); return 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]; };
+    let bordi = 0;
+    for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) if (Math.max(Math.abs(g(i + 1, j) - g(i, j)), Math.abs(g(i, j + 1) - g(i, j))) >= 6) bordi++;
+    return bordi / ((w - 1) * (h - 1));
+  }, png);
+}

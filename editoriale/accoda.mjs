@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { leggiTestoDrive } from '../scripts/drive-stato.mjs';
 import { trovaLink } from './estrai-articolo.mjs';
 import { avvisa } from './squadra.mjs';
+import { perLog } from '../scripts/log-pubblico.mjs';
 
 // come in genera.mjs (che non si importa: si porta dietro il render e il resto, qui non servono)
 const REMOTE = process.env.RCLONE_REMOTE || 'gdrive';
@@ -127,7 +128,7 @@ async function main() {
 export { main };
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   main().catch(async (e) => {
-    console.error('[editoriale-accoda] errore:', e.message);
+    console.error('[editoriale-accoda] errore:', perLog(e));
     await avvisa(`📰 Link non messo in coda: ${String(e.message).replace(/[<>&]/g, '')}${process.env.RUN_URL ? `\n${process.env.RUN_URL}` : ''}`);
     process.exit(1);
   });
