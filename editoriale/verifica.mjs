@@ -12,9 +12,10 @@ const uguale = (a, b) => String(a || '').replace(/^fonte:\s*/i, '').replace(/\s+
 /**
  * → { esito, fonte: { letta, citata, indirizzo }, frasi: { totale, provate }, motivi: [{ tipo, dove, testo, perche }] }
  * scaletta.prove = le frasi già provate dal revisore; `fonti` = il testo che aveva davanti; `fonteLetta` = testata e data dell'articolo letto ('' = nessun articolo);
+ * `aperti` = rilievi sui fatti che il revisore non ha mai chiuso: bloccano sempre, anche se una seconda domanda desse un altro parere;
  * `chiedi(prompt)` = Gemini, usato una volta sola e solo per le frasi non ancora provate.
  */
-export async function verificaFatti({ scaletta, caption = '', fonti = '', fonteLetta = '', indirizzo = '', completa = true, chiedi = null } = {}) {
+export async function verificaFatti({ scaletta, caption = '', fonti = '', fonteLetta = '', indirizzo = '', completa = true, aperti = [], chiedi = null } = {}) {
   const motivi = [], slide = scaletta?.slide || [];
   const aggiungi = (tipo, dove, testo, perche) => { if (!motivi.some((m) => m.tipo === tipo && m.dove === dove && m.testo === testo)) motivi.push({ tipo, dove, testo: breve(testo, 300), perche: breve(perche, 400) }); };
 
@@ -31,6 +32,8 @@ export async function verificaFatti({ scaletta, caption = '', fonti = '', fonteL
     for (const n of attribuzioniFuoriFonte(t, fonti)) aggiungi('attribuzione', dove, n, 'citato come fonte, ma l\'articolo letto non lo nomina');
   }
   for (const e of nomiFuoriFonte(scaletta, fonti)) { const m = /^(?:slide (\d+)|didascalia): «(.+?)»/.exec(e); if (m) aggiungi('nome', luogo(m[1]), m[2], 'l\'articolo non lo nomina'); }
+
+  for (const e of aperti) { const m = /^(?:slide (\d+)|didascalia): (.+)$/s.exec(e); aggiungi('frase', m ? luogo(m[1]) : 'carosello', '', m ? m[2] : e); }
 
   // 3. le frasi: valgono quelle provate con una citazione che nell'articolo c'è davvero. Le altre (testo cambiato dopo il controllo, risposta mancante) si provano ora
   const frasi = affermazioni(scaletta), provate = new Set((scaletta?.prove || []).filter((p) => p.regge && p.trovata).map((p) => `${p.slide}|${p.testo}`));
@@ -79,6 +82,11 @@ export function elencoMotivi(verifica, { massimo = 2400 } = {}) {
   if (righe.length < tutti.length) righe.push(`…e altri ${tutti.length - righe.length} in qa.json`);
   return righe.join('\n');
 }
+/** Fatti verificati, ma il revisore non era contento del resto: si pubblica solo se Denis preme il tasto. */
+export const avvisoRiserve = (riserve) => `👀 <b>Carosello da guardare prima di pubblicare</b>
+I fatti sono verificati. Non parte da solo: decidi tu se va bene.
+
+${riserve.slice(0, 8).map((r) => `• ${html(breve(r.replace(/^slide (\d+)/, 'pagina $1'), 260))}`).join('\n')}`;
 export const avvisoNonVerificato = (verifica, cartella = '') => `⛔ <b>Carosello NON verificato: non si può pubblicare</b>
 Niente «Pubblica ora», e la pubblicazione lo rifiuta anche a orario.
 

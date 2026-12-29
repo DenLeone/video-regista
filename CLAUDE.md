@@ -305,6 +305,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Meno giri persi (28/12; prima 8 su 21, test `editoriale/recupero.test.mjs`)**: se l'unico errore è il testo oltre 40 parole si accorcia solo quella pagina e si ricontrolla (`accorciaLunghe`);
   se l'ultimo tentativo si ferma su una slide sola si riscrive quella e il revisore la rilegge, una volta (`correggiSlide`); GDELT riprova dopo 12 e 24 s, poi ci si ferma con un errore chiaro
   (niente feed di Bing o Google News: solo per uso personale e non commerciale, Denis 28/12); il link si legge prima di Drive e Gemini e il messaggio dice che cosa ha risposto il sito (`leggiLink`). I controlli restano gli stessi: niente esce senza passarli.
+- **I testi pagati non si buttano (29/12, Denis: «non deve dare errore perché perdiamo soldi»; test `editoriale/ripiego.test.mjs`)**: finiti i tentativi esce la bozza migliore (`migliorBozza`), non un errore.
+  Le frasi contestate sui fatti si tolgono (`togliFrasi`: mai riscritte, mai titoli). Restano solo rilievi di gusto (`DI_GUSTO`): carosello coi tasti, senza orario, e l'elenco delle cose da guardare. Resta
+  un fatto aperto: niente ricerca di foto, anteprima senza tasti, «non verificato» anche se un secondo parere lo promuove. La verifica dei fatti è la stessa di prima. Le frasi con una citazione che nella fonte non c'è
+  si riprovano prima delle foto, non dopo. L'errore resta se il link non si legge (nessuna spesa) o se nessuna bozza è arrivata al revisore.
 - Qualità dei testi e delle foto (12/12, dal caso MCU): `editoriale/qualita.mjs` (puro): il numero gigante in copertina c'è SOLO se è nel titolo
   (elenco numerato coerente) o ha un'`etichetta` legata al titolo, altrimenti `normalizzaScaletta` lo toglie (`numeroTolto`); niente fatti ripetuti fra
   slide di mezzo (≥ 2 entità in comune), niente date diverse (mese) per lo stesso fatto, e se la copertina promette una «guida/selezione/elenco» una
