@@ -139,6 +139,18 @@ test('Reel: il giro di prima è morto mentre pubblicava → il nuovo chiede a In
   assert.equal(m.quante(PUBBLICA), 1, 'se non era uscito, si pubblica');
 }));
 
+test('video scelto da 29: esce una volta sola, resta dov\'è, registro ed esito nella sua cartella di servizio', async () => conMondo(undefined, async (m) => {
+  const percorso = `29 - Ultra montaggio/${NOME}.mp4`, casa = '00 · Preparazione/_pubblica/IDFINTO01';
+  m.scrivi(percorso, 'video finto');
+  const x = { percorso, casa };
+  for (let i = 0; i < 2; i++) { const r = await reel(m, x); assert.equal(r.codice, 0, r.log); assert.ok(!r.avviso.spostato); }
+  assert.equal(m.quante(PUBBLICA), 1);
+  assert.ok(fs.existsSync(path.join(m.disco, percorso)));
+  assert.ok(m.leggi(`${casa}/_squadra/registro-pubblicazione.json`).instagram.ok);
+  assert.ok(m.leggi(`${casa}/_squadra/pubblicato.json`).instagram.ok);
+  assert.ok(!fs.existsSync(path.join(m.disco, REGISTRO)));
+}));
+
 test('Reel: registro illeggibile → ci si ferma prima di pubblicare', async () => conMondo(undefined, async (m) => {
   m.scrivi('giu-cat', '');
   const r = await reel(m);

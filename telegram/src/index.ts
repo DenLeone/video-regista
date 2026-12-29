@@ -33,7 +33,8 @@ import type { ChiaveTikTok } from './social';
 import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './squadra-stato';
 import { sha256Hex, timingSafeEqual } from './b64';
 import { giriProgrammati, type GiroProgrammato } from './giri';
-import { comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
+import { pcAcceso, comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
+import { notiziaScegli, tastoScegli, testoScegli, type AttesaScegli, type DepsScegli } from './scegli-video';
 import { notiziaSorter, tastoSorter, testoSorter, type AttesaSorter, type DepsSorter } from './sorter';
 import { ANNULLA, aCoppie, dettagli, errore, esc, fondo, link, MENU, pagina, tasto, titolo, tronca, vuoto, type Button, type Kb, type Schermo } from './ui';
 import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
@@ -162,7 +163,7 @@ const URL_98 = 'https://drive.google.com/drive/folders/1icN7ww-f6CrClZ5nhxi9eiX3
 const URL_STILI = 'https://drive.google.com/drive/folders/1HD6Qv-KO3tmAQORJXuvsSnCALpK85e8w';
 const cartellaDrive = (id: string) => `https://drive.google.com/drive/folders/${id}`;
 const PROVA_S = 10; // render di prova di uno stile: i primi N secondi del video
-const VERSIONE_COMANDI = 13; // cambia → il bot ri-registra da solo il menu comandi
+const VERSIONE_COMANDI = 14; // cambia → il bot ri-registra da solo il menu comandi
 let ORIGINE_BOT = ''; // https://regista-telegram…workers.dev (dalla richiesta in corso)
 const ANTEPRIMA_URL = () => (ORIGINE_BOT ? `${ORIGINE_BOT}/stili.jpg?v=1` : undefined);
 
@@ -422,6 +423,7 @@ type Card = {
 type Pubblica = {
   fileId: string; file?: string; didascalia: string; copertina?: number; copertinaId?: string; youtube?: { titolo?: string; descrizione?: string } | null;
   ig?: boolean; yt?: boolean; tt?: boolean;
+  percorso?: string; casa?: string; // video scelto da Drive (src/scegli-video.ts): dov'è, e la sua cartella di servizio
 };
 // azione/secondi: com'era partito il giro (🔁 Riprova di un render di prova rifà la prova, non un montaggio)
 type RunMemo = {
@@ -540,7 +542,7 @@ async function pannello(env: Env, chat: string): Promise<Schermo> {
     ].join('\n'),
     tasti: [
       [tasto('🆕 Nuovo video', 'nuovo', 'primary')],
-      [tasto('📊 Stato', 'stato'), tasto('📤 Da pubblicare', 'video')],
+      [tasto('📊 Stato', 'stato'), tasto('📤 Pubblica', 'pv')],
       [tasto('🖥 Monta sul PC', 'pc'), tasto('🎨 Stili', 'stili')],
       [tasto('📈 Social', 'soc'), tasto('🧰 Altro', 'altro')],
       [appInTelegram('📱 Apri la app')],
@@ -802,7 +804,8 @@ const SEZIONI_GUIDA: Record<string, { tasto: string; righe: string[]; tasti?: Kb
     '⏳ La scheda si aggiorna da sola: 10–30 minuti.',
   ], tasti: [[tasto('🆕 Nuovo video', 'nuovo')]] },
   finito: { tasto: '📼 Il video finito', righe: [
-    '📤 <b>Pubblica</b>: Instagram, YouTube Shorts e bozza TikTok. Prima ti mostro didascalia e titolo, che puoi cambiare. Poi ti mando i link, e il video passa in 03 · Da pubblicare.',
+    '📤 <b>Pubblica</b> dal menu: scegli un video qualsiasi (bot, PC, archivio) e ti preparo copertina 9:16 e testo.',
+    '✅ <b>Poi</b>: Instagram, YouTube Shorts e bozza TikTok. Prima ti mostro didascalia e titolo, che puoi cambiare. Poi ti mando i link, e il video passa in 03 · Da pubblicare.',
     '✏️ <b>Correggi</b>: scrivi cosa cambiare.',
     `🎨 <b>Cambia stile</b>: stessa regia, altro stile. Prima 🧪 una prova dei primi ${PROVA_S} s, poi 🎬 il video intero se ti piace.`,
     '👍 <b>Approva</b>: segna che va bene.',
@@ -860,6 +863,7 @@ type Attesa =
   | AttesaMotion
   | AttesaPc
   | AttesaSorter
+  | AttesaScegli
   | { tipo: 'nuovo'; passo: Passo; dati: Brief; msg?: number; modifica?: boolean; pagina?: number }
   | { tipo: 'lotto'; scelte: string[]; stile?: string; msg?: number; pagina?: number }
   | { tipo: 'nome_raccolta'; poi: 'subito' | 'domande' | 'scheda'; msg?: number }
@@ -1426,6 +1430,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     const [, nome, resto] = cmd;
     if (nome === 'annulla') { await mem(env).cancella(kAttesa(chat)); return invia(env, chat, await pannello(env, chat)); }
     if (nome === 'stato') return invia(env, chat, await schermoStato(env));
+    if (nome === 'pubblica') return tastoScegli(depsScegli(env), chat, 'pv', undefined, async () => undefined);
     if (nome === 'video') return invia(env, chat, await schermoVideo(env));
     if (nome === 'stili') return invia(env, chat, await schermoStili(env));
     if (nome === 'impostazioni') return invia(env, chat, await schermoImpostazioni(env));
@@ -1488,6 +1493,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
   }
   if (attesa?.tipo === 'nuovo' && A_TESTO.includes(attesa.passo) && text) return rispondiPasso(env, chat, attesa, text, undefined, true);
   if (attesa?.tipo === 'pc' && text) return testoPc(depsPc(env), chat, attesa, text);
+  if (attesa?.tipo === 'scegli' && text) return testoScegli(depsScegli(env), chat, text);
   if (attesa?.tipo === 'sorter' && text) return testoSorter(depsSorter(env), chat, attesa, text);
   if (await proponiCartella(env, chat, text)) return;
   return invia(env, chat, await pannello(env, chat));
@@ -1611,6 +1617,7 @@ async function onCallback(env: Env, cb: Callback) {
   if (data.startsWith('g:')) { await avviso(); return mostra(env, chat, sezioneGuida(data.slice(2)), msgId); }
   if (data === 'annulla') { await avviso('Annullato'); await mem(env).cancella(kAttesa(chat)); return mostra(env, chat, await pannello(env, chat), msgId); }
   if (data === 'pc' || data.startsWith('pc:')) return tastoPc(depsPc(env), chat, data, msgId, avviso);
+  if (data === 'pv' || data.startsWith('pv:')) return tastoScegli(depsScegli(env), chat, data, msgId, avviso);
   if (data === 'so' || data.startsWith('so:')) return tastoSorter(depsSorter(env), chat, data, msgId, avviso);
   if (data === 'nuovo') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} }, msgId); }
   if (data === 'lotto') { await avviso(); return mostraLotto(env, chat, { tipo: 'lotto', scelte: [] }, msgId); }
@@ -2026,7 +2033,7 @@ async function confermaPubblicazione(env: Env, chat: string, runId: string, memo
   const nonce = crypto.randomUUID().replace(/-/g, '');
   const dati = {
     nonce, nome: memo.nome, file: p.file, fileId: p.fileId, didascalia: p.didascalia, titolo: p.youtube?.titolo || memo.nome,
-    copertina: p.copertina ?? 0, ...(p.copertinaId ? { copertinaId: p.copertinaId } : {}), ig: dest.ig, yt: dest.yt, tt: dest.tt, prova: PROVA[imp.prova].api,
+    copertina: p.copertina ?? 0, ...(p.copertinaId ? { copertinaId: p.copertinaId } : {}), ...(p.percorso ? { percorso: p.percorso, casa: p.casa } : {}), ig: dest.ig, yt: dest.yt, tt: dest.tt, prova: PROVA[imp.prova].api,
   };
   const r = await gh(env, `/actions/workflows/${PUB_WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { dati: JSON.stringify(dati) } }) });
   if (r.status !== 204) return `GitHub ${r.status}: ${(await r.text()).slice(0, 300)}`;
@@ -2691,6 +2698,28 @@ const depsSorter = (env: Env): DepsSorter => ({
     return r.status === 204 ? '' : erroreGh(r);
   },
 });
+// 📤 Pubblica un video qualsiasi (src/scegli-video.ts): il video scelto resta nella memoria del bot, a GitHub va un codice
+const depsScegli = (env: Env): DepsScegli => ({
+  leggi: <T,>(k: string) => leggi<T>(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), cancella: (k) => mem(env).cancella(k),
+  invia: (chat, s) => invia(env, chat, s), mostra: (chat, s, msg) => mostra(env, chat, s, msg),
+  codice: () => crypto.randomUUID().replace(/-/g, ''), adesso: () => Date.now(), pcAcceso: () => pcAcceso((k) => leggi<number>(env, k), Date.now()),
+  async copertina(chat, foto, s, nome) {
+    const manda = async (metodo: string, campi: Record<string, string>, campo: string, file: string) => {
+      const f = new FormData();
+      for (const [k, v] of Object.entries({ chat_id: chat, ...campi })) f.append(k, v);
+      f.append(campo, foto, file);
+      const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${metodo}`, { method: 'POST', body: f, signal: AbortSignal.timeout(120_000) });
+      return ((await r.json().catch(() => null)) as { ok?: boolean } | null)?.ok;
+    };
+    await manda('sendDocument', {}, 'document', `${nome} - copertina.jpg`); // qualità piena, per TikTok
+    if (!(await manda('sendPhoto', { caption: s.testo, parse_mode: 'HTML', reply_markup: JSON.stringify(tastiera(s.tasti || [])) }, 'photo', 'copertina.jpg'))) await invia(env, chat, s);
+  },
+  async lancia(modo, codice, dati) {
+    if (dati) await mem(env).salvaRichiesta(codice, dati);
+    const r = await gh(env, '/actions/workflows/prepara-pubblica.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { modo, ...(codice ? { richiesta: codice } : {}) } }) });
+    return r.status === 204 ? '' : erroreGh(r);
+  },
+});
 // 🖥 Monta sul PC (pc.ts)
 const depsPc = (env: Env): DepsPc => ({
   leggi: (k) => leggi(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), cancella: (k) => mem(env).cancella(k),
@@ -2714,6 +2743,7 @@ const COMANDI = [
   { command: 'menu', description: 'Tutto parte da qui' },
   { command: 'nuovo', description: 'Monta un nuovo video' },
   { command: 'stato', description: 'Cosa sta succedendo adesso' },
+  { command: 'pubblica', description: 'Scegli un video: copertina, testo, pubblica' },
   { command: 'video', description: 'Ultimi video: pubblica o correggi' },
   { command: 'social', description: 'Numeri e piano di oggi' },
   { command: 'pc', description: 'Monta sul PC di casa' },
@@ -2915,11 +2945,12 @@ export default {
       await mem(env).scrivi(K_STATO_SQUADRA, r.salvato satisfies StatoSalvato);
       return new Response('ok');
     }
-    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi' || url.pathname === '/sorter')) {
+    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi' || url.pathname === '/sorter' || url.pathname === '/scegli-video')) {
       if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
       if (url.pathname === '/notify') { await onNotify(env, (await req.json()) as Notify); return new Response('ok'); }
       if (url.pathname === '/foto-profilo') return new Response(await onFotoProfilo(env, await req.formData()));
       if (url.pathname === '/copertina') return new Response(await onCopertina(env, await req.formData()));
+      if (url.pathname === '/scegli-video') return notiziaScegli(depsScegli(env), await req.formData());
       if (url.pathname === '/sorter') return notiziaSorter(depsSorter(env), await req.formData());
       if (url.pathname === '/editoriale') return onEditoriale(env, await req.formData());
       // esito dello studio di uno stile (workflow stile.yml): bozza nell'app e avviso su Telegram

@@ -489,6 +489,16 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   Carosello: `in_corso` in `stato.json`. Quando il post è fuori, un guasto di Drive o del bot è un avviso, mai «non pubblicato».
 - I giri in attesa non si annullano fra loro (`queue: max`) e lo step finisce prima del job, così l'avviso parte sempre. Le prove usano servizi finti: mai un giro vero per provare.
 
+## «📤 Pubblica»: un video qualsiasi, copertina e testo (29/12)
+- Bot `telegram/src/scegli-video.ts` → `prepara-pubblica.yml` (`elenco` | `prepara`) → `scripts/prepara-pubblica.mjs` (regole pure in `pubblica-scelta.mjs`, motori in `pubblica-ai.mjs`). Non pubblica:
+  il tasto porta alla schermata di sempre e a `pubblica.yml`, con `percorso` e `casa`. A GitHub va solo un codice.
+- Cartelle: 02, 03, 05 e `29 - Ultra montaggio` (`CARTELLE`, uguali nel bot: un test le confronta). Copertina, testo e registro dei video fuori da 02 stanno in `00 · Preparazione/_pubblica/<id>/`.
+  Dopo la pubblicazione si sposta in 03 solo un video di 02: quelli di 05 e 29 restano dove sono.
+- **Motori (Denis 29/12)**: PC acceso → Ollama (`pc/pubblicatore.mjs`, domande e risposte in `_pubblica/pc` su Drive); non prende la domanda in 75 s o PC spento → Gemini con la **sola chiave gratuita**.
+  Mai la chiave a pagamento né quella di prova di NVIDIA (vieta le persone riconoscibili). `PUBBLICATORE_MOTORI` cambia l'ordine.
+- All'AI vanno il testo detto e un foglio di 8 fotogrammi piccoli. Voce (Whisper), volti (YuNet) e scritte (RapidOCR) si misurano sulla macchina. I sottotitoli già nel video si sfumano sotto il titolo, mai sul viso.
+- Test: `scripts/pubblica-scelta.test.mjs`, `telegram/test/scegli-video.test.ts`.
+
 ## Percorsi verso DaVinci e Ultra (28/12)
 - `scripts/percorsi-drive.mjs` (test in `davinci.test.mjs`): un percorso si scrive sempre come su Drive, con «/» e senza disco; quello del PC si calcola alla fine
   (`percorsoPc`: `DRIVE_LOCALE`, di base `G:/Il mio Drive`, caratteri vietati da Windows → `_`). `percorso` di `catalogo-media.json` → `percorsoAssets`.

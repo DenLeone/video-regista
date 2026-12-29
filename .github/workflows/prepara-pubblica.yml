@@ -1,0 +1,106 @@
+name: prepara-pubblica
+
+# 📤 Pubblicatore (29/12): il bot Regista chiede l'elenco dei video di 02, 03, 05 e 29, oppure copertina 9:16 e testo del video scelto
+# (scripts/prepara-pubblica.mjs). Non pubblica niente: quello lo fa pubblica.yml, dopo il tasto di Denis.
+# Repo pubblico: qui arriva solo un codice; quale video è lo sa la memoria del bot.
+run-name: ${{ format('pubblicatore · {0}', inputs.modo) }}
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'elenco | prepara'
+        required: true
+        default: 'elenco'
+      richiesta:
+        description: 'codice del video scelto, lo tiene il bot'
+        required: false
+
+concurrency:
+  group: prepara-pubblica-${{ inputs.modo }}
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  DIR_FATTI: '02 · Fatti'
+  DIR_PUBBLICARE: '03 · Da pubblicare'
+  DIR_ARCHIVIO: '05 · Archivio'
+  DIR_ULTRA: '29 - Ultra montaggio'
+
+jobs:
+  prepara:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Collego Drive
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          bash scripts/rclone.sh
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Cache strumenti
+        if: inputs.modo == 'prepara'
+        uses: actions/cache@v5
+        with:
+          path: ~/opt/regista-strumenti
+          key: regista-strumenti-v2-${{ runner.os }}
+
+      - name: Cache Chrome di Remotion
+        if: inputs.modo == 'prepara'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/regista-chrome
+          key: chrome-remotion-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Cache Whisper
+        if: inputs.modo == 'prepara'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/huggingface
+          key: pubblicatore-whisper-v1
+
+      - name: Dipendenze
+        timeout-minutes: 12
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Strumenti (ffmpeg, Chrome, volti, scritte, voce)
+        if: inputs.modo == 'prepara'
+        timeout-minutes: 16
+        run: |
+          bash scripts/programma-video.sh
+          bash scripts/chrome-remotion.sh
+          python3 -m pip install --quiet --break-system-packages faster-whisper==1.2.1 rapidocr-onnxruntime
+          # rapidocr porta con sé opencv-python, che vuole le librerie grafiche: resta solo quello senza schermo
+          python3 -m pip uninstall --quiet --yes --break-system-packages opencv-python
+          python3 -m pip install --quiet --break-system-packages --force-reinstall --no-deps opencv-python-headless
+          python3 -c 'import cv2, rapidocr_onnxruntime'
+
+      - name: Pubblicatore
+        timeout-minutes: 35 # prima del job, così lo step sotto fa in tempo ad avvisare il bot
+        env: # niente GEMINI_API_KEY: la chiave a pagamento qui non serve e non arriva
+          GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
+          PUBBLICATORE_MOTORI: ${{ vars.PUBBLICATORE_MOTORI }}
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/prepara-pubblica.mjs
+
+      - name: Avvisa il bot se si è interrotto
+        if: failure() || cancelled()
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+        run: |
+          [ -f "$RUNNER_TEMP/avvisato" ] && exit 0
+          dati=$(jq -c '{tipo: "errore", modo: .inputs.modo, codice: (.inputs.richiesta // ""), testo: "il giro si è interrotto prima di finire"}' "$GITHUB_EVENT_PATH")
+          curl -s --max-time 20 --retry 4 --retry-connrefused -o /dev/null -X POST "${NOTIFY_URL%/notify}/scegli-video" -H "x-regista-token: $NOTIFY_TOKEN" --form-string "dati=$dati" || true
