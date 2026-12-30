@@ -9,6 +9,7 @@ export function giriProgrammati(quando: Date): GiroProgrammato[] {
   const roma = ROMA.format(quando), giri: GiroProgrammato[] = [];
   if (roma === '07:41') giri.push({ workflow: 'guardia.yml' });
   if (roma === '13:45') giri.push({ workflow: 'editoriale-pubblica.yml', inputs: { azione: 'orario' } });
+  if (roma === '09:07' && quando.getUTCDay() === 1) giri.push({ workflow: 'risultati.yml', inputs: { modo: 'lunedi' } }); // 🏆 risultati.ts
   if (quando.getUTCMinutes() === 41 && quando.getUTCHours() % 3 === 0) giri.push({ workflow: 'riordino.yml', inputs: { modo: 'continua' } });
   return giri;
 }

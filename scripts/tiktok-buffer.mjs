@@ -76,6 +76,14 @@ export async function ritrovaPost(chiave, voce, didascalia) {
   return (posts?.edges || []).map((e) => e.node).find((p) => Date.parse(p.createdAt) >= da && ((p.assets || []).some((x) => x.id === voce.assetId) || pulito(p.text) === pulito(didascalia))) || null;
 }
 
+/** Quanti secondi si guardano i TikTok usciti da Buffer (30/12, piano gratuito, una lettura al giorno per 30 giorni): l'API di TikTok non lo dà. */
+export async function visioneTikTok(chiave) {
+  const c = await canaleTikTok(chiave);
+  const { posts } = await chiedi(chiave, 'query($i: PostsInput!) { posts(first: 40, input: $i) { edges { node { text createdAt externalLink metrics { type value } } } } }',
+    { i: { organizationId: c.org, sort: [{ field: 'createdAt', direction: 'desc' }], filter: { channelIds: [c.id] } } });
+  return (posts?.edges || []).map(({ node: p }) => ({ testo: pulito(p.text), quando: Date.parse(p.createdAt), link: p.externalLink || '', visione: Number((p.metrics || []).find((m) => m.type === 'averageTimeWatched')?.value) || 0 })).filter((p) => p.visione > 0);
+}
+
 /** Aspetta che il post sia fuori: al massimo 15 minuti, poi è un'attesa e non un errore. */
 export async function attendiPost(chiave, voce, segnaFatto, log) {
   let ultimo = '';
