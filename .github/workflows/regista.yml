@@ -561,10 +561,12 @@ jobs:
         timeout-minutes: 44
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          # 🎬 regista di notte (chi = Notte, 30/12): costo zero, cioè niente ElevenLabs e la chiave Gemini gratuita al posto di quella a pagamento
+          REGISTA_GRATIS: ${{ inputs.chi == 'Notte' && '1' || '' }}
+          ELEVENLABS_API_KEY: ${{ inputs.chi != 'Notte' && secrets.ELEVENLABS_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # AI principale di default; se manca si usa Claude
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ inputs.chi == 'Notte' && secrets.GEMINI_API_KEY_GRATIS || secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           # B-roll di repertorio degli stili con "B-roll stock: sì" (facoltative: pixabay.com/api/docs, chiave gratuita)
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
@@ -891,9 +893,11 @@ jobs:
         if: steps.quale.outputs.via == '1'
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          # 🎬 regista di notte (chi = Notte, 30/12): costo zero, cioè niente ElevenLabs e la chiave Gemini gratuita al posto di quella a pagamento
+          REGISTA_GRATIS: ${{ inputs.chi == 'Notte' && '1' || '' }}
+          ELEVENLABS_API_KEY: ${{ inputs.chi != 'Notte' && secrets.ELEVENLABS_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ inputs.chi == 'Notte' && secrets.GEMINI_API_KEY_GRATIS || secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
@@ -1033,9 +1037,11 @@ jobs:
         timeout-minutes: 70
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          # 🎬 regista di notte (chi = Notte, 30/12): costo zero, cioè niente ElevenLabs e la chiave Gemini gratuita al posto di quella a pagamento
+          REGISTA_GRATIS: ${{ inputs.chi == 'Notte' && '1' || '' }}
+          ELEVENLABS_API_KEY: ${{ inputs.chi != 'Notte' && secrets.ELEVENLABS_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ inputs.chi == 'Notte' && secrets.GEMINI_API_KEY_GRATIS || secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
