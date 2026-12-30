@@ -15,7 +15,8 @@
 | Editoriale, da dove parte | solo da un testo di Denis, almeno 600 caratteri; link e ricerca di notizie tolti. Mai a orario (29/12) |
 | Copertina Editoriale senza foto | soggetto grande sul rilievo (29/12, PR 117) |
 | Pubblicatore | lo stesso file non esce due volte; TikTok ancora in elaborazione non è un errore |
-| TikTok | bozza nell'app; con `BUFFER_API_KEY` su Cloudflare (la mette Denis) esce online subito, video normale o con prodotto (29/12, mai provato dal vivo) |
+| TikTok | bozza nell'app; con `BUFFER_API_KEY` su Cloudflare (la mette Denis) esce online subito, video normale o con prodotto (29/12, primo video vero uscito lo stesso giorno) |
+| 🏆 Risultati della settimana (bot Regista, lunedì 9:07 e tasto in 📈 Social) | quali ganci, durate, argomenti e copertine funzionano, da Instagram, TikTok e YouTube; costo zero. Il 📈 Report con l'AI non parte più da solo: si apre dal tasto (30/12, mai girato dal vivo) |
 | Giri a orario | li avvia il cron del bot, `telegram/src/giri.ts` (29/12, PR 116) |
 | Scelta del video da pubblicare («📤 Pubblica» nel bot Regista) | un video qualsiasi di 02, 03, 05 o 29 → copertina 9:16 e un blocco di testo con 5 hashtag, poi la schermata di sempre; scrive Ollama se il PC è acceso, se no Gemini gratuito (29/12) |
 | Sorter del girato («🗂 Ordina girato» nel bot Regista) | anteprima a lotti di 30, sposta solo dopo ✅, si annulla con un tasto; per ora con la chiave NVIDIA di prova, su una cartella alla volta (29/12) |
@@ -39,6 +40,7 @@ Non accenderli senza un sì di Denis. Mai provati con AI, foto e discorsi veri.
 Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «salva» → `indicizza-media` in prova → da vero con pochi file → controllo delle 30 schede campione.
 
 ## Da provare dal vivo
+- 🏆 Risultati: YouTube oggi non dà numeri (la chiave ha solo il permesso di caricare): va rifatta coi tre permessi, passi in ⚙️ → 🔗 Collegamenti. Al primo giro guardare quanti video si riconoscono su Drive (è nel log) e se Buffer dà i secondi di visione di TikTok.
 - «📤 Pubblica»: il primo elenco e il primo video veri; sul PC, una volta, `git pull` e `node pc\pubblicatore.mjs --avvio`, poi guardare quanto ci mette Ollama e se risponde entro 75 s.
 - Sfida dei ganci: il primo montaggio vero col tasto acceso (minuti in più, aperture scelte), poi se Instagram dà `views` e `reels_skip_rate` anche per i reel di prova: la documentazione non lo dice.
 - Sorter in background: `git pull` e `npm ci` sul PC, `node pc\sorter-fondo.mjs --avvio`, poi «🧪 Prova con 40 file» nel bot. Da misurare: secondi a file, descrizioni giuste, quanto Drive per desktop scarica davvero di ogni video, e se il controllo «PC fermo» funziona su Windows (provato solo con dati finti su Linux).

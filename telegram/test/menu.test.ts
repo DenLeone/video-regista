@@ -60,7 +60,7 @@ test('🧰 Altro e 📈 Social: tutto quello che prima era nascosto ha un tasto'
   const m = (await premi('altro')).find((c) => c.corpo.reply_markup)!;
   assert.deepEqual(tastiDi(m).sort(), ['doc', 'guida', 'imp', 'lotto', 'menu', 'mo', 'so'].sort());
   const so = (await premi('soc')).find((c) => c.corpo.reply_markup)!;
-  assert.deepEqual(tastiDi(so).sort(), ['commenti', 'menu', 'radar', 'report', 'social', 'tiktok'].sort());
+  assert.deepEqual(tastiDi(so).sort(), ['commenti', 'menu', 'radar', 'report', 'ri', 'social', 'tiktok'].sort());
   const [c] = await manda({ message: { chat: { id: 1 }, text: '/altro' } });
   assert.match(testoDi(c), /Altro/);
 });

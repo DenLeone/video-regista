@@ -12,6 +12,7 @@ export type Video = {
   views: number; like: number; commenti: number; condivisioni: number;
   salvati?: number; reach?: number; visioneMedia?: number; durata?: number; // secondi
   salto?: number; // % di visualizzazioni in cui si scorre via nei primi 3 s (Instagram, reels_skip_rate)
+  cover?: string; // copertina, indirizzo che scade in poche ore: non va nello storico
 };
 export type Fotografia = { giorno: string; quando: number; video: Video[]; errori: string[]; tiktok: boolean };
 export type ChiaveTikTok = { access: string; scade: number; refresh: string; refreshScade: number; openId?: string; scope?: string };
@@ -68,7 +69,7 @@ export async function accountIg(f: typeof fetch, token: string, idFisso?: string
     + (pagine.ok ? (lista.length ? `Pagine Facebook viste: ${lista.map((p) => p.name).join(', ')}, nessuna collegata a Instagram.` : 'Nessuna pagina Facebook vista (manca pages_show_list o il tuo Instagram non è collegato a una pagina).')
       : `Pagine: ${pagine.j.error?.message || 'errore'}`));
 }
-type IgMedia = { id: string; caption?: string; media_product_type?: string; timestamp?: string; like_count?: number; comments_count?: number; permalink?: string };
+type IgMedia = { id: string; caption?: string; media_product_type?: string; timestamp?: string; like_count?: number; comments_count?: number; permalink?: string; thumbnail_url?: string };
 type IgInsight = { name: string; values?: { value?: number }[]; total_value?: { value?: number } };
 
 async function igJson<T>(d: DepsSocial, url: string): Promise<T> {
@@ -115,7 +116,7 @@ export async function videoInstagram(d: DepsSocial, quanti = 15): Promise<Video[
   if (!d.igToken) throw new Error('Instagram: manca la chiave (secret IG_TOKEN)');
   const t = encodeURIComponent(d.igToken);
   const { base, io } = await accountIg(d.fetch, d.igToken, d.igUtente);
-  const lista = await igJson<{ data?: IgMedia[] }>(d, `${base}/${io}/media?fields=id,caption,media_product_type,timestamp,like_count,comments_count,permalink&limit=${quanti}&access_token=${t}`);
+  const lista = await igJson<{ data?: IgMedia[] }>(d, `${base}/${io}/media?fields=id,caption,media_product_type,timestamp,like_count,comments_count,permalink,thumbnail_url&limit=${quanti}&access_token=${t}`);
   const reel = (lista.data || []).filter((m) => m.media_product_type === 'REELS');
   // il primo reel da solo: dice se l'API dà il salto nei primi 3 s; solo allora lo chiedono anche gli altri
   const primo = reel.length ? await insightsIg(d, base, reel[0].id, t, true) : null;
@@ -124,7 +125,7 @@ export async function videoInstagram(d: DepsSocial, quanti = 15): Promise<Video[
   return reel.map((m, k): Video => {
     const i = tutti[k] || {};
     return {
-      id: m.id, p: 'ig', data: m.timestamp || '', titolo: (m.caption || '').replace(/\s+/g, ' ').slice(0, 100), link: m.permalink,
+      id: m.id, p: 'ig', data: m.timestamp || '', titolo: (m.caption || '').replace(/\s+/g, ' ').slice(0, 100), link: m.permalink, ...(m.thumbnail_url ? { cover: m.thumbnail_url } : {}),
       views: i.views || 0, like: m.like_count || 0, commenti: m.comments_count || 0, condivisioni: i.shares || 0,
       salvati: i.saved || 0, reach: i.reach || 0,
       ...(i.ig_reels_avg_watch_time ? { visioneMedia: Math.round(i.ig_reels_avg_watch_time / 100) / 10 } : {}),
@@ -136,8 +137,8 @@ export async function videoInstagram(d: DepsSocial, quanti = 15): Promise<Video[
 // ---------- TikTok ----------
 const TT_AUTH = 'https://www.tiktok.com/v2/auth/authorize/';
 const TT_TOKEN = 'https://open.tiktokapis.com/v2/oauth/token/';
-const TT_VIDEO = 'https://open.tiktokapis.com/v2/video/list/?fields=id,create_time,title,video_description,duration,view_count,like_count,comment_count,share_count,share_url';
-type TtVideo = { id: string; create_time?: number; title?: string; video_description?: string; duration?: number; view_count?: number; like_count?: number; comment_count?: number; share_count?: number; share_url?: string };
+const TT_VIDEO = 'https://open.tiktokapis.com/v2/video/list/?fields=id,create_time,title,video_description,duration,view_count,like_count,comment_count,share_count,share_url,cover_image_url';
+type TtVideo = { id: string; create_time?: number; title?: string; video_description?: string; duration?: number; view_count?: number; like_count?: number; comment_count?: number; share_count?: number; share_url?: string; cover_image_url?: string };
 
 export const callbackTikTok = (origine: string) => `${origine}/tiktok/callback`;
 
@@ -220,6 +221,7 @@ export async function videoTikTok(d: DepsSocial, quanti = 20): Promise<Video[] |
     id: v.id, p: 'tt', data: v.create_time ? new Date(v.create_time * 1000).toISOString() : '',
     titolo: (v.title || v.video_description || '').replace(/\s+/g, ' ').slice(0, 100), link: v.share_url, durata: v.duration,
     views: v.view_count || 0, like: v.like_count || 0, commenti: v.comment_count || 0, condivisioni: v.share_count || 0,
+    ...(v.cover_image_url ? { cover: v.cover_image_url } : {}),
   }));
 }
 
@@ -232,12 +234,25 @@ export async function fotografa(d: DepsSocial, ora = Date.now()): Promise<Fotogr
   ]);
   const f: Fotografia = { giorno: giornoRoma(ora), quando: ora, video: [...ig, ...(tt || [])], errori, tiktok: tt !== undefined };
   if (f.video.length) {
-    await d.scrivi(kGiorno(f.giorno), f);
+    await d.scrivi(kGiorno(f.giorno), { ...f, video: f.video.map(({ cover: _, ...v }) => v) });
     const giorni = [...new Set([...((await d.leggi<string[]>(K_GIORNI)) || []), f.giorno])].sort();
     for (const g of giorni.slice(0, -GIORNI_TENUTI)) await d.cancella(kGiorno(g));
     await d.scrivi(K_GIORNI, giorni.slice(-GIORNI_TENUTI));
   }
   return f;
+}
+
+/** Per 🏆 i risultati (scripts/risultati.mjs): la fotografia di circa 7 giorni fa e, per ogni video, i suoi numeri a 7 giorni dall'uscita. */
+export async function storiaSettimana(d: DepsSocial, ora = Date.now()): Promise<{ prima?: Fotografia; sette: Record<string, Video> }> {
+  const sette: Record<string, Video> = {}, giorni = 86_400_000;
+  let prima: Fotografia | undefined;
+  for (const g of (await d.leggi<string[]>(K_GIORNI)) || []) {
+    const f = await d.leggi<Fotografia>(kGiorno(g));
+    if (!f) continue;
+    for (const v of f.video) { const eta = (f.quando - Date.parse(v.data)) / giorni; if (eta >= 7 && eta < 9) sette[`${v.p}:${v.id}`] ??= v; }
+    if (Math.abs(ora - f.quando - 7 * giorni) < Math.abs(ora - (prima?.quando ?? 0) - 7 * giorni)) prima = f;
+  }
+  return { prima, sette };
 }
 
 async function precedenti(d: DepsSocial, giorno: string, quanti = 7): Promise<Fotografia[]> {

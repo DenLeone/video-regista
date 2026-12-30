@@ -515,6 +515,14 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Esce solo col tocco di Denis**, solo su Instagram, sempre reel di prova `MANUAL`, stessa didascalia e stessa copertina. Vincitore (`REGOLA`, `verdetto`): dopo 3 giorni, almeno 200 visualizzazioni a testa, quota di chi resta dopo 3 secondi
   (100 − `reels_skip_rate`), stacco oltre 2 errori standard; se no «troppo vicine». Senza quel dato la visione media (+15%), detta come indizio. Il bot avvisa una volta e propone: sceglie Denis. «Condividi con tutti» si fa solo dall'app di Instagram.
 
+## 🏆 Risultati della settimana (30/12, `scripts/risultati.mjs`, conti in `risultati-conti.mjs`, bot in `telegram/src/risultati.ts`, test accanto)
+- `risultati.yml` parte dal cron del bot il lunedì alle 9:07 di Roma o dal tasto. Numeri: bot (`/statistiche?storia=1`: Instagram e TikTok), YouTube Analytics, Buffer (solo i secondi di visione dei TikTok usciti da lì). TikTok non dà i salvataggi.
+- Costo zero: solo la chiave Gemini gratuita, una volta a video, per tipo di gancio, argomento e copertina. Senza AI il riassunto esce lo stesso.
+- Frase d'apertura e durata vengono dal montaggio (`_regista/piano.json`), trovato dai link nei registri di pubblicazione: i video pubblicati a mano non hanno il gancio.
+- Confronto (`REGOLE`): numeri a 7 giorni dall'uscita, contro il video tipico della stessa piattaforma, reel di prova a parte, aperture B e C della sfida fuori. Almeno 4 video per tipo; vince chi batte gli altri 7 volte su 10
+  e sta oltre il caso (z 1,96 = «indizio», 2,58 = netto). Mai abbassare le soglie per avere sempre una risposta.
+- Memoria in `00 · Preparazione/_risultati/archivio.json`; nel log solo conteggi. La regia non la legge ancora: quello che impara dai numeri arriva dall'Analista di Den.
+
 ## Percorsi verso DaVinci e Ultra (28/12)
 - `scripts/percorsi-drive.mjs` (test in `davinci.test.mjs`): un percorso si scrive sempre come su Drive, con «/» e senza disco; quello del PC si calcola alla fine
   (`percorsoPc`: `DRIVE_LOCALE`, di base `G:/Il mio Drive`, caratteri vietati da Windows → `_`). `percorso` di `catalogo-media.json` → `percorsoAssets`.

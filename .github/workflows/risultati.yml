@@ -1,0 +1,66 @@
+name: risultati
+
+# 🏆 Risultati della settimana (30/12): numeri di Instagram, TikTok e YouTube, confronto tra ganci, durate, argomenti e copertine, riassunto al bot
+# (scripts/risultati.mjs). Lo avvia il bot: il lunedì alle 9:07 di Roma (telegram/src/giri.ts) o dal tasto. Costo zero: niente chiavi a pagamento.
+# Repo pubblico: nel log solo conteggi.
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'lunedi | tasto'
+        required: true
+        default: 'tasto'
+
+concurrency:
+  group: risultati
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  DIR_FATTI: '02 · Fatti'
+
+jobs:
+  risultati:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Collego Drive
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          bash scripts/rclone.sh
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Dipendenze
+        timeout-minutes: 6
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Risultati
+        timeout-minutes: 12 # prima del job, così lo step sotto fa in tempo ad avvisare il bot
+        env: # niente GEMINI_API_KEY: la chiave a pagamento qui non serve e non arriva
+          GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+        run: node --experimental-strip-types scripts/risultati.mjs
+
+      - name: Avvisa il bot se si è interrotto
+        if: failure() || cancelled()
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+        run: |
+          [ -f "$RUNNER_TEMP/avvisato" ] && exit 0
+          jq -c '{tipo: "errore", modo: .inputs.modo, testo: "il giro si è interrotto prima di finire"}' "$GITHUB_EVENT_PATH" | NOTIFY_URL="${NOTIFY_URL%/notify}/risultati" bash scripts/avvisa-bot.sh

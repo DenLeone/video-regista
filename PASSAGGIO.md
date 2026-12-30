@@ -179,7 +179,8 @@ Montaggio a tempo di musica (`scripts/beat.mjs`, `src/Beat.tsx`), tagli a battut
 - **/social**: ogni mattina il piano "cosa fare oggi" dai numeri di Instagram e TikTok (lo scrive Gemini).
 - **/commenti**: commenti nuovi con risposte proposte (tasti invia/modifica/nascondi).
 - **Allarme esplosione**: un video che cresce molto più del solito.
-- **/report**: report settimanale il lunedì.
+- **🏆 /risultati** (30/12, `telegram/src/risultati.ts`, `scripts/risultati.mjs`): il lunedì alle 9:07 cosa funziona (ganci, durate, argomenti, copertine).
+- **/report**: la settimana raccontata dall'AI, dal tasto (dal 30/12 non parte più da solo il lunedì).
 - **/radar**: account simili (business_discovery).
 - **Cron**: `* * * * *` per la sorveglianza del PC; i lavori social partono solo ogni 3 ore al minuto 17 UTC (`scheduled` in index.ts). Il piano gratuito di Cloudflare dà circa 50 sottorichieste a giro, quindi i lavori si mettono in coda nel Durable Object e ne parte uno per allarme.
 - **Instagram**: login unificato Meta con chiave **EAA** di un "system user" chiamato **Regista**, nel portfolio business "Denis Nusinovic". Account IG id `17841405472411941`. Segreti `IG_TOKEN` e `IG_USER_ID` sul Worker. **Funziona.** Per rispondere ai commenti potrebbe servire rigenerare la chiave con il permesso `instagram_manage_comments`.

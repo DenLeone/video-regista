@@ -36,9 +36,10 @@ import { giriProgrammati, giroFondo, type GiroProgrammato } from './giri';
 import { pcAcceso, comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
 import { notiziaScegli, tastoScegli, testoScegli, type AttesaScegli, type DepsScegli } from './scegli-video';
 import { controllaSfide, esitoSfida, ricordaSfida, tastoSfida, type Apertura, type DepsSfida } from './sfida';
+import { notiziaRisultati, tastoRisultati, type DepsRisultati, type NotiziaRisultati } from './risultati';
 import { K_FONDO, notiziaSorter, tastoSorter, testoSorter, type AttesaSorter, type DepsSorter, type Fondo } from './sorter';
 import { ANNULLA, aCoppie, dettagli, errore, esc, fondo, link, MENU, pagina, tasto, titolo, tronca, vuoto, type Button, type Kb, type Schermo } from './ui';
-import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, numeriReel, pianoDelGiorno, statoTikTok, type DepsSocial } from './social';
+import { PAGINA_PRIVACY, PAGINA_TERMINI, chiaveCaricamentoTikTok, chiaveFacebook, completaLoginTikTok, fotografa, K_TT, linkLoginTikTok, numeriReel, pianoDelGiorno, statoTikTok, storiaSettimana, type DepsSocial } from './social';
 
 export interface Env {
   TELEGRAM_BOT_TOKEN: string;
@@ -141,7 +142,7 @@ export class Memoria extends DurableObject {
     await this.ctx.storage.put(k, [v, ...a.filter((x) => x.runId !== v.runId)].slice(0, n));
   }
 }
-type LavoroSocial = 'mattina' | 'report' | 'commenti' | 'esplosioni' | 'rinnovo';
+type LavoroSocial = 'mattina' | 'commenti' | 'esplosioni' | 'rinnovo';
 const mem = (env: Env) => env.MEMORIA.get(env.MEMORIA.idFromName('denis'));
 // i metodi chiamati da remoto (RPC) non portano il tipo generico: lo rimetto qui
 const leggi = async <T>(env: Env, k: string) => (await mem(env).leggi(k)) as T | undefined;
@@ -675,10 +676,10 @@ async function schermoCollegamenti(env: Env, runId?: string): Promise<Schermo> {
       ]),
       `▶️ <b>YouTube</b>: ${stato(c.yt)}`,
       dettagli([
-        '1. console.cloud.google.com → nuovo progetto → abilita <b>YouTube Data API v3</b>.',
+        '1. console.cloud.google.com → nuovo progetto → abilita <b>YouTube Data API v3</b> e <b>YouTube Analytics API</b> (per i 🏆 risultati).',
         '2. Schermata di consenso OAuth: esterna, stato <b>In production</b>.',
         '3. Credenziali → ID client OAuth <i>Applicazione web</i>, URI di reindirizzamento <code>https://developers.google.com/oauthplayground</code>.',
-        '4. OAuth Playground → ⚙️ <i>Use your own OAuth credentials</i> → scope <code>https://www.googleapis.com/auth/youtube.upload</code> → Authorize → <i>Exchange authorization code for tokens</i> → copia il <b>refresh token</b>.',
+        '4. OAuth Playground → ⚙️ <i>Use your own OAuth credentials</i> → incolla tutti e tre gli scope, separati da uno spazio: <code>https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly</code> → Authorize → <i>Exchange authorization code for tokens</i> → copia il <b>refresh token</b>.',
         '5. GitHub → Settings → Secrets → Actions: <code>YT_CLIENT_ID</code>, <code>YT_CLIENT_SECRET</code>, <code>YT_REFRESH_TOKEN</code>.',
         'Finché Google non verifica l\'app, YouTube tiene i video privati: li rendi pubblici da YouTube Studio.',
       ]),
@@ -839,7 +840,7 @@ const SEZIONI_GUIDA: Record<string, { tasto: string; righe: string[]; tasti?: Kb
   comandi: { tasto: '⌨️ Tutti i comandi', righe: [
     '<b>Video</b>: /menu · /nuovo · /stato · /video · /stili · /annulla',
     '<b>PC di casa</b>: /pc · /sveglia · /sospendi',
-    '<b>Social</b>: /social · /commenti · /report · /radar · /tiktok',
+    '<b>Social</b>: /risultati · /social · /commenti · /report · /radar · /tiktok',
     '<b>Altro</b>: /altro · /motion · /impostazioni · /app · /aiuto', '',
     '<code>/monta Nome | indicazioni</code>: avvio rapido con lo stile di sempre, o <code>Stile: blackden-v1</code> nelle indicazioni.',
     '<code>/pc bottiglia, 45 secondi</code>: monta sul PC tutto in una riga.',
@@ -948,13 +949,14 @@ const SCHERMO_ALTRO: Schermo = {
 // 📈 Social (28/12): prima il tasto faceva partire subito il piano (un minuto); ora si sceglie. «social» nei vecchi messaggi fa come prima
 const SCHERMO_SOCIAL: Schermo = {
   testo: [titolo('📈', 'Social'), '',
+    '🏆 <b>Risultati</b>: quali ganci, durate, argomenti e copertine funzionano. Arrivano da soli il lunedì mattina',
     '📊 <b>Piano di oggi</b>: i numeri di Instagram e TikTok e cosa fare (circa un minuto)',
     '💬 <b>Commenti</b>: i nuovi su Instagram, con la risposta pronta',
-    '📈 <b>Report</b>: la settimana (circa un minuto)',
+    '📈 <b>Report</b>: la settimana raccontata dall\'AI: domande nei commenti, orari, radar (circa un minuto)',
     '🛰 <b>Radar</b>: gli account che tieni d\'occhio',
     '🎵 <b>TikTok</b>: collega l\'account per numeri e bozze'].join('\n'),
   tasti: [
-    [tasto('📊 Piano di oggi', 'social', 'primary')],
+    [tasto('🏆 Risultati', 'ri', 'primary'), tasto('📊 Piano di oggi', 'social')],
     [tasto('💬 Commenti', 'commenti'), tasto('📈 Report', 'report')],
     [tasto('🛰 Radar', 'radar'), tasto('🎵 TikTok', 'tiktok')],
     [MENU],
@@ -1455,6 +1457,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     if (nome === 'social') return social(env, chat);
     if (nome === 'tiktok') return invia(env, chat, await schermoTikTok(env));
     if (nome === 'commenti') return commentiOra(env, chat);
+    if (nome === 'risultati') return tastoRisultati(depsRisultati(env), chat, 'ri', undefined, async () => undefined);
     if (nome === 'report') return reportOra(env, chat);
     if (nome === 'radar') return schermoRadar(env, chat, resto);
     if (nome === 'pc') return comandoPc(depsPc(env), chat, resto.trim());
@@ -1633,6 +1636,7 @@ async function onCallback(env: Env, cb: Callback) {
   if (data === 'pc' || data.startsWith('pc:')) return tastoPc(depsPc(env), chat, data, msgId, avviso);
   if (data === 'pv' || data.startsWith('pv:')) return tastoScegli(depsScegli(env), chat, data, msgId, avviso);
   if (data.startsWith('sf:')) return tastoSfida(depsSfida(env), chat, data, msgId, avviso);
+  if (data === 'ri' || data.startsWith('ri:')) return tastoRisultati(depsRisultati(env), chat, data, msgId, avviso);
   if (data === 'so' || data.startsWith('so:')) return tastoSorter(depsSorter(env), chat, data, msgId, avviso);
   if (data === 'nuovo') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} }, msgId); }
   if (data === 'lotto') { await avviso(); return mostraLotto(env, chat, { tipo: 'lotto', scelte: [] }, msgId); }
@@ -2607,7 +2611,7 @@ async function social(env: Env, chat: string) {
   const msg = await invia(env, chat, { testo: '⏳ Leggo Instagram e TikTok e preparo il piano… (circa un minuto)' }, true);
   await mem(env).socialDopo(chat, msg);
 }
-const TASTI_SOCIAL = () => [[tasto('🔄 Aggiorna', 'social'), tasto('💬 Commenti', 'commenti')], [tasto('📈 Report settimana', 'report'), MENU]];
+const TASTI_SOCIAL = () => [[tasto('🔄 Aggiorna', 'social'), tasto('💬 Commenti', 'commenti')], [tasto('🏆 Risultati', 'ri:giu'), MENU]];
 async function completaSocial(env: Env, chat: string, msg?: number) {
   const testo = await pianoDelGiorno(await depsSocial(env));
   const tasti = TASTI_SOCIAL();
@@ -2684,7 +2688,7 @@ Gli account che tieni d'occhio.
 
 ${att.length ? att.map((x) => `• @${esc(x)}`).join('\n') : '<i>Ancora nessuno.</i>'}
 
-Ogni lunedì nel report: i loro post andati meglio negli ultimi 14 giorni.
+Nel 📈 Report: i loro post andati meglio negli ultimi 14 giorni.
 Per cambiarli: <code>/radar nome1 nome2 …</code> (max 10, account creator o business). <code>/radar via</code> li toglie.`,
     tasti: [[tasto('📈 Report adesso', 'report')], fondo('soc')],
   });
@@ -2695,11 +2699,6 @@ async function eseguiLavoro(env: Env, lavoro: LavoroSocial) {
   if (lavoro === 'rinnovo') return rinnovaChiaveInstagram(env);
   if (lavoro === 'mattina') return socialMattina(env);
   if (lavoro === 'commenti') { await inviaCommenti(env, chats, true); return; }
-  if (lavoro === 'report') {
-    const testo = await reportSettimana(await depsSocial(env)).catch((e) => errore('Il report non è riuscito', (e as Error).message));
-    for (const chat of chats) await invia(env, chat, { testo, tasti: TASTI_SOCIAL() });
-    return;
-  }
   const avvisi = await controllaEsplosioni(await depsSocial(env));
   for (const a of avvisi) for (const chat of chats) await invia(env, chat, { testo: a, tasti: [[tasto('💬 Commenti', 'commenti'), MENU]] });
 }
@@ -2762,6 +2761,15 @@ const depsSfida = (env: Env): DepsSfida => ({
     const nuovo = { ...memo, pubblica: { ...memo.pubblica!, file: v.file, fileId: v.fileId, copertina: v.copertina ?? memo.pubblica!.copertina, ig: false } } satisfies RunMemo;
     await mem(env).scrivi(`run:${runId}`, nuovo);
     return schermoPubblica(env, runId, nuovo);
+  },
+});
+// 🏆 risultati della settimana (src/risultati.ts)
+const depsRisultati = (env: Env): DepsRisultati => ({
+  leggi: <T,>(k: string) => leggi<T>(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), cancella: (k) => mem(env).cancella(k), chats: autorizzati(env), adesso: () => Date.now(),
+  invia: (chat, s) => invia(env, chat, s), mostra: (chat, s, msg) => mostra(env, chat, s, msg),
+  async lancia() {
+    const r = await gh(env, '/actions/workflows/risultati.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { modo: 'tasto' } }) });
+    return r.status === 204 ? '' : erroreGh(r);
   },
 });
 // 📤 Pubblica un video qualsiasi (src/scegli-video.ts): il video scelto resta nella memoria del bot, a GitHub va un codice
@@ -3011,12 +3019,13 @@ export default {
       await mem(env).scrivi(K_STATO_SQUADRA, r.salvato satisfies StatoSalvato);
       return new Response('ok');
     }
-    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi' || url.pathname === '/sorter' || url.pathname === '/scegli-video')) {
+    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi' || url.pathname === '/sorter' || url.pathname === '/risultati' || url.pathname === '/scegli-video')) {
       if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
       if (url.pathname === '/notify') { await onNotify(env, (await req.json()) as Notify); return new Response('ok'); }
       if (url.pathname === '/foto-profilo') return new Response(await onFotoProfilo(env, await req.formData()));
       if (url.pathname === '/copertina') return new Response(await onCopertina(env, await req.formData()));
       if (url.pathname === '/scegli-video') return notiziaScegli(depsScegli(env), await req.formData());
+      if (url.pathname === '/risultati') return notiziaRisultati(depsRisultati(env), (await req.json().catch(() => null)) as NotiziaRisultati | null);
       if (url.pathname === '/sorter') return notiziaSorter(depsSorter(env), await req.formData());
       if (url.pathname === '/editoriale') return onEditoriale(env, await req.formData());
       // esito dello studio di uno stile (workflow stile.yml): bozza nell'app e avviso su Telegram
@@ -3042,7 +3051,10 @@ export default {
     // (e li salva nello storico, come il giro del mattino)
     if (req.method === 'GET' && url.pathname === '/statistiche') {
       if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
-      try { return Response.json(await fotografa(await depsSocial(env))); } catch (e) { return Response.json({ video: [], errori: [(e as Error).message] }); }
+      try {
+        const d = await depsSocial(env), f = await fotografa(d);
+        return Response.json(url.searchParams.get('storia') ? { ...f, ...(await storiaSettimana(d)) } : { ...f, video: f.video.map(({ cover: _, ...v }) => v) });
+      } catch (e) { return Response.json({ video: [], errori: [(e as Error).message] }); }
     }
     // 🔒 richieste dei giri (22/12): GET ?id=a,b → { a: dati, … } per il giro e per Den (dal codice nel titolo alla cartella);
     // POST { inputs } → { inputs } col codice al posto dei dati, da mandare a regista.yml. Entra il giro (NOTIFY_TOKEN)
@@ -3143,8 +3155,9 @@ export default {
 
   // cron di wrangler.toml, ogni minuto (un solo cron: il piano gratuito di Cloudflare ne ha pochi per
   // account): sorveglia il tablet e il PC di casa (pc.ts). I lavori social partono come prima, ogni 3 ore al
-  // minuto 17. Alle 6:17 UTC il piano del mattino (il lunedì anche rinnovo della chiave Instagram e report
-  // della settimana); negli altri giri, tra le 9 e le 23 italiane, "sta esplodendo". I commenti nuovi non
+  // minuto 17. Alle 6:17 UTC il piano del mattino (il lunedì anche rinnovo della chiave Instagram; dal 30/12 il
+  // report si apre dal tasto: il lunedì alle 9:07 arrivano i 🏆 risultati, risultati.ts); negli altri giri,
+  // tra le 9 e le 23 italiane, "sta esplodendo". I commenti nuovi non
   // arrivano più da soli (Denis, 09/11: troppi messaggi, non li usava): restano /commenti e il tasto 💬
   // Dal 29/12 avvia anche i giri di GitHub a orario (giri.ts)
   async scheduled(evento: { scheduledTime?: number }, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
@@ -3157,7 +3170,7 @@ export default {
     const lunedi = quando.getUTCDay() === 1;
     const oraIt = Number(new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', hourCycle: 'h23' }).format(quando));
     const lavori: LavoroSocial[] = quando.getUTCHours() === 6
-      ? [...(lunedi ? ['rinnovo', 'mattina', 'report'] as const : ['mattina'] as const)]
+      ? [...(lunedi ? ['rinnovo', 'mattina'] as const : ['mattina'] as const)]
       : oraIt >= 9 && oraIt <= 23 ? ['esplosioni'] : [];
     if (lavori.length) ctx.waitUntil(mem(env).accoda(lavori));
   },

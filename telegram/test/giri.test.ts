@@ -26,13 +26,17 @@ test('un giorno intero: 13:45 e 7:41 di Roma d\'inverno e d\'estate, riordino og
   assert.deepEqual(giornata('2026-07-15'), { 'riordino.yml': riordino, 'guardia.yml': ['05:41'], 'editoriale-pubblica.yml': ['11:45'] });
 });
 
+test('🏆 risultati: solo il lunedì alle 9:07 di Roma, d\'inverno e d\'estate', () => {
+  assert.deepEqual(['2026-01-12', '2026-07-13', '2026-01-13', '2026-01-18'].map((g) => giornata(g)['risultati.yml']), [['08:07'], ['07:07'], undefined, undefined]);
+});
+
 test('sorter in background: ogni ora in prova, ogni 3 da acceso, mai da spento', () => {
   const quanti = (fase?: string) => Array.from({ length: 1440 }, (_, m) => giroFondo(new Date(Date.parse('2026-01-15T00:00:00Z') + m * 60_000), fase).length).reduce((a, b) => a + b, 0);
   assert.deepEqual([quanti('prova'), quanti('acceso'), quanti('provato'), quanti('spento'), quanti()], [24, 8, 0, 0, 0]);
 });
 
 test('i workflow esistono, si possono avviare e hanno quegli input', () => {
-  for (const g of [...giriProgrammati(new Date('2026-01-15T06:41:00Z')), ...giriProgrammati(new Date('2026-01-15T12:45:00Z'))]) {
+  for (const g of [...giriProgrammati(new Date('2026-01-15T06:41:00Z')), ...giriProgrammati(new Date('2026-01-15T12:45:00Z')), ...giriProgrammati(new Date('2026-01-12T08:07:00Z'))]) {
     const yml = fs.readFileSync(new URL(`../../.github/workflows/${g.workflow}`, import.meta.url), 'utf8');
     assert.match(yml, /^ {2}workflow_dispatch:/m, g.workflow);
     for (const i of Object.keys(g.inputs || {})) assert.match(yml, new RegExp(`^ {6}${i}:$`, 'm'), `${g.workflow}: ${i}`);
