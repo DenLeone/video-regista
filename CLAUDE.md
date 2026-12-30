@@ -497,6 +497,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   etichetta da qui, Denis 29/12: il bot ricorda solo di collegare subito il prodotto); assente = bozza. Il prodotto di TikTok Shop si collega a mano nell'app entro 30 giorni (Toolkit → Collega prodotti). L'id del file caricato va nel registro PRIMA di pubblicare: serve a ritrovare il post.
 - I giri in attesa non si annullano fra loro (`queue: max`) e lo step finisce prima del job, così l'avviso parte sempre. Le prove usano servizi finti: mai un giro vero per provare.
 
+## 🗓 Coda di pubblicazione (30/12, `telegram/src/coda.ts`, test `telegram/test/coda.test.ts`)
+- La coda sta nella memoria del bot (chiave `coda`), non in Buffer: il cron di ogni minuto (`controllaCoda`) avvia `pubblica.yml` all'ora scelta. Orari `coda:orari`, di base lun–ven 18:30, sempre ora di Roma.
+- Niente entra senza il tasto verde di Denis; la strategia del Reel (prova o normale) è quella del momento dell'approvazione. La voce si segna `partito` PRIMA di avviare, dentro l'oggetto durevole (`prendiCoda`): due giri del cron non la prendono due volte.
+- Video con prodotto: all'ora escono Instagram e YouTube, TikTok resta `aspetta` finché Denis tocca (deve collegare subito il prodotto nell'app). Mai TikTok con prodotto da solo.
+- GitHub giù: si riprova ogni minuto per 30 minuti (`TARDI`), poi si avvisa e non esce a un'ora a caso. Nessun esito dopo 90 minuti: avviso.
+- Un video pubblicato a mano, corretto o arrivato in versione nuova esce dalla coda (`togliVecchi`): la versione vecchia non va mai online da sola.
+
 ## «📤 Pubblica»: un video qualsiasi, copertina e testo (29/12)
 - Bot `telegram/src/scegli-video.ts` → `prepara-pubblica.yml` (`elenco` | `prepara`) → `scripts/prepara-pubblica.mjs` (regole pure in `pubblica-scelta.mjs`, motori in `pubblica-ai.mjs`). Non pubblica:
   il tasto porta alla schermata di sempre e a `pubblica.yml`, con `percorso` e `casa`. A GitHub va solo un codice.

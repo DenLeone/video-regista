@@ -52,14 +52,14 @@ async function aggiorna(d: DepsScegli, chat: string, msg?: number): Promise<stri
 
 async function schermoInizio(d: DepsScegli, stato = ''): Promise<Schermo> {
   const e = await elenchi(d), ci = ORDINE.filter((c) => e[c]);
-  if (!ci.length) return { testo: titolo('📤', 'Pubblica un video', stato || '⏳ Leggo i video su Drive: circa un minuto, poi compaiono qui.'), tasti: [[tasto('📼 Ultimi video', 'video')], [MENU]] };
+  if (!ci.length) return { testo: titolo('📤', 'Pubblica un video', stato || '⏳ Leggo i video su Drive: circa un minuto, poi compaiono qui.'), tasti: [[tasto('📼 Ultimi video', 'video'), tasto('🗓 Coda', 'cq')], [MENU]] };
   const vecchio = Math.max(...ci.map((c) => e[c]!.quando));
   const min = Math.round((d.adesso() - vecchio) / 60_000);
   return {
     testo: [titolo('📤', 'Pubblica un video', stato || 'Scegli un video: preparo copertina 9:16 e testo, poi decidi tu se pubblicare.'), '',
       ...ORDINE.map((c) => `${CARTELLE[c].nome}: <b>${e[c]?.video.length ?? '?'}</b> <i>(${esc(CARTELLE[c].drive)})</i>`), '', `<i>Elenco di ${min < 2 ? 'adesso' : min < 120 ? `${min} min fa` : `${Math.round(min / 60)} ore fa`}.</i>`].join('\n'),
     tasti: [[tasto(CARTELLE['02'].nome, 'pv:c:02:0'), tasto(CARTELLE['29'].nome, 'pv:c:29:0')], [tasto(CARTELLE['03'].nome, 'pv:c:03:0'), tasto(CARTELLE['05'].nome, 'pv:c:05:0')],
-      [tasto('🔎 Cerca per nome', 'pv:cerca', 'primary')], [tasto('🔄 Rileggi Drive', 'pv:agg'), tasto('📼 Ultimi video', 'video')], [MENU]],
+      [tasto('🔎 Cerca per nome', 'pv:cerca', 'primary')], [tasto('🗓 Coda di pubblicazione', 'cq')], [tasto('🔄 Rileggi Drive', 'pv:agg'), tasto('📼 Ultimi video', 'video')], [MENU]],
   };
 }
 async function schermoCartella(d: DepsScegli, c: string, quale: number): Promise<Schermo> {
@@ -153,7 +153,7 @@ export async function notiziaScegli(d: DepsScegli, form: FormData): Promise<Resp
   const foto = form.get('foto') as unknown;
   if (!(foto instanceof File) || !n.file || !n.nome) return new Response('dati mancanti', { status: 400 });
   const run = `pv${n.codice!.slice(-12)}`;
-  await d.scrivi(`run:${run}`, { nome: n.nome, pubblica: { fileId: l.id, file: n.file, percorso: l.percorso, casa: n.casa, didascalia: n.testo || '', ...(n.copertinaId ? { copertinaId: n.copertinaId } : {}), youtube: { titolo: n.youtube || n.nome } } });
+  await d.scrivi(`run:${run}`, { nome: n.nome, quando: d.adesso(), pubblica: { fileId: l.id, file: n.file, percorso: l.percorso, casa: n.casa, didascalia: n.testo || '', ...(n.copertinaId ? { copertinaId: n.copertinaId } : {}), youtube: { titolo: n.youtube || n.nome } } });
   await d.scrivi(kLavoro(n.codice!), { ...l, saltati: [...l.saltati, Number(n.istante) || 0] } satisfies Lavoro);
   const avvisi = (n.avvisi || []).slice(0, 5).map((a) => `⚠️ ${esc(tronca(a, 110))}`);
   await d.copertina(l.chat, foto, {

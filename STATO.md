@@ -15,9 +15,10 @@
 | Editoriale, da dove parte | solo da un testo di Denis, almeno 600 caratteri; link e ricerca di notizie tolti. Mai a orario (29/12) |
 | Copertina Editoriale senza foto | soggetto grande sul rilievo (29/12, PR 117) |
 | Pubblicatore | lo stesso file non esce due volte; TikTok ancora in elaborazione non è un errore |
-| TikTok | bozza nell'app; con `BUFFER_API_KEY` su Cloudflare (la mette Denis) esce online subito, video normale o con prodotto (29/12, mai provato dal vivo) |
+| TikTok | bozza nell'app; con `BUFFER_API_KEY` su Cloudflare (la mette Denis) esce online subito, video normale o con prodotto (29/12, prima uscita vera riuscita) |
 | Giri a orario | li avvia il cron del bot, `telegram/src/giri.ts` (29/12, PR 116) |
 | Scelta del video da pubblicare («📤 Pubblica» nel bot Regista) | un video qualsiasi di 02, 03, 05 o 29 → copertina 9:16 e un blocco di testo con 5 hashtag, poi la schermata di sempre; scrive Ollama se il PC è acceso, se no Gemini gratuito (29/12) |
+| 🗓 Coda di pubblicazione (`/coda`, o «📤 Pubblica» nel bot Regista) | più video approvati insieme escono da soli nei giorni e negli orari scelti (di base lun–ven 18:30); con prodotto, TikTok aspetta un tocco (30/12, mai provata dal vivo) |
 | Sorter del girato («🗂 Ordina girato» nel bot Regista) | anteprima a lotti di 30, sposta solo dopo ✅, si annulla con un tasto; per ora con la chiave NVIDIA di prova, su una cartella alla volta (29/12) |
 | Sorter in background («🗂 Ordina girato» → «🌙 In background») | pronto, si accende dal bot dopo una prova su 40 file; guarda tutto 05 col PC (Ollama), non sposta niente (29/12) |
 | 🌙 Regista di notte (bot → 🧰 Altro) | spento finché Denis non lo accende dal bot; il PC cerca storie nel girato mai montato, alle 3:17 se ne montano al massimo 3 a costo zero, al mattino ✅ o ❌ (30/12, mai provato dal vivo) |
@@ -40,6 +41,7 @@ Non accenderli senza un sì di Denis. Mai provati con AI, foto e discorsi veri.
 Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «salva» → `indicizza-media` in prova → da vero con pochi file → controllo delle 30 schede campione.
 
 ## Da provare dal vivo
+- Coda di pubblicazione: la prima uscita vera a orario (quanti minuti dopo l'ora scelta è online) e il primo video con prodotto, con TikTok toccato dopo.
 - «📤 Pubblica»: il primo elenco e il primo video veri; sul PC, una volta, `git pull` e `node pc\pubblicatore.mjs --avvio`, poi guardare quanto ci mette Ollama e se risponde entro 75 s.
 - Sfida dei ganci: il primo montaggio vero col tasto acceso (minuti in più, aperture scelte), poi se Instagram dà `views` e `reels_skip_rate` anche per i reel di prova: la documentazione non lo dice.
 - Regista di notte: sul PC `git pull`, `npm ci`, `pip install faster-whisper` se manca, `node pc\sorter-fondo.mjs --avvio`; poi «🌙 Accendi» nel bot e, con qualche storia pronta, «🎬 Montane uno adesso». Da misurare: minuti di PC a gruppo, storie buone su quelle trovate, se la chiave Gemini gratuita basta per tre montaggi di fila.
