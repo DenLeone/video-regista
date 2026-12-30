@@ -32,7 +32,8 @@ import { commentiNuovi, controllaEsplosioni, K_RADAR, kCommento, nascondiComment
 import type { ChiaveTikTok } from './social';
 import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './squadra-stato';
 import { sha256Hex, timingSafeEqual } from './b64';
-import { giriProgrammati, giroFondo, type GiroProgrammato } from './giri';
+import { giriProgrammati, giroFondo, oraNotte, type GiroProgrammato } from './giri';
+import { buongiorno, diNotte, esitoNotte, notiziaNotte, partenzaNotte, tastoNotte, votiNotte, type DepsNotte, type Notizia as NotiziaNotte } from './notte';
 import { pcAcceso, comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
 import { CARTELLE as CARTELLE_DRIVE, notiziaScegli, tastoScegli, testoScegli, type AttesaScegli, type DepsScegli } from './scegli-video';
 import { controllaSfide, esitoSfida, ricordaSfida, tastoSfida, type Apertura, type DepsSfida, type Sfida } from './sfida';
@@ -945,12 +946,14 @@ const SCHERMO_ALTRO: Schermo = {
     '🎞 <b>Documentario</b>: video lungo in più capitoli, o 3 reel da un video lungo',
     '✨ <b>Motion</b>: loghi e titoli animati',
     '🗂 <b>Ordina girato</b>: riconosce i file di 05 · Archivio e li mette in cartelle, dopo il tuo ok',
+    '🌙 <b>Regista di notte</b>: trova storie nel girato mai montato, al mattino trovi i Reel',
     '⚙️ <b>Impostazioni</b>: stile di sempre, AI, pubblicazione, collegamenti',
     '❓ <b>Guida</b>: come funziona e tutti i comandi'].join('\n'),
   tasti: [
     [tasto('📦 Più video', 'lotto'), tasto('🎞 Documentario', 'doc')],
     [tasto('✨ Motion', 'mo'), tasto('⚙️ Impostazioni', 'imp')],
-    [tasto('🗂 Ordina girato', 'so'), tasto('❓ Guida', 'guida')],
+    [tasto('🗂 Ordina girato', 'so'), tasto('🌙 Regista di notte', 'nt')],
+    [tasto('❓ Guida', 'guida')],
     [link('📂 Da editare', URL_97), link('📂 Fatti', URL_98)],
     [MENU],
   ],
@@ -1647,6 +1650,7 @@ async function onCallback(env: Env, cb: Callback) {
   if (data === 'pv' || data.startsWith('pv:')) return tastoScegli(depsScegli(env), chat, data, msgId, avviso);
   if (data === 'cq' || data.startsWith('cq:')) return tastoCoda(depsCoda(env), chat, data, msgId, avviso);
   if (data.startsWith('sf:')) return tastoSfida(depsSfida(env), chat, data, msgId, avviso);
+  if (data === 'nt' || data.startsWith('nt:')) return tastoNotte(depsNotte(env), chat, data, msgId, avviso);
   if (data === 'so' || data.startsWith('so:')) return tastoSorter(depsSorter(env), chat, data, msgId, avviso);
   if (data === 'nuovo') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} }, msgId); }
   if (data === 'lotto') { await avviso(); return mostraLotto(env, chat, { tipo: 'lotto', scelte: [] }, msgId); }
@@ -2415,6 +2419,7 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
     if (n.prova) c.prova = n.prova;
     await aggiornaCard(env, n.run_id, c, n.run_url);
   }
+  const { muto } = await diNotte(depsNotte(env), n.nome);
   if (!n.ok) {
     const causa = n.info?.errore || n.testo.replace(/^Errore:\s*/, '').split('\n\n')[0];
     const doc = Boolean(n.info?.documentario);
@@ -2428,8 +2433,8 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
         [...(n.run_url ? [link('🔧 Dettagli tecnici', n.run_url)] : []), MENU],
       ],
     };
-    for (const chat of chats) await invia(env, chat, s);
-    return;
+    for (const chat of chats) await invia(env, chat, s, muto);
+    return esitoNotte(depsNotte(env), n.nome, false);
   }
   // riuscito ma il video non è passato: foto di anteprima
   const corpo = didascalia(n.nome, n.info, n.testo);
@@ -2442,6 +2447,7 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
       form.append('caption', corpo);
       form.append('parse_mode', 'HTML');
       form.append('reply_markup', JSON.stringify(tastiera(tasti)));
+      if (muto) form.append('disable_notification', 'true');
       if (fotoId) form.append('photo', fotoId);
       else form.append('photo', new Blob([Uint8Array.from(atob(n.foto), (ch) => ch.charCodeAt(0))], { type: 'image/jpeg' }), 'anteprima.jpg');
       const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: form, signal: AbortSignal.timeout(120_000) });
@@ -2451,14 +2457,15 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
         continue;
       }
     }
-    await invia(env, chat, { testo: corpo, tasti });
+    await invia(env, chat, { testo: corpo, tasti }, muto);
   }
+  await esitoNotte(depsNotte(env), n.nome, true);
   if (n.run_id && n.info?.durata != null) {
     await ricordaVideo(env, {
       runId: n.run_id, nome: n.nome, file: n.info.file, stile: n.info.stile, durata: n.info.durata, prova: n.info.prova, link: n.info.link,
       runUrl: n.run_url, quando: Date.now(), foto: fotoId, corpo,
     });
-    await avvisaApp(env, { tipo: 'video', titolo: n.info.prova ? 'Prova pronta' : 'Video pronto', corpo: n.nome, url: `/?video=${n.run_id}` });
+    if (!muto) await avvisaApp(env, { tipo: 'video', titolo: n.info.prova ? 'Prova pronta' : 'Video pronto', corpo: n.nome, url: `/?video=${n.run_id}` });
   }
 }
 
@@ -2476,19 +2483,22 @@ async function onCopertina(env: Env, form: FormData) {
     ...(hashtag ? ['#️⃣ <b>Hashtag</b>', `<pre>${esc(hashtag.slice(0, 300))}</pre>`] : []),
     '<i>Tocca un blocco per copiarlo.</i>',
   ].join('\n') : '';
+  const { muto } = await diNotte(depsNotte(env), nome);
   for (const chat of autorizzati(env)) {
-    if (!foto || typeof foto === 'string') { await invia(env, chat, { testo: testi }); continue; }
+    if (!foto || typeof foto === 'string') { await invia(env, chat, { testo: testi }, muto); continue; }
     const out = new FormData();
     out.append('chat_id', chat);
     out.append('caption', `🖼 <b>Copertina</b> — ${esc(nome)}\nSu Instagram la metto io quando pubblichi dal bot. Per TikTok: salva il file qui sotto e caricalo come copertina.`);
     out.append('parse_mode', 'HTML');
     out.append('photo', foto, 'copertina.jpg');
+    if (muto) out.append('disable_notification', 'true');
     await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: out, signal: AbortSignal.timeout(120_000) });
     const doc = new FormData();
     doc.append('chat_id', chat);
     doc.append('document', foto, `${nome || 'video'} - copertina.jpg`);
+    if (muto) doc.append('disable_notification', 'true');
     await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: doc, signal: AbortSignal.timeout(120_000) });
-    if (testi) await invia(env, chat, { testo: testi });
+    if (testi) await invia(env, chat, { testo: testi }, muto);
   }
   return 'ok';
 }
@@ -2586,12 +2596,14 @@ async function onVideo(env: Env, form: FormData) {
   const tasti = info?.confronta ? [] : tastiRisultato(runId || undefined, runUrl || undefined, info);
   let fileId: string | undefined = giaCaricato || undefined;
   let almenoUno = false;
+  const { muto } = await diNotte(depsNotte(env), nome);
   for (const chat of autorizzati(env)) {
     const out = new FormData();
     out.append('chat_id', chat);
     out.append('caption', corpo);
     out.append('parse_mode', 'HTML');
     out.append('supports_streaming', 'true');
+    if (muto) out.append('disable_notification', 'true');
     const misure = misureTelegram(info);
     out.append('width', String(misure.width));
     out.append('height', String(misure.height));
@@ -2605,7 +2617,7 @@ async function onVideo(env: Env, form: FormData) {
       const j = (await r.json()) as { result?: { video?: { file_id: string } } };
       fileId ??= j.result?.video?.file_id;
     } else {
-      await invia(env, chat, { testo: corpo, tasti }); // se il video non passa, almeno la scheda
+      await invia(env, chat, { testo: corpo, tasti }, muto); // se il video non passa, almeno la scheda
     }
   }
   if (runId && almenoUno) {
@@ -2613,8 +2625,9 @@ async function onVideo(env: Env, form: FormData) {
       runId, nome, file: info?.file, stile: info?.stile, durata: info?.durata, prova: info?.prova, link: info?.link,
       runUrl: runUrl || undefined, quando: Date.now(), video: fileId, corpo, ...(info?.sfida ? { sfida: true } : {}),
     });
-    await avvisaApp(env, { tipo: 'video', titolo: info?.prova ? 'Prova pronta' : 'Video pronto', corpo: nome, url: `/?video=${runId}` });
+    if (!muto) await avvisaApp(env, { tipo: 'video', titolo: info?.prova ? 'Prova pronta' : 'Video pronto', corpo: nome, url: `/?video=${runId}` });
   }
+  await esitoNotte(depsNotte(env), nome, true);
   return almenoUno;
 }
 
@@ -2766,6 +2779,15 @@ const depsSorter = (env: Env): DepsSorter => ({
     const richiesta = cartella ? crypto.randomUUID().replace(/-/g, '') : '';
     if (cartella) await mem(env).salvaRichiesta(richiesta, { cartella });
     const r = await gh(env, '/actions/workflows/riordino.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { ...inputs, ...(richiesta ? { richiesta } : {}) } }) });
+    return r.status === 204 ? '' : erroreGh(r);
+  },
+});
+// 🎬 regista di notte (src/notte.ts)
+const depsNotte = (env: Env): DepsNotte => ({
+  leggi: <T,>(k: string) => leggi<T>(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), chats: autorizzati(env), adesso: () => Date.now(),
+  invia: (chat, s, silenzioso) => invia(env, chat, s, silenzioso), mostra: (chat, s, msg) => mostra(env, chat, s, msg),
+  async lancia(inputs) {
+    const r = await gh(env, '/actions/workflows/regista-notte.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs }) });
     return r.status === 204 ? '' : erroreGh(r);
   },
 });
@@ -3076,13 +3098,14 @@ export default {
       await mem(env).scrivi(K_STATO_SQUADRA, r.salvato satisfies StatoSalvato);
       return new Response('ok');
     }
-    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi' || url.pathname === '/sorter' || url.pathname === '/scegli-video')) {
+    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi' || url.pathname === '/sorter' || url.pathname === '/notte' || url.pathname === '/scegli-video')) {
       if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
       if (url.pathname === '/notify') { await onNotify(env, (await req.json()) as Notify); return new Response('ok'); }
       if (url.pathname === '/foto-profilo') return new Response(await onFotoProfilo(env, await req.formData()));
       if (url.pathname === '/copertina') return new Response(await onCopertina(env, await req.formData()));
       if (url.pathname === '/scegli-video') return notiziaScegli(depsScegli(env), await req.formData());
       if (url.pathname === '/sorter') return notiziaSorter(depsSorter(env), await req.formData());
+      if (url.pathname === '/notte') return notiziaNotte(depsNotte(env), (await req.json()) as NotiziaNotte);
       if (url.pathname === '/editoriale') return onEditoriale(env, await req.formData());
       // esito dello studio di uno stile (workflow stile.yml): bozza nell'app e avviso su Telegram
       if (url.pathname === '/stile-esito') return riceviEsitoStile(env, creaOps(), await req.json().catch(() => ({})));
@@ -3090,6 +3113,12 @@ export default {
       if (url.pathname === '/stile-correggi') return correggiStileSalvato(env, creaOps(), await req.json().catch(() => ({})));
       const inviato = await onVideo(env, await req.formData());
       return new Response(inviato ? 'ok' : 'video non inviato', { status: inviato ? 200 : 502 });
+    }
+
+    // i ✅ e ❌ per il regista di notte (scripts/regista-notte.mjs)
+    if (req.method === 'GET' && url.pathname === '/notte') {
+      if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
+      return Response.json({ voti: await votiNotte(depsNotte(env)) });
     }
 
     // chat dove il runner carica l'anteprima prima di passarne il file_id a /video
@@ -3218,6 +3247,8 @@ export default {
     for (const g of giriProgrammati(quando)) ctx.waitUntil(avviaGiro(env, g).catch((e) => console.error(g.workflow, e)));
     if (quando.getUTCMinutes() === 11) ctx.waitUntil(leggi<Fondo>(env, K_FONDO).then((f) => Promise.all(giroFondo(quando, f?.fase).map((g) => avviaGiro(env, g)))).catch((e) => console.error('sorter in background', e)));
     ctx.waitUntil(controllaCoda(depsCoda(env)).catch((e) => console.error('coda di pubblicazione', e)));
+    const notte = oraNotte(quando);
+    if (notte) ctx.waitUntil((notte === 'parti' ? partenzaNotte : buongiorno)(depsNotte(env)).catch((e) => console.error('regista di notte', e)));
     if (quando.getUTCMinutes() === 23 && [7, 10, 13, 16, 19].includes(quando.getUTCHours())) ctx.waitUntil(controllaSfide(depsSfida(env)).catch((e) => console.error('sfida dei ganci', e)));
     if (quando.getUTCMinutes() !== 17 || quando.getUTCHours() % 3) return;
     const lunedi = quando.getUTCDay() === 1;

@@ -522,6 +522,15 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **Esce solo col tocco di Denis**, solo su Instagram, sempre reel di prova `MANUAL`, stessa didascalia e stessa copertina. Vincitore (`REGOLA`, `verdetto`): dopo 3 giorni, almeno 200 visualizzazioni a testa, quota di chi resta dopo 3 secondi
   (100 − `reels_skip_rate`), stacco oltre 2 errori standard; se no «troppo vicine». Senza quel dato la visione media (+15%), detta come indizio. Il bot avvisa una volta e propone: sceglie Denis. «Condividi con tutti» si fa solo dall'app di Instagram.
 
+## 🌙 Regista di notte (30/12; `scripts/regista-notte.mjs`, `notte-regole.mjs`, `pc/storie.mjs`, `telegram/src/notte.ts`, test accanto)
+- Spento finché Denis non lo accende dal bot. Cloud = coda e scelta, PC = ascolto (Whisper) e storie (gemma4) dentro `pc/sorter-fondo.mjs`, prima dei file del sorter; bot = voti, cron 3:17 (giro) e 8:03 (riepilogo). Tutto in `00 · Preparazione/_notte`.
+- **Storie vere**: l'AI sceglie frasi già dette, per numero; `controlla` butta la storia con una frase inventata e cambia il titolo con una cifra non detta. Sotto voto 7 niente: una notte senza storie si dice, non si riempie.
+- **Mai due volte lo stesso girato**: fuori montati, copie, file collegati da 01/02/03, finali, B-roll e quelli già presi (`presi` in `stato.json`, scritto PRIMA di montare). Solo girato mai montato è l'impostazione di
+  partenza, scelta dal coordinatore: per riusare il parlato si cambia `daAscoltare`, dopo un sì di Denis.
+- **Costo zero**: il Regista parte con `chi: 'Notte'`; in regista.yml vuol dire chiave Gemini gratuita al posto di quella a pagamento e niente ElevenLabs. Uno step nuovo con quelle chiavi deve fare lo stesso (lo prova il test).
+- ✅ e ❌ non pubblicano. I gusti si ricalcolano ogni volta dai voti (`gusti`), una riga per regola, e Denis li toglie dal bot: mai pesi nascosti. «Argomento» e «Già pubblicato» chiudono la cartella.
+- `BASE_PC` su Windows cerca la lettera di Drive che contiene `05 · Archivio` (due account = G: e H:); `DRIVE_LOCALE` vince sempre.
+
 ## Percorsi verso DaVinci e Ultra (28/12)
 - `scripts/percorsi-drive.mjs` (test in `davinci.test.mjs`): un percorso si scrive sempre come su Drive, con «/» e senza disco; quello del PC si calcola alla fine
   (`percorsoPc`: `DRIVE_LOCALE`, di base `G:/Il mio Drive`, caratteri vietati da Windows → `_`). `percorso` di `catalogo-media.json` → `percorsoAssets`.

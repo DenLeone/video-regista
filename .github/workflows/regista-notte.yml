@@ -1,0 +1,55 @@
+name: regista-notte
+
+# 🎬 Regista di notte (scripts/regista-notte.mjs, 30/12): sceglie al massimo 3 storie dal girato mai montato e lancia il Regista. Spento finché Denis non lo
+# accende dal bot, che lo avvia alle 3:17 di Roma (telegram/src/giri.ts). Non pubblica niente. Nel log solo numeri: storie, cartelle e brief stanno su Drive e nel bot.
+run-name: ${{ format('notte · {0}', inputs.modo) }}
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'giro = scegli e monta | coda = solo la coda del PC | spegni'
+        required: false
+        default: 'coda'
+      quanti:
+        description: 'Reel al massimo (1–3)'
+        required: false
+        default: '3'
+
+concurrency:
+  group: regista-notte
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+  actions: write # per lanciare il Regista
+
+jobs:
+  notte:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Collego Drive
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          bash scripts/rclone.sh
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" | tr -d '\r' | sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' > ~/.config/rclone/rclone.conf
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Regista di notte
+        env:
+          MODO: ${{ inputs.modo }}
+          QUANTI: ${{ inputs.quanti }}
+          # solo per sapere che c'è: qui non si chiama nessuna AI
+          GEMINI_API_KEY_GRATIS: ${{ secrets.GEMINI_API_KEY_GRATIS }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+        run: node scripts/regista-notte.mjs

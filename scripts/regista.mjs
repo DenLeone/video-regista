@@ -2332,7 +2332,7 @@ export async function chiamaGemini(modello, body, headers, opzioni = {}) {
     if (r.ok) {
       let j = {};
       try { j = JSON.parse(testo); } catch { /* lo dice chi legge la risposta */ }
-      registra({ servizio: 'gemini', modello: j.modelVersion || modello, chiesto: modello, ms: Date.now() - t, ...tokenGemini(j.usageMetadata), gratis: chiave === process.env.GEMINI_API_KEY_GRATIS && chiave !== process.env.GEMINI_API_KEY });
+      registra({ servizio: 'gemini', modello: j.modelVersion || modello, chiesto: modello, ms: Date.now() - t, ...tokenGemini(j.usageMetadata), gratis: process.env.REGISTA_GRATIS === '1' || (chiave === process.env.GEMINI_API_KEY_GRATIS && chiave !== process.env.GEMINI_API_KEY) });
       return { risposta: new Response(testo, { status: r.status, headers: { 'content-type': 'application/json' } }) };
     }
     if (r.status === 402 || (r.status === 429 && CREDITO_FINITO.test(testo))) { chiaviSenzaCredito.add(chiave); return { motivo: MOTIVO_CREDITO, credito: true }; }

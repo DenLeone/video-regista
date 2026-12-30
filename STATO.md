@@ -21,6 +21,7 @@
 | 🗓 Coda di pubblicazione (`/coda`, o «📤 Pubblica» nel bot Regista) | più video approvati insieme escono da soli nei giorni e negli orari scelti (di base lun–ven 18:30); con prodotto, TikTok aspetta un tocco (30/12, mai provata dal vivo) |
 | Sorter del girato («🗂 Ordina girato» nel bot Regista) | anteprima a lotti di 30, sposta solo dopo ✅, si annulla con un tasto; per ora con la chiave NVIDIA di prova, su una cartella alla volta (29/12) |
 | Sorter in background («🗂 Ordina girato» → «🌙 In background») | pronto, si accende dal bot dopo una prova su 40 file; guarda tutto 05 col PC (Ollama), non sposta niente (29/12) |
+| 🌙 Regista di notte (bot → 🧰 Altro) | spento finché Denis non lo accende dal bot; il PC cerca storie nel girato mai montato, alle 3:17 se ne montano al massimo 3 a costo zero, al mattino ✅ o ❌ (30/12, mai provato dal vivo) |
 | 🥊 Sfida dei ganci (tasto nel riepilogo del montaggio) | spenta di base; tre aperture dello stesso video, prove su Instagram solo col tocco, vincitore proposto dopo 3 giorni (29/12, mai provata dal vivo) |
 | Ispettore, ricontrollo di ogni giorno | spento: chiamava Gemini a pagamento da solo. Lo riaccende `RIORDINO_AUTO=1` (29/12) |
 | Remotion 4.0.552, zod 4.6 | dal 29/12; render confrontati con la 4.0.520 |
@@ -43,6 +44,7 @@ Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «sa
 - Coda di pubblicazione: la prima uscita vera a orario (quanti minuti dopo l'ora scelta è online) e il primo video con prodotto, con TikTok toccato dopo.
 - «📤 Pubblica»: il primo elenco e il primo video veri; sul PC, una volta, `git pull` e `node pc\pubblicatore.mjs --avvio`, poi guardare quanto ci mette Ollama e se risponde entro 75 s.
 - Sfida dei ganci: il primo montaggio vero col tasto acceso (minuti in più, aperture scelte), poi se Instagram dà `views` e `reels_skip_rate` anche per i reel di prova: la documentazione non lo dice.
+- Regista di notte: sul PC `git pull`, `npm ci`, `pip install faster-whisper` se manca, `node pc\sorter-fondo.mjs --avvio`; poi «🌙 Accendi» nel bot e, con qualche storia pronta, «🎬 Montane uno adesso». Da misurare: minuti di PC a gruppo, storie buone su quelle trovate, se la chiave Gemini gratuita basta per tre montaggi di fila.
 - Sorter in background: `git pull` e `npm ci` sul PC, `node pc\sorter-fondo.mjs --avvio`, poi «🧪 Prova con 40 file» nel bot. Da misurare: secondi a file, descrizioni giuste, quanto Drive per desktop scarica davvero di ogni video, e se il controllo «PC fermo» funziona su Windows (provato solo con dati finti su Linux).
 - Sorter a lotti: il campione di 30 file con la chiave NVIDIA e la misura giusti/sbagliati/incerti, poi velocità e precisione di Ollama sul PC. Fino ad allora niente resto dell'archivio.
 - Copertina nuova su un carosello vero.

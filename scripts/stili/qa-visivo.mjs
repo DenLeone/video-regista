@@ -194,7 +194,7 @@ export async function eseguiQaVisivoPreRender({
     });
 
     const daGemini = /gemini/.test(res.provider || '');
-    registra({ fase: 'QA visivo', servizio: daGemini ? 'gemini' : 'nvidia', modello: res.model, ms: res.latencyMs || 0, gratis: !daGemini,
+    registra({ fase: 'QA visivo', servizio: daGemini ? 'gemini' : 'nvidia', modello: res.model, ms: res.latencyMs || 0, gratis: !daGemini || process.env.REGISTA_GRATIS === '1',
       ...(daGemini ? tokenGemini(res.usage) : { input: res.usage?.prompt_tokens || 0, output: res.usage?.completion_tokens || 0 }) });
     const j = res.json && typeof res.json === 'object' ? res.json : {};
     const score = Number.isFinite(Number(j.score)) ? Number(Number(j.score).toFixed(1)) : 8.0;
