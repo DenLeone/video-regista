@@ -497,6 +497,13 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   etichetta da qui, Denis 29/12: il bot ricorda solo di collegare subito il prodotto); assente = bozza. Il prodotto di TikTok Shop si collega a mano nell'app entro 30 giorni (Toolkit → Collega prodotti). L'id del file caricato va nel registro PRIMA di pubblicare: serve a ritrovare il post.
 - I giri in attesa non si annullano fra loro (`queue: max`) e lo step finisce prima del job, così l'avviso parte sempre. Le prove usano servizi finti: mai un giro vero per provare.
 
+## 🗓 Coda di pubblicazione (30/12, `telegram/src/coda.ts`, test `telegram/test/coda.test.ts`)
+- La coda sta nella memoria del bot (chiave `coda`), non in Buffer: il cron di ogni minuto (`controllaCoda`) avvia `pubblica.yml` all'ora scelta. Orari `coda:orari`, di base lun–ven 18:30, sempre ora di Roma.
+- Niente entra senza il tasto verde di Denis; la strategia del Reel (prova o normale) è quella del momento dell'approvazione. La voce si segna `partito` PRIMA di avviare, dentro l'oggetto durevole (`prendiCoda`): due giri del cron non la prendono due volte.
+- Video con prodotto: all'ora escono Instagram e YouTube, TikTok resta `aspetta` finché Denis tocca (deve collegare subito il prodotto nell'app). Mai TikTok con prodotto da solo.
+- GitHub giù: si riprova ogni minuto per 30 minuti (`TARDI`), poi si avvisa e non esce a un'ora a caso. Nessun esito dopo 90 minuti: avviso.
+- Un video pubblicato a mano, corretto o arrivato in versione nuova esce dalla coda (`togliVecchi`): la versione vecchia non va mai online da sola.
+
 ## «📤 Pubblica»: un video qualsiasi, copertina e testo (29/12)
 - Bot `telegram/src/scegli-video.ts` → `prepara-pubblica.yml` (`elenco` | `prepara`) → `scripts/prepara-pubblica.mjs` (regole pure in `pubblica-scelta.mjs`, motori in `pubblica-ai.mjs`). Non pubblica:
   il tasto porta alla schermata di sempre e a `pubblica.yml`, con `percorso` e `casa`. A GitHub va solo un codice.
@@ -522,6 +529,15 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Confronto (`REGOLE`): numeri a 7 giorni dall'uscita, contro il video tipico della stessa piattaforma, reel di prova a parte, aperture B e C della sfida fuori. Almeno 4 video per tipo; vince chi batte gli altri 7 volte su 10
   e sta oltre il caso (z 1,96 = «indizio», 2,58 = netto). Mai abbassare le soglie per avere sempre una risposta.
 - Memoria in `00 · Preparazione/_risultati/archivio.json`; nel log solo conteggi. La regia non la legge ancora: quello che impara dai numeri arriva dall'Analista di Den.
+
+## 🌙 Regista di notte (30/12; `scripts/regista-notte.mjs`, `notte-regole.mjs`, `pc/storie.mjs`, `telegram/src/notte.ts`, test accanto)
+- Spento finché Denis non lo accende dal bot. Cloud = coda e scelta, PC = ascolto (Whisper) e storie (gemma4) dentro `pc/sorter-fondo.mjs`, prima dei file del sorter; bot = voti, cron 3:17 (giro) e 8:03 (riepilogo). Tutto in `00 · Preparazione/_notte`.
+- **Storie vere**: l'AI sceglie frasi già dette, per numero; `controlla` butta la storia con una frase inventata e cambia il titolo con una cifra non detta. Sotto voto 7 niente: una notte senza storie si dice, non si riempie.
+- **Mai due volte lo stesso girato**: fuori montati, copie, file collegati da 01/02/03, finali, B-roll e quelli già presi (`presi` in `stato.json`, scritto PRIMA di montare). Solo girato mai montato è l'impostazione di
+  partenza, scelta dal coordinatore: per riusare il parlato si cambia `daAscoltare`, dopo un sì di Denis.
+- **Costo zero**: il Regista parte con `chi: 'Notte'`; in regista.yml vuol dire chiave Gemini gratuita al posto di quella a pagamento e niente ElevenLabs. Uno step nuovo con quelle chiavi deve fare lo stesso (lo prova il test).
+- ✅ e ❌ non pubblicano. I gusti si ricalcolano ogni volta dai voti (`gusti`), una riga per regola, e Denis li toglie dal bot: mai pesi nascosti. «Argomento» e «Già pubblicato» chiudono la cartella.
+- `BASE_PC` su Windows cerca la lettera di Drive che contiene `05 · Archivio` (due account = G: e H:); `DRIVE_LOCALE` vince sempre.
 
 ## Percorsi verso DaVinci e Ultra (28/12)
 - `scripts/percorsi-drive.mjs` (test in `davinci.test.mjs`): un percorso si scrive sempre come su Drive, con «/» e senza disco; quello del PC si calcola alla fine

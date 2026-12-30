@@ -4,6 +4,7 @@
 //   node pc\sorter-fondo.mjs --ora      guarda subito quello che c'è in coda, si vede a schermo, e a fine coda si chiude
 // Lavora solo quando non usi il PC da 5 minuti e la scheda video è libera; un campione di prova invece parte subito. Quando si ferma libera la memoria video.
 // La coda la scrive il cloud (scripts/riordino-fondo.mjs). Qui si lascia una risposta per file: se il PC si spegne, riparte dal file dopo.
+// Prima dei file del sorter viene la coda del regista di notte, se c'è (30/12, pc/storie.mjs): un comando solo per tutti e due.
 // Servono: Drive per desktop, ffmpeg, Ollama con gemma4 (`ollama pull gemma4:12b`), Python con faster-whisper (lo mette pc\installa.ps1).
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -19,6 +20,8 @@ if (!process.env.PYTHON && fs.existsSync(venv)) process.env.PYTHON = venv; // ri
 const { guarda, MOTORI } = await import('../scripts/riordino-guarda.mjs');
 const { CODA_FONDO, RISPOSTE_FONDO } = await import('../scripts/riordino-fondo.mjs');
 const { ARCHIVIO } = await import('../scripts/riordino.mjs');
+const { CODA_NOTTE, STORIE_NOTTE, TESTI_NOTTE } = await import('../scripts/regista-notte.mjs');
+const { cerca } = await import('./storie.mjs');
 
 const OLLAMA = process.env.OLLAMA_HOST || 'http://127.0.0.1:11434', MODELLO = MOTORI.ollama.modello(), ORA = process.argv.includes('--ora');
 const FERMO_DA = 5 * 60, SCHEDA_LIBERA = 30; // secondi senza toccare il PC, % di uso della scheda video
@@ -50,8 +53,30 @@ async function ascolta() {
   const di = (t) => { if (t !== detto) console.log(t); detto = t; };
   const pausa = async (motivo, s = 60) => { di(`In pausa: ${motivo}.`); if (caricato) { await chiama('/api/generate', { model: MODELLO, keep_alive: 0 }).catch(() => {}); caricato = false; } await aspetta(s); };
   const scrivi = (md5, g) => { fs.mkdirSync(risposte, { recursive: true }); const f = path.join(risposte, `${md5}.json`); fs.writeFileSync(`${f}.tmp`, JSON.stringify(g)); fs.renameSync(`${f}.tmp`, f); fatti.add(md5); };
+  // 🎬 un gruppo del regista di notte: true = ce n'era uno (fatto, o segnato come non riuscito)
+  let riuscite = 0; const provati = new Map(), unGruppo = async () => {
+    let c; try { c = JSON.parse(fs.readFileSync(percorsoPc(CODA_NOTTE), 'utf8')); } catch { return false; } // mai acceso, o Drive scollegato
+    const dove = (g) => path.join(percorsoPc(STORIE_NOTTE), `${g.chiave}.json`), g = (c.gruppi || []).find((x) => !fs.existsSync(dove(x)) && (provati.get(x.chiave) || 0) < 2);
+    if (!g) return false;
+    if (!(await pronto())) return false; // lo dice il giro qui sotto
+    const no = ORA ? '' : await occupato(); if (no) { await pausa(no); return true; }
+    if (!fs.existsSync(percorsoPc(ARCHIVIO))) return false;
+    const scrivi = (r) => { fs.mkdirSync(percorsoPc(STORIE_NOTTE), { recursive: true }); fs.writeFileSync(`${dove(g)}.tmp`, JSON.stringify({ ...r, quando: new Date().toISOString(), sec: Math.round((Date.now() - t) / 1000) })); fs.renameSync(`${dove(g)}.tmp`, dove(g)); };
+    const t = Date.now(), vivo = setInterval(() => fs.writeFileSync(segno, String(process.pid)), 60_000); caricato = true;
+    try {
+      const r = await cerca(g, { modello: MODELLO, dir, dirTesti: percorsoPc(TESTI_NOTTE), esempi: c.esempi });
+      scrivi(r); riuscite++;
+      detto = ''; console.log(`storie: ${r.storie.length} in ${g.file.length} clip · ${Math.round((Date.now() - t) / 1000)} s`);
+    } catch (e) {
+      provati.set(g.chiave, (provati.get(g.chiave) || 0) + 1);
+      // due volte no mentre gli altri riescono: sono le clip, si passa oltre. Se non riesce nessuno manca qualcosa sul PC e non si segna niente
+      if (provati.get(g.chiave) > 1 && riuscite) scrivi({ visti: g.file.map((f) => f.md5), storie: [], nonLetti: g.file.length });
+      console.log(`Un gruppo di clip non riuscito (${e.name})`); if (!ORA) await aspetta(60); } finally { clearInterval(vivo); }
+    return true;
+  };
   for (;;) {
     fs.writeFileSync(segno, String(process.pid));
+    if (await unGruppo()) continue;
     try {
       const m = fs.statSync(coda).mtimeMs;
       if (m !== letta) { const c = JSON.parse(fs.readFileSync(coda, 'utf8')); lista = c.file; prova = Boolean(c.prova); fatti = new Set(fs.existsSync(risposte) ? fs.readdirSync(risposte).filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5)) : []); letta = m; }

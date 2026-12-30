@@ -94,7 +94,7 @@ export async function gemini(parti, sistema, json = false, fase = 'ultron') {
   for (const [chiave, mod] of giri()) {
     // nel log anche QUALE chiave (mai la chiave): «gemini-pro-latest · pagamento» o «· gratis»
     const modello = `${mod} · ${chiave === process.env.GEMINI_API_KEY ? 'pagamento' : 'gratis'}`;
-    const t = Date.now(), voce = { fase, servizio: 'gemini', modello: mod, chiesto: mod, gratis: chiave !== process.env.GEMINI_API_KEY };
+    const t = Date.now(), voce = { fase, servizio: 'gemini', modello: mod, chiesto: mod, gratis: process.env.REGISTA_GRATIS === '1' || chiave !== process.env.GEMINI_API_KEY };
     try {
       const r = await fetch(`${base}/models/${mod}:generateContent`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chiave }, signal: AbortSignal.timeout(240_000),

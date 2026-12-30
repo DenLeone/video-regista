@@ -17,3 +17,6 @@ export function giriProgrammati(quando: Date): GiroProgrammato[] {
 /** 🌙 Il sorter in background (sorter.ts): ogni ora mentre si prova il campione, ogni 3 ore da acceso, mai da spento. */
 export const giroFondo = (quando: Date, fase?: string): GiroProgrammato[] =>
   quando.getUTCMinutes() === 11 && (fase === 'prova' || (fase === 'acceso' && quando.getUTCHours() % 3 === 0)) ? [{ workflow: 'riordino.yml', inputs: { modo: 'fondo' } }] : [];
+
+/** 🎬 Il regista di notte (notte.ts), se è acceso: alle 3:17 parte, alle 8:03 racconta com'è andata. */
+export const oraNotte = (quando: Date): 'parti' | 'racconta' | undefined => (({ '03:17': 'parti', '08:03': 'racconta' }) as const)[ROMA.format(quando) as '03:17' | '08:03'];

@@ -32,10 +32,12 @@ import { commentiNuovi, controllaEsplosioni, K_RADAR, kCommento, nascondiComment
 import type { ChiaveTikTok } from './social';
 import { LIMITE_BYTE, K_STATO_SQUADRA, leggiInvio, type StatoSalvato } from './squadra-stato';
 import { sha256Hex, timingSafeEqual } from './b64';
-import { giriProgrammati, giroFondo, type GiroProgrammato } from './giri';
+import { giriProgrammati, giroFondo, oraNotte, type GiroProgrammato } from './giri';
+import { buongiorno, diNotte, esitoNotte, notiziaNotte, partenzaNotte, tastoNotte, votiNotte, type DepsNotte, type Notizia as NotiziaNotte } from './notte';
 import { pcAcceso, comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
-import { notiziaScegli, tastoScegli, testoScegli, type AttesaScegli, type DepsScegli } from './scegli-video';
-import { controllaSfide, esitoSfida, ricordaSfida, tastoSfida, type Apertura, type DepsSfida } from './sfida';
+import { CARTELLE as CARTELLE_DRIVE, notiziaScegli, tastoScegli, testoScegli, type AttesaScegli, type DepsScegli } from './scegli-video';
+import { controllaSfide, esitoSfida, ricordaSfida, tastoSfida, type Apertura, type DepsSfida, type Sfida } from './sfida';
+import { ASPETTA_TIKTOK, cambiaCoda, controllaCoda, leggiCoda, prendiCoda, quandoTesto, rigaCoda, tastoCoda, tastoTikTok, testoCoda, togliVecchi, type AttesaCoda, type DepsCoda, type Presi, type Voce } from './coda';
 import { notiziaRisultati, tastoRisultati, type DepsRisultati, type NotiziaRisultati } from './risultati';
 import { K_FONDO, notiziaSorter, tastoSorter, testoSorter, type AttesaSorter, type DepsSorter, type Fondo } from './sorter';
 import { ANNULLA, aCoppie, dettagli, errore, esc, fondo, link, MENU, pagina, tasto, titolo, tronca, vuoto, type Button, type Kb, type Schermo } from './ui';
@@ -113,6 +115,9 @@ export class Memoria extends DurableObject {
   async elenco(prefisso: string): Promise<Record<string, unknown>> { return Object.fromEntries(await this.ctx.storage.list({ prefix: prefisso })); }
   // 🖥 il PC e il tablet chiedono di continuo se c'è un ordine: tutto in una chiamata
   async pcControllo(impronta: string) { return controllo(this.ctx.storage, impronta, Date.now()); }
+  // 🗓 coda di pubblicazione (coda.ts)
+  async codaCambia(metti: Voce[], togli: string[] = []): Promise<Voce[]> { return cambiaCoda(this.ctx.storage, metti, togli); }
+  async codaPrendi(): Promise<Presi> { return prendiCoda(this.ctx.storage, Date.now()); }
   // la sorveglianza del cron: cosa dire, e poi cosa è arrivato
   async pcGuardia() { return guardia(this.ctx.storage, autorizzati(this.env as Env), Date.now()); }
   async pcSegna(a: Allarme) { await segna(this.ctx.storage, a); }
@@ -166,7 +171,7 @@ const URL_98 = 'https://drive.google.com/drive/folders/1icN7ww-f6CrClZ5nhxi9eiX3
 const URL_STILI = 'https://drive.google.com/drive/folders/1HD6Qv-KO3tmAQORJXuvsSnCALpK85e8w';
 const cartellaDrive = (id: string) => `https://drive.google.com/drive/folders/${id}`;
 const PROVA_S = 10; // render di prova di uno stile: i primi N secondi del video
-const VERSIONE_COMANDI = 14; // cambia → il bot ri-registra da solo il menu comandi
+const VERSIONE_COMANDI = 15; // cambia → il bot ri-registra da solo il menu comandi
 let ORIGINE_BOT = ''; // https://regista-telegram…workers.dev (dalla richiesta in corso)
 const ANTEPRIMA_URL = () => (ORIGINE_BOT ? `${ORIGINE_BOT}/stili.jpg?v=1` : undefined);
 
@@ -434,6 +439,7 @@ type Pubblica = {
 type RunMemo = {
   nome: string; origine?: '97' | '98'; correzione?: string; brief?: string; pubblica?: Pubblica; pubblicato?: string;
   azione?: 'render'; secondi?: number; stile?: string; approvato?: boolean;
+  quando?: number; // solo i video scelti da Drive: da quando sono pronti
 };
 type Pendente = { nome: string; chat: string; msg?: number; quando: number; card: Card; origine?: '97' | '98'; azione?: 'render'; secondi?: number };
 
@@ -527,11 +533,12 @@ async function daFare(env: Env, chat: string): Promise<string[]> {
   const righe: string[] = [];
   const file = (await leggi<FileTg[]>(env, kR(chat).file)) || [];
   if (file.length) righe.push(`📥 <b>${esc((await leggi<string>(env, kR(chat).nome)) || 'Un video')}</b>: ${file.length} file ${file.length === 1 ? 'aspetta' : 'aspettano'} il via`);
-  const nomi: string[] = [];
+  const nomi: string[] = [], laCoda = await leggiCoda(depsCoda(env)), inCoda = new Set(laCoda.map((v) => v.runId));
   for (const v of ((await leggi<VideoFatto[]>(env, 'video')) || []).filter((x) => !x.prova)) {
     const memo = await leggi<RunMemo | string>(env, `run:${v.runId}`);
-    if (typeof memo === 'object' && memo.pubblica && !memo.pubblicato && !nomi.includes(v.nome)) nomi.push(v.nome);
+    if (typeof memo === 'object' && memo.pubblica && !memo.pubblicato && !inCoda.has(v.runId) && !nomi.includes(v.nome)) nomi.push(v.nome);
   }
+  if (laCoda.length) righe.push(rigaCoda(laCoda));
   if (nomi.length) righe.push(`📤 Da pubblicare: <b>${esc(tronca(nomi[0], 40))}</b>${nomi.length > 1 ? ` e ${nomi.length === 2 ? 'un altro' : `altri ${nomi.length - 1}`}` : ''}`);
   return righe;
 }
@@ -548,6 +555,7 @@ async function pannello(env: Env, chat: string): Promise<Schermo> {
     tasti: [
       [tasto('🆕 Nuovo video', 'nuovo', 'primary')],
       [tasto('📊 Stato', 'stato'), tasto('📤 Pubblica', 'pv')],
+      ...((await leggiCoda(depsCoda(env))).length ? [[tasto('🗓 Coda di pubblicazione', 'cq')]] : []),
       [tasto('🖥 Monta sul PC', 'pc'), tasto('🎨 Stili', 'stili')],
       [tasto('📈 Social', 'soc'), tasto('🧰 Altro', 'altro')],
       [appInTelegram('📱 Apri la app')],
@@ -742,6 +750,7 @@ const versioneDi = (nome: string, file?: string, prova?: number) =>
   (prova ? `prova ${prova} s` : file ? file.replace(/\.mp4$/i, '').replace(`${nome} - `, '') : 'FINALE');
 async function ricordaVideo(env: Env, v: VideoFatto) {
   if (v.runId) await mem(env).inCima('video', v, MAX_VIDEO);
+  if (v.runId && !v.prova) await togliVecchi(depsCoda(env), v.nome, v.runId);
 }
 
 async function schermoVideo(env: Env, quale = 0): Promise<Schermo> {
@@ -818,6 +827,7 @@ const SEZIONI_GUIDA: Record<string, { tasto: string; righe: string[]; tasti?: Kb
   finito: { tasto: '📼 Il video finito', righe: [
     '📤 <b>Pubblica</b> dal menu: scegli un video qualsiasi (bot, PC, archivio) e ti preparo copertina 9:16 e testo.',
     '✅ <b>Poi</b>: Instagram, YouTube Shorts e bozza TikTok. Prima ti mostro didascalia e titolo, che puoi cambiare. Poi ti mando i link, e il video passa in 03 · Da pubblicare.',
+    '🗓 <b>Coda</b> (/coda): scegli più video, li approvi insieme ed escono da soli nei giorni e negli orari che vuoi. Quelli con prodotto: su TikTok aspettano un tuo tocco.',
     '✏️ <b>Correggi</b>: scrivi cosa cambiare.',
     `🎨 <b>Cambia stile</b>: stessa regia, altro stile. Prima 🧪 una prova dei primi ${PROVA_S} s, poi 🎬 il video intero se ti piace.`,
     '👍 <b>Approva</b>: segna che va bene.',
@@ -838,7 +848,7 @@ const SEZIONI_GUIDA: Record<string, { tasto: string; righe: string[]; tasti?: Kb
     '2. Su GitHub (DenLeone/video-regista → Settings → Secrets and variables → Actions) aggiungi <code>TG_API_ID</code>, <code>TG_API_HASH</code> e <code>TELEGRAM_BOT_TOKEN</code> (il token del bot da @BotFather).',
   ] },
   comandi: { tasto: '⌨️ Tutti i comandi', righe: [
-    '<b>Video</b>: /menu · /nuovo · /stato · /video · /stili · /annulla',
+    '<b>Video</b>: /menu · /nuovo · /stato · /pubblica · /coda · /video · /stili · /annulla',
     '<b>PC di casa</b>: /pc · /sveglia · /sospendi',
     '<b>Social</b>: /risultati · /social · /commenti · /report · /radar · /tiktok',
     '<b>Altro</b>: /altro · /motion · /impostazioni · /app · /aiuto', '',
@@ -877,6 +887,7 @@ type Attesa =
   | AttesaPc
   | AttesaSorter
   | AttesaScegli
+  | AttesaCoda
   | { tipo: 'nuovo'; passo: Passo; dati: Brief; msg?: number; modifica?: boolean; pagina?: number }
   | { tipo: 'lotto'; scelte: string[]; stile?: string; msg?: number; pagina?: number }
   | { tipo: 'nome_raccolta'; poi: 'subito' | 'domande' | 'scheda'; msg?: number }
@@ -936,12 +947,14 @@ const SCHERMO_ALTRO: Schermo = {
     '🎞 <b>Documentario</b>: video lungo in più capitoli, o 3 reel da un video lungo',
     '✨ <b>Motion</b>: loghi e titoli animati',
     '🗂 <b>Ordina girato</b>: riconosce i file di 05 · Archivio e li mette in cartelle, dopo il tuo ok',
+    '🌙 <b>Regista di notte</b>: trova storie nel girato mai montato, al mattino trovi i Reel',
     '⚙️ <b>Impostazioni</b>: stile di sempre, AI, pubblicazione, collegamenti',
     '❓ <b>Guida</b>: come funziona e tutti i comandi'].join('\n'),
   tasti: [
     [tasto('📦 Più video', 'lotto'), tasto('🎞 Documentario', 'doc')],
     [tasto('✨ Motion', 'mo'), tasto('⚙️ Impostazioni', 'imp')],
-    [tasto('🗂 Ordina girato', 'so'), tasto('❓ Guida', 'guida')],
+    [tasto('🗂 Ordina girato', 'so'), tasto('🌙 Regista di notte', 'nt')],
+    [tasto('❓ Guida', 'guida')],
     [link('📂 Da editare', URL_97), link('📂 Fatti', URL_98)],
     [MENU],
   ],
@@ -1295,6 +1308,7 @@ async function lancia(env: Env, chat: string, i: Inputs, msgId?: number): Promis
   const pendenti = ((await leggi<Pendente[]>(env, 'pendenti')) || []).filter((p) => Date.now() - p.quando < 40 * 60000);
   pendenti.push({ nome: i.cartella || '', chat, msg: id, quando: Date.now(), card, origine: i.origine || '97', azione: i.azione, secondi: i.secondi });
   await mem(env).scrivi('pendenti', pendenti);
+  if (i.origine === '98' && !i.secondi) await togliVecchi(depsCoda(env), i.cartella || '');
   return null;
 }
 
@@ -1447,6 +1461,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
     if (nome === 'annulla') { await mem(env).cancella(kAttesa(chat)); return invia(env, chat, await pannello(env, chat)); }
     if (nome === 'stato') return invia(env, chat, await schermoStato(env));
     if (nome === 'pubblica') return tastoScegli(depsScegli(env), chat, 'pv', undefined, async () => undefined);
+    if (nome === 'coda') return tastoCoda(depsCoda(env), chat, 'cq', undefined, async () => undefined);
     if (nome === 'video') return invia(env, chat, await schermoVideo(env));
     if (nome === 'stili') return invia(env, chat, await schermoStili(env));
     if (nome === 'impostazioni') return invia(env, chat, await schermoImpostazioni(env));
@@ -1511,6 +1526,7 @@ async function onMessage(env: Env, msg: Msg): Promise<unknown> {
   if (attesa?.tipo === 'nuovo' && A_TESTO.includes(attesa.passo) && text) return rispondiPasso(env, chat, attesa, text, undefined, true);
   if (attesa?.tipo === 'pc' && text) return testoPc(depsPc(env), chat, attesa, text);
   if (attesa?.tipo === 'scegli' && text) return testoScegli(depsScegli(env), chat, text);
+  if (attesa?.tipo === 'coda' && text) return testoCoda(depsCoda(env), chat, attesa, text);
   if (attesa?.tipo === 'sorter' && text) return testoSorter(depsSorter(env), chat, attesa, text);
   if (await proponiCartella(env, chat, text)) return;
   return invia(env, chat, await pannello(env, chat));
@@ -1635,8 +1651,10 @@ async function onCallback(env: Env, cb: Callback) {
   if (data === 'annulla') { await avviso('Annullato'); await mem(env).cancella(kAttesa(chat)); return mostra(env, chat, await pannello(env, chat), msgId); }
   if (data === 'pc' || data.startsWith('pc:')) return tastoPc(depsPc(env), chat, data, msgId, avviso);
   if (data === 'pv' || data.startsWith('pv:')) return tastoScegli(depsScegli(env), chat, data, msgId, avviso);
+  if (data === 'cq' || data.startsWith('cq:')) return tastoCoda(depsCoda(env), chat, data, msgId, avviso);
   if (data.startsWith('sf:')) return tastoSfida(depsSfida(env), chat, data, msgId, avviso);
   if (data === 'ri' || data.startsWith('ri:')) return tastoRisultati(depsRisultati(env), chat, data, msgId, avviso);
+  if (data === 'nt' || data.startsWith('nt:')) return tastoNotte(depsNotte(env), chat, data, msgId, avviso);
   if (data === 'so' || data.startsWith('so:')) return tastoSorter(depsSorter(env), chat, data, msgId, avviso);
   if (data === 'nuovo') { await avviso(); return vaiAPasso(env, chat, { tipo: 'nuovo', passo: 'cartella', dati: {} }, msgId); }
   if (data === 'lotto') { await avviso(); return mostraLotto(env, chat, { tipo: 'lotto', scelte: [] }, msgId); }
@@ -2028,6 +2046,7 @@ async function schermoPubblica(env: Env, runId: string, memo: RunMemo): Promise<
   const daCollegare = !c.ig || c.yt === false || !c.tt;
   const scelte = elencoDest({ ig, yt, tt });
   const sceglieModo = tt && Boolean(c.ttDiretto); // il tasto verde dice anche che tipo di video è: su TikTok cambia l'etichetta
+  const inCoda = (await leggiCoda(depsCoda(env))).find((v) => v.runId === runId);
   const no = '<i>no</i>', manca = '⚠️ <i>da collegare</i>';
   return {
     testo: [
@@ -2036,13 +2055,14 @@ async function schermoPubblica(env: Env, runId: string, memo: RunMemo): Promise<
       `▶️ YouTube Shorts: ${c.yt === false ? manca : yt ? `✅ «${esc(p.youtube?.titolo || memo.nome)}»` : no}`,
       `🎵 TikTok: ${!c.tt ? manca : sceglieModo ? '✅ online subito, con la didascalia' : tt ? '✅ <i>bozza nella tua app: testo e copertina li metti tu</i>' : no}`,
       ...(sceglieModo ? ['<i>🛍 Con prodotto = esce senza etichetta: collega subito il prodotto nell\'app, ti mando i passi.</i>'] : []),
-      ...(ig ? [avvisoFinestraReel()] : []), '',
+      ...(ig ? [avvisoFinestraReel()] : []), ...(inCoda ? [`🗓 In coda: esce da solo <b>${quandoTesto(inCoda.quando)}</b>. Se lo pubblichi adesso lo tolgo dalla coda.`] : []), '',
       p.didascalia ? `<b>Didascalia</b> (vale anche su YouTube)\n<blockquote expandable>${esc(p.didascalia)}</blockquote>` : '⚠️ <b>Manca la didascalia</b>: scrivila con ✏️, oppure pubblica senza.',
     ].join('\n'),
     tasti: [
       ...(sceglieModo
         ? [[tasto('✅ Pubblica: video normale', `pubn!:${runId}`, 'success')], [tasto('🛍 Pubblica: con prodotto', `pubp!:${runId}`, 'success')], ...(c.ttBozza ? [[tasto('📥 Pubblica, su TikTok solo bozza', `pubb!:${runId}`)]] : [])]
         : scelte.length ? [[tasto(`✅ Pubblica su ${inFila(scelte)}`, `pub!:${runId}`, 'success')]] : []),
+      ...(inCoda ? [[tasto('🗓 Vedi in coda', `cq:v:${runId}`)]] : scelte.length ? [[tasto('🗓 Metti in coda', `cq:una:${runId}`, 'primary')]] : []),
       ...aCoppie([...(c.ig ? [tasto(`${ig ? '✅' : '⬜️'} Instagram`, `pubig:${runId}`)] : []), ...(c.yt !== false ? [tasto(`${yt ? '✅' : '⬜️'} YouTube`, `pubyt:${runId}`)] : []), ...(c.tt ? [tasto(`${tt ? '✅' : '⬜️'} TikTok`, `pubtt:${runId}`)] : [])]),
       [tasto('✏️ Didascalia', `pubm:${runId}`), tasto('✏️ Titolo YouTube', `pubt:${runId}`)],
       ...(daCollegare ? [[tasto('🔗 Collega', `pubguida:${runId}`)]] : []),
@@ -2051,27 +2071,36 @@ async function schermoPubblica(env: Env, runId: string, memo: RunMemo): Promise<
   };
 }
 
-async function confermaPubblicazione(env: Env, chat: string, runId: string, memo: RunMemo, msgId?: number): Promise<string | null> {
+// dalla coda (coda.ts): come esce il Reel l'ha già approvato Denis; `parte` divide i video con prodotto, dove TikTok aspetta il suo tocco
+type DallaCoda = { prova: string; parte: 'tutto' | 'senza-tiktok' | 'tiktok' };
+type InUscita = { runId: string; chat: string; msg?: number; sfida?: string; parte?: DallaCoda['parte']; prima?: string };
+async function confermaPubblicazione(env: Env, chat: string, runId: string, memo: RunMemo, msgId?: number, coda?: DallaCoda): Promise<string | null> {
   if (!memo.pubblica?.fileId || !memo.pubblica.file) return 'Mancano i dati per pubblicare. Rifallo con Solo render.';
   if (memo.pubblicato === 'in corso') return 'Pubblicazione già in corso';
-  if (memo.pubblicato) return 'Già pubblicato';
+  const soloTikTok = coda?.parte === 'tiktok'; // il resto è già uscito
+  if (memo.pubblicato && !soloTikTok) return 'Già pubblicato';
   const imp = await impostazioni(env);
+  const prova = PROVA[(coda?.prova as Imp['prova']) || imp.prova] || PROVA[imp.prova];
   const p = memo.pubblica;
   const c = await collegamenti(env);
   const dest = destinazioni(p, c);
+  if (soloTikTok) dest.ig = dest.yt = false;
+  if (coda?.parte === 'senza-tiktok') dest.tt = false;
   const ttModo = dest.tt && c.ttDiretto ? p.ttModo : undefined;
   if (!dest.ig && !dest.yt && !dest.tt) return p.ig === false && p.yt === false && p.tt === false ? 'Scegli almeno una piattaforma' : 'Prima collega Instagram, YouTube o TikTok';
   if (dest.tt && !ttModo && !c.ttBozza) return 'Per TikTok scegli dal bot: video normale o con prodotto';
   const nonce = crypto.randomUUID().replace(/-/g, '');
   const dati = {
     nonce, nome: memo.nome, file: p.file, fileId: p.fileId, didascalia: p.didascalia, titolo: p.youtube?.titolo || memo.nome,
-    copertina: p.copertina ?? 0, ...(p.copertinaId ? { copertinaId: p.copertinaId } : {}), ...(p.percorso ? { percorso: p.percorso, casa: p.casa } : {}), ig: dest.ig, yt: dest.yt, tt: dest.tt, ...(ttModo ? { ttModo } : {}), prova: PROVA[imp.prova].api,
+    copertina: p.copertina ?? 0, ...(p.copertinaId ? { copertinaId: p.copertinaId } : {}), ...(p.percorso ? { percorso: p.percorso, casa: p.casa } : {}), ig: dest.ig, yt: dest.yt, tt: dest.tt, ...(ttModo ? { ttModo } : {}), prova: prova.api,
   };
   const r = await gh(env, `/actions/workflows/${PUB_WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { dati: JSON.stringify(dati) } }) });
   if (r.status !== 204) return `GitHub ${r.status}: ${(await r.text()).slice(0, 300)}`;
   await mem(env).scrivi(`run:${runId}`, { ...memo, pubblicato: 'in corso' } satisfies RunMemo);
-  await mem(env).scrivi(`pub:${nonce}`, { runId, chat, msg: msgId });
-  const dove = [dati.ig ? `📸 Instagram (${PROVA[imp.prova].nome})` : '', dati.yt ? '▶️ YouTube Shorts' : '', dati.tt ? `🎵 TikTok (${ttModo === 'prodotto' ? 'online, poi colleghi il prodotto' : ttModo ? 'online' : 'bozza nella tua app'})` : ''].filter(Boolean).join('\n');
+  await mem(env).scrivi(`pub:${nonce}`, { runId, chat, msg: msgId, ...(coda ? { parte: coda.parte, prima: memo.pubblicato } : {}) } satisfies InUscita);
+  if (!coda && (await leggiCoda(depsCoda(env))).some((v) => v.runId === runId)) await mem(env).codaCambia([], [runId]); // pubblicato a mano prima dell'ora
+  if (coda && !soloTikTok) return null; // esce da solo: un messaggio unico, quando è online
+  const dove = [dati.ig ? `📸 Instagram (${prova.nome})` : '', dati.yt ? '▶️ YouTube Shorts' : '', dati.tt ? `🎵 TikTok (${ttModo === 'prodotto' ? 'online, poi colleghi il prodotto' : ttModo ? 'online' : 'bozza nella tua app'})` : ''].filter(Boolean).join('\n');
   await mostra(env, chat, { testo: `⏳ <b>Pubblico ${esc(memo.nome)}</b>\n${dove}\n<i>2–4 minuti: ti scrivo qui i link appena è online.</i>` }, msgId);
   return null;
 }
@@ -2119,7 +2148,7 @@ type EsitoPiattaforma = { ok: boolean; id?: string; link?: string; errore?: stri
 const COLLEGA_PRODOTTO = '\n\n🛍 <b>Collega subito il prodotto</b>: finché non lo fai il video è senza etichetta\nApp TikTok → TikTok Shop Creator Center → Toolkit → <b>Collega prodotti</b> → <b>Collega</b> su questo video → scegli il prodotto.\n<i>Deve essere già nella tua vetrina. Una volta messo non si cambia più. Se dopo non vedi l\'etichetta della commissione, accendi tu la divulgazione dei contenuti nelle impostazioni del post.</i>';
 async function onPubblicato(env: Env, n: { nonce?: string; nome?: string; instagram?: EsitoPiattaforma; youtube?: EsitoPiattaforma; tiktok?: EsitoPiattaforma; spostato?: boolean; errore?: string; run_url?: string }) {
   const k = `pub:${String(n.nonce || '').replace(/[^0-9a-f]/gi, '')}`;
-  const p = n.nonce ? await leggi<{ runId: string; chat: string; msg?: number; sfida?: string }>(env, k) : undefined;
+  const p = n.nonce ? await leggi<InUscita>(env, k) : undefined;
   if (!p) return;
   await mem(env).cancella(k);
   if (p.sfida) return esitoSfida(depsSfida(env), p.chat, p.runId, p.sfida, n.instagram, n.errore);
@@ -2144,13 +2173,20 @@ async function onPubblicato(env: Env, n: { nonce?: string; nome?: string; instag
   if (memo) {
     const fatto = [n.instagram?.ok ? `📸 ${n.instagram.link}` : '', n.youtube?.ok ? `▶️ ${n.youtube.link}` : '', n.tiktok?.ok ? (n.tiktok.diretto ? `🎵 ${n.tiktok.link || 'TikTok: online'}` : '🎵 TikTok: bozza nella tua app') : ''].filter(Boolean).join('\n');
     // pubblicato da una parte sola: l'altra si può ritentare (il video è già in 99, quindi solo da qui)
-    await mem(env).scrivi(`run:${p.runId}`, { ...memo, pubblicato: riuscito ? fatto : undefined } satisfies RunMemo);
+    // dalla coda, TikTok esce dopo il resto: i link di prima restano, e il file intanto può essere passato in 03
+    const pubblica = p.parte === 'senza-tiktok' && n.spostato && memo.pubblica ? { pubblica: { ...memo.pubblica, percorso: `${CARTELLE_DRIVE['03'].drive}/${memo.pubblica.file}` } } : {};
+    await mem(env).scrivi(`run:${p.runId}`, { ...memo, ...pubblica, pubblicato: riuscito ? [p.prima, fatto].filter(Boolean).join('\n') : p.prima } satisfies RunMemo);
   }
+  const aspettaTikTok = p.parte === 'senza-tiktok' && riuscito;
+  const tikTokNo = p.parte === 'tiktok' && !riuscito; // resta in attesa: si può ritoccare il tasto
+  if (aspettaTikTok || tikTokNo) { const v = (await leggiCoda(depsCoda(env))).find((x) => x.runId === p.runId); if (v) await mem(env).codaCambia([{ ...v, partito: undefined, aspetta: true }]); }
+  else if (p.parte) await mem(env).codaCambia([], [p.runId]);
   await mostra(env, p.chat, {
-    testo: `${riuscito ? '✅' : '⚠️'} <b>${esc(nome)}${riuscito ? ' è uscito' : ' non è uscito'}</b>\n${righe.join('\n')}${n.tiktok?.ok && n.tiktok.prodotto ? COLLEGA_PRODOTTO : ''}${n.tiktok?.ok && !n.tiktok.diretto && memo?.pubblica?.didascalia ? `\n\n🎵 <b>Testo per la bozza TikTok</b> (tocca per copiare):\n<pre>${esc(tronca(memo.pubblica.didascalia, 2000))}</pre>` : ''}`,
+    testo: `${riuscito ? '✅' : '⚠️'} <b>${esc(nome)}${riuscito ? ' è uscito' : ' non è uscito'}</b>\n${righe.join('\n')}${n.tiktok?.ok && n.tiktok.prodotto ? COLLEGA_PRODOTTO : ''}${n.tiktok?.ok && !n.tiktok.diretto && memo?.pubblica?.didascalia ? `\n\n🎵 <b>Testo per la bozza TikTok</b> (tocca per copiare):\n<pre>${esc(tronca(memo.pubblica.didascalia, 2000))}</pre>` : ''}${aspettaTikTok ? `\n\n${ASPETTA_TIKTOK}` : ''}`,
     tasti: [
+      ...(aspettaTikTok ? [tastoTikTok(p.runId)] : []),
       ...(links.length ? [links] : []),
-      [...(!riuscito ? [tasto('🔁 Riprova', `pub!:${p.runId}`)] : []), ...(n.run_url ? [link('🔧 Dettagli tecnici', n.run_url)] : [])],
+      [...(!riuscito ? [tasto('🔁 Riprova', `${p.parte === 'tiktok' ? 'cq:tt' : 'pub!'}:${p.runId}`)] : []), ...(n.run_url ? [link('🔧 Dettagli tecnici', n.run_url)] : [])],
       [MENU],
     ],
   }, p.msg);
@@ -2387,6 +2423,7 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
     if (n.prova) c.prova = n.prova;
     await aggiornaCard(env, n.run_id, c, n.run_url);
   }
+  const { muto } = await diNotte(depsNotte(env), n.nome);
   if (!n.ok) {
     const causa = n.info?.errore || n.testo.replace(/^Errore:\s*/, '').split('\n\n')[0];
     const doc = Boolean(n.info?.documentario);
@@ -2400,8 +2437,8 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
         [...(n.run_url ? [link('🔧 Dettagli tecnici', n.run_url)] : []), MENU],
       ],
     };
-    for (const chat of chats) await invia(env, chat, s);
-    return;
+    for (const chat of chats) await invia(env, chat, s, muto);
+    return esitoNotte(depsNotte(env), n.nome, false);
   }
   // riuscito ma il video non è passato: foto di anteprima
   const corpo = didascalia(n.nome, n.info, n.testo);
@@ -2414,6 +2451,7 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
       form.append('caption', corpo);
       form.append('parse_mode', 'HTML');
       form.append('reply_markup', JSON.stringify(tastiera(tasti)));
+      if (muto) form.append('disable_notification', 'true');
       if (fotoId) form.append('photo', fotoId);
       else form.append('photo', new Blob([Uint8Array.from(atob(n.foto), (ch) => ch.charCodeAt(0))], { type: 'image/jpeg' }), 'anteprima.jpg');
       const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: form, signal: AbortSignal.timeout(120_000) });
@@ -2423,14 +2461,15 @@ ${esc(tronca(n.testo, 500))}`, tasti: [[MENU]] }
         continue;
       }
     }
-    await invia(env, chat, { testo: corpo, tasti });
+    await invia(env, chat, { testo: corpo, tasti }, muto);
   }
+  await esitoNotte(depsNotte(env), n.nome, true);
   if (n.run_id && n.info?.durata != null) {
     await ricordaVideo(env, {
       runId: n.run_id, nome: n.nome, file: n.info.file, stile: n.info.stile, durata: n.info.durata, prova: n.info.prova, link: n.info.link,
       runUrl: n.run_url, quando: Date.now(), foto: fotoId, corpo,
     });
-    await avvisaApp(env, { tipo: 'video', titolo: n.info.prova ? 'Prova pronta' : 'Video pronto', corpo: n.nome, url: `/?video=${n.run_id}` });
+    if (!muto) await avvisaApp(env, { tipo: 'video', titolo: n.info.prova ? 'Prova pronta' : 'Video pronto', corpo: n.nome, url: `/?video=${n.run_id}` });
   }
 }
 
@@ -2448,19 +2487,22 @@ async function onCopertina(env: Env, form: FormData) {
     ...(hashtag ? ['#️⃣ <b>Hashtag</b>', `<pre>${esc(hashtag.slice(0, 300))}</pre>`] : []),
     '<i>Tocca un blocco per copiarlo.</i>',
   ].join('\n') : '';
+  const { muto } = await diNotte(depsNotte(env), nome);
   for (const chat of autorizzati(env)) {
-    if (!foto || typeof foto === 'string') { await invia(env, chat, { testo: testi }); continue; }
+    if (!foto || typeof foto === 'string') { await invia(env, chat, { testo: testi }, muto); continue; }
     const out = new FormData();
     out.append('chat_id', chat);
     out.append('caption', `🖼 <b>Copertina</b> — ${esc(nome)}\nSu Instagram la metto io quando pubblichi dal bot. Per TikTok: salva il file qui sotto e caricalo come copertina.`);
     out.append('parse_mode', 'HTML');
     out.append('photo', foto, 'copertina.jpg');
+    if (muto) out.append('disable_notification', 'true');
     await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: out, signal: AbortSignal.timeout(120_000) });
     const doc = new FormData();
     doc.append('chat_id', chat);
     doc.append('document', foto, `${nome || 'video'} - copertina.jpg`);
+    if (muto) doc.append('disable_notification', 'true');
     await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: doc, signal: AbortSignal.timeout(120_000) });
-    if (testi) await invia(env, chat, { testo: testi });
+    if (testi) await invia(env, chat, { testo: testi }, muto);
   }
   return 'ok';
 }
@@ -2558,12 +2600,14 @@ async function onVideo(env: Env, form: FormData) {
   const tasti = info?.confronta ? [] : tastiRisultato(runId || undefined, runUrl || undefined, info);
   let fileId: string | undefined = giaCaricato || undefined;
   let almenoUno = false;
+  const { muto } = await diNotte(depsNotte(env), nome);
   for (const chat of autorizzati(env)) {
     const out = new FormData();
     out.append('chat_id', chat);
     out.append('caption', corpo);
     out.append('parse_mode', 'HTML');
     out.append('supports_streaming', 'true');
+    if (muto) out.append('disable_notification', 'true');
     const misure = misureTelegram(info);
     out.append('width', String(misure.width));
     out.append('height', String(misure.height));
@@ -2577,7 +2621,7 @@ async function onVideo(env: Env, form: FormData) {
       const j = (await r.json()) as { result?: { video?: { file_id: string } } };
       fileId ??= j.result?.video?.file_id;
     } else {
-      await invia(env, chat, { testo: corpo, tasti }); // se il video non passa, almeno la scheda
+      await invia(env, chat, { testo: corpo, tasti }, muto); // se il video non passa, almeno la scheda
     }
   }
   if (runId && almenoUno) {
@@ -2585,8 +2629,9 @@ async function onVideo(env: Env, form: FormData) {
       runId, nome, file: info?.file, stile: info?.stile, durata: info?.durata, prova: info?.prova, link: info?.link,
       runUrl: runUrl || undefined, quando: Date.now(), video: fileId, corpo, ...(info?.sfida ? { sfida: true } : {}),
     });
-    await avvisaApp(env, { tipo: 'video', titolo: info?.prova ? 'Prova pronta' : 'Video pronto', corpo: nome, url: `/?video=${runId}` });
+    if (!muto) await avvisaApp(env, { tipo: 'video', titolo: info?.prova ? 'Prova pronta' : 'Video pronto', corpo: nome, url: `/?video=${runId}` });
   }
+  await esitoNotte(depsNotte(env), nome, true);
   return almenoUno;
 }
 
@@ -2736,6 +2781,15 @@ const depsSorter = (env: Env): DepsSorter => ({
     return r.status === 204 ? '' : erroreGh(r);
   },
 });
+// 🎬 regista di notte (src/notte.ts)
+const depsNotte = (env: Env): DepsNotte => ({
+  leggi: <T,>(k: string) => leggi<T>(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), chats: autorizzati(env), adesso: () => Date.now(),
+  invia: (chat, s, silenzioso) => invia(env, chat, s, silenzioso), mostra: (chat, s, msg) => mostra(env, chat, s, msg),
+  async lancia(inputs) {
+    const r = await gh(env, '/actions/workflows/regista-notte.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs }) });
+    return r.status === 204 ? '' : erroreGh(r);
+  },
+});
 // 🥊 sfida dei ganci (src/sfida.ts): ogni apertura è un giro di pubblica.yml, solo Instagram e sempre reel di prova «decido io»
 const depsSfida = (env: Env): DepsSfida => ({
   leggi: <T,>(k: string) => leggi<T>(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), chats: autorizzati(env), adesso: () => Date.now(),
@@ -2772,6 +2826,38 @@ const depsRisultati = (env: Env): DepsRisultati => ({
     return r.status === 204 ? '' : erroreGh(r);
   },
 });
+// 🗓 coda di pubblicazione (src/coda.ts)
+const GIORNI_DA_DRIVE = 14; // un video preparato da 📤 Pubblica e mai pubblicato resta tra quelli da scegliere due settimane
+const depsCoda = (env: Env): DepsCoda => {
+  const memoDi = async (runId: string) => { const m = await leggi<RunMemo | string>(env, `run:${runId}`); return typeof m === 'object' && m.pubblica?.fileId && m.pubblica.file ? m as RunMemo & { pubblica: Pubblica } : undefined; };
+  return {
+    leggi: <T,>(k: string) => leggi<T>(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), cancella: (k) => mem(env).cancella(k),
+    cambia: (metti, togli) => mem(env).codaCambia(metti, togli), prendi: () => mem(env).codaPrendi(),
+    invia: (chat, s) => invia(env, chat, s), mostra: (chat, s, msg) => mostra(env, chat, s, msg), adesso: () => Date.now(),
+    ttDiretto: async () => Boolean(env.BUFFER_API_KEY), prova: async () => (await impostazioni(env)).prova,
+    async video() {
+      const inCoda = new Set((await leggiCoda({ leggi: (k) => leggi(env, k) })).map((v) => v.runId));
+      const montati = ((await leggi<VideoFatto[]>(env, 'video')) || []).filter((v) => !v.prova).map((v) => ({ runId: v.runId, quando: v.quando }));
+      const daDrive = Object.entries(await mem(env).elenco('run:pv')).map(([k, m]) => ({ runId: k.slice(4), quando: (m as RunMemo).quando || 0 })).filter((v) => Date.now() - v.quando < GIORNI_DA_DRIVE * 86400_000);
+      const nomi = new Set<string>(), fuori: { runId: string; nome: string; didascalia: boolean }[] = [];
+      for (const v of [...montati, ...daDrive].sort((a, b) => b.quando - a.quando)) {
+        const memo = await memoDi(v.runId);
+        if (!memo || nomi.has(memo.nome)) continue;
+        nomi.add(memo.nome); // solo la versione più nuova: se quella è uscita o in coda, le vecchie non si propongono
+        const sfida = await leggi<Sfida>(env, `sfida:${v.runId}`); // 🥊 finché non c'è un vincitore non si sa quale apertura far uscire
+        if (memo.pubblicato || inCoda.has(v.runId) || (sfida && !sfida.scelta && sfida.versioni.some((x) => x.uscita || x.inCorso))) continue;
+        fuori.push({ runId: v.runId, nome: memo.nome, didascalia: Boolean(memo.pubblica.didascalia) });
+      }
+      return fuori;
+    },
+    async dove(runId) { const memo = await memoDi(runId); return memo && !memo.pubblicato ? { nome: memo.nome, ...destinazioni(memo.pubblica, await collegamenti(env)) } : null; },
+    async pubblica(v, parte, msg) {
+      const memo = await memoDi(v.runId);
+      return memo ? (await confermaPubblicazione(env, v.chat, v.runId, { ...memo, pubblica: { ...memo.pubblica, ttModo: v.modo } }, msg, { prova: v.prova, parte })) || '' : 'Non trovo più questo video';
+    },
+    async sblocca(runId) { const memo = await memoDi(runId); if (memo?.pubblicato === 'in corso') await mem(env).scrivi(`run:${runId}`, { ...memo, pubblicato: undefined } satisfies RunMemo); },
+  };
+};
 // 📤 Pubblica un video qualsiasi (src/scegli-video.ts): il video scelto resta nella memoria del bot, a GitHub va un codice
 const depsScegli = (env: Env): DepsScegli => ({
   leggi: <T,>(k: string) => leggi<T>(env, k), scrivi: (k, v) => mem(env).scrivi(k, v), cancella: (k) => mem(env).cancella(k),
@@ -2818,6 +2904,7 @@ const COMANDI = [
   { command: 'nuovo', description: 'Monta un nuovo video' },
   { command: 'stato', description: 'Cosa sta succedendo adesso' },
   { command: 'pubblica', description: 'Scegli un video: copertina, testo, pubblica' },
+  { command: 'coda', description: 'Video che escono da soli agli orari scelti' },
   { command: 'video', description: 'Ultimi video: pubblica o correggi' },
   { command: 'social', description: 'Numeri e piano di oggi' },
   { command: 'pc', description: 'Monta sul PC di casa' },
@@ -3019,7 +3106,7 @@ export default {
       await mem(env).scrivi(K_STATO_SQUADRA, r.salvato satisfies StatoSalvato);
       return new Response('ok');
     }
-    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi' || url.pathname === '/sorter' || url.pathname === '/risultati' || url.pathname === '/scegli-video')) {
+    if (req.method === 'POST' && (url.pathname === '/notify' || url.pathname === '/video' || url.pathname === '/foto-profilo' || url.pathname === '/copertina' || url.pathname === '/editoriale' || url.pathname === '/stile-esito' || url.pathname === '/stile-correggi' || url.pathname === '/sorter' || url.pathname === '/notte' || url.pathname === '/risultati' || url.pathname === '/scegli-video')) {
       if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
       if (url.pathname === '/notify') { await onNotify(env, (await req.json()) as Notify); return new Response('ok'); }
       if (url.pathname === '/foto-profilo') return new Response(await onFotoProfilo(env, await req.formData()));
@@ -3027,6 +3114,7 @@ export default {
       if (url.pathname === '/scegli-video') return notiziaScegli(depsScegli(env), await req.formData());
       if (url.pathname === '/risultati') return notiziaRisultati(depsRisultati(env), (await req.json().catch(() => null)) as NotiziaRisultati | null);
       if (url.pathname === '/sorter') return notiziaSorter(depsSorter(env), await req.formData());
+      if (url.pathname === '/notte') return notiziaNotte(depsNotte(env), (await req.json()) as NotiziaNotte);
       if (url.pathname === '/editoriale') return onEditoriale(env, await req.formData());
       // esito dello studio di uno stile (workflow stile.yml): bozza nell'app e avviso su Telegram
       if (url.pathname === '/stile-esito') return riceviEsitoStile(env, creaOps(), await req.json().catch(() => ({})));
@@ -3034,6 +3122,12 @@ export default {
       if (url.pathname === '/stile-correggi') return correggiStileSalvato(env, creaOps(), await req.json().catch(() => ({})));
       const inviato = await onVideo(env, await req.formData());
       return new Response(inviato ? 'ok' : 'video non inviato', { status: inviato ? 200 : 502 });
+    }
+
+    // i ✅ e ❌ per il regista di notte (scripts/regista-notte.mjs)
+    if (req.method === 'GET' && url.pathname === '/notte') {
+      if (req.headers.get('x-regista-token') !== env.NOTIFY_TOKEN) return new Response('no', { status: 401 });
+      return Response.json({ voti: await votiNotte(depsNotte(env)) });
     }
 
     // chat dove il runner carica l'anteprima prima di passarne il file_id a /video
@@ -3165,6 +3259,9 @@ export default {
     const quando = new Date(evento?.scheduledTime || Date.now());
     for (const g of giriProgrammati(quando)) ctx.waitUntil(avviaGiro(env, g).catch((e) => console.error(g.workflow, e)));
     if (quando.getUTCMinutes() === 11) ctx.waitUntil(leggi<Fondo>(env, K_FONDO).then((f) => Promise.all(giroFondo(quando, f?.fase).map((g) => avviaGiro(env, g)))).catch((e) => console.error('sorter in background', e)));
+    ctx.waitUntil(controllaCoda(depsCoda(env)).catch((e) => console.error('coda di pubblicazione', e)));
+    const notte = oraNotte(quando);
+    if (notte) ctx.waitUntil((notte === 'parti' ? partenzaNotte : buongiorno)(depsNotte(env)).catch((e) => console.error('regista di notte', e)));
     if (quando.getUTCMinutes() === 23 && [7, 10, 13, 16, 19].includes(quando.getUTCHours())) ctx.waitUntil(controllaSfide(depsSfida(env)).catch((e) => console.error('sfida dei ganci', e)));
     if (quando.getUTCMinutes() !== 17 || quando.getUTCHours() % 3) return;
     const lunedi = quando.getUTCDay() === 1;

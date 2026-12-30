@@ -58,7 +58,7 @@ test('il pannello ha 6 intenzioni e il montaggio sul PC, con Nuovo video in cima
 
 test('🧰 Altro e 📈 Social: tutto quello che prima era nascosto ha un tasto', async () => {
   const m = (await premi('altro')).find((c) => c.corpo.reply_markup)!;
-  assert.deepEqual(tastiDi(m).sort(), ['doc', 'guida', 'imp', 'lotto', 'menu', 'mo', 'so'].sort());
+  assert.deepEqual(tastiDi(m).sort(), ['doc', 'guida', 'imp', 'lotto', 'menu', 'mo', 'nt', 'so'].sort());
   const so = (await premi('soc')).find((c) => c.corpo.reply_markup)!;
   assert.deepEqual(tastiDi(so).sort(), ['commenti', 'menu', 'radar', 'report', 'ri', 'social', 'tiktok'].sort());
   const [c] = await manda({ message: { chat: { id: 1 }, text: '/altro' } });
