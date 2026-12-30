@@ -1,13 +1,20 @@
 // 🗺 Dove sta un file di Drive visto dal PC (28/12): serve al progetto DaVinci, a consegna.json e a chi legge catalogo-media.json (Ultra su Windows).
 // Un percorso si scrive sempre come su Drive, con «/» e senza lettera del disco («12 · Risorse/Assets/…»): vale su ogni macchina.
 // Il percorso del PC si calcola solo all'ultimo: base («G:/Il mio Drive», DRIVE_LOCALE) + percorso.
+import fs from 'node:fs';
 import { DIR_ARCHIVIO, BROLL, PREFISSO_BROLL, idVero } from './archivio.mjs';
 import { DIR_ASSETS } from './cartelle.mjs';
 
 // niente zod qui: regista.mjs lo importa e il check del bot gira senza node_modules
 /** «Sfondi e B-roll\\9-16\\x.mp4», «./a//b.jpg» → con «/», senza barre in testa, in coda o doppie. Il nome resta quello di Drive, lettera per lettera. */
 export const normalizzaPercorso = (p) => String(p ?? '').replace(/\\/g, '/').split('/').filter((x) => x && x !== '.').join('/');
-export const BASE_PC = () => process.env.DRIVE_LOCALE || 'G:/Il mio Drive';
+// 30/12: con due account Drive per desktop usa due lettere (G: e H:). Su Windows vale quella che contiene 05 · Archivio; se nessuna ce l'ha resta G:
+let trovata = '';
+export function cercaBase(esiste = fs.existsSync) {
+  const l = [...'GHIJKLMNOPQRSTUVWXYZDEF'].find((x) => esiste(`${x}:/Il mio Drive/${DIR_ARCHIVIO}`));
+  return l ? `${l}:/Il mio Drive` : '';
+}
+export const BASE_PC = () => process.env.DRIVE_LOCALE || (process.platform === 'win32' && (trovata ||= cercaBase())) || 'G:/Il mio Drive';
 const LIBRERIA = 'Sfondi e B-roll';
 const nomeFile = (p) => String(p ?? '').split(/[\\/]/).pop();
 
