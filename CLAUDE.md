@@ -217,8 +217,8 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   finale non è uguale, si rifà tutto come prima. Solo coi pezzi: su una macchina sola il render usa già tutta la CPU. In tempi.json:
   `ultron in anticipo` (il lavoro), `motion graphic` (quello che resta), `ultron scrittura 3D` e `ultron render 3D`.
 - **QA visivo** (solo un avviso): i 4 still con un solo Chromium (`renderStillsInsieme`, PNG identici; se non riesce torna ai 4
-  `npx remotion still` e lo scrive); parte AI con 40 s a chiamata, un retry sui 503 e budget 75 s (`QA_*`, `conBudget`; nel giro
-  48802238897 un Gemini fermo 90 s l'aveva portato a 2:06). Test `scripts/stili/qa-budget.test.mjs`. Ultron vuoto scrive «nessuna motion graphic».
+  `npx remotion still` e lo scrive). **I fotogrammi non escono dalla macchina (31/12)**: controlli deterministici, zero chiamate; un modello giudica solo con
+  `QA_VISIVO_LOCALE` su un indirizzo privato (`indirizzoPrivato`), mai NVIDIA o Gemini. Test `qa-locale.test.mjs` e `qa-budget.test.mjs` in `scripts/stili/`. Ultron vuoto scrive «nessuna motion graphic».
 - **Tempi dentro scarico e prepara (17/12)**: riga `⏱️ scarico e prepara, dentro: …` nel log (scarico con GB e MB/s, ffprobe, colore,
   voce wav, livelli audio, sync, trascrizione, allineamento, fogli provino, hero frame, cache-clip hit/miss, cache-analisi, riprove Groq,
   chiamate AI) e `prepara` in tempi.json (`scripts/tempi-prepara.mjs`, test `tempi-prepara.test.mjs`). Solo nomi fissi e numeri.
@@ -435,7 +435,7 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   `ultron (clona/rifinisci/personalizza/salva) → stili/<slug>/style.json → regista-telegram → regista.mjs → ParametricReel`:
   - `scripts/stili/adatta-regia.mjs`: `risolviRoutingStile` (dal 11/12) manda anche `blackden-v1` (e il brief vuoto) su `ParametricReel` prima degli alias legacy (serie, orari `Europe/Rome`, parole vietate e caption restano uguali) e instrada qualsiasi altro stile valido in `stili/<slug>/style.json` (rifiutando fixture e stili inesistenti) su `ParametricReel`, adattandolo automaticamente a `mode: "produzione"` (`zone.json`); `adattaRegiaAParametricReel` converte il `Piano` reale (clip, audio/musica, word timestamps, hook, card, punch-in, SFX) in props tipizzate.
   - `src/stili/ParametricReelComposition.tsx` (registrata come `ParametricReel` in `src/Root.tsx` e `src/stili/StiliPreviewRoot.tsx`): `1080×1920`, durata/fps dinamici, `loadRemotionFonts` con `delayRender`/`continueRender`, applica `motion` (`jumpCutZooms`, `punchInZoom`, `filmGrainOpacity`), `hookTitle`, `subtitles` (4 `displayMode` + font misti + `paintOrder: "stroke fill"`), `cards` e `sfxProfile` (`public/sfx/`, `gainDb`) al girato reale.
-  - `scripts/stili/qa-visivo.mjs`: QA Visivo pre-render su 4 still (contact sheet JPEG `< 800 KB` → NVIDIA Vision con fallback Gemini; degradazione graziosa senza chiavi), integrato in `scripts/regista.mjs`.
+  - `scripts/stili/qa-visivo.mjs`: QA Visivo pre-render su 4 still (contact sheet JPEG `< 800 KB`, controlli locali, niente servizi esterni dal 31/12), integrato in `scripts/regista.mjs`.
   - **Tastiera dinamica in `regista-telegram`** (`telegram/src/index.ts`): legge `stili/` su `main` escludendo `meta.fixture === true`; `blackden-v1` resta sempre il primo tasto e predefinito. Se c'è solo `blackden-v1` non mostra passaggi extra; con altri stili salvati mostra `🎨 Stile (<attuale>)` lasciando intatti `🎬 Serie` e `🗂 Carosello domani`, e passa `style_id` a `.github/workflows/regista.yml`.
   - **CLI smoke test produzione**: `npm run stili:render-test -- --style=<slug> [--allow-fixture] [--mode=stills|video]` (`scripts/stili/render-test.mjs`, 8 s). Test in `scripts/stili/adatta-regia.test.mjs` e `telegram/test/stili-dinamici.test.ts`.
 

@@ -30,7 +30,7 @@ const analisi = {
   ],
   immagini: [{ id: 'foto', file: 'img_foto.jpg', originale: 'foto.jpg' }, { id: 'doc', file: 'img_doc.jpg', originale: 'doc.jpg' }, { id: 'logo', file: 'img_logo.png', originale: 'Assets/Loghi/Finto.png', libreria: true }],
 };
-const fai = (altro = {}) => consegna({ giro: '123', video: 'Prova', cartella: '02 · Fatti/Prova', finale: { nome: 'Prova - FINALE.mp4', byte: 10, fileId: 'id-finale' }, stile: 'blackden-v1',
+const fai = (altro = {}) => consegna({ produzione_id: `prd_${'a'.repeat(32)}`, video_id: `vid_${'b'.repeat(32)}`, giro: '123', video: 'Prova', cartella: '02 · Fatti/Prova', finale: { nome: 'Prova - FINALE.mp4', byte: 10, fileId: 'id-finale' }, stile: 'blackden-v1',
   info: { durata: 10.04, w: 1080, h: 1920 }, telemetria: path.join(dir, 'manca.json'), piano, analisi, prodotto: 'Prova', archivio: [{ Path: 'voce.mp4', ID: 'id-cam' }], ...altro });
 
 test('asset usati: ruolo, percorso vero e secondi; un file una volta sola', () => {
@@ -67,5 +67,12 @@ test('formati e schema chiuso: un campo in più o un percorso di Windows non pas
   const c = fai({ finale: { nome: 'x.mp4', byte: 1 }, piano: { clips: piano.clips.slice(0, 1) } });
   assert.equal(c.finale.link, null);
   assert.equal(ConsegnaSchema.safeParse({ ...c, altro: 1 }).success, false);
+  for (const x of [undefined, 'Lampada Finta', 'vid_1']) assert.equal(ConsegnaSchema.safeParse({ ...c, video_id: x }).success, false, 'senza un ID vero non è una consegna');
   assert.equal(ConsegnaSchema.safeParse({ ...c, finale: { ...c.finale, percorso: 'G:/Il mio Drive/x.mp4' } }).success, false);
+});
+
+test('esiti della QA: null finché il controllo non c\'è stato, altri valori non passano', () => {
+  assert.deepEqual(fai().qa, { audio: null, video: null });
+  assert.deepEqual(fai({ qa: { audio: 'FAIL', video: 'PASS' } }).qa, { audio: 'FAIL', video: 'PASS' });
+  assert.throws(() => fai({ qa: { audio: 'BOH', video: null } }));
 });

@@ -27,6 +27,7 @@ import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import { DIR_FATTI, DIR_PUBBLICARE } from './cartelle.mjs';
+import { eProduzione, eVideo, videoDaFile, videoId, visibilitaDi } from './produzione.mjs';
 import { ORE_CONTENITORE, conRiprove, dorme as attesa, linkDelPost, pubblicaContenitore, statoContenitore } from './ig-pubblica.mjs';
 import { perLog } from './log-pubblico.mjs';
 import { attendiPost, pubblicaDiretto, ritrovaPost } from './tiktok-buffer.mjs';
@@ -70,8 +71,24 @@ function leggiRegistro(d) {
     throw new Error('il registro delle pubblicazioni su Drive non si legge: mi fermo, per non rischiare un doppione. Riprova tra poco');
   }
 }
+// 🧾 gli ID del video (scripts/produzione.mjs): quelli già nel registro, quelli del bot, quelli della consegna; se no dal file di Drive.
+// Non trovarli non ferma mai una pubblicazione
+async function identita(d, registro) {
+  const gia = Object.values(registro).find((v) => v?.fileId === d.fileId && eVideo(v.video_id));
+  if (gia) return idDi(gia);
+  if (eVideo(d.video_id)) return idDi(d);
+  try {
+    const n = /GANCIO (\d+)/.exec(d.file)?.[1];
+    const c = JSON.parse(rclone('cat', remote(casaDi(d), n ? `consegna - GANCIO ${n}.json` : 'consegna.json')));
+    if (c.finale?.fileId === d.fileId && eVideo(c.video_id)) return idDi(c);
+    if (/^[BC]$/.test(d.sfida || '') && eProduzione(c.produzione_id)) return { video_id: await videoId(c.produzione_id, `sfida-${d.sfida}`), produzione_id: c.produzione_id };
+  } catch { /* montato prima del contratto, o non dal Regista */ }
+  return { video_id: await videoDaFile(d.fileId) };
+}
+const idDi = (x) => ({ video_id: x.video_id, ...(eProduzione(x.produzione_id) ? { produzione_id: x.produzione_id } : {}) });
+const conId = (d, chi, voce) => ({ ...d.id, ...voce, ...(voce.ok ? { visibilita: visibilitaDi(chi, voce) } : {}) });
 function segna(d, registro, chi, voce) {
-  registro[chi] = { fileId: d.fileId, quando: new Date().toISOString(), ...voce };
+  registro[chi] = { fileId: d.fileId, quando: new Date().toISOString(), ...conId(d, chi, voce) };
   execFileSync('rclone', ['rcat', fileRegistro(d)], { input: JSON.stringify(registro, null, 1), stdio: 'pipe' });
 }
 // a cosa fatta: se Drive non risponde il post è comunque fuori, l'esito non diventa un errore
@@ -359,6 +376,7 @@ async function main() {
     const sorgente = d.percorso ? `${REMOTE}:${d.percorso}` : remote(OUT_DIR, d.nome, d.file);
     rclone('lsjson', sorgente); // il video c'è ancora? (e rinnova l'accesso a Drive)
     const registro = leggiRegistro(d);
+    d.id = await identita(d, registro);
     if (d.ig) {
       try { esito.instagram = await instagram(d, registro, avvisi); } catch (e) { log('Instagram:', perLog(e)); esito.instagram = errore(e); }
     }
@@ -385,6 +403,7 @@ async function main() {
   } catch (e) {
     esito.errore = String(e.message || e).slice(0, 300);
   }
+  for (const chi of ['instagram', 'youtube', 'tiktok']) if (esito[chi]?.ok) esito[chi] = conId(d, chi, esito[chi]);
   if (avvisi.length && !d.squadra) esito.errore = [esito.errore, ...avvisi].filter(Boolean).join(' · '); // la Squadra toglie il link da sola
   // anche dal bot Regista (17/11): l'📊 Analista della squadra abbina i numeri ai montaggi dai link qui dentro
   if (!d.sfida && (d.squadra || chiesteOk(esito))) {

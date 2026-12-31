@@ -9,6 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { linkDelPost, pubblicaContenitore } from './ig-pubblica.mjs';
+import { erroriUscita, usciteDi, videoDaFile, videoId } from './produzione.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NOME = 'Zaffiro Finto', TESTO = 'didascalia inventata di prova', CAROSELLO = 'Editoriale - 2026-01-02 - Zaffiro';
@@ -163,6 +164,24 @@ test('video scelto da 29: esce una volta sola, resta dov\'è, registro ed esito 
   assert.ok(!fs.existsSync(path.join(m.disco, REGISTRO)));
 }));
 
+test('🧾 ID e visibilità: dalla consegna al registro, all\'esito e al bot; una volta scritti non cambiano', async () => conMondo(undefined, async (m) => {
+  const produzione_id = `prd_${'1a'.repeat(16)}`, video_id = await videoId(produzione_id), consegna = `02 · Fatti/${NOME}/consegna.json`;
+  m.scrivi(consegna, { schemaVersion: 2, produzione_id, video_id, finale: { fileId: 'f1' } });
+  const r = await reel(m, { yt: true, tt: true, prova: 'MANUAL' });
+  assert.equal(r.codice, 0, r.log);
+  const reg = m.leggi(REGISTRO), uscite = usciteDi(reg);
+  assert.deepEqual(uscite.map((u) => [u.piattaforma, u.video_id, u.produzione_id, u.visibilita]), [['instagram', video_id, produzione_id, 'trial'], ['youtube', video_id, produzione_id, reg.youtube.privato ? 'bozza' : 'followers'], ['tiktok', video_id, produzione_id, 'bozza']]);
+  assert.deepEqual(uscite.flatMap(erroriUscita), []);
+  for (const x of [r.avviso, m.leggi(`02 · Fatti/${NOME}/_squadra/pubblicato.json`)]) assert.deepEqual([x.instagram.video_id, x.instagram.visibilita, x.tiktok.visibilita], [video_id, 'trial', 'bozza']);
+  // la consegna cambia dopo: l'ID del video già uscito resta quello
+  m.scrivi(consegna, { produzione_id, video_id: `vid_${'9'.repeat(32)}`, finale: { fileId: 'f1' } });
+  assert.equal((await reel(m)).avviso.instagram.video_id, video_id);
+  // un'altra apertura della sfida è un altro video dello stesso ordine; uno senza consegna prende l'ID dal suo file; Reel normale = followers
+  assert.equal((await reel(m, { sfida: 'B', fileId: 'f2', prova: 'MANUAL' })).avviso.instagram.video_id, await videoId(produzione_id, 'sfida-B'));
+  const v = (await reel(m, { fileId: 'f7', prova: '' })).avviso.instagram;
+  assert.deepEqual([v.video_id, v.produzione_id, v.visibilita], [await videoDaFile('f7'), undefined, 'followers']);
+}));
+
 test('Reel: registro illeggibile → ci si ferma prima di pubblicare', async () => conMondo(undefined, async (m) => {
   m.scrivi('giu-cat', '');
   const r = await reel(m);
@@ -243,7 +262,7 @@ test('TikTok diretto: esce online col testo e la copertina, si segna prima di pu
   const b = bufferFinto();
   await conMondo(b.regola, async (m) => {
     const r = await tk(m);
-    assert.deepEqual([r.codice, r.avviso.tiktok], [0, { ok: true, link: 'https://tk.test/v/1', diretto: true, prodotto: false, assetId: 'file1', canale: 'tk', org: 'o1', quando: r.avviso.tiktok.quando, postId: 'p1' }], r.log);
+    assert.deepEqual([r.codice, r.avviso.tiktok], [0, { ok: true, link: 'https://tk.test/v/1', diretto: true, prodotto: false, assetId: 'file1', canale: 'tk', org: 'o1', quando: r.avviso.tiktok.quando, postId: 'p1', video_id: r.avviso.tiktok.video_id, visibilita: 'followers' }], r.log);
     assert.deepEqual(b.creati, [{ channelId: 'tk', text: TESTO, schedulingType: 'automatic', mode: 'shareNow', needsApproval: false, assets: [{ video: { id: 'file1', metadata: { thumbnailOffset: 1234 } } }], metadata: { tiktok: { isBrandedContent: false } } }]);
     assert.deepEqual([b.pezzi, b.segnato.assetId, b.segnato.postId], [[['0', 11]], 'file1', undefined]);
     assert.equal(m.quante('POST /v2/post/publish/inbox/video/init/'), 0, 'nessuna bozza');

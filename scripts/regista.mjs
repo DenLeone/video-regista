@@ -66,6 +66,7 @@ async function caricaMotoreUnico() {
 }
 import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
+import { produzioneDelGiro, videoId } from './produzione.mjs';
 import { guardiaZone } from './guardia-zone.mjs';
 import { preparaMappe } from './mappe-verticali.mjs';
 import { correggiGancio, pausaMassimaTraParole, silenzioPiuLungoNeiPezzi } from './controlli-video.mjs';
@@ -1305,6 +1306,51 @@ async function voceStile(piano) {
     } catch (e) { fs.rmSync(tmp, { force: true }); log(`voce da podcast non riuscita su ${f}: ${String(e.message).split('\n')[0]}`); }
   }
 }
+// ✂️ taglio fine e voce in una traccia sola (31/12): li accende lo stile (`parlato.fine` in style.json, eterno-v1). Gli altri stili non passano di qui
+async function parlatoFine(piano, analisi) {
+  if (SOLO_SOTTOTITOLI || piano.taglioFine || stileCorrente !== 'ParametricReel' || !stileParametrico || /(audio|voce)\s+(già\s+)?pront|già montato da me/i.test(BRIEF_PIENO)) return;
+  const { caricaStileProduzione } = await import(MOD_ADATTA), P = caricaStileProduzione(stileParametrico).style.parlato;
+  if (!P?.fine) return;
+  try {
+    const [{ taglioControllato }, { leggiVoce }] = await Promise.all([import(MOD_QA_AUDIO), import('./taglio-fine.mjs')]), voci = {};
+    for (const f of new Set(piano.clips.map((c) => c.audio?.file).filter(Boolean))) {
+      const s = analisi.sorgenti.find((x) => x.voce === f && x.parole?.length);
+      if (s && fs.existsSync(path.join(MEDIA, f))) voci[f] = { pcm: leggiVoce(path.join(MEDIA, f)), parole: s.parole };
+    }
+    const prima = piano.clips.length, r = taglioControllato(piano, voci, { pausaMax: P.pausaMax });
+    Object.assign(piano, r.piano, { taglioFine: { ...r.registro, aperti: r.aperti.map(({ s, sopra, muro }) => ({ s, sopra, muro })), riparazioni: r.riparazioni } });
+    log(`taglio fine: ${prima} → ${piano.clips.length} clip, ${r.registro.tolte.length} esitazioni e ripetizioni tolte, ${r.registro.lasciate} nel dubbio lasciate, ${r.registro.pause} pause strette, ${r.riparazioni.length} bordi allargati`);
+  } catch (e) { log('taglio fine saltato, restano i tagli di prima:', e.name); }
+}
+// la voce cucita: un file lungo quanto il video, uguale su ogni macchina; se non riesce la suona Remotion come sempre
+let voceCucita = null;
+async function cuciParlato(piano) {
+  if (!piano.taglioFine) return;
+  try {
+    const [{ cuciControllata }, v] = await Promise.all([import(MOD_QA_AUDIO), import('./voce-montata.mjs')]);
+    const manca = piano.clips.some((c) => c.audio && !c.muto && !fs.existsSync(path.join(MEDIA, c.audio.file)));
+    if (manca) return;
+    const r = cuciControllata(piano.clips, (f) => path.join(MEDIA, f), { fps: piano.fps || 30 }), grezza = path.join(WORK, 'voce_cucita.wav');
+    v.scriviWav(grezza, r.pcm);
+    v.masterVoce(grezza, path.join(MEDIA, v.VOCE_MONTATA), { compressa: !sceltaVoce(piano)?.broadcast });
+    voceCucita = r;
+    log(`voce cucita: ${r.giunti.length} giunti, ${r.riparazioni.length} sfumature allungate, ${r.clic.length} clic rimasti`);
+  } catch (e) { voceCucita = null; log('voce cucita non riuscita, la suona Remotion clip per clip:', e.name); }
+}
+// 🩺 qa-audio-report.json sul video finito: numeri e secondi, mai parole
+async function controlloAudio(piano, video) {
+  if (!piano.taglioFine) return null;
+  try {
+    const { rapportoAudio, rigaAudio, codaDi } = await import(MOD_QA_AUDIO), t = piano.taglioFine;
+    const r = rapportoAudio({ video_id: await idVideo(), clips: piano.clips, fps: piano.fps || 30, pcm: voceCucita?.pcm, clicRimasti: voceCucita?.clic, aperti: t.aperti, tolte: t.tolte,
+      riparazioni: [...t.riparazioni, ...(voceCucita?.riparazioni || [])], mix: video, coda: codaDi(video) });
+    fs.writeFileSync(path.join(WORK, 'qa-audio-report.json'), JSON.stringify(r, null, 1));
+    log(rigaAudio(r));
+    if (r.esito === 'FAIL') piano.note = [`🩺 Audio da riascoltare prima di pubblicare: ${r.controlli.filter((c) => c.esito === 'FAIL').map((c) => c.nome.replace(/_/g, ' ')).join(', ')}`, piano.note].filter(Boolean).join(' · ');
+    return r;
+  } catch (e) { log('QA audio saltata:', e.name); return null; }
+}
+const idVideo = async () => videoId(await produzioneDelGiro(process.env), VARIANTE ? `gancio-${VARIANTE.n}` : 'principale');
 async function risaltoPersona(piano, solo = null) {
   if (!piano.grafica?.risalto) return;
   try {
@@ -1334,7 +1380,7 @@ const RITAGLI_INSIEME = Math.max(1, Math.min(3, os.availableParallelism() - 1));
 // 🔠 Sottotitoli a 3 livelli (gerarchia-3, 16/12): stile con `subtitles.displayMode: "gerarchia-3"` nel 9:16.
 // Prima del ritaglio: viso (dove sta la persona), luce dei B-roll (parola gigante nella zona più scura) e, se c'è una
 // chiave Gemini, la classificazione delle parole per blocco (se no o se sbaglia: quella deterministica di stili/gerarchia.ts).
-const MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts', MOD_INSERTI = './stili/inserti-reel.mjs', MOD_FOTO = '../editoriale/immagini.mjs', MOD_QA_FIX = './stili/qa-correzioni.mjs', MOD_CONSEGNA = './consegna.mjs';
+const MOD_QA_AUDIO = './qa-audio.mjs', MOD_ADATTA = './stili/adatta-regia.mjs', MOD_GERARCHIA = '../stili/gerarchia.ts', MOD_INSERTI = './stili/inserti-reel.mjs', MOD_FOTO = '../editoriale/immagini.mjs', MOD_QA_FIX = './stili/qa-correzioni.mjs', MOD_CONSEGNA = './consegna.mjs';
 const visoGiaMisurato = new WeakSet();
 let gerarchiaCache = { slug: undefined, attiva: false };
 async function gerarchiaAttiva() {
@@ -3033,6 +3079,7 @@ export async function propsParametrici(piano, regia, slug = stileParametrico, { 
   const { adattaRegiaAParametricReel, caricaStileProduzione } = await import(MOD_ADATTA);
   const { style: stylePack, modifiche } = caricaStileProduzione(slug);
   const adapted = adattaRegiaAParametricReel({ piano, style: stylePack, regia, formato: formatoGiro() });
+  if (voceCucita) { const { suonaMontata } = await import('./voce-montata.mjs'); adapted.props.clips = suonaMontata(adapted.props.clips); }
   for (const a of adapted.cropAvvisi || []) log(`⚠️ 4:3: ${a}`);
   if (adapted.props.formato === '4:3') log(`4:3 da 16:9: ${adapted.props.clips.filter((c) => c.cropX != null).length} clip ritagliate sul viso (1440×1080)`);
   // 🛠️ difetti che si possono correggere da soli, prima di 15 minuti di render (28/12, scripts/stili/qa-correzioni.mjs)
@@ -4786,6 +4833,8 @@ async function main() {
         piano.note = ['✏️ Correzione solo grafica: tagli e durata come prima', piano.note].filter(Boolean).join(' · ');
       } else if (SOLO_GRAFICA) log('correzione solo grafica: piano.json salvato non trovato, blocco solo la sequenza della regia');
     }
+    // ✂️ taglio fine del parlato, solo per gli stili che lo chiedono (31/12): prima di impronta e pulizia della voce, uguale su ogni macchina
+    if (!SOLO_GRAFICA) await parlatoFine(piano, analisi);
     if (!ckPiano && !PROVA_SECONDI && !VARIANTE) {
       try {
         salvaCheckpoint(nome, 'piano', {
@@ -4993,6 +5042,7 @@ async function main() {
       { const g = guardiaZone(piano, { conViso: !PEZZO }); if (g.rientrate || g.spostate) log(`guardia zone: ${g.rientrate} scritte rientrate nella zona, ${g.spostate} spostate fuori dalla faccia (su ${g.controllate})`); }
       tappa('prima del render');
       await voceStile(piano);
+      await cuciParlato(piano);
       preparaAmbiente(piano);
       await preparaMappe(piano, { dir: WORK, log });
     }
@@ -5160,6 +5210,7 @@ async function main() {
     // 🥊 le aperture della sfida partono dal video prima della musica: ognuna ha il suo mix, senza salti sulla giunta
     const primaDelMix = sfida?.aperture.length ? outFile.replace(/(\.mp4)?$/i, '.sfida.mp4') : null;
     if (primaDelMix) for (const [da, a] of [[outFile, primaDelMix], [sfxGrafiche, `${primaDelMix}.wav`]]) if (fs.existsSync(da)) fs.copyFileSync(da, a);
+    let qaAudio = null;
     // 🎚️ mix finale (4/12, scripts/mix-finale.mjs): musica e SFX delle grafiche con sidechain sulla voce, loudnorm −14 LUFS, limiter −1 dBTP
     // In solo_sottotitoli l'audio originale resta intatto al 100%: nessun loudnorm o ricodifica.
     if (!SOLO_SOTTOTITOLI) {
@@ -5168,6 +5219,7 @@ async function main() {
       const come = await misura('mix finale', () => mixFinale(outFile, { musica: m, sfx: sfxGrafiche, totale, vuoto: piano.vuoto?.at, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log }));
       if (m && !come) piano.note = ['⚠️ musica non mixata: video senza musica', piano.note].filter(Boolean).join(' · ');
       if (come) dichiaraColori(outFile);
+      qaAudio = await controlloAudio(piano, outFile);
       fs.rmSync(sfxGrafiche, { force: true });
     }
     // 🛒 Sponsor (24/11): «Sponsor: carrello» nel brief → freccia sul carrello + «Aggiungi al carrello» ogni 5-6 s per 2 s
@@ -5358,7 +5410,9 @@ async function main() {
     // 📦 per ultimo: legge i costi dalla telemetria del giro, se c'è (scripts/consegna.mjs)
     if (!PROVA_SECONDI) try {
       const { consegna, NOME_CONSEGNA } = await import(MOD_CONSEGNA);
-      const foglio = consegna({ giro: process.env.GITHUB_RUN_ID, video: nome, cartella: `${OUT_DIR}/${nome}`, finale: { nome: finale, byte: fs.statSync(outFile).size, fileId }, stile: stileParametrico || nomeStile,
+      const produzione_id = await produzioneDelGiro(process.env);
+      if (qaAudio) rclone('copyto', path.join(WORK, 'qa-audio-report.json'), remote(OUT_DIR, nome, CACHE, `qa-audio-report${VARIANTE ? ` - GANCIO ${VARIANTE.n}` : ''}.json`));
+      const foglio = consegna({ produzione_id, video_id: await idVideo(), qa: { audio: qaAudio?.esito ?? null, video: null }, giro: process.env.GITHUB_RUN_ID, video: nome, cartella: `${OUT_DIR}/${nome}`, finale: { nome: finale, byte: fs.statSync(outFile).size, fileId }, stile: stileParametrico || nomeStile,
         info: probe(outFile), telemetria: path.join(WORK, 'telemetria-giro.json'), correzioni: pp?.correzioni, piano, analisi, prodotto, archivio });
       const f = path.join(WORK, VARIANTE ? NOME_CONSEGNA.replace('.json', ` - GANCIO ${VARIANTE.n}.json`) : NOME_CONSEGNA);
       fs.writeFileSync(f, JSON.stringify(foglio, null, 1));

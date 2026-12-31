@@ -108,6 +108,8 @@ on:
 
 # cartelle di Drive (rinominate da Denis il 20/10): le legge anche scripts/cartelle.mjs
 env:
+  # 🧾 codice a caso della richiesta (è già nel titolo): da lì nasce l'ID dell'ordine (scripts/produzione.mjs)
+  RICHIESTA_CODICE: ${{ inputs.richiesta }}
   # Advisor (19/11, Denis: «CR7 contro il Barça, non contro la Cremonese»): Claude lavora con Sonnet e chiama Opus
   # solo nei momenti difficili (.claude/settings.json). '1' lo spegne.
   CLAUDE_CODE_DISABLE_ADVISOR_TOOL: '0'
@@ -602,7 +604,6 @@ jobs:
           RITMO: ${{ inputs.ritmo }}
           DA_ZERO: ${{ inputs.da_zero }}
           SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           ORIGINE: ${{ inputs.origine }}
           AZIONE: ${{ inputs.azione }}
           PROVA_SECONDI: ${{ inputs.secondi }}
@@ -1075,7 +1076,6 @@ jobs:
           RITMO: ${{ inputs.ritmo }}
           DA_ZERO: ${{ inputs.da_zero }}
           SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
           UNISCI: '1'
