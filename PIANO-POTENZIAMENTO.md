@@ -27,7 +27,7 @@ con i controlli verdi. Restano tutti gli altri limiti: niente force-push, pubbli
 | 0.1 Ricognizione e piano | entrambi | FATTO | questo | - | |
 | 0.2 Audit sicurezza e privacy | entrambi | FATTO | questo | - | vedi «Audit» |
 | 0.3 Strumenti | entrambi | FATTO | questo | - | vedi «Strumenti» |
-| 0.4 Benchmark sintetico | regista | IN CORSO | | | `scripts/benchmark/` |
+| 0.4 Benchmark sintetico | regista | FATTO | questo | 3 test nuovi ok | `scripts/benchmark/` |
 | 1.1 Niente fotogrammi a NVIDIA | regista | DA FARE | | | |
 | 1.2 Auth di Aiden e calendario | Den | DA FARE | | | già chiuso su main, si controllano i test |
 | 1.3 `produzione_id` / `video_id` | entrambi | DA FARE | | | |
@@ -69,7 +69,28 @@ Nessun pacchetto nuovo in `package.json`.
 
 ## BENCHMARK PRIMA vs DOPO
 
-(da riempire con `node scripts/benchmark/regia.mjs`)
+Misurato con `node scripts/benchmark/regia.mjs` (28 s, tutto finto, ripetibile): 10 frasi inventate, 3 voci per scenario, 186 parole buone e 24 da scartare
+per scenario. Taglio peggiore, pausa e scarto sono i valori peggiori dello scenario.
+
+**Parlato** (stato di `main`, 31/12)
+
+| Scenario | Parole mozzate | Parole sparite | Scarti rimasti (ehm, ripetizioni) | Taglio peggiore | Pausa massima | Clic ai giunti | Scarto audio/video |
+|---|---|---|---|---|---|---|---|
+| Voce pulita | 0 / 186 | 1 | 5 / 24 | 0 ms | 0,25 s | 0 | 0,50 fotogrammi |
+| Stanza rumorosa, consonanti deboli | 4 / 186 | 1 | 5 / 24 | 45 ms | 0,25 s | 0 | 0,47 |
+| Ronzio a 50 Hz | 0 / 186 | 1 | 5 / 24 | 0 ms | 0,25 s | 11 | 0,50 |
+| Trascrizione imprecisa | 6 / 186 | 2 | 5 / 24 | 43 ms | 0,26 s | 0 | 0,48 |
+
+**Mix** (stato di `main`)
+
+| Caso | LUFS | True peak | Sotto 60 Hz | Ultimi 2 ms |
+|---|---|---|---|---|
+| Voce a −26 LUFS | −14,0 | −8,4 dBTP | −55,7 dB | −70 dB |
+| Voce che satura | −14,0 | −8,4 | −55,7 | −70 |
+| Musica troppo alta | −14,0 | −5,4 | −43,8 | −70 |
+| Rimbombo a 40 Hz | −14,0 | −6,4 | **−22,4** | −57 |
+
+**Grafica** (piano finto di 60 s con due prove vere e altre parole decorative, stile `blackden-v1`): zoom fino a 1,18×, 11 punch-in, 6 schede da 2 a 6 s, sottotitoli su 150 parole su 150.
 
 ## DECISIONI PER DENIS
 
@@ -77,4 +98,4 @@ Nessun pacchetto nuovo in `package.json`.
 
 ## PROSSIMO PASSO ESATTO
 
-Task 0.4: creare `scripts/benchmark/` (voce sintetica con verità nota, metriche) e misurare il codice di `main`. Poi 1.1 in `scripts/stili/qa-visivo.mjs`.
+Task 1.1: `scripts/stili/qa-visivo.mjs`, togliere NVIDIA dal montaggio. Prima il test che fallisce in `scripts/stili/qa-locale.test.mjs`, poi `node --test scripts/stili/`.
