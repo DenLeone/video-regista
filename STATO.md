@@ -1,12 +1,14 @@
 # STATO: a che punto siamo
 
-> Aggiornato il **30/12/2026**. Da leggere prima di toccare qualcosa, dopo `CLAUDE.md` (le regole). Chi unisce una modifica su `main` aggiorna questo file nella stessa PR.
+> Aggiornato il **31/12/2026**. Da leggere prima di toccare qualcosa, dopo `CLAUDE.md` (le regole). Chi unisce una modifica su `main` aggiorna questo file nella stessa PR.
 > Repo pubblico: qui niente nomi di video, cartelle o clienti.
 
 ## In uso adesso
 | Cosa | Come |
 |---|---|
 | Reel | stile unico `blackden-v1`, motore `ParametricReel`, avvio dal bot Regista |
+| ID dei video (`produzione_id`, `video_id`) | dal bot a `consegna.json`, registro di pubblicazione ed esito; con `visibilita` (prova o follower). Den ci abbina i post (31/12) |
+| QA visivo | solo controlli sulla macchina: i fotogrammi non vanno più a NVIDIA (31/12) |
 | QA che corregge prima del render | accesa; si spegne con `REGISTA_QA_FIX=0` |
 | Ripiego tra modelli Gemini, costi del giro, `consegna.json`, progetto DaVinci | accesi |
 | Editoriale | dal bot Squadra; esce solo se la verifica dei fatti è passata |
@@ -39,9 +41,13 @@ Non accenderli senza un sì di Denis. Mai provati con AI, foto e discorsi veri.
 | `RIORDINO_MOTORE=ollama` | il sorter coi file guardati dal PC (`node pc\sorter.mjs`): gratis, da misurare. Altri valori: `gemini-gratis`, `gemini` (a pagamento, vuole anche `RIORDINO_A_PAGAMENTO=si`) |
 | `REGISTA_RILETTURA=1` | rilettura AI della regia: costava tempo e non toglieva difetti |
 
+Il taglio fine del parlato, la voce cucita e `qa-audio-report.json` (31/12) li accende solo uno stile con `parlato.fine`: `blackden-v1` non ce l'ha. Provati solo con voci finte.
+
 Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «salva» → `indicizza-media` in prova → da vero con pochi file → controllo delle 30 schede campione.
 
 ## Da provare dal vivo
+- Taglio fine e voce cucita: ascoltare i giunti del primo montaggio vero e confrontare con lo stesso video in `blackden-v1`.
+- `video_id`: al primo Reel nuovo pubblicato controllare che Den lo abbini da solo.
 - 🏆 Risultati: YouTube oggi non dà numeri (la chiave ha solo il permesso di caricare): va rifatta coi tre permessi, passi in ⚙️ → 🔗 Collegamenti. Al primo giro guardare quanti video si riconoscono su Drive (è nel log) e se Buffer dà i secondi di visione di TikTok.
 - Coda di pubblicazione: la prima uscita vera a orario (quanti minuti dopo l'ora scelta è online) e il primo video con prodotto, con TikTok toccato dopo.
 - «📤 Pubblica»: il primo elenco e il primo video veri; sul PC, una volta, `git pull` e `node pc\pubblicatore.mjs --avvio`, poi guardare quanto ci mette Ollama e se risponde entro 75 s.

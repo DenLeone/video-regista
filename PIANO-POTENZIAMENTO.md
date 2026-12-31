@@ -17,8 +17,8 @@ Il file gemello per la parte Den è `PIANO-POTENZIAMENTO-DEN.md` in `DenLeone/De
 `scripts/stili/adatta-regia.mjs`) → render (`src/stili/ParametricReelComposition.tsx`) → mix (`mix-finale.mjs`) → QA (`stili/qa-visivo.mjs`, `stili/qa-correzioni.mjs`) →
 consegna (`consegna.mjs`) → pubblicazione (`pubblica.mjs`, `ig-pubblica.mjs`, bot in `telegram/`) → numeri (`risultati.mjs` qui, `scripts/analista.mjs` in Den).
 
-**Rami e unione**: una PR per repo. Il prompt vietava l'unione su `main`; la regola di fine task di Denis (deploy ed email) vale di più, quindi le due PR si uniscono solo alla fine,
-con i controlli verdi. Restano tutti gli altri limiti: niente force-push, pubblicazioni, scritture su Drive, giri a mano o interruttori accesi.
+**Rami e unione**: Denis il 31/12 ha chiesto deploy ed email alla fine di ogni task (vale più del «mai unire su main» del prompt). Quindi: una PR per repo alla volta, unita coi controlli verdi,
+poi il ramo riparte da `main`; verifica del deploy; una email; l'email inviata va nel cestino. Le Fasi 0, 1 e 2 vanno insieme. Restano gli altri limiti: niente force-push, pubblicazioni, scritture su Drive, giri a mano con nomi veri o interruttori accesi.
 
 ## Task
 
@@ -128,6 +128,8 @@ per scenario. Taglio peggiore, pausa e scarto sono i valori peggiori dello scena
 | Rimbombo a 40 Hz | −14,0 | −7,5 | **−43,4** | ≤ −89 |
 
 **Grafica** (piano finto di 60 s con due prove vere e altre parole decorative, stile `blackden-v1`): zoom fino a 1,18×, 11 punch-in, 6 schede da 2 a 6 s, sottotitoli su 150 parole su 150.
+
+**CHECKPOINT 2** (31/12): suite completa 1323 test, 1322 ok, 0 falliti, 1 saltato (139 s).
 
 ## DECISIONI PER DENIS
 
