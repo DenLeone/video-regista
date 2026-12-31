@@ -76,4 +76,5 @@ test('storia per i risultati: la fotografia di 7 giorni fa e ogni video ai suoi 
   giorni.forEach((g, i) => db.set(`social:g:${g}`, { giorno: g, quando: ORA - (9 - i) * G, video: [{ p: 'ig', id: 'a', data: uscita, views: 100 + i }], errori: [], tiktok: false }));
   const s = await storiaSettimana({ leggi: async <T>(k: string) => db.get(k) as T } as DepsSocial, ORA);
   assert.deepEqual([s.prima!.giorno, s.sette['ig:a'].views], ['g2', 104]);
+  assert.deepEqual(Object.entries(s.tappe['ig:a']).map(([t, v]) => [t, v.views]), [['3', 100], ['7', 104]], 'la prima fotografia è di 3 giorni: per il primo non si inventa');
 });
