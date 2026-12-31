@@ -50,17 +50,24 @@ export function cuciControllata(clips, dove, { fps = 30 } = {}, S = SOGLIE_AUDIO
   return { pcm, giunti, clic: male, riparazioni };
 }
 /** La pausa più lunga dentro il parlato: { max, at }. L'aria prima della prima parola e dopo l'ultima non conta */
-export function pausaMassima(pcm, sr = SR) {
+export function pausaMassima(pcm, sr = SR, volute = []) { // `volute`: tratti senza voce apposta (clip mute, Denis che guarda la clip di un altro)
   const n = Math.round(sr * 0.01), k = Math.floor(pcm.length / n), db = new Float32Array(k);
   for (let i = 0; i < k; i++) { let s = 0; for (let j = 0; j < n; j++) s += pcm[i * n + j] ** 2; db[i] = 10 * Math.log10(s / n + 1e-12); }
   const o = Float32Array.from(db).sort(), fondo = o[Math.floor(k * 0.05)] ?? -120, voce = o[Math.floor(k * 0.9)] ?? -120, soglia = Math.max(fondo + 6, voce - 32);
   let ultimo = -1, max = 0, at = 0;
-  for (let i = 0; i < k; i++) if (db[i] > soglia) { if (ultimo >= 0 && i - ultimo - 1 > max) { max = i - ultimo - 1; at = ultimo + 1; } ultimo = i; }
+  for (let i = 0; i < k; i++) if (volute.some(([a, b]) => i * 0.01 >= a && i * 0.01 < b)) ultimo = i; else if (db[i] > soglia) { if (ultimo >= 0 && i - ultimo - 1 > max) { max = i - ultimo - 1; at = ultimo + 1; } ultimo = i; }
   return { max: +(max * 0.01).toFixed(2), at: +(at * 0.01).toFixed(2) };
 }
 /** Quanto si spostano audio e immagine al punto peggiore, in fotogrammi: il fotogramma che si vede contro il campione che si sente */
 export const scartoAV = (clips, fps) => +Math.max(0, ...clips.filter((c) => c.audio).map((c) => { const v = (c.start * fps) % 1, a = (c.audio.start * fps) % 1, d = Math.abs(v - a); return Math.min(d, 1 - d); })).toFixed(3);
 
+/** Durata vera di audio e video dentro il file finito (secondi) */
+export function durateAV(file) {
+  try {
+    const s = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'json', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).streams;
+    const d = (t) => Number(s.find((x) => x.codec_type === t)?.duration); return Number.isFinite(d('audio')) ? { audio: d('audio'), video: d('video') } : null;
+  } catch { return null; }
+}
 const riga = (nome, valore, soglia, ok, grave) => ({ nome, valore, soglia, esito: ok ? 'PASS' : grave ? 'FAIL' : 'WARN' });
 /**
  * Il rapporto finale. `mix` = il video finito (volume, picchi, chiusura); senza, quelle righe mancano e l'esito non può essere PASS
@@ -68,12 +75,14 @@ const riga = (nome, valore, soglia, ok, grave) => ({ nome, valore, soglia, esito
  */
 export function rapportoAudio({ video_id = null, clips = [], fps = 30, pcm = null, clicRimasti = [], aperti = [], tolte = [], riparazioni = [], mix = null, coda = null, scarto = null }, S = SOGLIE_AUDIO) {
   const c = [];
-  if (pcm) { const p = pausaMassima(pcm); c.push(riga('pausa_massima_s', p.max, S.pausaMax, p.max <= S.pausaMax, p.max > S.pausaMax * 2)); }
+  let t = 0; const volute = clips.map((x) => [t, (t += x.end - x.start), x]).filter(([, , x]) => x.muto || !x.audio).map(([a, b]) => [a, b]);
+  if (pcm) { const p = pausaMassima(pcm, SR, volute); c.push(riga('pausa_massima_s', p.max, S.pausaMax, p.max <= S.pausaMax, p.max > S.pausaMax * 2)); }
   const liberi = aperti.filter((x) => !x.muro).length;
   c.push(riga('bordi_con_voce', liberi, 0, !liberi, liberi > 2));
   c.push(riga('bordi_attaccati', aperti.length - liberi, S.attaccati, aperti.length - liberi <= S.attaccati, false)); // parole dette senza respiro: lì non c'è posto per allargare
   c.push(riga('clic_ai_giunti', clicRimasti.length, 0, !clicRimasti.length, clicRimasti.some((x) => x.db > -30)));
   const s = scarto ?? scartoAV(clips, fps); c.push(riga('scarto_audio_video_fotogrammi', s, S.scartoFotogrammi, s < S.scartoFotogrammi, true));
+  if (mix) { const d = durateAV(mix), x = d && +(Math.abs(d.audio - clips.reduce((n, y) => n + Math.round((y.end - y.start) * fps), 0) / fps) * fps).toFixed(1); c.push(riga('durata_audio_contro_piano_fotogrammi', x, 2, x != null && x <= 2, x != null && x > 6)); }
   const l = mix && misuraLoudness(mix);
   if (l) {
     c.push(riga('lufs', l.input_i, S.lufs, Math.abs(l.input_i - S.lufs) <= S.lufsScarto, Math.abs(l.input_i - S.lufs) > 3));

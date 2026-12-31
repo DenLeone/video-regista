@@ -123,3 +123,13 @@ test('rapporto: anonimo, PASS solo con tutto misurato, FAIL su pausa enorme o au
   assert.match(rigaAudio(r), /^QA audio: FAIL/);
   assert.equal(eProduzione(r.video_id), false);
 });
+
+test('silenzio voluto (guardo la clip di un altro) non è una pausa morta; audio più corto del video = FAIL', () => {
+  const pcm = Float32Array.from({ length: SR * 6 }, (_, i) => (i > SR * 2 && i < SR * 4 ? 0 : 0.2 * Math.sin(i / 20)));
+  const clips = [{ start: 0, end: 2, audio: { file: 'v', start: 0 } }, { start: 2, end: 4, muto: true }, { start: 4, end: 6, audio: { file: 'v', start: 4 } }];
+  const pausa = (c) => rapportoAudio({ clips: c, pcm }).controlli[0];
+  assert.equal(pausa(clips).esito, 'PASS');
+  assert.equal(pausa(clips.map((c) => ({ ...c, muto: false, audio: { file: 'v', start: c.start } }))).esito, 'FAIL');
+  const f = path.join(tmp, 'corto.wav'); scriviWav(f, pcm.slice(0, SR * 5));
+  assert.equal(rapportoAudio({ clips, pcm, mix: f }).controlli.find((c) => /durata/.test(c.nome)).esito, 'FAIL');
+});

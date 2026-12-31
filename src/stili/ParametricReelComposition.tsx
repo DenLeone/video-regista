@@ -27,7 +27,7 @@ import { tempiProve } from '../prove';
 import { ProveVisive } from '../ProveVisive';
 import { volumeMusica } from '../volumi';
 import { ZONA } from '../zone';
-import { adattaFormato, boxCard, dimensioni, formatoValido, zonaDelFormato, type Formato } from '../../stili/formato.ts';
+import { adattaFormato, boxCard, dimensioni, formatoValido, metaScena, zonaDelFormato, type Formato } from '../../stili/formato.ts';
 import { layerEffettivo, type Modulo } from '../../stili/moduli.ts';
 import { finestraAudio } from '../motion/audio';
 import { eventiSfx } from '../motion/sfx';
@@ -123,6 +123,9 @@ export type ReelCard = {
   /** 11/12: posto fuori dal viso (adatta-regia posizionaCard); senza, il riquadro di boxCard. */
   left?: number;
   top?: number;
+  /** 🎬 eterno-v1: scheda grande nella metà sua, larga `width` e ingrandita di `scala`. */
+  width?: number;
+  scala?: number;
 };
 
 export type ReelPunchIn = {
@@ -157,6 +160,8 @@ export type ParametricReelProps = {
   /** 🗞️ documento evidenziato, mappa, grafico e loghi del piano (adatta-regia proveDelPiano), col viso misurato: mai sulla faccia. */
   prove?: Pick<Piano, 'documenti' | 'mappe' | 'grafici' | 'icone' | 'viso'> | null;
   punchIns: ReelPunchIn[];
+  /** 🎬 eterno-v1: tratti a schermo diviso, la persona in una metà e la scheda grande o la clip di un altro nell'altra. */
+  meta?: { startSec: number; endSec: number }[];
   /** 🖼️ foto e video inseriti sul parlato, col modo già deciso (scripts/stili/inserti-reel.mjs). */
   inserti?: ReelInserto[];
   sfxEnabled?: boolean;
@@ -221,7 +226,9 @@ const ClipLayer: React.FC<{
   punchIns: ReelPunchIn[];
   /** blackden-tahrima-v1 in 16:9: i video verticali (inserti o clip) si vedono come card fluttuante al centro, non ritagliati. */
   cardTahrima?: boolean;
-}> = ({ clip, clipIndex, fps, stylePack, punchIns, cardTahrima = false }) => {
+  /** metà schermo della persona, solo nei tratti divisi (eterno-v1). */
+  meta?: { left: number; top: number; w: number; h: number } | null;
+}> = ({ clip, clipIndex, fps, stylePack, punchIns, cardTahrima = false, meta = null }) => {
   const localFrame = useCurrentFrame();
   const globalSec = clip.fromSec + localFrame / fps;
   const lenFrames = Math.max(1, Math.round(clip.durSec * fps));
@@ -237,8 +244,13 @@ const ClipLayer: React.FC<{
   const orizzontale = stylePack.canvas.width > stylePack.canvas.height;
   const contenuta = (clip.orient === 'h') !== orizzontale;
 
+  // la persona nella sua metà: stessa misura di sempre, il viso a 45% della metà (il ritaglio scorre, non si ingrandisce)
+  const W = stylePack.canvas.width, H = stylePack.canvas.height;
+  const scorri = (f: number, intero: number, m: number) => `${(100 * Math.min(1, Math.max(0, (f * intero - 0.45 * m) / Math.max(1, intero - m)))).toFixed(1)}%`;
+  const postoViso = meta ? `${meta.w < W ? scorri(clip.fuoco?.[0] ?? 0.5, W, meta.w) : '50%'} ${meta.h < H ? scorri((clip.fuoco?.[1] ?? 0.36) + 0.03, H, meta.h) : '50%'}` : null;
+
   return (
-    <AbsoluteFill style={{ backgroundColor: bg, overflow: 'hidden' }}>
+    <AbsoluteFill style={{ backgroundColor: bg, overflow: 'hidden', ...(meta ? { left: meta.left, top: meta.top, width: meta.w, height: meta.h } : {}) }}>
       {contenuta ? (
         <>
           <OffthreadVideo
@@ -287,6 +299,7 @@ const ClipLayer: React.FC<{
             height: '100%',
             objectFit: 'cover',
             ...(clip.cropX != null ? { objectPosition: `${clip.cropX * 100}% 50%` } : {}),
+            ...(postoViso ? { objectPosition: postoViso } : {}),
             transform: `scale(${zoom})`,
             transformOrigin: origineZoom(clip),
           }}
@@ -323,6 +336,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
   lockups = [],
   punchIns = [],
   inserti = [],
+  meta = [],
   sfxEnabled = true,
   sfxVolumeScale = 1,
   gerarchia = null,
@@ -353,6 +367,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
 
   const sz = style.canvas.safeZone;
   const bg = style.canvas.backgroundColor;
+  const diviso = meta.some((m) => timeSec >= m.startSec - 0.001 && timeSec < m.endSec - 0.001);
   const styleMode = styleRules(style).captionFlow.mode;
 
   // Sottotitoli sincronizzati ai word timestamps reali: nuova battuta se piena, pausa > 0.7 s o cambio di modo.
@@ -582,6 +597,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
                   stylePack={style}
                   punchIns={punchIns}
                   cardTahrima={tahrimaCard}
+                  meta={diviso ? metaScena(formato, { x0: sz.xMin, y0: sz.yMin, x1: sz.xMax, y1: sz.yMax }).persona : null}
                 />
               </Sequence>
               <ClipAudio clip={clip} fps={fps} />
@@ -730,7 +746,7 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
             position: 'absolute',
             left: activeCard.left ?? cardLeft,
             top: activeCard.top ?? cardTop,
-            width: cardWidth,
+            width: activeCard.width ?? cardWidth,
             backgroundColor: style.cards.bgColor,
             color: style.cards.textColor,
             border:
@@ -741,8 +757,8 @@ export const ParametricReelComposition: React.FC<ParametricReelProps> = ({
             padding: style.cards.paddingPx,
             boxShadow: cardShadow,
             opacity: cardAnim.opacity,
-            transform: `translateY(${cardAnim.translateY}px) scale(${cardAnim.scale}) rotate(${style.cards.rotationDeg}deg)`,
-            transformOrigin: 'center center',
+            transform: `translateY(${cardAnim.translateY}px) scale(${cardAnim.scale * (activeCard.scala ?? 1)}) rotate(${style.cards.rotationDeg}deg)`,
+            transformOrigin: activeCard.scala ? '0 0' : 'center center',
           }}
         >
           {activeCard.kicker ? (

@@ -380,6 +380,14 @@ export type Cinema = z.infer<typeof CinemaSchema>;
 /** ✂️ Parlato (31/12, scripts/taglio-fine.mjs): bordi sul suono vero, esitazioni via, giunti cuciti al campione. Facoltativo: senza, il taglio di sempre */
 export const ParlatoSchema = z.object({ fine: z.boolean(), pausaMax: z.number().min(0.2).max(0.6) }).strict();
 
+/** 🎬 Regole editoriali (31/12, scripts/stili/eterno.mjs): grafiche solo con un ruolo, clip di un altro ferma quando parla Denis, sottotitoli mirati */
+export const EditorialeSchema = z.object({
+  grafiche: z.object({ alMinuto: z.number().min(0.5).max(12), secondiMin: z.number().min(2).max(10), battutaMin: z.number().min(1.5).max(6), grandeMin: z.number().min(6).max(13), secondiMax: z.number().min(6).max(15) }).strict(),
+  sottotitoli: z.enum(['spenti', 'enfasi', 'tutti']),
+  enfasiAlMinuto: z.number().min(0).max(20),
+  bloccaRiferimento: z.boolean(),
+}).strict();
+
 export const StylePackSchema = z
   .object({
     meta: MetaSchema,
@@ -394,6 +402,7 @@ export const StylePackSchema = z
     /** Facoltativo (opt-in): mattoni «Cinema Glow». Senza, nessun comportamento cambia. */
     cinema: CinemaSchema.optional(),
     parlato: ParlatoSchema.optional(),
+    editoriale: EditorialeSchema.optional(),
   })
   .strict()
   .superRefine((pack, ctx) => {

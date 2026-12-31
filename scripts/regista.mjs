@@ -58,10 +58,11 @@ import { conCarosello, pulisciHashtag, senzaMarkdown, SERIE, serieDalBrief, vali
 // moduli.ts e formato.ts (motore unico) portano con sé zod, stili/schema.ts e fonts.ts (DOM): si caricano solo in main(),
 // con il percorso in una variabile, così i test del bot (che importano questo file senza installare le dipendenze del
 // repo) e il loro tsc non li toccano, come per adatta-regia.mjs più sotto
-const MOD_MODULI = '../stili/moduli.ts', MOD_FORMATO = '../stili/formato.ts';
-let PROMPT_MODULI, formatoDalBrief;
+const MOD_MODULI = '../stili/moduli.ts', MOD_FORMATO = '../stili/formato.ts', MOD_ETERNO = './stili/eterno.mjs';
+let PROMPT_MODULI, PROMPT_ETERNO, formatoDalBrief;
 async function caricaMotoreUnico() {
   ({ PROMPT_MODULI } = await import(MOD_MODULI));
+  ({ PROMPT_ETERNO } = await import(MOD_ETERNO));
   ({ formatoDalBrief } = await import(MOD_FORMATO));
 }
 import { regolaStile } from './regolatore.mjs';
@@ -632,6 +633,7 @@ export function proveNelloStile(slug, formato = '9:16') {
   if (formato !== '9:16') return false;
   try { return !/^(gerarchia-3|tahrima)$/.test(JSON.parse(fs.readFileSync(path.join(ROOT, 'stili', slug || STILE_PREDEFINITO, 'style.json'), 'utf8')).subtitles?.displayMode); } catch { return true; }
 }
+const editorialeDi = (slug) => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'stili', slug || STILE_PREDEFINITO, 'style.json'), 'utf8')).editoriale || null; } catch { return null; } }; // 🎬 eterno-v1
 const proveNelVideo = () => stileConProve(motoreRegia(stileCorrente), stileSuMisura) && (stileCorrente !== 'ParametricReel' || proveNelloStile(stileParametrico, formatoGiro()));
 const senzaProve = (r) => (proveNelVideo() || !Array.isArray(r?.sequenza) ? r : { ...r, sequenza: r.sequenza.map(({ evidenzia, mappa, grafico, ...it }) => it) });
 const perRegia = (r0) => { const r = senzaProve(r0); return usaTuttoIlMateriale(DISCORSO ? { ...conFilo(conSequenza(r)), discorso: true, ...(SENZA_TAGLI ? { senzaTagli: true } : {}) } : r, analisiCorrente); };
@@ -2163,7 +2165,8 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
   if (proveNelVideo()) p += `\n\n${PROMPT_PROVE}`;
   // 🧩 motore unico (11/12): le 4 grafiche di ParametricReel (stili/moduli.ts), con le regole anti-spam
-  if (stileCorrente === 'ParametricReel') p += `\n\n${PROMPT_MODULI}`;
+  const E = stileCorrente === 'ParametricReel' && editorialeDi(stileParametrico);
+  if (E) p += `\n\n${PROMPT_ETERNO(E)}`; else if (stileCorrente === 'ParametricReel') p += `\n\n${PROMPT_MODULI}`;
   if (vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) p += '\n\n## 3 GANCI (Hook Matrix)\nDenis vuole tre aperture visive dello stesso video: la cifra (il tuo gancio), una prova visiva e una domanda. Scrivi in cima alla regia `"gancio_domanda": "<domanda o contrasto, al massimo 6 parole, con le parole di Denis>"` (es. «Vale davvero 40 €?»). Se puoi, metti almeno una prova visiva (vedi PROVE VISIVE) nel video.';
   if (vuoleSfida(BRIEF_PIENO)) p += `\n\n${PROMPT_SFIDA}`;
   p += sezioneSerie(BRIEF_PIENO);
@@ -4931,7 +4934,7 @@ async function main() {
     const testoMotion = `${stileSuMisura?.testoAI || ''}\n${brief || ''}`;
     const quandoServe = !vuoleMotion(testoMotion);
     const richiestaUltron = (p) => {
-      if (SOLO_SOTTOTITOLI || PROVA_SECONDI || (quandoServe && rifiutaMotion(testoMotion))) return null;
+      if (SOLO_SOTTOTITOLI || PROVA_SECONDI || (quandoServe && (rifiutaMotion(testoMotion) || (stile === 'ParametricReel' && editorialeDi(stileParametrico)?.grafiche)))) return null; // eterno-v1: solo se chieste nel brief
       // Ultron 2: con le schermate sopra la testa le motion graphic sono già nel render; restano gli spazi «animazione»
       const spazi = !quandoServe && stileSuMisura?.grafica?.schermate === 'sopra' ? (p.schermate || []).filter((x) => x.tipo === 'animazione') : null;
       // il gancio del render (30/11) sta in alto come le grafiche: Ultron parte dopo

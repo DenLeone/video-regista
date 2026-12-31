@@ -50,6 +50,7 @@ export function taglioSicuro(m, { w = 1080, h = 1920, ostacoli = [] } = {}) {
 export function modoInserto(ins, { formato = '9:16', sottotitoliY = 1280, titolo = false } = {}) {
   const { width: w, height: h } = dimensioni(formato);
   const ar = ins.ar || (ins.misure ? ins.misure.w / ins.misure.h : ins.orient === 'h' ? 16 / 9 : 9 / 16);
+  if (ins.meta) return { modo: 'meta', ar };
   if (ins.tipo === 'video') { if (ins.orient === (w > h ? 'h' : 'v')) return { modo: 'pieno' }; } // un video dello stesso formato riempie lo schermo senza tagli
   else {
     const ostacoli = [{ x: 0, y: sottotitoliY - 20, w, h: 200 }, ...(titolo ? [{ x: 0, y: ZONA.sicura.y0, w, h: 400 }] : [])];
@@ -67,7 +68,7 @@ export function modoInserto(ins, { formato = '9:16', sottotitoliY = 1280, titolo
  * clips = quelle dei props (fromSec, durSec). `salta(clip)` = l'inserto lo disegna già la clip (card verticale di tahrima in 16:9); `stop` = inizi
  * delle altre cose a tutto schermo: la foto finisce prima; `allunga` = una foto su una frase brevissima può restare fino a 1,2 s sulla clip dopo.
  */
-export function insertiDelReel(clips, { durationSec, fineGancio = 0, stop = [], allunga = true, salta = () => false, ...opz }) {
+export function insertiDelReel(clips, { durationSec, fineGancio = 0, stop = [], allunga = true, salta = () => false, ferme = false, ...opz }) {
   const corse = [];
   for (const c of clips) {
     const ins = c.inserto;
@@ -84,7 +85,7 @@ export function insertiDelReel(clips, { durationSec, fineGancio = 0, stop = [], 
       durSec = Math.min(fine - fromSec, Math.max(allunga ? D.min : 0, Math.min(durSec, titolo ? D.gancio : ins.misure?.testo ? D.testo : D.max)));
     }
     return {
-      file: ins.file, tipo: ins.tipo, fromSec: +fromSec.toFixed(4), durSec: +durSec.toFixed(4), ...(ins.start ? { start: ins.start } : {}), ...(ins.audio ? { audio: true } : {}),
+      file: ins.file, tipo: ins.tipo, fromSec: +fromSec.toFixed(4), durSec: +durSec.toFixed(4), ...(ins.start ? { start: ins.start } : {}), ...(ins.audio ? { audio: true } : {}), ...(ins.fermo || (ferme && ins.tipo === 'immagine') ? { fermo: true } : {}),
       ...(ins.stock ? { stock: true } : {}), ...(titolo ? { titolo: true } : {}),
       ...modoInserto(ins, { ...opz, titolo }),
     };

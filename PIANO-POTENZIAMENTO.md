@@ -36,7 +36,7 @@ poi il ramo riparte da `main`; verifica del deploy; una email; l'email inviata v
 | 2.2 Taglio del parlato v2 | regista | FATTO | questo | 8 test nuovi; benchmark qui sotto | `scripts/taglio-fine.mjs`, `scripts/voce-montata.mjs`; lo accende `parlato.fine` nello stile |
 | 2.3 Mastering | regista | FATTO | questo | 1 test nuovo; benchmark qui sotto | passa-alto 75 Hz, compressione 2:1, chiusura sfumata; sidechain e −14 LUFS di `mix-finale.mjs` come prima |
 | 2.4 QA audio con riparazione | regista | FATTO | questo | 2 test nuovi + consegna | `scripts/qa-audio.mjs` → `qa-audio-report.json`, al massimo 2 giri di riparazione |
-| 3.1 Stile `eterno-v1` | regista | DA FARE | | | |
+| 3.1 Stile `eterno-v1` | regista | FATTO | questo | 8 test nuovi; 5 fotogrammi veri resi con materiale finto | `scripts/stili/eterno.mjs`; `blackden-v1` identico (numeri fissati in un test) |
 | 3.2 QA video locale | regista | DA FARE | | | |
 | 3.3 Rubrica dei caroselli | regista | DA FARE | | | |
 | 4.1 Schede video immutabili | Den | DA FARE | | | |
@@ -128,13 +128,18 @@ per scenario. Taglio peggiore, pausa e scarto sono i valori peggiori dello scena
 | Rimbombo a 40 Hz | −14,0 | −7,5 | **−43,4** | ≤ −89 |
 
 **Grafica** (piano finto di 60 s con due prove vere e altre parole decorative, stile `blackden-v1`): zoom fino a 1,18×, 11 punch-in, 6 schede da 2 a 6 s, sottotitoli su 150 parole su 150.
+Stesso piano con `eterno-v1`: zoom 1,00, 0 punch-in, 3 schede (solo le prove) da 4,4 a 13 s, sottotitoli solo sulle parole forti (0 qui: il piano non ne ha di dette).
 
 **CHECKPOINT 2** (31/12): suite completa 1323 test, 1322 ok, 0 falliti, 1 saltato (139 s).
 
 ## DECISIONI PER DENIS
 
-- Reel di prova o normale come partenza? I due repo dicono cose opposte e il codice fa sempre «prova». Lasciato com'è.
+Prese: i Reel partono sempre di prova (Denis, 31/12); il comportamento resta quello di prima, corretto il `CLAUDE.md` di Den.
+
+Aperte:
+- Pubblicare il bot Squadra (`bot.yml` in Den) porta online anche lo spazio 3D di Aiden, già su `main`: va bene?
+- `eterno-v1` va contro la Style Guide in quattro punti (niente push-in 100→107%, niente cambio visivo ogni 3–6 s, sottotitoli solo sulle parole forti, schede da 10–13 s): si aggiorna la guida se lo stile piace?
 
 ## PROSSIMO PASSO ESATTO
 
-Task 3.1: `stili/eterno-v1/style.json` + regole in `scripts/stili/eterno.mjs`, poi `node scripts/benchmark/regia.mjs --stile=eterno-v1`.
+Task 3.2: `scripts/qa-video.mjs` (rapporto `qa-video-report.json`) e `scripts/telemetria-montaggio.mjs`, collegati in `controlloAudio` di `scripts/regista.mjs`.
