@@ -33,7 +33,9 @@ jobs:
           NONCE: ${{ inputs.nonce }}
         run: |
           base="${NOTIFY_URL%/notify}"
-          curl -fsS --max-time 120 -H "x-regista-token: $NOTIFY_TOKEN" "$base/statistiche" > /tmp/s.json
+          curl -fsS --max-time 120 -H "x-regista-token: $NOTIFY_TOKEN" "$base/statistiche?storia=1" > /tmp/bot.json
+          # `tappe` = i numeri di ogni post a 1, 3 e 7 giorni, per le schede dei video di Den; copertine e fotografia vecchia non servono
+          jq 'del(.prima, .sette) | .video |= map(del(.cover))' /tmp/bot.json > /tmp/s.json
           echo "video: $(jq '.video | length' /tmp/s.json) · errori: $(jq '.errori | length' /tmp/s.json)"
       # YouTube (17/11): numeri e curva di retention degli Shorts, con le chiavi della pubblicazione
       - name: Numeri di YouTube

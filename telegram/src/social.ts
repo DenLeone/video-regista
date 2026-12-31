@@ -242,17 +242,17 @@ export async function fotografa(d: DepsSocial, ora = Date.now()): Promise<Fotogr
   return f;
 }
 
-/** Per 🏆 i risultati (scripts/risultati.mjs): la fotografia di circa 7 giorni fa e, per ogni video, i suoi numeri a 7 giorni dall'uscita. */
-export async function storiaSettimana(d: DepsSocial, ora = Date.now()): Promise<{ prima?: Fotografia; sette: Record<string, Video> }> {
-  const sette: Record<string, Video> = {}, giorni = 86_400_000;
+/** Per 🏆 i risultati (scripts/risultati.mjs): la fotografia di circa 7 giorni fa e, per ogni video, i suoi numeri a 7 giorni dall'uscita. `tappe` = i numeri a 1, 3 e 7 giorni, per le schede dei video di Den (31/12). */
+export async function storiaSettimana(d: DepsSocial, ora = Date.now()): Promise<{ prima?: Fotografia; sette: Record<string, Video>; tappe: Record<string, Record<number, Video>> }> {
+  const sette: Record<string, Video> = {}, tappe: Record<string, Record<number, Video>> = {}, giorni = 86_400_000;
   let prima: Fotografia | undefined;
   for (const g of (await d.leggi<string[]>(K_GIORNI)) || []) {
     const f = await d.leggi<Fotografia>(kGiorno(g));
     if (!f) continue;
-    for (const v of f.video) { const eta = (f.quando - Date.parse(v.data)) / giorni; if (eta >= 7 && eta < 9) sette[`${v.p}:${v.id}`] ??= v; }
+    for (const v of f.video) { const eta = (f.quando - Date.parse(v.data)) / giorni; const k = `${v.p}:${v.id}`, t = eta >= 1 && eta < 2 ? 1 : eta >= 3 && eta < 4 ? 3 : eta >= 7 && eta < 9 ? 7 : 0; if (t === 7) sette[k] ??= v; if (t) (tappe[k] ||= {})[t] ??= v; }
     if (Math.abs(ora - f.quando - 7 * giorni) < Math.abs(ora - (prima?.quando ?? 0) - 7 * giorni)) prima = f;
   }
-  return { prima, sette };
+  return { prima, sette, tappe };
 }
 
 async function precedenti(d: DepsSocial, giorno: string, quanti = 7): Promise<Fotografia[]> {
