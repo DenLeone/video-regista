@@ -1,0 +1,80 @@
+# Piano di potenziamento (video-regista + Den)
+
+Fonte di verità del programma avviato il 31/12. Repo pubblico: qui solo numeri e nomi di file del codice, mai nomi di video, prodotti o cartelle.
+Il file gemello per la parte Den è `PIANO-POTENZIAMENTO-DEN.md` in `DenLeone/Den`.
+
+## Mappa
+
+| | video-regista | Den |
+|---|---|---|
+| Ramo | `claude/potenziamento-regia-v2` | `claude/potenziamento-den-v2` |
+| Base (`origin/main`) | `91bff87` | `713e664` |
+| Test di partenza | 1298: 1297 ok, 0 falliti, 1 saltato (151 s) | bot 504: 503 ok, 0 falliti, 1 todo; script, den-gate e ultron 165 ok |
+
+**Ambiente**: Linux nel cloud, 4 CPU, 15 GB di RAM, Node 22.24, ffmpeg 6.1.1, Python 3.13. Niente GPU, niente rclone, niente accesso a Drive.
+
+**Catena**: trascrizione (`audio.mjs`, `allinea.mjs`) → frasi e tagli (`audio.mjs frasi`, `taglio.mjs`, `regia.mjs risolviRegia`) → stile (`stili/<slug>/style.json`,
+`scripts/stili/adatta-regia.mjs`) → render (`src/stili/ParametricReelComposition.tsx`) → mix (`mix-finale.mjs`) → QA (`stili/qa-visivo.mjs`, `stili/qa-correzioni.mjs`) →
+consegna (`consegna.mjs`) → pubblicazione (`pubblica.mjs`, `ig-pubblica.mjs`, bot in `telegram/`) → numeri (`risultati.mjs` qui, `scripts/analista.mjs` in Den).
+
+**Rami e unione**: una PR per repo. Il prompt vietava l'unione su `main`; la regola di fine task di Denis (deploy ed email) vale di più, quindi le due PR si uniscono solo alla fine,
+con i controlli verdi. Restano tutti gli altri limiti: niente force-push, pubblicazioni, scritture su Drive, giri a mano o interruttori accesi.
+
+## Task
+
+| ID | Repo | Stato | Commit | Test / misure | Note |
+|---|---|---|---|---|---|
+| 0.1 Ricognizione e piano | entrambi | FATTO | questo | - | |
+| 0.2 Audit sicurezza e privacy | entrambi | FATTO | questo | - | vedi «Audit» |
+| 0.3 Strumenti | entrambi | FATTO | questo | - | vedi «Strumenti» |
+| 0.4 Benchmark sintetico | regista | IN CORSO | | | `scripts/benchmark/` |
+| 1.1 Niente fotogrammi a NVIDIA | regista | DA FARE | | | |
+| 1.2 Auth di Aiden e calendario | Den | DA FARE | | | già chiuso su main, si controllano i test |
+| 1.3 `produzione_id` / `video_id` | entrambi | DA FARE | | | |
+| 1.4 Visibilità trial / followers | entrambi | DA FARE | | | |
+| 2.1 Audit del taglio | regista | DA FARE | | | |
+| 2.2 Taglio del parlato v2 | regista | DA FARE | | | |
+| 2.3 Mastering | regista | DA FARE | | | |
+| 2.4 QA audio con riparazione | regista | DA FARE | | | |
+| 3.1 Stile `eterno-v1` | regista | DA FARE | | | |
+| 3.2 QA video locale | regista | DA FARE | | | |
+| 3.3 Rubrica dei caroselli | regista | DA FARE | | | |
+| 4.1 Schede video immutabili | Den | DA FARE | | | |
+| 4.2 Analista per id | Den | DA FARE | | | |
+| 4.3 Test Cieco dei 10 Video | Den | DA FARE | | | |
+| 4.4 Bot, Aiden e MCP | Den | DA FARE | | | |
+| 5.1 Controlli finali | entrambi | DA FARE | | | |
+| 5.2 Report, PR, deploy | entrambi | DA FARE | | | |
+
+## Audit (0.2)
+
+- **Fotogrammi col viso a NVIDIA: confermato.** `scripts/stili/qa-visivo.mjs:137` monta il foglio di 4 fotogrammi e `:174` lo manda a `chiamaNvidiaNim`
+  (`scripts/lib/nvidia-nim.mjs`) con la chiave di prova. La chiave arriva al montaggio da `.github/workflows/regista.yml:605` e `:1078`. Si chiude con 1.1.
+- NVIDIA resta in altri due punti: `scripts/clona-stile/` (video di riferimento caricati a mano) e `scripts/riordino-guarda.mjs` (solo prove, niente volti). Fuori dal montaggio: decide Denis.
+- Titoli dei giri: solo `clona-stile.yml` (nome dello stile) e `stile.yml` (nome dello stile salvato) mettono un testo libero; gli altri usano codici o numeri.
+- Log del montaggio: `regista.mjs` scrive testo parlato e nomi nel registro, ma in Actions passa da `scripts/muto.sh`, che pubblica solo fasi, tempi ed errori oscurati.
+- Canale PC e calendario di Aiden: già corretti su `main` di Den (`3df9bba`, `20ea215`).
+
+## Strumenti (0.3)
+
+| Strumento | Dove gira | Uso |
+|---|---|---|
+| ffmpeg (silencedetect, ebur128, astats, blackdetect, freezedetect, cropdetect, scdet) | CI e PC | taglio, mix, QA audio e video |
+| Node senza dipendenze | CI e PC | benchmark, taglio v2, QA, contratti |
+| Python, numpy, opencv | CI e PC | volti e foto (già in uso) |
+| scipy, webrtcvad, onnxruntime | solo contenitore, venv isolato `/tmp/venv` | confronto a mano, il codice non ne dipende |
+| Whisper grande, Ollama con un modello che vede | PC con GPU | giudizio visivo locale, Test Cieco |
+
+Nessun pacchetto nuovo in `package.json`.
+
+## BENCHMARK PRIMA vs DOPO
+
+(da riempire con `node scripts/benchmark/regia.mjs`)
+
+## DECISIONI PER DENIS
+
+(nessuna per ora)
+
+## PROSSIMO PASSO ESATTO
+
+Task 0.4: creare `scripts/benchmark/` (voce sintetica con verità nota, metriche) e misurare il codice di `main`. Poi 1.1 in `scripts/stili/qa-visivo.mjs`.
