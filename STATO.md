@@ -15,6 +15,7 @@
 | Ripiego tra modelli Gemini, costi del giro, `consegna.json`, progetto DaVinci | accesi |
 | Editoriale | dal bot Squadra; esce solo se la verifica dei fatti è passata |
 | Editoriale, tentativi finiti | esce la bozza migliore invece di un errore: coi tasti se i fatti reggono, senza se no; mai a orario (29/12) |
+| Editoriale, rubrica dei fatti | errori gravi bloccano sempre; 1 o 2 piccole imprecisioni passano ma solo col tasto, dalla terza si rifà. Foto girate scartate (31/12) |
 | Editoriale, chiavi Gemini | prima i modelli gratuiti, quella a pagamento solo di riserva (29/12) |
 | Editoriale, da dove parte | solo da un testo di Denis, almeno 600 caratteri; link e ricerca di notizie tolti. Mai a orario (29/12) |
 | Copertina Editoriale senza foto | soggetto grande sul rilievo (29/12, PR 117) |

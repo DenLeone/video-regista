@@ -11,7 +11,7 @@ import { perLog } from '../scripts/log-pubblico.mjs';
 import { DETTAGLIO_MINIMO, dettaglioVisibile, disegnoInterno, misuraContrasto, sfondoDi, sfondoHtml } from './sfondi.mjs';
 import { COLORI, FONT, LAYOUT_NEWS, NEWS, VOCI_GRAFICO, distribuisciAccento, enfasiHtml, layoutNews, titoloOro } from './design.ts';
 import { GRANA, adatta, carica, comeDataUri, cssBase, documento, due, esc, fontFace, fotoHtml, taglioInPagina, testataHtml } from './pagina.mjs';
-import { analizzaFoto, coppieSimili, motivoMisure } from './immagini.mjs';
+import { analizzaFoto, coppieSimili, motivoMisure, versoSbagliato } from './immagini.mjs';
 import { preparaFoto } from './foto.mjs';
 import { campiNews, controlloFoto, nuovoQa, qaPagina, qaTesti } from './qa.mjs';
 export { GRANA, comeDataUri, esc, fontFace };
@@ -353,7 +353,8 @@ export async function renderizza(scaletta, dir, { log = null, compatta = null, a
         if (slides[i].immagine) {
           // il taglio si calcola con i testi già misurati: volti interi, mai sotto titolo, numero o header
           const t = taglioFoto(layoutNews(slides[i]), slides[i].analisi, r.misure.ostacoli, { tieni: slides[i].tieni || [], cima: r.misure.cima, testa: 110, giaTagliata: giaTagliata(layoutNews(slides[i])) });
-          if (t) Object.assign(slides[i], t); else senzaFoto('la foto non regge questo taglio (volti tagliati, coperti o foto sgranata)');
+          const verso = t && versoSbagliato(slides[i].analisi, t.taglio);
+          if (t && !verso) Object.assign(slides[i], t); else senzaFoto(verso || 'la foto non regge questo taglio (volti tagliati, coperti o foto sgranata)');
           r = await apri();
           if (slides[i].immagine && r.problemi.some((p) => /volto/.test(p))) { senzaFoto('volto tagliato o coperto dal testo'); r = await apri(); }
         }

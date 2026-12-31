@@ -50,7 +50,7 @@ export function segnaVideo(dir, esiti) {
 /** Anche la verifica dei fatti arriva dopo le pagine: guarda i testi definitivi. È ciò che pubblica-ig.mjs legge prima di pubblicare. */
 export function segnaVerifica(dir, verifica) {
   const file = path.join(dir, 'qa.json'), qa = JSON.parse(fs.readFileSync(file, 'utf8')), si = verifica.esito === 'verificato', f = qa.controlli?.find((c) => c.controllo === 'fatti');
-  if (f) Object.assign(f, { esito: si ? 'ok' : verifica.esito, dettagli: verifica.motivi });
+  if (f) Object.assign(f, { esito: si ? 'ok' : verifica.esito, dettagli: si ? verifica.imprecisioni || [] : verifica.motivi });
   if (!si) Object.assign(qa, { esito: verifica.esito, da_guardare: [...(qa.da_guardare || []), ...verifica.motivi.map((m) => `${m.dove}: ${m.testo ? `«${m.testo}»: ` : ''}${m.perche}`)] });
   qa.verifica = verifica;
   fs.writeFileSync(file, JSON.stringify(qa, null, 2));

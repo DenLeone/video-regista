@@ -197,7 +197,7 @@ const MESI = 'gennaio febbraio marzo aprile maggio giugno luglio agosto settembr
 const CIFRE = Object.entries({ 11: 'undici eleven', 12: 'dodici twelve dozen', 13: 'tredici thirteen', 14: 'quattordici fourteen', 15: 'quindici fifteen', 16: 'sedici sixteen', 17: 'diciassette seventeen', 18: 'diciotto eighteen', 19: 'diciannove nineteen', 20: 'venti twenty', 30: 'trenta thirty', 40: 'quaranta forty', 50: 'cinquanta fifty', 60: 'sessanta sixty', 70: 'settanta seventy', 80: 'ottanta eighty', 90: 'novanta ninety', 100: 'cento hundred', 1000: 'mille thousand' }).flatMap(([n, p]) => p.split(' ').map((w) => [w, Number(n)]));
 const NUMERO = /(?<![\d.,])(\d+(?:[.,]\d+)*)(\s?(?:mila|thousand|k|mln|milion[ei]|million|mld|miliard[oi]|billion|bn)(?![\p{L}]))?/giu;
 const PER_CENTO = /^\s?(?:%|per\s?cento|percent|pct|punti percentuali|percentage points)|^\s?(?:[-–]|e|and|to|al?|o|or)\s?(?:il\s|l')?\d+(?:[.,]\d+)?\s?(?:%|per\s?cento|percent)/iu;
-function quantita(t) {
+export function quantita(t) {
   return [...String(t || '').matchAll(NUMERO)].map((m) => {
     const n = /^\d{1,3}(?:[.,]\d{3})+$/.test(m[1]) ? Number(m[1].replace(/[.,]/g, '')) : Number(m[1].replace(/[.,](?=.*[.,])/g, '').replace(',', '.')), u = (m[2] || '').trim().toLowerCase();
     const per = /^(?:mila|thousand|k)$/.test(u) ? 1e3 : /^(?:mln|mil)/.test(u) && !/^miliard/.test(u) ? 1e6 : u ? 1e9 : 1, dopo = t.slice(m.index + m[0].length);
@@ -497,7 +497,7 @@ export function esaminaProve(j, frasi, fonte = '') {
     if (typeof x?.regge !== 'boolean') continue;
     const dove = slide ? `slide ${slide}` : 'didascalia', coda = slide ? '' : campo ? `: correggi "${campo}"` : ': correggi "tesi" o "fatti"', citata = breve(x.fonte);
     const c = citazioneTrovata(citata, fonte);
-    elenco.push({ slide, testo, fonte: citata || null, regge: x.regge, trovata: c }); // trovata = la frase citata nella fonte c'è davvero
+    elenco.push({ slide, testo, fonte: citata || null, regge: x.regge, trovata: c, ...(x.peso === 'dettaglio' ? { peso: 'dettaglio' } : {}) }); // trovata = la frase citata nella fonte c'è davvero
     if (!citata && !x.regge) errori.push({ slide, testo, errore: `${dove}: non è nella fonte: «${breve(testo)}»: toglilo o correggilo${coda}` });
     else if (!c) dubbie.push(`${dove}: «${breve(testo)}»: ${citata ? `la frase citata nella fonte non si trova: «${citata}»` : 'nessuna frase citata'}`);
     else if (!x.regge) errori.push({ slide, testo, errore: `${dove}: dice più della fonte: «${breve(testo)}»: la fonte dice «${citata}»${x.scarto ? `: di troppo: ${breve(x.scarto, 200)}` : ''}: cambia solo questa frase, con la stessa forza della fonte${coda}` });
@@ -528,8 +528,9 @@ FONTE (l'unica ammessa):
 ${fonte}
 """
 
-Rispondi solo JSON: {"prove":[{"id":"1a","fonte":"frase identica della FONTE"|null,"regge":true|false,"scarto":"…"}]}
-${REGOLE_PROVE}`;
+Rispondi solo JSON: {"prove":[{"id":"1a","fonte":"frase identica della FONTE"|null,"regge":true|false,"scarto":"…","peso":"dettaglio"|"sostanza"}]}
+${REGOLE_PROVE}- "peso": solo quando "regge" è false. "dettaglio" = una sfumatura secondaria, chi legge capisce la stessa notizia; "sostanza" in tutti gli altri casi: senso diverso, chi ha fatto cosa, prezzi, nomi, date, accuse, salute, soldi. Nel dubbio "sostanza".
+`;
 export const PROMPT_REVISORE = (s, fonte = '', lette = []) => `Sei il revisore di un carosello Instagram italiano. Non riscrivi: dici solo che cosa non regge. Sii severo sul filo, non sullo stile. Controlla TUTTE le slide e segnala subito tutto ciò che non regge: chi scrive ha pochi giri per correggere.
 TEMA: ${s.tema}
 PROMESSA: ${s.promessa || ''}

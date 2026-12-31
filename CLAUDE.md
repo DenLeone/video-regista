@@ -325,6 +325,10 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
   Le frasi contestate sui fatti si tolgono (`togliFrasi`: mai riscritte, mai titoli). Restano solo rilievi di gusto (`DI_GUSTO`): carosello coi tasti, senza orario, e l'elenco delle cose da guardare. Resta
   un fatto aperto: niente ricerca di foto, anteprima senza tasti, «non verificato» anche se un secondo parere lo promuove. La verifica dei fatti è la stessa di prima. Le frasi con una citazione che nella fonte non c'è
   si riprovano prima delle foto, non dopo. L'errore resta solo se nessuna bozza è arrivata al revisore.
+- **Rubrica dei fatti (31/12, `editoriale/rubrica.mjs`, test accanto)**: ogni motivo di `verifica.mjs` pesa `blocco` o `imprecisione`. Blocco sempre: copertina e titoli, senso cambiato, prezzi, date, nomi, fonti,
+  citazioni inventate, accuse, salute e soldi, rilievi del revisore mai chiusi, frasi mai controllate. Imprecisione: un numero arrotondato entro il 5% e più tondo della fonte, o una sfumatura che il revisore chiama «dettaglio» con la frase vera
+  accanto. Fino a 2 il carosello è verificato ma esce solo col tasto di Denis, mai a orario; dalla terza è da rifare. Nel dubbio è un blocco.
+- **Foto col verso sbagliato (31/12, `immagini.mjs`)**: fuori quelle messe di lato o capovolte (volto trovato solo girando la foto) e quelle senza volti di cui nel ritaglio resta meno del 35% dei dettagli.
 - Qualità dei testi e delle foto (12/12, dal caso MCU): `editoriale/qualita.mjs` (puro): il numero gigante in copertina c'è SOLO se è nel titolo
   (elenco numerato coerente) o ha un'`etichetta` legata al titolo, altrimenti `normalizzaScaletta` lo toglie (`numeroTolto`); niente fatti ripetuti fra
   slide di mezzo (≥ 2 entità in comune), niente date diverse (mese) per lo stesso fatto, e se la copertina promette una «guida/selezione/elenco» una
