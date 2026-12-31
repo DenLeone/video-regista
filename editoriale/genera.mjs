@@ -17,12 +17,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LIMITI, PAROLE_VIETATE, paroleVietate, pulisciHashtag, senzaMarkdown } from './tema.ts';
 import { ARCHETIPI, FONT, LAYOUT_NEWS, MAX_AUTOMATICO, SLIDE_NEWS, VOCI_ELENCO, VOCI_GRAFICO, archetipoDi, eCopertina, layoutNews } from './design.ts';
 import { boxStretto, datoForte, fotoSopraTesto, graficoPulito, renderizza, scritteSottoTesto, senzaNumero, taglioStimato } from './render.mjs';
-import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure, voltoMaggiore } from './immagini.mjs';
+import { analizzaFoto, confiniSuperati, controllaOpenCV, coppieSimili, motivoMisure, versoSbagliato, voltoMaggiore } from './immagini.mjs';
 import { PROMPT_PROVE, PROMPT_REVISORE, contaParole, datiFuoriFonte, nomiFuoriFonte, chiaveSlide, erroriRevisore, tipoRilievo, erroriScrittura, avvisiScrittura, affermazioni, diFatto, esaminaProve, ritocchi, senzaProva, togliFrasi } from './scrittura.mjs';
 import { animaPagine } from './anima.mjs';
 import { segnaVerifica } from './qa.mjs';
 import { DIR_GALLERIA, GALLERIA, REGOLE, TEMA, avvisoScartate, candidate, elenco, paroleComuni, leggiStorico, motivoFormato, motivoVoto, salvaUso, usateIn } from './galleria.mjs';
-import { VERIFICATO, NON_VERIFICATO, avvisoNonVerificato, avvisoRiserve, verificaFatti } from './verifica.mjs';
+import { VERIFICATO, NON_VERIFICATO, avvisoNonVerificato, avvisoRiserve, righeImprecisioni, verificaFatti } from './verifica.mjs';
+import { senzaArrotondamenti } from './rubrica.mjs';
 import { ELENCO_MARCHI, marchioInQuery } from './loghi.mjs';
 import { DIR_ASSETS, DIR_PUBBLICARE } from '../scripts/cartelle.mjs';
 import { perLog } from '../scripts/log-pubblico.mjs';
@@ -443,7 +444,7 @@ export async function chiediScaletta(tema, note = '', opz = {}) {
     if (!grezza) break;
     const s = normalizzaScaletta({ ...grezza, ...(opz.reel ? { reel_collegato: opz.reel } : {}) }, tema, { archetipo: opz.archetipo });
     mirata = null;
-    const regole = (x = s) => [...validaScaletta(x, max), ...datiPraticiPersi(opz.fonti, x), ...(opz.articolo || opz.testo ? [...nomiFuoriFonte(x, opz.fonti), ...datiFuoriFonte(x, opz.fonti)] : [])];
+    const regole = (x = s) => [...validaScaletta(x, max), ...datiPraticiPersi(opz.fonti, x), ...(opz.articolo || opz.testo ? [...nomiFuoriFonte(x, opz.fonti), ...(t >= giri ? senzaArrotondamenti(datiFuoriFonte(x, opz.fonti), x, opz.fonti) : datiFuoriFonte(x, opz.fonti))] : [])];
     errori = regole();
     if (errori.length && errori.every((e) => TESTO_LUNGO.test(e)) && await accorciaLunghe(s, { ...opz, gemini: chiedi })) errori = regole(); // il resto va bene: si accorcia solo quella pagina e si ricontrolla
     const giro = { tentativo: t, regole: errori, revisore: 'non chiamato', rilievi: [], archetipo: s.archetipo, perche_fermarsi: s.perche_fermarsi, promessa: s.promessa || '', tesi: s.tesi, fatti: s.fatti, slide: s.slide.map(({ layout, kicker, numero, titolo, testo, elenco, domanda, grafico, disegno }) => ({ layout, kicker, numero, titolo, testo, elenco, domanda, grafico, disegno })) };
@@ -955,7 +956,7 @@ export async function aggiungiImmagini(scaletta, { cerca = cercaCommons, stock =
           const fermo = motivoMisure(misure[i]);
           const taglio = fermo ? null : stima(pagina, misure[i]);
           const box = boxStretto(layout), volto = voltoMaggiore(misure[i], taglio), nomi = nomiIn(pagina, cop);
-          const motivo = fermo || (sua && motivoFormato(g.c, misure[i], taglio, { nomi, sfondo: ['dato', 'chiusura'].includes(layout) })) || (taglio && (voltoEstraneo(g.c, volto, nomi, usaTmdb ? null : [...completi.values()]) || scritteSottoTesto(pagina, misure[i], taglio))) || (taglio ? '' : `non regge il taglio di «${pagina.layout}» senza tagliare o coprire un volto${box && misure[i]?.w ? ` (foto ${misure[i].w}×${misure[i].h}: ${confiniSuperati(misure[i], box, { giaTagliata: ['scena', 'copertina'].includes(layout) }).join(', ')})` : ''}`);
+          const motivo = fermo || (sua && motivoFormato(g.c, misure[i], taglio, { nomi, sfondo: ['dato', 'chiusura'].includes(layout) })) || (taglio && (versoSbagliato(misure[i], taglio) || voltoEstraneo(g.c, volto, nomi, usaTmdb ? null : [...completi.values()]) || scritteSottoTesto(pagina, misure[i], taglio))) || (taglio ? '' : `non regge il taglio di «${pagina.layout}» senza tagliare o coprire un volto${box && misure[i]?.w ? ` (foto ${misure[i].w}×${misure[i].h}: ${confiniSuperati(misure[i], box, { giaTagliata: ['scena', 'copertina'].includes(layout) }).join(', ')})` : ''}`);
           if (!motivo) { lotto.push({ ...g, taglio, volto, sopra: fotoSopraTesto(pagina, misure[i], taglio) }); return; }
           if (fermo) scartiIntrinseci.set(g.c.url, fermo);
           conteggi.misure++;
@@ -1227,8 +1228,9 @@ async function main() {
   // 🔒 i testi definitivi contro la fonte: senza «verificato» niente tasto, niente orario e pubblica-ig.mjs lo rifiuta
   const verifica = await verificaFatti({ scaletta, caption, fonti: suo.testo, fonteLetta: suo.fonte, testoDiDenis: true, aperti, chiedi: (p) => gemini(p, { temperatura: 0 }) });
   segnaVerifica(dir, verifica);
+  daGuardare.push(...righeImprecisioni(verifica)); // ammesse, ma le vede Denis prima: mai a orario
   const verificato = verifica.esito === VERIFICATO;
-  log(`verifica dei fatti: ${verifica.esito}, ${verifica.frasi.provate} frasi su ${verifica.frasi.totale} con riscontro, ${verifica.motivi.length} motivi${verifica.motivi.length ? ` (${Object.entries(Object.groupBy(verifica.motivi, (m) => m.tipo)).map(([k, v]) => `${k} ${v.length}`).join(', ')})` : ''}`);
+  log(`verifica dei fatti: ${verifica.esito}, ${verifica.frasi.provate} frasi su ${verifica.frasi.totale} con riscontro, ${verifica.motivi.length} motivi, ${verifica.imprecisioni.length} imprecisioni ammesse${verifica.motivi.length ? ` (${Object.entries(Object.groupBy(verifica.motivi, (m) => m.tipo)).map(([k, v]) => `${k} ${v.length}`).join(', ')})` : ''}`);
   // fra le prove: così il giro delle 13:30 non la guarda nemmeno e non conta come carosello della settimana
   if (!verificato && !PROVA) cartella = cartellaProva(oggi, oraRoma(), `${scaletta.slug} - ${NON_VERIFICATO}`);
   // per capire dopo perché una foto è stata scelta: ricerche e nomi dei file (su Drive, non nel log)

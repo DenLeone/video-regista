@@ -77,6 +77,7 @@ export function motivoMisure(a, { shop = false } = {}, s = SOGLIE) {
   if (!a) return 'foto non misurabile';
   if (Math.min(a.w, a.h) < s.lato) return `foto troppo piccola (${a.w}×${a.h})`;
   if (a.barraStato) return 'schermata del telefono (barra di stato)';
+  if (!shop && a.girata) return 'foto messa di lato o capovolta';
   if (!shop && scritteFitte(a, s)) return 'mappa, documento o schermata piena di scritte';
   return '';
 }
@@ -94,6 +95,16 @@ export function scritteFuori(a, prodotto, confezione = false, s = SOGLIE) {
   if (scritteFitte({ testo: { righe: estranee.length, area: estranee.reduce((t, r) => t + r[2] * r[3], 0) } }, s)) return 'scritte attorno al prodotto';
   return estranee.filter((r) => r[1] < 0.08 || r[1] + r[3] > 0.92).length >= 2 ? 'scritte dell\'app sul bordo' : '';
 }
+
+/** Quota dei dettagli della foto che resta nel ritaglio `t` (0–1). Senza misure vale 1: non si boccia quello che non si è misurato. */
+export function soggettoVisibile(a, t) {
+  if (!a?.fasce || !t) return 1;
+  const quota = (f, da, larga) => f.reduce((s, q, k) => s + q * Math.max(0, Math.min((k + 1) / f.length, da + larga) - Math.max(k / f.length, da)) * f.length, 0);
+  return quota(a.fasce.x, t.x, t.w) * quota(a.fasce.y, t.y, t.h);
+}
+export const SOGGETTO_MINIMO = 0.35;
+/** Una foto col verso sbagliato per la pagina (una panoramica a tutta altezza, una verticale nella fascia): del soggetto resta un pezzo. I volti hanno già la loro regola. */
+export const versoSbagliato = (a, t) => (a?.volti?.length || soggettoVisibile(a, t) >= SOGGETTO_MINIMO ? '' : `foto ${a.w > a.h ? 'orizzontale' : 'verticale'} nel posto sbagliato: resta solo il ${Math.round(soggettoVisibile(a, t) * 100)}% di quello che si vede`);
 
 // ── taglio ───────────────────────────────────────────────────────────────────
 const tocca = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;

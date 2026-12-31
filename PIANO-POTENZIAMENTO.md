@@ -38,7 +38,7 @@ poi il ramo riparte da `main`; verifica del deploy; una email; l'email inviata v
 | 2.4 QA audio con riparazione | regista | FATTO | questo | 2 test nuovi + consegna | `scripts/qa-audio.mjs` → `qa-audio-report.json`, al massimo 2 giri di riparazione |
 | 3.1 Stile `eterno-v1` | regista | FATTO | questo | 8 test nuovi; 5 fotogrammi veri resi con materiale finto | `scripts/stili/eterno.mjs`; `blackden-v1` identico (numeri fissati in un test) |
 | 3.2 QA video locale e dossier | regista | FATTO | questo | 7 test nuovi; provato su 14 s resi da `eterno-v1` | `scripts/qa-video.mjs` → `qa-video-report.json` e `telemetria-montaggio.json`; gira su tutti i Reel del motore unico, un FAIL avvisa nelle note |
-| 3.3 Rubrica dei caroselli | regista | DA FARE | | | |
+| 3.3 Rubrica dei caroselli | regista | FATTO | questo | 9 test nuovi | `editoriale/rubrica.mjs`: blocchi e imprecisioni (massimo 2); foto girate o col verso sbagliato scartate. Contrasto e area sicura c'erano già (`misuraContrasto`, `render.mjs`), con i loro test |
 | 4.1 Schede video immutabili | Den | DA FARE | | | |
 | 4.2 Analista per id | Den | DA FARE | | | |
 | 4.3 Test Cieco dei 10 Video | Den | DA FARE | | | |
@@ -132,15 +132,19 @@ Stesso piano con `eterno-v1`: zoom 1,00, 0 punch-in, 3 schede (solo le prove) da
 
 **CHECKPOINT 2** (31/12): suite completa 1323 test, 1322 ok, 0 falliti, 1 saltato (139 s).
 
+**CHECKPOINT 3** (31/12): suite completa 1349 test, 1348 ok, 0 falliti, 1 saltato; tsc senza errori. Taglio e mix non toccati dopo il CHECKPOINT 2: valgono le misure qui sopra.
+
 ## DECISIONI PER DENIS
 
 Prese: i Reel partono sempre di prova (Denis, 31/12); il comportamento resta quello di prima, corretto il `CLAUDE.md` di Den.
 
 Denis ha detto sì (31/12) a pubblicare il bot Squadra con lo spazio 3D di Aiden, e a non ricevere più domande: da qui si sceglie l'opzione consigliata e la si scrive qui e nell'email.
 
+Scelta il 31/12 (3.3): un carosello con 1 o 2 piccole imprecisioni si può pubblicare, ma solo col tasto e mai a orario. Prima una sola bastava a bloccarlo.
+
 Aperte:
 - `eterno-v1` va contro la Style Guide in quattro punti (niente push-in 100→107%, niente cambio visivo ogni 3–6 s, sottotitoli solo sulle parole forti, schede da 10–13 s): si aggiorna la guida se lo stile piace?
 
 ## PROSSIMO PASSO ESATTO
 
-Task 3.3: rubrica in `editoriale/` (guardare prima `verdetto`, `DI_GUSTO` e `migliorBozza` in `editoriale/genera.mjs`).
+Task 4.1 in Den (`scripts/schede-video.mjs`): piano in `PIANO-POTENZIAMENTO-DEN.md`. Qui resta solo la Fase 5.

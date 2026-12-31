@@ -34,6 +34,16 @@ def volti(img):
     return [] if facce is None else [[round(float(v), 4) for v in (f[0] / w, f[1] / h, f[2] / w, f[3] / h, f[14])] for f in facce]
 
 
+# foto messa di lato o capovolta (31/12): dritta non mostra nessun volto, girata ne mostra uno grande e sicuro. Un volto già dritto chiude il discorso
+def girata(img, dritti, trova=volti):
+    if dritti:
+        return 0
+    for gradi, come in ((90, cv2.ROTATE_90_CLOCKWISE), (270, cv2.ROTATE_90_COUNTERCLOCKWISE), (180, cv2.ROTATE_180)):
+        if any(v[4] >= .85 and v[3] >= .12 for v in trova(cv2.rotate(img, come))):
+            return gradi
+    return 0
+
+
 # righe di scritta: gradiente → chiusura orizzontale → blocchi bassi, larghi, pieni e molto contrastati
 def righe_testo(grigio):
     h, w = grigio.shape
@@ -118,8 +128,8 @@ def analizza(f):
     h, w = img.shape[:2]
     p = riduci(img)
     g = cv2.cvtColor(p, cv2.COLOR_BGR2GRAY)
-    righe = righe_testo(g)
-    return {'w': w, 'h': h, 'volti': volti(p), 'fuoco': fuoco(g), 'fasce': fasce(g), 'hash': dhash(g), 'bordo': bordo(p), 'barraStato': barra_stato(g),
+    righe, facce = righe_testo(g), volti(p)
+    return {'w': w, 'h': h, 'volti': facce, 'girata': girata(p, facce), 'fuoco': fuoco(g), 'fasce': fasce(g), 'hash': dhash(g), 'bordo': bordo(p), 'barraStato': barra_stato(g),
             'righe': [[round(v, 4) for v in r] for r in righe[:200]],
             'testo': {'righe': len(righe), 'area': round(sum(r[2] * r[3] for r in righe), 4), 'piccole': sum(1 for r in righe if r[3] * g.shape[0] <= 22),
                       'bordi': sum(1 for r in righe if r[1] < .08 or r[1] + r[3] > .92)},
