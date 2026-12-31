@@ -50,6 +50,7 @@ Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «sa
 
 ## Da provare dal vivo
 - `eterno-v1`: stesso girato con i due stili, uno accanto all'altro; guardare se le schede da 10–13 s hanno il testo giusto e se il viso sta bene nella metà sotto.
+- Test Cieco dei 10 video (Den, `scripts/test-cieco.mjs`, sul PC): 5 col vecchio stile e 5 con `eterno-v1`. Report del programma del 31/12: `PIANO-POTENZIAMENTO.md`.
 - Taglio fine e voce cucita: ascoltare i giunti del primo montaggio vero e confrontare con lo stesso video in `blackden-v1`.
 - `video_id`: al primo Reel nuovo pubblicato controllare che Den lo abbini da solo.
 - 🏆 Risultati: YouTube oggi non dà numeri (la chiave ha solo il permesso di caricare): va rifatta coi tre permessi, passi in ⚙️ → 🔗 Collegamenti. Al primo giro guardare quanti video si riconoscono su Drive (è nel log) e se Buffer dà i secondi di visione di TikTok.
