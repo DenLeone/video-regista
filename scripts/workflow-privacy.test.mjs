@@ -30,7 +30,7 @@ test('documentario, rinomina e stile-correggi: i campi liberi non passano da nes
 
 // Input che non possono contenere un testo di Denis: scelte chiuse, numeri, codici a caso, date, indirizzi del bot, file di questo repo
 const INNOCUI = new Set(['action', 'ai', 'archivio', 'azione', 'chi', 'coda', 'completa', 'da_zero', 'data', 'formato', 'id', 'macchine', 'max_file', 'max_spesa', 'modello', 'modello_gemini', 'modo', 'mondo',
-  'nonce', 'ora', 'origine', 'passo', 'produzione_id', 'prova', 'qualita', 'quanti', 'r2', 'ricetta', 'richiesta', 'risoluzione', 'risposta', 'ritmo', 'scena', 'secondi', 'solo_sottotitoli', 'stili', 'style_id']);
+  'nonce', 'ora', 'origine', 'passo', 'prova', 'qualita', 'quanti', 'r2', 'ricetta', 'richiesta', 'risoluzione', 'risposta', 'ritmo', 'scena', 'secondi', 'solo_sottotitoli', 'stili', 'style_id']);
 // Quello che c'era già il 28/12 e resta, col perché. Una voce che non serve più non fa fallire niente: si può togliere
 const ECCEZIONI = {
   'regista.yml': [['cartella', 'brief'], 'vecchi input, finché Den non usa solo il codice (il brief sta solo nella coda dei render di prova)'],

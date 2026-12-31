@@ -1,7 +1,7 @@
 // 🧾 Carta d'identità di un video, uguale in video-regista e in Den (31/12): questo file e contratti/produzione-v1.json sono copie identiche nei
 // due repo, e un test in ognuno ne controlla l'impronta. Zero dipendenze: gira nei Worker e negli script senza node_modules.
-//   produzione_id  prd_ + 32 cifre esadecimali: un ordine di montaggio. Lo crea chi lancia (Den); se manca si ricava dal codice della richiesta o dal
-//                  numero del giro, così tutte le macchine dello stesso giro trovano lo stesso.
+//   produzione_id  prd_ + 32 cifre esadecimali: un ordine di montaggio. Si ricava dal codice della richiesta (l'input `richiesta` di regista.yml, che Den
+//                  conosce quando lancia); senza codice dal numero del giro. Così Den e tutte le macchine del giro trovano lo stesso, senza input nuovi.
 //   video_id       vid_ + 32 cifre: un file che si può pubblicare (principale, GANCIO n, sfida B…). Si ricava dall'ordine e dalla variante.
 // Dentro non c'è mai un nome: si possono scrivere in un log pubblico. Una volta scritti non si cambiano.
 const ESA = /^[a-f0-9]{32}$/;
@@ -12,13 +12,11 @@ export const eVideo = (x) => typeof x === 'string' && x.startsWith('vid_') && ES
 const esa = (byte) => [...new Uint8Array(byte)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const impronta = async (t) => esa(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).slice(0, 32);
 
-export const nuovaProduzione = (casuali = (n) => globalThis.crypto.getRandomValues(new Uint8Array(n))) => `prd_${esa(casuali(16))}`;
 /** @param {Record<string, string | undefined>} env */
 export async function produzioneDelGiro(env = {}) {
-  if (eProduzione(env.PRODUZIONE_ID)) return env.PRODUZIONE_ID;
   if (ESA.test(env.RICHIESTA_CODICE || '')) return `prd_${await impronta(`richiesta:${env.RICHIESTA_CODICE}`)}`;
   if (env.GITHUB_RUN_ID) return `prd_${await impronta(`giro:${env.GITHUB_REPOSITORY || ''}:${env.GITHUB_RUN_ID}`)}`;
-  return nuovaProduzione();
+  return `prd_${esa(globalThis.crypto.getRandomValues(new Uint8Array(16)))}`; // in locale
 }
 export async function videoId(produzione, variante = 'principale') {
   if (!eProduzione(produzione)) throw new Error('produzione_id non valido');

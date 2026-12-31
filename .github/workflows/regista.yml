@@ -105,15 +105,10 @@ on:
         description: 'Interno, lo mette il bot insieme al codice: la coda della cartella, cifrata'
         required: false
         default: ''
-      produzione_id:
-        description: 'Interno, lo mette Den: ID casuale dell''ordine (prd_…), mai un nome (scripts/produzione.mjs)'
-        required: false
-        default: ''
 
 # cartelle di Drive (rinominate da Denis il 20/10): le legge anche scripts/cartelle.mjs
 env:
-  # 🧾 ID dell'ordine e codice della richiesta: casuali, senza nomi (scripts/produzione.mjs)
-  PRODUZIONE_ID: ${{ startsWith(inputs.produzione_id, 'prd_') && inputs.produzione_id || '' }}
+  # 🧾 codice a caso della richiesta (è già nel titolo): da lì nasce l'ID dell'ordine (scripts/produzione.mjs)
   RICHIESTA_CODICE: ${{ inputs.richiesta }}
   # Advisor (19/11, Denis: «CR7 contro il Barça, non contro la Cremonese»): Claude lavora con Sonnet e chiama Opus
   # solo nei momenti difficili (.claude/settings.json). '1' lo spegne.

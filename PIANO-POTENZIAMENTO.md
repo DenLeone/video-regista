@@ -29,9 +29,9 @@ con i controlli verdi. Restano tutti gli altri limiti: niente force-push, pubbli
 | 0.3 Strumenti | entrambi | FATTO | questo | - | vedi «Strumenti» |
 | 0.4 Benchmark sintetico | regista | FATTO | questo | 3 test nuovi ok | `scripts/benchmark/` |
 | 1.1 Niente fotogrammi a NVIDIA | regista | FATTO | questo | 6 test nuovi, 62 collegati ok | controlli locali; modello solo su indirizzo privato (`QA_VISIVO_LOCALE`); chiave tolta da `regista.yml` |
-| 1.2 Auth di Aiden e calendario | Den | DA FARE | | | già chiuso su main, si controllano i test |
-| 1.3 `produzione_id` / `video_id` | entrambi | DA FARE | | | |
-| 1.4 Visibilità trial / followers | entrambi | DA FARE | | | |
+| 1.2 Auth di Aiden e calendario | Den | SALTATO | `3df9bba`, `20ea215` | 503 test del bot ok | già corretto e già provato su main, niente da aggiungere |
+| 1.3 `produzione_id` / `video_id` | entrambi | FATTO | `f1a116a` + questo | contratto uguale nei 2 repo, 5 test per repo; 1 giro intero finto | nessun input nuovo: l'ID nasce dal codice `richiesta`, che Den conosce già |
+| 1.4 Visibilità trial / followers | entrambi | FATTO | questo | 5 test in Den | causa qui sotto; promemoria una volta a settimana |
 | 2.1 Audit del taglio | regista | DA FARE | | | |
 | 2.2 Taglio del parlato v2 | regista | DA FARE | | | |
 | 2.3 Mastering | regista | DA FARE | | | |
@@ -54,6 +54,13 @@ con i controlli verdi. Restano tutti gli altri limiti: niente force-push, pubbli
 - Titoli dei giri: solo `clona-stile.yml` (nome dello stile) e `stile.yml` (nome dello stile salvato) mettono un testo libero; gli altri usano codici o numeri.
 - Log del montaggio: `regista.mjs` scrive testo parlato e nomi nel registro, ma in Actions passa da `scripts/muto.sh`, che pubblica solo fasi, tempi ed errori oscurati.
 - Canale PC e calendario di Aiden: già corretti su `main` di Den (`3df9bba`, `20ea215`).
+
+## Perché quasi tutti i Reel di dicembre sono usciti di prova (1.4)
+
+- Il bot Regista parte da «reel di prova, manuale» (`telegram/src/index.ts`, `IMP_BASE.prova = 'manuale'`). Ai follower ci va solo se si tocca «Condividi con tutti» nell'app.
+- Den manda sempre `prova: 'MANUAL'` (`scripts/pubblicatore.mjs:133`), senza possibilità di scelta.
+- I due `CLAUDE.md` si contraddicono: qui «reel di prova di base», in Den «Reel normale di base». Il comportamento non è stato cambiato: è una scelta di Denis.
+- Adesso consegna, registro ed esito portano `visibilita`, e Den ricorda una volta a settimana quelli fermi da almeno 3 giorni.
 
 ## Strumenti (0.3)
 
@@ -94,8 +101,8 @@ per scenario. Taglio peggiore, pausa e scarto sono i valori peggiori dello scena
 
 ## DECISIONI PER DENIS
 
-(nessuna per ora)
+- Reel di prova o normale come partenza? I due repo dicono cose opposte e il codice fa sempre «prova». Lasciato com'è.
 
 ## PROSSIMO PASSO ESATTO
 
-Task 1.1: `scripts/stili/qa-visivo.mjs`, togliere NVIDIA dal montaggio. Prima il test che fallisce in `scripts/stili/qa-locale.test.mjs`, poi `node --test scripts/stili/`.
+Task 2.1 e 2.2: `scripts/taglio-fine.mjs` (modulo puro sul piano finito), prova con `node scripts/benchmark/regia.mjs --stile=eterno-v1`.

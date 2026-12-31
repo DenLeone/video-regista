@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import test from 'node:test';
-import { eProduzione, erroriUscita, eVideo, nuovaProduzione, produzioneDelGiro, usciteDi, videoDaFile, videoId, visibilitaDi } from './produzione.mjs';
+import { eProduzione, erroriUscita, eVideo, produzioneDelGiro, usciteDi, videoDaFile, videoId, visibilitaDi } from './produzione.mjs';
 
 const leggi = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8').replaceAll('\r\n', '\n'), caso = JSON.parse(leggi('../contratti/produzione-v1.json'));
 // le stesse due righe nel test dell'altro repo: chi cambia il contratto lo cambia di qua e di là
-export const IMPRONTE = { 'produzione.mjs': '5c85cdebac731082', 'produzione-v1.json': '9a86e09260649854' };
+export const IMPRONTE = { 'produzione.mjs': '81260adbdcdebac6', 'produzione-v1.json': '9a86e09260649854' };
 
 test('contratto: modulo e casi sono le copie approvate nei due repo', () => {
   const di = (t) => crypto.createHash('sha256').update(t).digest('hex').slice(0, 16);
@@ -21,14 +21,13 @@ test('contratto: gli stessi casi danno gli stessi ID', async () => {
   assert.equal(caso.uscite.length, 4);
 });
 test('ID: unici, uguali su ogni macchina dello stesso giro, mai un nome dentro', async () => {
-  const tanti = new Set(Array.from({ length: 500 }, () => nuovaProduzione()));
+  const tanti = new Set(await Promise.all(Array.from({ length: 500 }, () => produzioneDelGiro())));
   assert.equal(tanti.size, 500);
   assert.ok([...tanti].every(eProduzione));
   const env = { GITHUB_REPOSITORY: 'finto/repo', GITHUB_RUN_ID: '42' };
   assert.equal(await produzioneDelGiro(env), await produzioneDelGiro({ ...env, PEZZO: '3/8' }));
   assert.notEqual(await produzioneDelGiro(env), await produzioneDelGiro({ ...env, GITHUB_RUN_ID: '43' }));
-  assert.equal(await produzioneDelGiro({ ...env, PRODUZIONE_ID: caso.ordine.produzione_id }), caso.ordine.produzione_id);
-  assert.notEqual(await produzioneDelGiro({ PRODUZIONE_ID: 'Lampada Finta' }), 'Lampada Finta', 'un nome non passa per ID');
+  assert.ok(eProduzione(await produzioneDelGiro({ RICHIESTA_CODICE: 'Lampada Finta' })), 'un nome non passa per codice');
   await assert.rejects(videoId('Lampada Finta'), /non valido/);
   assert.equal(eVideo('vid_LampadaFinta'), false);
 });
