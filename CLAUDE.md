@@ -195,6 +195,11 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - Zero zoom, zero punch-in, zero moduli e icone. Sottotitoli solo sulle parole forti (`paroleForti`). Contraddice la Style Guide apposta (push-in, cambio visivo ogni 5 s, sottotitoli): vale solo per questo stile.
 - Misure prima/dopo con voci finte: `node scripts/benchmark/regia.mjs --stile=eterno-v1`.
 
+## 🎞️ Controllo del video finito (31/12, `scripts/qa-video.mjs`, `qa-audio.mjs`, test accanto)
+- Dopo il mix, su ogni Reel del motore unico: nero, blocchi, lampi di 1–2 fotogrammi, misure, fotogrammi regolari, contrasto e zone delle schede, volume, picchi, pause. Zero rete, zero AI.
+- Un blocco voluto va dichiarato nei props (`inserti[].fermo`), se no è un difetto. I fotogrammi da guardare restano in `work/qa-fotogrammi`, mai su Drive, negli artifact o nel repo.
+- `telemetria-montaggio.json` è per Den: numeri e secondi, mai parole o nomi. Quello che non è stato misurato è `null`, non «va bene». Un campo nuovo = `schemaVersion` nuovo.
+
 ## QA che corregge, prima del render (28/12)
 - `scripts/stili/qa-correzioni.mjs` (test accanto), solo `ParametricReel`, zero AI, accesa di base; la variabile di repo `REGISTA_QA_FIX=0` la spegne. Il QA visivo coi 4 still resta un avviso.
   1. `correggiProps`, in `propsParametrici` (su ogni macchina): mappe vuote o col luogo fuori (si allargano o escono), loghi e prove contro il viso **come si vede a schermo**, cioè

@@ -37,7 +37,7 @@ poi il ramo riparte da `main`; verifica del deploy; una email; l'email inviata v
 | 2.3 Mastering | regista | FATTO | questo | 1 test nuovo; benchmark qui sotto | passa-alto 75 Hz, compressione 2:1, chiusura sfumata; sidechain e −14 LUFS di `mix-finale.mjs` come prima |
 | 2.4 QA audio con riparazione | regista | FATTO | questo | 2 test nuovi + consegna | `scripts/qa-audio.mjs` → `qa-audio-report.json`, al massimo 2 giri di riparazione |
 | 3.1 Stile `eterno-v1` | regista | FATTO | questo | 8 test nuovi; 5 fotogrammi veri resi con materiale finto | `scripts/stili/eterno.mjs`; `blackden-v1` identico (numeri fissati in un test) |
-| 3.2 QA video locale | regista | DA FARE | | | |
+| 3.2 QA video locale e dossier | regista | FATTO | questo | 7 test nuovi; provato su 14 s resi da `eterno-v1` | `scripts/qa-video.mjs` → `qa-video-report.json` e `telemetria-montaggio.json`; gira su tutti i Reel del motore unico, un FAIL avvisa nelle note |
 | 3.3 Rubrica dei caroselli | regista | DA FARE | | | |
 | 4.1 Schede video immutabili | Den | DA FARE | | | |
 | 4.2 Analista per id | Den | DA FARE | | | |
@@ -136,10 +136,11 @@ Stesso piano con `eterno-v1`: zoom 1,00, 0 punch-in, 3 schede (solo le prove) da
 
 Prese: i Reel partono sempre di prova (Denis, 31/12); il comportamento resta quello di prima, corretto il `CLAUDE.md` di Den.
 
+Denis ha detto sì (31/12) a pubblicare il bot Squadra con lo spazio 3D di Aiden, e a non ricevere più domande: da qui si sceglie l'opzione consigliata e la si scrive qui e nell'email.
+
 Aperte:
-- Pubblicare il bot Squadra (`bot.yml` in Den) porta online anche lo spazio 3D di Aiden, già su `main`: va bene?
 - `eterno-v1` va contro la Style Guide in quattro punti (niente push-in 100→107%, niente cambio visivo ogni 3–6 s, sottotitoli solo sulle parole forti, schede da 10–13 s): si aggiorna la guida se lo stile piace?
 
 ## PROSSIMO PASSO ESATTO
 
-Task 3.2: `scripts/qa-video.mjs` (rapporto `qa-video-report.json`) e `scripts/telemetria-montaggio.mjs`, collegati in `controlloAudio` di `scripts/regista.mjs`.
+Task 3.3: rubrica in `editoriale/` (guardare prima `verdetto`, `DI_GUSTO` e `migliorBozza` in `editoriale/genera.mjs`).

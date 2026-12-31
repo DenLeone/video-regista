@@ -8,6 +8,7 @@
 |---|---|
 | Reel | stile unico `blackden-v1`, motore `ParametricReel`, avvio dal bot Regista |
 | ID dei video (`produzione_id`, `video_id`) | dal bot a `consegna.json`, registro di pubblicazione ed esito; con `visibilita` (prova o follower). Den ci abbina i post (31/12) |
+| Controllo del video finito (31/12) | `qa-audio-report.json`, `qa-video-report.json` e `telemetria-montaggio.json` in `_regista`, esito in `consegna.json`; un difetto grave finisce nelle note del montaggio, non ferma la consegna |
 | QA visivo | solo controlli sulla macchina: i fotogrammi non vanno più a NVIDIA (31/12) |
 | Stile `eterno-v1` (31/12, dal tasto 🎨 Stile del bot) | alternativa a `blackden-v1`, che resta quello di partenza: camera ferma, pause fino a 0,36 s, solo grafiche che sono prove o battute e restano il tempo di leggerle, clip di un altro ferma quando parla Denis. Mai provato su un video vero |
 | QA che corregge prima del render | accesa; si spegne con `REGISTA_QA_FIX=0` |

@@ -76,11 +76,13 @@ const riga = (nome, valore, soglia, ok, grave) => ({ nome, valore, soglia, esito
 export function rapportoAudio({ video_id = null, clips = [], fps = 30, pcm = null, clicRimasti = [], aperti = [], tolte = [], riparazioni = [], mix = null, coda = null, scarto = null }, S = SOGLIE_AUDIO) {
   const c = [];
   let t = 0; const volute = clips.map((x) => [t, (t += x.end - x.start), x]).filter(([, , x]) => x.muto || !x.audio).map(([a, b]) => [a, b]);
-  if (pcm) { const p = pausaMassima(pcm, SR, volute); c.push(riga('pausa_massima_s', p.max, S.pausaMax, p.max <= S.pausaMax, p.max > S.pausaMax * 2)); }
-  const liberi = aperti.filter((x) => !x.muro).length;
-  c.push(riga('bordi_con_voce', liberi, 0, !liberi, liberi > 2));
-  c.push(riga('bordi_attaccati', aperti.length - liberi, S.attaccati, aperti.length - liberi <= S.attaccati, false)); // parole dette senza respiro: lì non c'è posto per allargare
-  c.push(riga('clic_ai_giunti', clicRimasti.length, 0, !clicRimasti.length, clicRimasti.some((x) => x.db > -30)));
+  if (pcm) { const p = pausaMassima(pcm, SR, volute); c.push(riga('pausa_massima_s', p.max, S.pausaMax, S.pausaMax == null || p.max <= S.pausaMax, p.max > S.pausaMax * 2)); } // senza soglia (gli altri stili) è solo un numero
+  if (aperti) {
+    const liberi = aperti.filter((x) => !x.muro).length;
+    c.push(riga('bordi_con_voce', liberi, 0, !liberi, liberi > 2));
+    c.push(riga('bordi_attaccati', aperti.length - liberi, S.attaccati, aperti.length - liberi <= S.attaccati, false)); // parole dette senza respiro: lì non c'è posto per allargare
+  }
+  if (clicRimasti) c.push(riga('clic_ai_giunti', clicRimasti.length, 0, !clicRimasti.length, clicRimasti.some((x) => x.db > -30)));
   const s = scarto ?? scartoAV(clips, fps); c.push(riga('scarto_audio_video_fotogrammi', s, S.scartoFotogrammi, s < S.scartoFotogrammi, true));
   if (mix) { const d = durateAV(mix), x = d && +(Math.abs(d.audio - clips.reduce((n, y) => n + Math.round((y.end - y.start) * fps), 0) / fps) * fps).toFixed(1); c.push(riga('durata_audio_contro_piano_fotogrammi', x, 2, x != null && x <= 2, x != null && x > 6)); }
   const l = mix && misuraLoudness(mix);
