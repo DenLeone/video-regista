@@ -8,7 +8,9 @@
 |---|---|
 | Reel | stile unico `blackden-v1`, motore `ParametricReel`, avvio dal bot Regista |
 | ID dei video (`produzione_id`, `video_id`) | dal bot a `consegna.json`, registro di pubblicazione ed esito; con `visibilita` (prova o follower). Den ci abbina i post (31/12) |
+| Controllo del video finito (31/12) | `qa-audio-report.json`, `qa-video-report.json` e `telemetria-montaggio.json` in `_regista`, esito in `consegna.json`; un difetto grave finisce nelle note del montaggio, non ferma la consegna |
 | QA visivo | solo controlli sulla macchina: i fotogrammi non vanno più a NVIDIA (31/12) |
+| Stile `eterno-v1` (31/12, dal tasto 🎨 Stile del bot) | alternativa a `blackden-v1`, che resta quello di partenza: camera ferma, pause fino a 0,36 s, solo grafiche che sono prove o battute e restano il tempo di leggerle, clip di un altro ferma quando parla Denis. Mai provato su un video vero |
 | QA che corregge prima del render | accesa; si spegne con `REGISTA_QA_FIX=0` |
 | Ripiego tra modelli Gemini, costi del giro, `consegna.json`, progetto DaVinci | accesi |
 | Editoriale | dal bot Squadra; esce solo se la verifica dei fatti è passata |
@@ -41,11 +43,12 @@ Non accenderli senza un sì di Denis. Mai provati con AI, foto e discorsi veri.
 | `RIORDINO_MOTORE=ollama` | il sorter coi file guardati dal PC (`node pc\sorter.mjs`): gratis, da misurare. Altri valori: `gemini-gratis`, `gemini` (a pagamento, vuole anche `RIORDINO_A_PAGAMENTO=si`) |
 | `REGISTA_RILETTURA=1` | rilettura AI della regia: costava tempo e non toglieva difetti |
 
-Il taglio fine del parlato, la voce cucita e `qa-audio-report.json` (31/12) li accende solo uno stile con `parlato.fine`: `blackden-v1` non ce l'ha. Provati solo con voci finte.
+Il taglio fine del parlato, la voce cucita e `qa-audio-report.json` (31/12) li accende solo uno stile con `parlato.fine`: `eterno-v1` sì, `blackden-v1` no. Provati solo con voci finte.
 
 Prima di accendere le prime quattro serve il catalogo: `catalogo-media` con «salva» → `indicizza-media` in prova → da vero con pochi file → controllo delle 30 schede campione.
 
 ## Da provare dal vivo
+- `eterno-v1`: stesso girato con i due stili, uno accanto all'altro; guardare se le schede da 10–13 s hanno il testo giusto e se il viso sta bene nella metà sotto.
 - Taglio fine e voce cucita: ascoltare i giunti del primo montaggio vero e confrontare con lo stesso video in `blackden-v1`.
 - `video_id`: al primo Reel nuovo pubblicato controllare che Den lo abbini da solo.
 - 🏆 Risultati: YouTube oggi non dà numeri (la chiave ha solo il permesso di caricare): va rifatta coi tre permessi, passi in ⚙️ → 🔗 Collegamenti. Al primo giro guardare quanti video si riconoscono su Drive (è nel log) e se Buffer dà i secondi di visione di TikTok.

@@ -83,3 +83,13 @@ export function boxCard(style: StylePack, formato: Formato): { left: number; top
     width,
   };
 }
+
+/**
+ * Schermo diviso (`eterno-v1`, 31/12): la metà della persona (`persona`, px) e il riquadro sicuro dell'altra metà (`scena`) per la scheda grande o la
+ * clip di un altro. 9:16: scena sopra e persona sotto, così niente finisce sul viso; 16:9 e 4:3: scena a sinistra e persona a destra.
+ */
+export function metaScena(formato: Formato, zona: { x0: number; y0: number; x1: number; y1: number }): { persona: { left: number; top: number; w: number; h: number }; scena: { x: number; y: number; w: number; h: number } } {
+  const { width: W, height: H } = dimensioni(formato);
+  if (formato === '9:16') return { persona: { left: 0, top: H / 2, w: W, h: H / 2 }, scena: { x: zona.x0, y: zona.y0, w: zona.x1 - zona.x0, h: H / 2 - 30 - zona.y0 } };
+  return { persona: { left: W / 2, top: 0, w: W / 2, h: H }, scena: { x: zona.x0, y: zona.y0, w: W / 2 - 30 - zona.x0, h: zona.y1 - zona.y0 } };
+}

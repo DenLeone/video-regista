@@ -186,6 +186,20 @@ filtro nuovo su keywords/schermate lascia passare `gancio`, e si prova con una r
 - **16:9**: «Formato: 16:9» nel brief → 1920×1080 (`stili/formato.ts`, zona `orizzontale` di zone.json: proposta da confermare).
 - Tempi misurati (15 s, 4 CPU, locale): main ~102 s, motore unico ~101 s (9:16 e 16:9). Test: `scripts/motore-unico.test.mjs`.
 
+## 🎬 Stile `eterno-v1` (31/12, `stili/eterno-v1`, regole in `scripts/stili/eterno.mjs`, test accanto)
+- Si sceglie dal bot o col nome nel brief; `blackden-v1` resta quello di partenza e non passa da questo codice. Lo accendono due blocchi facoltativi di style.json: `parlato` ed `editoriale`.
+- **Parlato** (`taglio-fine.mjs`, `voce-montata.mjs`, `qa-audio.mjs`): bordi dei tagli scelti sull'onda entro 150 ms, esitazioni e doppioni via solo con fiducia ≥ 0,8, pause ≤ 0,36 s, clip su fotogrammi
+  interi, voce in una traccia sola con giunti da 15 ms. Nei log e nel rapporto mai le parole. Il conto è lo stesso su ogni macchina dei pezzi: niente orari o casualità lì dentro.
+- **Grafica**: ogni elemento ha `ruolo` `prova` o `battuta`, senza ruolo esce; al massimo 3 al minuto; durata dalle parole (4–13 s, una scheda grande mai sotto 10). Chi non ha il tempo per essere letta esce, non lampeggia.
+- **Schermo diviso** (`metaScena`): la scheda grande o la clip di un altro in una metà, Denis nell'altra. Quando parla Denis la clip è ferma e muta, quando parla l'altro va (`bloccaRiferimenti`).
+- Zero zoom, zero punch-in, zero moduli e icone. Sottotitoli solo sulle parole forti (`paroleForti`). Contraddice la Style Guide apposta (push-in, cambio visivo ogni 5 s, sottotitoli): vale solo per questo stile.
+- Misure prima/dopo con voci finte: `node scripts/benchmark/regia.mjs --stile=eterno-v1`.
+
+## 🎞️ Controllo del video finito (31/12, `scripts/qa-video.mjs`, `qa-audio.mjs`, test accanto)
+- Dopo il mix, su ogni Reel del motore unico: nero, blocchi, lampi di 1–2 fotogrammi, misure, fotogrammi regolari, contrasto e zone delle schede, volume, picchi, pause. Zero rete, zero AI.
+- Un blocco voluto va dichiarato nei props (`inserti[].fermo`), se no è un difetto. I fotogrammi da guardare restano in `work/qa-fotogrammi`, mai su Drive, negli artifact o nel repo.
+- `telemetria-montaggio.json` è per Den: numeri e secondi, mai parole o nomi. Quello che non è stato misurato è `null`, non «va bene». Un campo nuovo = `schemaVersion` nuovo.
+
 ## QA che corregge, prima del render (28/12)
 - `scripts/stili/qa-correzioni.mjs` (test accanto), solo `ParametricReel`, zero AI, accesa di base; la variabile di repo `REGISTA_QA_FIX=0` la spegne. Il QA visivo coi 4 still resta un avviso.
   1. `correggiProps`, in `propsParametrici` (su ogni macchina): mappe vuote o col luogo fuori (si allargano o escono), loghi e prove contro il viso **come si vede a schermo**, cioè

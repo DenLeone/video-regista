@@ -516,7 +516,7 @@ export function risolviRegia(regia, analisi) {
         // almeno 1,6 s di video: se la frase è corta la scheda prosegue sopra la clip dopo
         const durIns = Math.min(b.durata - da, Math.max(durClip, 1.6));
         clip.inserto = { file: b.file, tipo: 'video', orient: b.orient, start: +da.toFixed(3), end: +(da + durIns).toFixed(3),
-          ...(b.audioClip ? { audio: true } : {}), ...(it.zoom === true ? { zoom: true } : {}) };
+          ...(b.audioClip ? { audio: true } : {}), ...(b.reazione ? { reazione: true } : {}), ...(it.zoom === true ? { zoom: true } : {}) };
         // stesso video di seguito: la scheda resta e il video prosegue
         const precIns = clips[clips.length - 1]?.inserto;
         if (precIns && precIns.file === b.file && precIns.tipo === 'video' && Math.abs(precIns.end - da) < 0.3) clip.inserto.continua = true;
@@ -559,7 +559,7 @@ export function risolviRegia(regia, analisi) {
           const off = offsetCamera(cam, f) ?? 0;
           const ini = f.fine + off + 0.15;
           clips.push({ file: cam.file, start: +ini.toFixed(3), end: +(ini + dur).toFixed(3), orient: cam.orient, muto: true, punch: clip.punch,
-            inserto: { file: b.file, tipo: 'video', orient: b.orient, start: +da.toFixed(3), end: +(da + dur).toFixed(3), audio: true, pieno: true } });
+            inserto: { file: b.file, tipo: 'video', orient: b.orient, start: +da.toFixed(3), end: +(da + dur).toFixed(3), audio: true, pieno: true, reazione: true } });
           t = q(t + dur);
           if (b.durata - da > pausa.pausa) avvisi.push(`guarda ${b.id}: il tuo silenzio dopo ${f.id} (${pausa.pausa} s) è più corto della clip, si sente solo l'inizio`);
         }
@@ -641,7 +641,7 @@ export function risolviRegia(regia, analisi) {
     // «#1 SCATTO RAPIDO #1» (Luna Ultra 15/12): tag e nota uguali → Kal li mostra tutti e due; la nota uguale al tag non serve
     keywords.push({ at, dur: q(dur), word, note: note && tag && String(note).trim() === String(tag).trim() ? undefined : note, tag, filled: Boolean(k.filled), top: Number(k.top) || undefined, ...(k.gancio ? { gancio: true } : {}),
       ...(parolaOro(word, k.oro) ? { oro: parolaOro(word, k.oro) } : {}),
-      ...(['davanti', 'dietro', 'lato'].includes(k.posto) ? { posto: k.posto } : {}), ...(k.sfoca ? { sfoca: true } : {}) }); // senza top: quello dello stile
+      ...(['davanti', 'dietro', 'lato'].includes(k.posto) ? { posto: k.posto } : {}), ...(k.sfoca ? { sfoca: true } : {}), ...(k.ruolo ? { ruolo: String(k.ruolo) } : {}) }); // senza top: quello dello stile
   }
   keywords.sort((a, b) => a.at - b.at);
   for (let i = 1; i < keywords.length; i++) {
@@ -672,7 +672,7 @@ export function risolviRegia(regia, analisi) {
     const sezioni = (Array.isArray(k.sezioni) ? k.sezioni : []).slice(0, 4)
       .map((x) => ({ titolo: String(x?.titolo || '').slice(0, 60), testo: String(x?.testo || '').slice(0, 260) })).filter((x) => x.titolo || x.testo);
     schede.push({ at: q(at + Math.max(0, Number(k.ritardo) || 0)), dur: q(Math.min(9, Math.max(3, Number(k.dur) || 5))), titolo: String(k.titolo).slice(0, 40),
-      colore: COLORI_SCHEDA[String(k.colore || '').toLowerCase()] || COLORI_SCHEDA.blu, sezioni, ...(k.sintesi ? { sintesi: String(k.sintesi).slice(0, 200) } : {}) });
+      colore: COLORI_SCHEDA[String(k.colore || '').toLowerCase()] || COLORI_SCHEDA.blu, sezioni, ...(k.sintesi ? { sintesi: String(k.sintesi).slice(0, 200) } : {}), ...(k.ruolo ? { ruolo: String(k.ruolo) } : {}) });
   }
   schede.sort((a, b) => a.at - b.at);
   for (let i = 1; i < schede.length; i++) if (schede[i - 1].at + schede[i - 1].dur > schede[i].at - 0.3) schede[i - 1].dur = q(Math.max(2, schede[i].at - schede[i - 1].at - 0.3));

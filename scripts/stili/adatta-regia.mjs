@@ -11,6 +11,7 @@ import { adattaAZoneProduzione, StylePackSchema } from '../../stili/schema.ts';
 import { risolviRegole } from '../../stili/regole.ts';
 import { eMicro, limitaModuli, MISURE_MODULI } from '../../stili/moduli.ts';
 import { costruisciLockups, paroleDopoLockups } from '../../src/motion/lockup.ts';
+import { bloccaRiferimenti, grafichePossibili, paroleForti, postoGrande, scegliSchede } from './eterno.mjs';
 import { adattaFormato, boxCard, cropX43, dimensioni, eOrizzontale, formatoDalBrief, formatoValido, xNelCrop, zonaDelFormato } from '../../stili/formato.ts';
 import { ZONA } from '../zone.mjs';
 import { visoNelTempo } from '../viso-zone.mjs';
@@ -650,14 +651,14 @@ export function moduliDelPiano(piano, durationSec, formato) {
  */
 export const conProve = (style, formato = '9:16') => formato === '9:16' && !eStileGerarchia(style) && !eStileTahrima(style);
 const DUR_PROVA = { min: 1.2, max: 4.5 };
-export function proveDelPiano(piano, durationSec, { fineGancio = 0 } = {}) {
+export function proveDelPiano(piano, durationSec, { fineGancio = 0, max = DUR_PROVA.max } = {}) {
   const buoni = (v) => (Array.isArray(v) ? v : []).filter((x) => Number.isFinite(x?.at) && x.dur > 0 && x.at < durationSec - 0.4);
   const tempo = (x) => {
     // il documento può aspettare la frase evidenziata: si vede da poco prima che Denis la dica
     const detta = Math.min(...(x.evidenzia || []).map((e) => e.at), Infinity);
     const fine = Math.min(x.at + x.dur, durationSec - 1);
-    const at = Math.max(x.at, fineGancio, x.dur > DUR_PROVA.max && Number.isFinite(detta) ? detta - 0.8 : 0);
-    return { ...x, at: +at.toFixed(3), dur: +Math.min(DUR_PROVA.max, fine - at).toFixed(3) };
+    const at = Math.max(x.at, fineGancio, x.dur > max && Number.isFinite(detta) ? detta - 0.8 : 0);
+    return { ...x, at: +at.toFixed(3), dur: +Math.min(max, fine - at).toFixed(3) };
   };
   const intere = (v) => v.map(tempo).filter((x) => x.dur >= DUR_PROVA.min);
   const documenti = buoni(piano?.documenti).filter((d) => d.file).map((d) => ({ ...d, evidenzia: Array.isArray(d.evidenzia) ? d.evidenzia : [] }));
@@ -761,6 +762,8 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   }
 
   const hookGrezzo = regole.usesHookTitle ? estraiHook(piano, regia) : null;
+  const E = validatedStyle.editoriale; // solo eterno-v1: gli altri stili non hanno il blocco
+  if (E?.bloccaRiferimento) clips.splice(0, clips.length, ...bloccaRiferimenti(clips));
   // 11/12: push-in e punch-in si ancorano agli occhi misurati (piano.viso [t, x, y, s]: centro del viso − 0,1 della sua
   // altezza), così la testa non salta in verticale quando cambia la scala; senza misura il motore usa 50% 35%
   const mediana = (a) => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)];
@@ -801,10 +804,10 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   const pianoVisoCanvas = { ...piano, viso: visoCanvas };
   const { moduli: tuttiModuli, scartati: moduliScartati } = moduliDelPiano(pianoVisoCanvas, durationSec, formato);
   // una cosa alla volta: la prova che Denis cita (documento, mappa, grafico) e la foto inserita vincono su moduli e card; il logo cede a tutti
-  const provePiano = conProve(style, formato) ? proveDelPiano(piano, durationSec, { fineGancio: hookGrezzo?.endSec ?? 0 }) : null;
+  const provePiano = conProve(style, formato) ? proveDelPiano(E ? { ...piano, icone: [] } : piano, durationSec, { fineGancio: hookGrezzo?.endSec ?? 0, ...(E ? { max: E.grafiche.secondiMin * 2 } : {}) }) : null;
   const proveTempi = provePiano ? [...provePiano.documenti, ...provePiano.mappe, ...provePiano.grafici].map((x) => ({ startSec: x.at, endSec: x.at + x.dur })) : [];
   // 🖼️ foto e video inseriti (28/12): con le parole giganti (gerarchia-3, tahrima) la foto finisce con la sua clip, sulla dopo c'è la persona ritagliata
-  const inserti = insertiDelReel(clips, {
+  const inserti = insertiDelReel(clips, { ferme: Boolean(E),
     durationSec, formato, fineGancio: hookGrezzo?.endSec ?? 0, sottotitoliY: validatedStyle.subtitles.y,
     stop: proveTempi.map((x) => x.startSec), allunga: !eStileGerarchia(validatedStyle) && !eStileTahrima(validatedStyle),
     salta: (c) => eStileTahrima(validatedStyle) && eOrizzontale(formato) && c.inserto.tipo === 'video' && c.inserto.orient === 'v', // la card verticale
@@ -812,17 +815,30 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
   const insertiTempi = inserti.map((x) => ({ startSec: x.fromSec, endSec: x.fromSec + x.durSec }));
   const occupati = [...proveTempi, ...insertiTempi];
   const libero = (x, altri) => !altri.some((m) => x.startSec < m.endSec + 0.2 && x.endSec > m.startSec - 0.2);
-  const moduli = tuttiModuli.filter((m) => libero(m, occupati));
-  const { hook, words, cards: tutteCard, lockups } = applicaRegoleRegia(regole, {
+  const moduli = E ? [] : tuttiModuli.filter((m) => libero(m, occupati));
+  // 🎬 eterno-v1: ogni grafica è una prova o una battuta, poche e leggibili (scripts/stili/eterno.mjs)
+  const editoriali = E && scegliSchede(grafichePossibili(piano), E.grafiche, { durationSec, inizio: hookGrezzo?.endSec ?? 2.5, occupati });
+  const { hook, words: tutteParole, cards: tutteCard, lockups } = applicaRegoleRegia(regole, {
     hook: hookGrezzo,
     words: estraiParole(piano, durationSec),
-    cards: estraiCard(piano, durationSec, hookGrezzo?.endSec ?? 2.5),
+    cards: editoriali ? editoriali.cards : estraiCard(piano, durationSec, hookGrezzo?.endSec ?? 2.5),
     lockupSec: validatedStyle.cinema?.lockup?.enabled ? validatedStyle.cinema.lockup.finestraSec : 0,
     suggerite: (Array.isArray(piano.keywords) ? piano.keywords : []).filter((k) => k?.word).map((k) => String(k.word)),
   });
   // una cosa alla volta (Style Guide 1.2): le card dello stile che cadono su un modulo escono
-  const { cards, scartate: cardScartate } = posizionaCard(
-    tutteCard.filter((c) => libero(c, [...moduli, ...occupati])), piano.viso, formato, validatedStyle);
+  const posto = posizionaCard(
+    (E ? tutteCard.filter((c) => !c.grande) : tutteCard).filter((c) => libero(c, [...moduli, ...occupati])), piano.viso, formato, validatedStyle);
+  let { cards, scartate: cardScartate } = posto;
+  let meta = [];
+  if (E) {
+    // la scheda grande, o quella che perderebbe il suo testo, ha metà schermo e Denis l'altra metà
+    const intera = (c) => cards.find((x) => x.startSec === c.startSec && x.body === c.body && x.kicker === c.kicker);
+    const zona = formato === '9:16' ? ZONA.sicura : zonaDelFormato(ZONA, formato).sicura, adattato = adattaFormato(validatedStyle, formato, zonaDelFormato(ZONA, formato));
+    cards = tutteCard.map((c) => intera(c) ?? postoGrande(c, formato, zona, (x, w) => altezzaCard(x, w, adattato))).filter(Boolean);
+    cardScartate = editoriali.scartate.map((x) => `scheda a ${x.at}s: ${x.motivo}`);
+    meta = [...inserti.filter((x) => x.modo === 'meta').map((x) => ({ startSec: x.fromSec, endSec: x.fromSec + x.durSec })), ...cards.filter((c) => c.meta).map(({ startSec, endSec }) => ({ startSec, endSec }))].sort((a, b) => a.startSec - b.startSec);
+  }
+  const words = E ? paroleForti(tutteParole, piano.keywords, E, { durationSec, inizio: hookGrezzo?.endSec ?? 0, occupati: [...occupati, ...cards] }) : tutteParole;
   const prove = provePiano && { ...provePiano, icone: provePiano.icone.filter((i) => libero({ startSec: i.at, endSec: i.at + i.dur }, [...moduli, ...cards, ...insertiTempi])) };
   const punchIns = estraiPunchIns(clips, validatedStyle, durationSec, piano.keywords, [...cards, ...moduli, ...occupati], piano.parole);
 
@@ -862,6 +878,7 @@ export function adattaRegiaAParametricReel({ piano, style, regia = null, formato
         return viso ? { ...l, viso } : l;
       }) } : {}),
       punchIns,
+      ...(meta.length ? { meta } : {}),
       ...(inserti.length ? { inserti } : {}),
       sfxEnabled,
       sfxVolumeScale,

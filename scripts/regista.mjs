@@ -58,10 +58,11 @@ import { conCarosello, pulisciHashtag, senzaMarkdown, SERIE, serieDalBrief, vali
 // moduli.ts e formato.ts (motore unico) portano con sé zod, stili/schema.ts e fonts.ts (DOM): si caricano solo in main(),
 // con il percorso in una variabile, così i test del bot (che importano questo file senza installare le dipendenze del
 // repo) e il loro tsc non li toccano, come per adatta-regia.mjs più sotto
-const MOD_MODULI = '../stili/moduli.ts', MOD_FORMATO = '../stili/formato.ts';
-let PROMPT_MODULI, formatoDalBrief;
+const MOD_MODULI = '../stili/moduli.ts', MOD_FORMATO = '../stili/formato.ts', MOD_ETERNO = './stili/eterno.mjs';
+let PROMPT_MODULI, PROMPT_ETERNO, formatoDalBrief;
 async function caricaMotoreUnico() {
   ({ PROMPT_MODULI } = await import(MOD_MODULI));
+  ({ PROMPT_ETERNO } = await import(MOD_ETERNO));
   ({ formatoDalBrief } = await import(MOD_FORMATO));
 }
 import { regolaStile } from './regolatore.mjs';
@@ -632,6 +633,7 @@ export function proveNelloStile(slug, formato = '9:16') {
   if (formato !== '9:16') return false;
   try { return !/^(gerarchia-3|tahrima)$/.test(JSON.parse(fs.readFileSync(path.join(ROOT, 'stili', slug || STILE_PREDEFINITO, 'style.json'), 'utf8')).subtitles?.displayMode); } catch { return true; }
 }
+const editorialeDi = (slug) => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'stili', slug || STILE_PREDEFINITO, 'style.json'), 'utf8')).editoriale || null; } catch { return null; } }; // 🎬 eterno-v1
 const proveNelVideo = () => stileConProve(motoreRegia(stileCorrente), stileSuMisura) && (stileCorrente !== 'ParametricReel' || proveNelloStile(stileParametrico, formatoGiro()));
 const senzaProve = (r) => (proveNelVideo() || !Array.isArray(r?.sequenza) ? r : { ...r, sequenza: r.sequenza.map(({ evidenzia, mappa, grafico, ...it }) => it) });
 const perRegia = (r0) => { const r = senzaProve(r0); return usaTuttoIlMateriale(DISCORSO ? { ...conFilo(conSequenza(r)), discorso: true, ...(SENZA_TAGLI ? { senzaTagli: true } : {}) } : r, analisiCorrente); };
@@ -1337,18 +1339,29 @@ async function cuciParlato(piano) {
     log(`voce cucita: ${r.giunti.length} giunti, ${r.riparazioni.length} sfumature allungate, ${r.clic.length} clic rimasti`);
   } catch (e) { voceCucita = null; log('voce cucita non riuscita, la suona Remotion clip per clip:', e.name); }
 }
-// 🩺 qa-audio-report.json sul video finito: numeri e secondi, mai parole
-async function controlloAudio(piano, video) {
-  if (!piano.taglioFine) return null;
+// 🩺 I controlli sul video finito, tutti su questa macchina (31/12): qa-audio-report.json, qa-video-report.json e telemetria-montaggio.json per Den.
+// Numeri e secondi, mai parole. Senza taglio fine (blackden-v1) i bordi dei tagli non sono misurati e non compaiono. Un errore qui non ferma la consegna
+const RAPPORTI_QA = ['qa-audio-report.json', 'qa-video-report.json', 'telemetria-montaggio.json'];
+export async function controlloFinale(piano, video, props) {
+  const fps = piano.fps || 30, scrivi = (nome, r) => fs.writeFileSync(path.join(WORK, nome), JSON.stringify(r, null, 1)), video_id = await idVideo(), t = piano.taglioFine, esiti = {};
+  for (const f of RAPPORTI_QA) fs.rmSync(path.join(WORK, f), { force: true });
   try {
-    const { rapportoAudio, rigaAudio, codaDi } = await import(MOD_QA_AUDIO), t = piano.taglioFine;
-    const r = rapportoAudio({ video_id: await idVideo(), clips: piano.clips, fps: piano.fps || 30, pcm: voceCucita?.pcm, clicRimasti: voceCucita?.clic, aperti: t.aperti, tolte: t.tolte,
-      riparazioni: [...t.riparazioni, ...(voceCucita?.riparazioni || [])], mix: video, coda: codaDi(video) });
-    fs.writeFileSync(path.join(WORK, 'qa-audio-report.json'), JSON.stringify(r, null, 1));
-    log(rigaAudio(r));
-    if (r.esito === 'FAIL') piano.note = [`🩺 Audio da riascoltare prima di pubblicare: ${r.controlli.filter((c) => c.esito === 'FAIL').map((c) => c.nome.replace(/_/g, ' ')).join(', ')}`, piano.note].filter(Boolean).join(' · ');
-    return r;
-  } catch (e) { log('QA audio saltata:', e.name); return null; }
+    const { rapportoAudio, rigaAudio, codaDi, SOGLIE_AUDIO } = await import(MOD_QA_AUDIO), { cuciVoce } = await import('./voce-montata.mjs');
+    const dove = (f) => { const p = path.join(MEDIA, f); return fs.existsSync(p) ? p : null; }, clips = piano.clips, intera = clips.some((c) => c.audio && !c.muto) && clips.every((c) => !c.audio || c.muto || dove(c.audio.file));
+    const r = rapportoAudio({ video_id, clips, fps, pcm: voceCucita?.pcm ?? (intera ? cuciVoce(clips, dove, { fps }) : null), clicRimasti: voceCucita?.clic ?? null, aperti: t?.aperti ?? null, tolte: t?.tolte,
+      riparazioni: [...(t?.riparazioni || []), ...(voceCucita?.riparazioni || [])], mix: video, coda: codaDi(video) }, t ? SOGLIE_AUDIO : { ...SOGLIE_AUDIO, pausaMax: null });
+    scrivi('qa-audio-report.json', r); log(rigaAudio(r)); esiti.audio = r;
+  } catch (e) { log('QA audio saltata:', e.name); }
+  try {
+    const { rapportoVideo, rigaVideo, riquadriSchede, fermiDichiarati } = await import('./qa-video.mjs'), { altezzaCard } = await import(MOD_ADATTA), { boxCard, dimensioni } = await import(MOD_FORMATO), { width: w, height: h } = dimensioni(props.formato);
+    const r = rapportoVideo({ file: video, video_id, atteso: { w, h, fps, durata: props.durationSec }, fermi: fermiDichiarati(props), dir: path.join(WORK, 'qa-fotogrammi'),
+      schede: props.formato === '9:16' ? riquadriSchede(props, boxCard(props.style, '9:16').width, (c, l) => altezzaCard(c, l, props.style)) : [] });
+    scrivi('qa-video-report.json', r); log(rigaVideo(r)); esiti.video = r;
+  } catch (e) { log('QA video saltata:', e.name); }
+  try { const { telemetriaMontaggio } = await import('./qa-video.mjs'); scrivi('telemetria-montaggio.json', telemetriaMontaggio({ video_id, stile: stileParametrico, fps, clips: piano.clips, props, ...esiti })); } catch (e) { log('telemetria del montaggio saltata:', e.name); }
+  const male = Object.values(esiti).flatMap((r) => r.controlli).filter((c) => c.esito === 'FAIL');
+  if (male.length) piano.note = [`🩺 Da rivedere prima di pubblicare: ${male.map((c) => c.nome.replace(/_/g, ' ')).join(', ')}`, piano.note].filter(Boolean).join(' · ');
+  return { audio: esiti.audio?.esito ?? null, video: esiti.video?.esito ?? null };
 }
 const idVideo = async () => videoId(await produzioneDelGiro(process.env), VARIANTE ? `gancio-${VARIANTE.n}` : 'principale');
 async function risaltoPersona(piano, solo = null) {
@@ -2163,7 +2176,8 @@ function promptRegia({ modo, testoMateriale, regiaPrecedente }) {
   // zone.json (Denis 19/11, tassative): ogni «top» e ogni grafica del verticale le rispetta; lo script poi le fa rispettare comunque
   if (proveNelVideo()) p += `\n\n${PROMPT_PROVE}`;
   // 🧩 motore unico (11/12): le 4 grafiche di ParametricReel (stili/moduli.ts), con le regole anti-spam
-  if (stileCorrente === 'ParametricReel') p += `\n\n${PROMPT_MODULI}`;
+  const E = stileCorrente === 'ParametricReel' && editorialeDi(stileParametrico);
+  if (E) p += `\n\n${PROMPT_ETERNO(E)}`; else if (stileCorrente === 'ParametricReel') p += `\n\n${PROMPT_MODULI}`;
   if (vuoleMatrice(BRIEF_PIENO, stileSuMisura?.grafica)) p += '\n\n## 3 GANCI (Hook Matrix)\nDenis vuole tre aperture visive dello stesso video: la cifra (il tuo gancio), una prova visiva e una domanda. Scrivi in cima alla regia `"gancio_domanda": "<domanda o contrasto, al massimo 6 parole, con le parole di Denis>"` (es. «Vale davvero 40 €?»). Se puoi, metti almeno una prova visiva (vedi PROVE VISIVE) nel video.';
   if (vuoleSfida(BRIEF_PIENO)) p += `\n\n${PROMPT_SFIDA}`;
   p += sezioneSerie(BRIEF_PIENO);
@@ -4931,7 +4945,7 @@ async function main() {
     const testoMotion = `${stileSuMisura?.testoAI || ''}\n${brief || ''}`;
     const quandoServe = !vuoleMotion(testoMotion);
     const richiestaUltron = (p) => {
-      if (SOLO_SOTTOTITOLI || PROVA_SECONDI || (quandoServe && rifiutaMotion(testoMotion))) return null;
+      if (SOLO_SOTTOTITOLI || PROVA_SECONDI || (quandoServe && (rifiutaMotion(testoMotion) || (stile === 'ParametricReel' && editorialeDi(stileParametrico)?.grafiche)))) return null; // eterno-v1: solo se chieste nel brief
       // Ultron 2: con le schermate sopra la testa le motion graphic sono già nel render; restano gli spazi «animazione»
       const spazi = !quandoServe && stileSuMisura?.grafica?.schermate === 'sopra' ? (p.schermate || []).filter((x) => x.tipo === 'animazione') : null;
       // il gancio del render (30/11) sta in alto come le grafiche: Ultron parte dopo
@@ -5210,7 +5224,7 @@ async function main() {
     // 🥊 le aperture della sfida partono dal video prima della musica: ognuna ha il suo mix, senza salti sulla giunta
     const primaDelMix = sfida?.aperture.length ? outFile.replace(/(\.mp4)?$/i, '.sfida.mp4') : null;
     if (primaDelMix) for (const [da, a] of [[outFile, primaDelMix], [sfxGrafiche, `${primaDelMix}.wav`]]) if (fs.existsSync(da)) fs.copyFileSync(da, a);
-    let qaAudio = null;
+    let qaFinale = { audio: null, video: null };
     // 🎚️ mix finale (4/12, scripts/mix-finale.mjs): musica e SFX delle grafiche con sidechain sulla voce, loudnorm −14 LUFS, limiter −1 dBTP
     // In solo_sottotitoli l'audio originale resta intatto al 100%: nessun loudnorm o ricodifica.
     if (!SOLO_SOTTOTITOLI) {
@@ -5219,7 +5233,7 @@ async function main() {
       const come = await misura('mix finale', () => mixFinale(outFile, { musica: m, sfx: sfxGrafiche, totale, vuoto: piano.vuoto?.at, run: (c, a) => run(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }), log }));
       if (m && !come) piano.note = ['⚠️ musica non mixata: video senza musica', piano.note].filter(Boolean).join(' · ');
       if (come) dichiaraColori(outFile);
-      qaAudio = await controlloAudio(piano, outFile);
+      if (stile === 'ParametricReel' && pp && !PROVA_SECONDI) qaFinale = await misura('QA finale', () => controlloFinale(piano, outFile, pp.adapted.props));
       fs.rmSync(sfxGrafiche, { force: true });
     }
     // 🛒 Sponsor (24/11): «Sponsor: carrello» nel brief → freccia sul carrello + «Aggiungi al carrello» ogni 5-6 s per 2 s
@@ -5411,8 +5425,8 @@ async function main() {
     if (!PROVA_SECONDI) try {
       const { consegna, NOME_CONSEGNA } = await import(MOD_CONSEGNA);
       const produzione_id = await produzioneDelGiro(process.env);
-      if (qaAudio) rclone('copyto', path.join(WORK, 'qa-audio-report.json'), remote(OUT_DIR, nome, CACHE, `qa-audio-report${VARIANTE ? ` - GANCIO ${VARIANTE.n}` : ''}.json`));
-      const foglio = consegna({ produzione_id, video_id: await idVideo(), qa: { audio: qaAudio?.esito ?? null, video: null }, giro: process.env.GITHUB_RUN_ID, video: nome, cartella: `${OUT_DIR}/${nome}`, finale: { nome: finale, byte: fs.statSync(outFile).size, fileId }, stile: stileParametrico || nomeStile,
+      if (stile === 'ParametricReel') for (const f of RAPPORTI_QA) if (fs.existsSync(path.join(WORK, f))) rclone('copyto', path.join(WORK, f), remote(OUT_DIR, nome, CACHE, f.replace('.json', `${VARIANTE ? ` - GANCIO ${VARIANTE.n}` : ''}.json`)));
+      const foglio = consegna({ produzione_id, video_id: await idVideo(), qa: qaFinale, giro: process.env.GITHUB_RUN_ID, video: nome, cartella: `${OUT_DIR}/${nome}`, finale: { nome: finale, byte: fs.statSync(outFile).size, fileId }, stile: stileParametrico || nomeStile,
         info: probe(outFile), telemetria: path.join(WORK, 'telemetria-giro.json'), correzioni: pp?.correzioni, piano, analisi, prodotto, archivio });
       const f = path.join(WORK, VARIANTE ? NOME_CONSEGNA.replace('.json', ` - GANCIO ${VARIANTE.n}.json`) : NOME_CONSEGNA);
       fs.writeFileSync(f, JSON.stringify(foglio, null, 1));
