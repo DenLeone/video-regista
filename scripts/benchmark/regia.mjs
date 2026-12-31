@@ -7,6 +7,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { misuraLoudness, mixFinale } from '../mix-finale.mjs';
+import { cuciControllata, scartoAV, taglioControllato } from '../qa-audio.mjs';
+import { leggiVoce } from '../taglio-fine.mjs';
+import { masterVoce } from '../voce-montata.mjs';
 import { adattaRegiaAParametricReel, caricaStileProduzione } from '../stili/adatta-regia.mjs';
 import { comeVideo, FPS, leggiPcm, montaDiscorso, preparaMateriale, pulisci, suonaComeRemotion } from './catena.mjs';
 import { giuntiDi, misuraTaglio, salti, scartoSync } from './misure.mjs';
@@ -16,6 +19,13 @@ export const SCENARI = { pulita: {}, stanza: { fondoDb: -54, soffio: 0.12 }, ron
 export const SEMI = [7, 11, 23];
 
 export const motoreAttuale = ({ piano, pcm }) => ({ clips: piano.clips, pcm: suonaComeRemotion(piano.clips, pcm), sync: scartoSync(piano.clips, FPS) });
+
+/** taglio fine, giunti cuciti e controllo con riparazione (stile eterno-v1) */
+export const motoreFine = ({ piano, dir, analisi }) => {
+  const wav = path.join(dir, 'voce.wav'), { clips } = taglioControllato(piano, { 'voce.wav': { pcm: leggiVoce(wav), parole: analisi.sorgenti[0].parole } }).piano;
+  return { clips, pcm: cuciControllata(clips, () => wav).pcm, sync: scartoAV(clips, FPS) };
+};
+export const masterFine = (wav) => { masterVoce(wav, `${wav}.m.wav`); fs.renameSync(`${wav}.m.wav`, wav); };
 
 export async function benchParlato(motore = motoreAttuale, { semi = SEMI, scenari = SCENARI } = {}) {
   const righe = [];
@@ -83,7 +93,8 @@ export function benchGrafica(slug) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const arg = (n, d) => process.argv.find((a) => a.startsWith(`--${n}=`))?.split('=')[1] ?? d, stile = arg('stile', 'blackden-v1');
-  const esito = { parlato: await benchParlato(), mix: await benchMix(), grafica: benchGrafica(stile) };
+  const fine = Boolean(caricaStileProduzione(stile).style.parlato?.fine);
+  const esito = { parlato: await benchParlato(fine ? motoreFine : motoreAttuale), mix: await benchMix(fine ? { prepara: masterFine } : {}), grafica: benchGrafica(stile) };
   if (process.argv.includes('--json')) console.log(JSON.stringify(esito, null, 1));
   else { console.table(esito.parlato); console.table(esito.mix); console.table([esito.grafica]); }
 }

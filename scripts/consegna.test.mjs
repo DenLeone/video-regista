@@ -70,3 +70,9 @@ test('formati e schema chiuso: un campo in più o un percorso di Windows non pas
   for (const x of [undefined, 'Lampada Finta', 'vid_1']) assert.equal(ConsegnaSchema.safeParse({ ...c, video_id: x }).success, false, 'senza un ID vero non è una consegna');
   assert.equal(ConsegnaSchema.safeParse({ ...c, finale: { ...c.finale, percorso: 'G:/Il mio Drive/x.mp4' } }).success, false);
 });
+
+test('esiti della QA: null finché il controllo non c\'è stato, altri valori non passano', () => {
+  assert.deepEqual(fai().qa, { audio: null, video: null });
+  assert.deepEqual(fai({ qa: { audio: 'FAIL', video: 'PASS' } }).qa, { audio: 'FAIL', video: 'PASS' });
+  assert.throws(() => fai({ qa: { audio: 'BOH', video: null } }));
+});

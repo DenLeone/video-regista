@@ -32,10 +32,10 @@ con i controlli verdi. Restano tutti gli altri limiti: niente force-push, pubbli
 | 1.2 Auth di Aiden e calendario | Den | SALTATO | `3df9bba`, `20ea215` | 503 test del bot ok | già corretto e già provato su main, niente da aggiungere |
 | 1.3 `produzione_id` / `video_id` | entrambi | FATTO | `f1a116a` + questo | contratto uguale nei 2 repo, 5 test per repo; 1 giro intero finto | nessun input nuovo: l'ID nasce dal codice `richiesta`, che Den conosce già |
 | 1.4 Visibilità trial / followers | entrambi | FATTO | questo | 5 test in Den | causa qui sotto; promemoria una volta a settimana |
-| 2.1 Audit del taglio | regista | DA FARE | | | |
-| 2.2 Taglio del parlato v2 | regista | DA FARE | | | |
-| 2.3 Mastering | regista | DA FARE | | | |
-| 2.4 QA audio con riparazione | regista | DA FARE | | | |
+| 2.1 Audit del taglio | regista | FATTO | questo | - | vedi «Difetti del taglio» |
+| 2.2 Taglio del parlato v2 | regista | FATTO | questo | 8 test nuovi; benchmark qui sotto | `scripts/taglio-fine.mjs`, `scripts/voce-montata.mjs`; lo accende `parlato.fine` nello stile |
+| 2.3 Mastering | regista | FATTO | questo | 1 test nuovo; benchmark qui sotto | passa-alto 75 Hz, compressione 2:1, chiusura sfumata; sidechain e −14 LUFS di `mix-finale.mjs` come prima |
+| 2.4 QA audio con riparazione | regista | FATTO | questo | 2 test nuovi + consegna | `scripts/qa-audio.mjs` → `qa-audio-report.json`, al massimo 2 giri di riparazione |
 | 3.1 Stile `eterno-v1` | regista | DA FARE | | | |
 | 3.2 QA video locale | regista | DA FARE | | | |
 | 3.3 Rubrica dei caroselli | regista | DA FARE | | | |
@@ -61,6 +61,18 @@ con i controlli verdi. Restano tutti gli altri limiti: niente force-push, pubbli
 - Den manda sempre `prova: 'MANUAL'` (`scripts/pubblicatore.mjs:133`), senza possibilità di scelta.
 - I due `CLAUDE.md` si contraddicono: qui «reel di prova di base», in Den «Reel normale di base». Il comportamento non è stato cambiato: è una scelta di Denis.
 - Adesso consegna, registro ed esito portano `visibilita`, e Den ricorda una volta a settimana quelli fermi da almeno 3 giorni.
+
+## Difetti del taglio (2.1)
+
+1. **Bordi solo sui tempi della trascrizione.** `frasi` in `scripts/audio.mjs` taglia a parola + cuscinetto fisso: con stanza rumorosa o tempi imprecisi mangia s, f, t in coda (fino a 45 ms).
+2. **Clip arrotondate dopo il taglio.** L'audio parte al centesimo, il video al fotogramma: fino a 0,5 fotogrammi di scarto a clip.
+3. **Giunti suonati da Remotion con una rampa di 1 fotogramma**: col ronzio della rete si sentono 11 clic su 3 voci.
+4. **Esitazioni e doppioni dentro la frase restano** (5 su 24): `ripetizioniDelParlato` in `scripts/regia.mjs` guarda le frasi, non le parole.
+5. **Rimbombo**: nessun passa-alto prima del mix finale.
+6. **Ancora aperto**: una frase che comincia con una parola corta seguita da «ehm» può perdere quella parola («moncone ripreso», `ripetizioniDelParlato`). Avviene prima del taglio fine
+   ed è la strada di tutti gli stili, `blackden-v1` compreso: non toccata. Vale 1 parola su 186 nel benchmark.
+
+Il taglio fine lavora sul piano già deciso: ascolta la voce in due bande, sposta ogni bordo entro 150 ms, toglie una parola solo con fiducia di almeno 0,8 e porta tutto sulla griglia dei fotogrammi.
 
 ## Strumenti (0.3)
 
@@ -88,7 +100,16 @@ per scenario. Taglio peggiore, pausa e scarto sono i valori peggiori dello scena
 | Ronzio a 50 Hz | 0 / 186 | 1 | 5 / 24 | 0 ms | 0,25 s | 11 | 0,50 |
 | Trascrizione imprecisa | 6 / 186 | 2 | 5 / 24 | 43 ms | 0,26 s | 0 | 0,48 |
 
-**Mix** (stato di `main`)
+**Parlato DOPO** (`--stile=eterno-v1`, stesse voci)
+
+| Scenario | Parole mozzate | Parole sparite | Scarti rimasti | Pausa massima | Clic ai giunti | Scarto audio/video |
+|---|---|---|---|---|---|---|
+| Voce pulita | 0 / 186 | 1 | 0 / 24 | 0,28 s | 0 | 0 |
+| Stanza rumorosa, consonanti deboli | 0 / 186 | 1 | 0 / 24 | 0,25 s | 0 | 0 |
+| Ronzio a 50 Hz | 0 / 186 | 1 | 0 / 24 | 0,28 s | 0 | 0 |
+| Trascrizione imprecisa | 0 / 186 | 2 | 0 / 24 | 0,28 s | 0 | 0 |
+
+**Mix PRIMA** (stato di `main`)
 
 | Caso | LUFS | True peak | Sotto 60 Hz | Ultimi 2 ms |
 |---|---|---|---|---|
@@ -96,6 +117,15 @@ per scenario. Taglio peggiore, pausa e scarto sono i valori peggiori dello scena
 | Voce che satura | −14,0 | −8,4 | −55,7 | −70 |
 | Musica troppo alta | −14,0 | −5,4 | −43,8 | −70 |
 | Rimbombo a 40 Hz | −14,0 | −6,4 | **−22,4** | −57 |
+
+**Mix DOPO** (`--stile=eterno-v1`)
+
+| Caso | LUFS | True peak | Sotto 60 Hz | Ultimi 2 ms |
+|---|---|---|---|---|
+| Voce a −26 LUFS | −14,0 | −7,8 dBTP | −57,4 dB | ≤ −89 dB |
+| Voce che satura | −14,0 | −7,7 | −57,4 | ≤ −89 |
+| Musica troppo alta | −14,0 | −5,0 | −43,9 | ≤ −89 |
+| Rimbombo a 40 Hz | −14,0 | −7,5 | **−43,4** | ≤ −89 |
 
 **Grafica** (piano finto di 60 s con due prove vere e altre parole decorative, stile `blackden-v1`): zoom fino a 1,18×, 11 punch-in, 6 schede da 2 a 6 s, sottotitoli su 150 parole su 150.
 
@@ -105,4 +135,4 @@ per scenario. Taglio peggiore, pausa e scarto sono i valori peggiori dello scena
 
 ## PROSSIMO PASSO ESATTO
 
-Task 2.1 e 2.2: `scripts/taglio-fine.mjs` (modulo puro sul piano finito), prova con `node scripts/benchmark/regia.mjs --stile=eterno-v1`.
+Task 3.1: `stili/eterno-v1/style.json` + regole in `scripts/stili/eterno.mjs`, poi `node scripts/benchmark/regia.mjs --stile=eterno-v1`.

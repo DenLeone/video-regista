@@ -377,6 +377,9 @@ export const CinemaSchema = z
   });
 export type Cinema = z.infer<typeof CinemaSchema>;
 
+/** ✂️ Parlato (31/12, scripts/taglio-fine.mjs): bordi sul suono vero, esitazioni via, giunti cuciti al campione. Facoltativo: senza, il taglio di sempre */
+export const ParlatoSchema = z.object({ fine: z.boolean(), pausaMax: z.number().min(0.2).max(0.6) }).strict();
+
 export const StylePackSchema = z
   .object({
     meta: MetaSchema,
@@ -390,6 +393,7 @@ export const StylePackSchema = z
     rules: RulesSchema.optional(),
     /** Facoltativo (opt-in): mattoni «Cinema Glow». Senza, nessun comportamento cambia. */
     cinema: CinemaSchema.optional(),
+    parlato: ParlatoSchema.optional(),
   })
   .strict()
   .superRefine((pack, ctx) => {
