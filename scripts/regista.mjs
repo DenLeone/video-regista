@@ -66,6 +66,7 @@ async function caricaMotoreUnico() {
 }
 import { regolaStile } from './regolatore.mjs';
 import { REGOLA_ZONE, filtroZone } from './zone.mjs';
+import { produzioneDelGiro, videoId } from './produzione.mjs';
 import { guardiaZone } from './guardia-zone.mjs';
 import { preparaMappe } from './mappe-verticali.mjs';
 import { correggiGancio, pausaMassimaTraParole, silenzioPiuLungoNeiPezzi } from './controlli-video.mjs';
@@ -5358,7 +5359,8 @@ async function main() {
     // 📦 per ultimo: legge i costi dalla telemetria del giro, se c'è (scripts/consegna.mjs)
     if (!PROVA_SECONDI) try {
       const { consegna, NOME_CONSEGNA } = await import(MOD_CONSEGNA);
-      const foglio = consegna({ giro: process.env.GITHUB_RUN_ID, video: nome, cartella: `${OUT_DIR}/${nome}`, finale: { nome: finale, byte: fs.statSync(outFile).size, fileId }, stile: stileParametrico || nomeStile,
+      const produzione_id = await produzioneDelGiro(process.env);
+      const foglio = consegna({ produzione_id, video_id: await videoId(produzione_id, VARIANTE ? `gancio-${VARIANTE.n}` : 'principale'), giro: process.env.GITHUB_RUN_ID, video: nome, cartella: `${OUT_DIR}/${nome}`, finale: { nome: finale, byte: fs.statSync(outFile).size, fileId }, stile: stileParametrico || nomeStile,
         info: probe(outFile), telemetria: path.join(WORK, 'telemetria-giro.json'), correzioni: pp?.correzioni, piano, analisi, prodotto, archivio });
       const f = path.join(WORK, VARIANTE ? NOME_CONSEGNA.replace('.json', ` - GANCIO ${VARIANTE.n}.json`) : NOME_CONSEGNA);
       fs.writeFileSync(f, JSON.stringify(foglio, null, 1));

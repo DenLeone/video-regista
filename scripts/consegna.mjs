@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { z } from 'zod';
 import { DIR_MUSICA } from './musica.mjs';
 import { normalizzaPercorso, postoSuDrive } from './percorsi-drive.mjs';
+import { eProduzione, eVideo } from './produzione.mjs';
 
 export const NOME_CONSEGNA = 'consegna.json';
 const Secondi = z.number().min(0);
@@ -12,7 +13,10 @@ const Usd = z.number().min(0);
 const Percorso = z.string().min(1).refine((p) => p === normalizzaPercorso(p) && !/^[a-z]:/i.test(p) && !p.split('/').includes('..'), 'percorso di Drive, con «/»');
 
 export const ConsegnaSchema = z.strictObject({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(2), // 2 (31/12): produzione_id, video_id e visibilita
+  // 🧾 gli stessi ID del registro di pubblicazione e di Den: una volta scritti non cambiano
+  produzione_id: z.string().refine(eProduzione), video_id: z.string().refine(eVideo),
+  visibilita: z.literal('bozza'), // appena montato non l'ha visto nessuno: dove è uscito lo dice registro-pubblicazione.json
   quando: z.iso.datetime(),
   giro: z.string(), // numero del giro di GitHub Actions, '' in locale
   video: z.string().min(1), // la cartella in 02 · Fatti
@@ -82,10 +86,10 @@ export function costiDaTelemetria(file) {
 }
 
 /** Il foglio di consegna, già controllato: se qualcosa non torna lancia (chi chiama lo scrive nel log e il video resta fatto). */
-export function consegna({ giro = '', video, cartella, finale, stile, info, telemetria, correzioni = [], piano, analisi, prodotto, archivio, quando = new Date() }) {
+export function consegna({ produzione_id, video_id, giro = '', video, cartella, finale, stile, info, telemetria, correzioni = [], piano, analisi, prodotto, archivio, quando = new Date() }) {
   const durata = giusto(info.durata);
   return ConsegnaSchema.parse({
-    schemaVersion: 1, quando: quando.toISOString(), giro: String(giro), video,
+    schemaVersion: 2, produzione_id, video_id, visibilita: 'bozza', quando: quando.toISOString(), giro: String(giro), video,
     finale: { percorso: `${cartella}/${finale.nome}`, byte: finale.byte, fileId: finale.fileId ?? null, link: finale.fileId ? `https://drive.google.com/file/d/${finale.fileId}/view` : null },
     durata, fps: piano.fps || 30, formato: formatoDi(info.w, info.h), larghezza: info.w, altezza: info.h, stile,
     costi: costiDaTelemetria(telemetria),

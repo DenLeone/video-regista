@@ -1,0 +1,96 @@
+{
+ "versione": 1,
+ "nota": "Casi di prova del contratto, tutti inventati. Copia identica in video-regista e Den.",
+ "ordine": {
+  "produzione_id": "prd_00112233445566778899aabbccddeeff"
+ },
+ "video": {
+  "principale": "vid_2fa9f0c8906fdd959df246a075a6de10",
+  "sfida-B": "vid_da336da2f6173ba08106bd37db59bd19"
+ },
+ "derivati": {
+  "richiesta": {
+   "codice": "0123456789abcdef0123456789abcdef",
+   "produzione_id": "prd_5f1493e75cd392933ccb4030f676e25b"
+  },
+  "file": {
+   "fileId": "file-finto-1",
+   "video_id": "vid_934c00738471957f1f8cd02d4a808028"
+  }
+ },
+ "registro": {
+  "instagram": {
+   "ok": true,
+   "fileId": "file-finto-1",
+   "video_id": "vid_2fa9f0c8906fdd959df246a075a6de10",
+   "produzione_id": "prd_00112233445566778899aabbccddeeff",
+   "prova": true,
+   "visibilita": "trial",
+   "quando": "2026-01-02T17:30:00.000Z",
+   "link": "https://www.instagram.com/reel/finto1/",
+   "id": "100"
+  },
+  "instagram-B": {
+   "ok": true,
+   "video_id": "vid_da336da2f6173ba08106bd37db59bd19",
+   "produzione_id": "prd_00112233445566778899aabbccddeeff",
+   "prova": true,
+   "visibilita": "trial",
+   "quando": "2026-01-02T17:30:00.000Z"
+  },
+  "youtube": {
+   "ok": true,
+   "video_id": "vid_2fa9f0c8906fdd959df246a075a6de10",
+   "produzione_id": "prd_00112233445566778899aabbccddeeff",
+   "privato": false,
+   "visibilita": "followers",
+   "quando": "2026-01-02T17:30:00.000Z",
+   "link": "https://youtube.com/shorts/finto2"
+  },
+  "tiktok": {
+   "ok": true,
+   "bozza": true,
+   "video_id": "vid_2fa9f0c8906fdd959df246a075a6de10",
+   "produzione_id": "prd_00112233445566778899aabbccddeeff",
+   "visibilita": "bozza",
+   "quando": "2026-01-02T17:30:00.000Z"
+  }
+ },
+ "uscite": [
+  {
+   "versione": 1,
+   "video_id": "vid_2fa9f0c8906fdd959df246a075a6de10",
+   "produzione_id": "prd_00112233445566778899aabbccddeeff",
+   "piattaforma": "instagram",
+   "visibilita": "trial",
+   "quando": "2026-01-02T17:30:00.000Z",
+   "link": "https://www.instagram.com/reel/finto1/",
+   "post_id": "100"
+  },
+  {
+   "versione": 1,
+   "video_id": "vid_da336da2f6173ba08106bd37db59bd19",
+   "produzione_id": "prd_00112233445566778899aabbccddeeff",
+   "piattaforma": "instagram-B",
+   "visibilita": "trial",
+   "quando": "2026-01-02T17:30:00.000Z"
+  },
+  {
+   "versione": 1,
+   "video_id": "vid_2fa9f0c8906fdd959df246a075a6de10",
+   "produzione_id": "prd_00112233445566778899aabbccddeeff",
+   "piattaforma": "youtube",
+   "visibilita": "followers",
+   "quando": "2026-01-02T17:30:00.000Z",
+   "link": "https://youtube.com/shorts/finto2"
+  },
+  {
+   "versione": 1,
+   "video_id": "vid_2fa9f0c8906fdd959df246a075a6de10",
+   "produzione_id": "prd_00112233445566778899aabbccddeeff",
+   "piattaforma": "tiktok",
+   "visibilita": "bozza",
+   "quando": "2026-01-02T17:30:00.000Z"
+  }
+ ]
+}
