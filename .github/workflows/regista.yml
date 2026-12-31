@@ -602,7 +602,6 @@ jobs:
           RITMO: ${{ inputs.ritmo }}
           DA_ZERO: ${{ inputs.da_zero }}
           SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           ORIGINE: ${{ inputs.origine }}
           AZIONE: ${{ inputs.azione }}
           PROVA_SECONDI: ${{ inputs.secondi }}
@@ -1075,7 +1074,6 @@ jobs:
           RITMO: ${{ inputs.ritmo }}
           DA_ZERO: ${{ inputs.da_zero }}
           SOLO_SOTTOTITOLI: ${{ inputs.solo_sottotitoli }}
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           AZIONE: render
           AZIONE_DETTA: ${{ inputs.azione || 'monta' }}
           UNISCI: '1'

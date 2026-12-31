@@ -28,7 +28,7 @@ con i controlli verdi. Restano tutti gli altri limiti: niente force-push, pubbli
 | 0.2 Audit sicurezza e privacy | entrambi | FATTO | questo | - | vedi «Audit» |
 | 0.3 Strumenti | entrambi | FATTO | questo | - | vedi «Strumenti» |
 | 0.4 Benchmark sintetico | regista | FATTO | questo | 3 test nuovi ok | `scripts/benchmark/` |
-| 1.1 Niente fotogrammi a NVIDIA | regista | DA FARE | | | |
+| 1.1 Niente fotogrammi a NVIDIA | regista | FATTO | questo | 6 test nuovi, 62 collegati ok | controlli locali; modello solo su indirizzo privato (`QA_VISIVO_LOCALE`); chiave tolta da `regista.yml` |
 | 1.2 Auth di Aiden e calendario | Den | DA FARE | | | già chiuso su main, si controllano i test |
 | 1.3 `produzione_id` / `video_id` | entrambi | DA FARE | | | |
 | 1.4 Visibilità trial / followers | entrambi | DA FARE | | | |

@@ -133,7 +133,7 @@ test('adattaRegiaAParametricReel converte un Piano reale in props ParametricReel
   assert.equal(props.sfxEnabled, true);
 });
 
-test('eseguiQaVisivoPreRender genera 4 still, contact sheet <800KB e chiama NVIDIA Vision (o salta senza chiavi)', async () => {
+test('eseguiQaVisivoPreRender genera 4 still, contact sheet <800KB, senza chiavi e senza rete', async () => {
   const frames = calcolaFrameQa(20, 30);
   assert.equal(frames.length, 4);
   assert.ok(frames[0].frame < frames[1].frame && frames[1].frame < frames[2].frame && frames[2].frame < frames[3].frame);
@@ -147,41 +147,10 @@ test('eseguiQaVisivoPreRender genera 4 still, contact sheet <800KB e chiama NVID
       return outPng;
     };
 
-    // 1. Con mock Vision
-    const qaRes = await eseguiQaVisivoPreRender({
-      propsPath: 'dummy.json',
-      durationSec: 8,
-      fps: 30,
-      outDir: path.join(tmpDir, 'with-ai'),
-      deps: {
-        renderStill: fakeRenderStill,
-        chiamaNvidiaNim: async ({ images }) => {
-          assert.equal(images.length, 1);
-          assert.ok(images[0].startsWith('data:image/jpeg;base64,'));
-          return {
-            provider: 'nvidia',
-            model: 'mock-vision',
-            json: { ok: true, score: 9.1, summary: 'Ottima leggibilità e safe zone rispettate', issues: [] },
-          };
-        },
-      },
-    });
+    const qaRes = await eseguiQaVisivoPreRender({ propsPath: 'dummy.json', durationSec: 8, fps: 30, outDir: path.join(tmpDir, 'o'), env: {}, deps: { renderStill: fakeRenderStill } });
     assert.equal(qaRes.skipped, false);
-    assert.equal(qaRes.ok, true);
-    assert.equal(qaRes.score, 9.1);
-    assert.ok(fs.existsSync(qaRes.contactSheetPath));
+    assert.ok(qaRes.issues.every((x) => /fotogramma vuoto/.test(x)) && qaRes.issues.length === 4, 'una tinta unita è un fotogramma vuoto');
     assert.ok(fs.statSync(qaRes.contactSheetPath).size <= MAX_JPEG_BYTES);
-
-    // 2. Senza chiavi API -> degradazione graziosa (skipped: true, ok: true)
-    const qaSkip = await eseguiQaVisivoPreRender({
-      propsPath: 'dummy.json',
-      durationSec: 8,
-      fps: 30,
-      env: {},
-      deps: { renderStill: fakeRenderStill },
-    });
-    assert.equal(qaSkip.skipped, true);
-    assert.equal(qaSkip.ok, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

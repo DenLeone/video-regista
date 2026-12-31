@@ -1,6 +1,7 @@
-// Fase 4B — QA Visivo Pre-Render su 4 still (NVIDIA Vision con fallback Gemini).
-// Estrae 4 fotogrammi chiave della composizione (`ParametricReel`), li unisce in un contact sheet JPEG < 800 KB
-// e verifica leggibilità, safe zone (`zone.json`), assenza di tagli/sovrapposizioni e caricamento font.
+// QA visivo prima del render su 4 still della composizione (`ParametricReel`). Dal 31/12 in due stadi, e i fotogrammi (c'è il viso) non escono
+// mai dalla macchina: prima andavano a NVIDIA con una chiave di prova, le cui condizioni permettono di riusarli.
+// a) controlli deterministici, sempre: fotogrammi neri, vuoti o bruciati, contrasto delle schede, titolo e sottotitoli dentro zone.json;
+// b) giudizio di un modello che vede, solo se QA_VISIVO_LOCALE punta a un server privato (Ollama sul PC). Ogni indirizzo pubblico è rifiutato.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,9 +9,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { componiContactSheet, MAX_JPEG_BYTES } from '../clona-stile/griglia.mjs';
-import { chiamaNvidiaNim } from '../lib/nvidia-nim.mjs';
-import { registra, tokenGemini } from '../telemetria.mjs';
+import { registra } from '../telemetria.mjs';
 import { ZONA } from '../zone.mjs';
+
+// contrasto WCAG: le stesse formule di qa-correzioni.mjs, che importa questo file
+const lineare = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const lumHex = (h) => 0.2126 * lineare(parseInt(h.slice(1, 3), 16)) + 0.7152 * lineare(parseInt(h.slice(3, 5), 16)) + 0.0722 * lineare(parseInt(h.slice(5, 7), 16));
+export const contrastoHex = (a, b) => { const [x, y] = [lumHex(a), lumHex(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+export const CONTRASTO_TESTO = 4.5;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -68,11 +74,8 @@ export async function renderStillsInsieme({ entryPoint, composition, propsPath, 
     await puppeteerInstance.close({ silent: true }).catch(() => {});
   }
 }
-// 11/12 (Step 2): il QA è un avviso, non deve tenere il giro. Nel giro 48802238897 è costato 2:06 (NVIDIA in 503 con 3 retry
-// a modello, poi gemini-flash-latest fermo 90 s, poi un Lite in pochi secondi). Ora: 40 s a chiamata (Nemotron ~35 s), un solo
-// retry sui 503, e un budget di 75 s per tutta la parte AI; finito il budget le chiamate falliscono subito e il QA si salta, scritto.
+// 11/12 (Step 2): il QA è un avviso, non deve tenere il giro (una volta è costato 2:06): 40 s a chiamata e 75 s in tutto per il modello.
 export const QA_TIMEOUT_MS = 40_000;
-export const QA_RETRY_503 = 1;
 export const QA_BUDGET_MS = 75_000;
 export function conBudget(budgetMs, fetchImpl = globalThis.fetch, ora = Date.now) {
   const fine = ora() + budgetMs;
@@ -86,10 +89,65 @@ export function conBudget(budgetMs, fetchImpl = globalThis.fetch, ora = Date.now
     const limite = AbortSignal.timeout(resta);
     return fetchImpl(url, { ...opt, signal: opt.signal ? AbortSignal.any([opt.signal, limite]) : limite });
   };
-  const sleepB = (ms) => new Promise((ok) => setTimeout(ok, Math.max(0, Math.min(ms, fine - ora()))));
-  return { fetchImpl: fetchB, sleep: sleepB };
+  return { fetchImpl: fetchB };
 }
 const ePacchetto = (entryPoint) => { try { return fs.existsSync(path.join(entryPoint, 'index.html')); } catch { return false; } };
+
+// ---------- a) controlli locali ----------
+/** Un fotogramma già renderizzato: nero, vuoto (una tinta sola) o bruciato. Elenco di problemi, vuoto se va bene */
+export async function controllaStill(file) {
+  const px = await sharp(file).resize(64, 114, { fit: 'fill' }).greyscale().raw().toBuffer();
+  const media = px.reduce((t, v) => t + v, 0) / px.length, dev = Math.sqrt(px.reduce((t, v) => t + (v - media) ** 2, 0) / px.length);
+  if (media < 8 && dev < 4) return ['fotogramma nero'];
+  if (dev < 1.2) return ['fotogramma vuoto'];
+  return px.filter((v) => v > 250).length > 0.6 * px.length ? ['fotogramma bruciato'] : [];
+}
+/** Quello che si sa dai props, senza guardare: contrasto delle schede, titolo e sottotitoli dentro la zona sicura (9:16) */
+export function controllaProps(props) {
+  const out = [], s = props?.style, z = ZONA.sicura;
+  const hex = (c) => /^#[0-9a-f]{6}/i.test(c || '');
+  if (props?.cards?.length && hex(s?.cards?.bgColor) && hex(s?.cards?.textColor)) {
+    const c = contrastoHex(s.cards.bgColor, s.cards.textColor);
+    if (c < CONTRASTO_TESTO) out.push(`contrasto delle schede ${c.toFixed(1)}:1 (minimo ${CONTRASTO_TESTO})`);
+  }
+  if ((props?.formato || '9:16') === '9:16') {
+    if (props?.hook && s?.hookTitle && (s.hookTitle.y < z.y0 || s.hookTitle.y > z.y1)) out.push('titolo fuori dalla zona sicura');
+    if (props?.words?.length && s?.subtitles && (s.subtitles.y < z.y0 || s.subtitles.y > z.y1)) out.push('sottotitoli fuori dalla zona sicura');
+  }
+  return out;
+}
+
+// ---------- b) giudizio di un modello su un server privato ----------
+export class RifiutoPrivacy extends Error { constructor(m = 'indirizzo non privato') { super(m); this.name = 'RifiutoPrivacy'; } }
+/** Vero solo per questa macchina o la rete di casa. Niente utente o chiave nell'indirizzo */
+export function indirizzoPrivato(url) {
+  let u; try { u = new URL(url); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return false;
+  const h = u.hostname.toLowerCase();
+  if (h === 'localhost' || h === '[::1]' || /^[a-z0-9-]+\.local$/.test(h)) return true;
+  const ip = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  return Boolean(ip) && (ip[1] === '127' || ip[1] === '10' || (ip[1] === '192' && ip[2] === '168') || (ip[1] === '172' && +ip[2] >= 16 && +ip[2] <= 31));
+}
+async function giudizioLocale({ server, modello = 'gemma4', foglio, formato = '', fetchImpl = globalThis.fetch }) {
+  if (!indirizzoPrivato(server)) throw new RifiutoPrivacy();
+  const immagine = (await sharp(foglio).resize({ width: 1080, withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()).toString('base64');
+  const z = ZONA.quattroTerzi, quattroTerzi = formato === '4:3';
+  const t0 = Date.now();
+  const r = await conBudget(QA_BUDGET_MS, fetchImpl).fetchImpl(`${server.replace(/\/+$/, '')}/api/chat`, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(QA_TIMEOUT_MS), headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: modello, stream: false, format: 'json', messages: [
+      { role: 'system', content: `Sei un revisore QA visivo per video ${quattroTerzi ? `orizzontali 4:3 (${z.w}×${z.h})` : 'verticali 9:16 (1080×1920)'}. Rispondi SOLO con JSON valido.` },
+      { role: 'user', images: [immagine], content: [
+        'Controlla questi 4 fotogrammi (Hook, Sottotitoli, Scheda, Chiusura):',
+        '1. Testi leggibili (contrasto, niente sovrapposizioni tra titolo, schede e sottotitoli).',
+        quattroTerzi ? `2. Tutto dentro x ${z.sicura.x0}–${z.sicura.x1}, y ${z.sicura.y0}–${z.sicura.y1}, nessuna grafica sopra il viso.`
+          : '2. Margini laterali, niente a destra sotto y 970, niente sotto y 1530, nessuna grafica sopra il viso.',
+        '3. Font caricati bene.',
+        'Restituisci SOLO JSON: {"ok": true|false, "score": 0..10, "summary": "breve esito in italiano", "issues": ["eventuali problemi concreti"]}'].join('\n') }] }) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const j = JSON.parse((await r.json())?.message?.content || '{}'), score = Number.isFinite(Number(j.score)) ? +Number(j.score).toFixed(1) : 8;
+  registra({ fase: 'QA visivo', servizio: 'ollama', modello, ms: Date.now() - t0, gratis: true });
+  return { modello, score, ok: typeof j.ok === 'boolean' ? j.ok : score >= 7, summary: String(j.summary || 'QA visivo completato').slice(0, 300), issues: (Array.isArray(j.issues) ? j.issues : []).map((x) => String(x || '').trim()).filter(Boolean) };
+}
 
 export async function eseguiQaVisivoPreRender({
   entryPoint = 'src/stili/index.ts',
@@ -142,74 +200,22 @@ export async function eseguiQaVisivoPreRender({
       labels,
     });
 
-    const hasAiKeys = Boolean(
-      deps.chiamaNvidiaNim ||
-        env.NVIDIA_API_KEY ||
-        env.GEMINI_API_KEY ||
-        env.GEMINI_API_KEY_GRATIS,
-    );
-    if (!hasAiKeys) {
-      return {
-        skipped: true,
-        ok: true,
-        score: null,
-        issues: [],
-        summary: 'QA visivo saltato (nessuna chiave NVIDIA/Gemini)',
-        contactSheetPath: ownTmp ? null : contactSheetPath,
-      };
+    let props = {};
+    try { props = JSON.parse(fs.readFileSync(propsPath, 'utf8')); } catch { /* props illeggibili: restano i controlli sui fotogrammi */ }
+    const problemi = [...controllaProps(props)];
+    for (const [i, p] of pngPaths.entries()) problemi.push(...(await controllaStill(p)).map((x) => `${labels[i]}: ${x}`));
+    const locale = { skipped: false, ok: problemi.length === 0, score: Math.max(0, 10 - 3 * problemi.length), issues: problemi, model: 'controlli locali',
+      summary: problemi.length ? 'difetti trovati dai controlli locali' : 'controlli locali superati', contactSheetPath: ownTmp ? null : contactSheetPath };
+    const server = env.QA_VISIVO_LOCALE || '';
+    if (!server) return locale;
+    try {
+      const g = await giudizioLocale({ server, modello: env.QA_VISIVO_MODELLO, foglio: contactSheetPath, formato: props.formato, fetchImpl: deps.fetch });
+      return { ...locale, ok: locale.ok && g.ok, score: Math.min(locale.score, g.score), issues: [...problemi, ...g.issues], summary: g.summary, model: `locale:${g.modello}` };
+    } catch (e) {
+      const no = e instanceof RifiutoPrivacy;
+      log(`QA Visivo: modello ${no ? 'rifiutato, il server non è privato' : 'locale non riuscito'}; restano i controlli locali`);
+      return { ...locale, summary: `${locale.summary} (modello ${no ? 'rifiutato: indirizzo non privato' : 'locale non riuscito'})` };
     }
-
-    const jpegBuf = await sharp(contactSheetPath)
-      .resize({ width: 1080, withoutEnlargement: true })
-      .jpeg({ quality: 80, mozjpeg: true })
-      .toBuffer();
-    const dataUrl = `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
-
-    let formatoQa = '';
-    try { formatoQa = JSON.parse(fs.readFileSync(propsPath, 'utf8')).formato || ''; } catch { /* props illeggibili: prompt verticale di sempre */ }
-    const callNim = deps.chiamaNvidiaNim
-      ? deps.chiamaNvidiaNim
-      : (opts) => chiamaNvidiaNim({ ...opts, env });
-
-    const res = await callNim({
-      role: 'vision',
-      systemPrompt:
-        formatoQa === '4:3'
-          ? `Sei un revisore QA visivo per video orizzontali 4:3 (${ZONA.quattroTerzi.w}×${ZONA.quattroTerzi.h}). Rispondi SOLO con JSON valido.`
-          : 'Sei un revisore QA visivo per Reel verticali 9:16 (1080×1920). Rispondi SOLO con JSON valido.',
-      userPrompt: [
-        'Controlla questi 4 still pre-render (Hook, Sottotitoli, Card/Metà, Chiusura) di un Reel parametrico:',
-        '1. Leggibilità testi (contrasto, stroke, ombra, niente sovrapposizioni tra titolo, card e sottotitoli).',
-        formatoQa === '4:3'
-          ? `2. Rispetto della zona sicura 4:3 (x ${ZONA.quattroTerzi.sicura.x0}–${ZONA.quattroTerzi.sicura.x1}, y ${ZONA.quattroTerzi.sicura.y0}–${ZONA.quattroTerzi.sicura.y1}, niente tagli ai bordi, nessuna grafica sopra il viso).`
-          : '2. Rispetto safe zone Instagram/TikTok (margini laterali, fascia UI destra sotto y=970, niente testi oltre y=1530).',
-        '3. Font caricati correttamente (niente fallback rotto).',
-        'Restituisci SOLO JSON: {"ok": true|false, "score": 0..10, "summary": "breve esito in italiano", "issues": ["eventuali problemi concreti"]}',
-      ].join('\n'),
-      images: [dataUrl],
-      responseFormatJson: true,
-      timeoutMs: QA_TIMEOUT_MS,
-      maxRetries: QA_RETRY_503,
-      ...conBudget(QA_BUDGET_MS, deps.fetch ?? globalThis.fetch),
-    });
-
-    const daGemini = /gemini/.test(res.provider || '');
-    registra({ fase: 'QA visivo', servizio: daGemini ? 'gemini' : 'nvidia', modello: res.model, ms: res.latencyMs || 0, gratis: !daGemini || process.env.REGISTA_GRATIS === '1',
-      ...(daGemini ? tokenGemini(res.usage) : { input: res.usage?.prompt_tokens || 0, output: res.usage?.completion_tokens || 0 }) });
-    const j = res.json && typeof res.json === 'object' ? res.json : {};
-    const score = Number.isFinite(Number(j.score)) ? Number(Number(j.score).toFixed(1)) : 8.0;
-    const issues = Array.isArray(j.issues) ? j.issues.map((s) => String(s || '').trim()).filter(Boolean) : [];
-    const ok = typeof j.ok === 'boolean' ? j.ok : score >= 7.0;
-
-    return {
-      skipped: false,
-      ok,
-      score,
-      summary: String(j.summary || 'QA visivo completato').slice(0, 300),
-      issues,
-      model: `${res.provider}:${res.model}`,
-      contactSheetPath: ownTmp ? null : contactSheetPath,
-    };
   } finally {
     if (ownTmp) {
       fs.rmSync(workDir, { recursive: true, force: true });
