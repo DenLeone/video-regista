@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CARTELLE } from '../src/scegli-video';
-import { azzera, bottoni, dati, guasti, memoria, messaggi, ORA, premi, scrivi, spedisci, testoDi } from './bot-finto';
+import { azzera, bottoni, dati, env, guasti, lanciati, memoria, messaggi, ORA, premi, scrivi, spedisci, testoDi } from './bot-finto';
+import { sha256Hex } from '../src/b64';
 
 const S = ORA / 1000, ID = 'IDFINTO0000001';
 const VIDEO = { '02': [['ID02aaaaaaaa', 'Lampada/Lampada - FINALE.mp4', S - 50, 60]], 29: [[ID, 'Zaino Vento - Ultra montaggio.mp4', S - 90, 240]], '03': null, '05': Array.from({ length: 20 }, (_, i) => [`ID05aaaaaa${i}`, `Tastiera Onda/C00${i}.MP4`, S - 100 - i, 900]) };
@@ -74,4 +75,35 @@ test('PC spento → Gemini; errori con un tasto per riprovare; dati rotti = 400'
   assert.match(testoDi(ultimo(await premi('pv:v:sparito'))), /Pubblica un video/);
   await assert.rejects(() => notizia({ tipo: 'pronto', codice: 'NO!' }));
   await assert.rejects(() => notizia({ tipo: 'pronto', codice })); // senza copertina
+});
+
+test('🖥 video finito sul PC: l\'elenco si rilegge da solo, dopo il caricamento su Drive e una volta sola', async () => {
+  azzera();
+  memoria.set('pc:chiavi', { pc: await sha256Hex('chiave-pc'), tablet: await sha256Hex('chiave-tablet') });
+  const { default: bot } = (await import('../src/index')) as any, fermo = Date.now;
+  const pronto = (chiave: string) => bot.fetch(new Request('https://bot.test/pc/pronto', { method: 'POST', headers: { 'x-ultra-chiave': chiave }, body: '{}' }), env, { waitUntil() {} });
+  const dopo = async (secondi: number) => {
+    lanciati.length = 0;
+    const lavori: Promise<unknown>[] = [];
+    Date.now = () => ORA + secondi * 1000;
+    try { await bot.scheduled({ scheduledTime: ORA }, env, { waitUntil: (p: Promise<unknown>) => { lavori.push(p); } }); await Promise.all(lavori); } finally { Date.now = fermo; }
+    return lanciati.filter((l) => l.dove === 'prepara-pubblica.yml').map((l) => (l as Lancio).inputs.inputs.modo);
+  };
+  assert.deepEqual(await dopo(0), [], 'nessun video nuovo: niente giri');
+  for (const chiave of ['', 'sbagliata', 'chiave-tablet']) assert.equal((await pronto(chiave)).status, 401);
+  assert.equal(memoria.has('pv:nuovo'), false);
+  assert.equal((await pronto('chiave-pc')).status, 200);
+  assert.deepEqual(await dopo(60), [], 'Drive sta ancora caricando');
+  guasti.github = 500; await dopo(200); guasti.github = 204;
+  assert.deepEqual(await dopo(260), ['elenco'], 'non era partito: ci riprova');
+  assert.deepEqual(await dopo(320), [], 'un giro solo');
+  // un giro di prima, ancora in corso, può non aver visto il video: si aspetta la fine
+  await pronto('chiave-pc');
+  assert.deepEqual(await dopo(200), []);
+  await notizia({ tipo: 'elenco', cartelle: VIDEO });
+  assert.deepEqual(await dopo(260), ['elenco']);
+  // GitHub fermo a lungo: dopo mezz'ora smette
+  azzera(); memoria.set('pv:nuovo', ORA);
+  guasti.github = 500; await dopo(31 * 60); guasti.github = 204;
+  assert.equal(memoria.has('pv:nuovo'), false);
 });

@@ -35,7 +35,7 @@ import { sha256Hex, timingSafeEqual } from './b64';
 import { giriProgrammati, giroFondo, oraNotte, type GiroProgrammato } from './giri';
 import { buongiorno, diNotte, esitoNotte, notiziaNotte, partenzaNotte, tastoNotte, votiNotte, type DepsNotte, type Notizia as NotiziaNotte } from './notte';
 import { pcAcceso, comandoPc, comandoSospendi, comandoSveglia, controllo, gestisciPc, guardia, rispostaPc, segna, sorveglia, tastoPc, testoPc, type Allarme, type AttesaPc, type DepsPc } from './pc';
-import { CARTELLE as CARTELLE_DRIVE, notiziaScegli, tastoScegli, testoScegli, type AttesaScegli, type DepsScegli } from './scegli-video';
+import { CARTELLE as CARTELLE_DRIVE, controllaNuovi, notiziaScegli, tastoScegli, testoScegli, videoNuovo, type AttesaScegli, type DepsScegli } from './scegli-video';
 import { controllaSfide, esitoSfida, ricordaSfida, tastoSfida, type Apertura, type DepsSfida, type Sfida } from './sfida';
 import { ASPETTA_TIKTOK, cambiaCoda, controllaCoda, leggiCoda, prendiCoda, quandoTesto, rigaCoda, tastoCoda, tastoTikTok, testoCoda, togliVecchi, type AttesaCoda, type DepsCoda, type Presi, type Voce } from './coda';
 import { notiziaRisultati, tastoRisultati, type DepsRisultati, type NotiziaRisultati } from './risultati';
@@ -2895,6 +2895,7 @@ const depsPc = (env: Env): DepsPc => ({
     } as RequestInit);
     return r.json();
   },
+  videoNuovo: () => videoNuovo(depsScegli(env)),
   chats: autorizzati(env), menu: MENU, adesso: () => Date.now(),
 });
 
@@ -3256,6 +3257,7 @@ export default {
   // Dal 29/12 avvia anche i giri di GitHub a orario (giri.ts)
   async scheduled(evento: { scheduledTime?: number }, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
     ctx.waitUntil(sorveglia(depsPc(env)).catch((e) => console.error(e)));
+    ctx.waitUntil(controllaNuovi(depsScegli(env)).catch((e) => console.error('elenco dei video', e)));
     const quando = new Date(evento?.scheduledTime || Date.now());
     for (const g of giriProgrammati(quando)) ctx.waitUntil(avviaGiro(env, g).catch((e) => console.error(g.workflow, e)));
     if (quando.getUTCMinutes() === 11) ctx.waitUntil(leggi<Fondo>(env, K_FONDO).then((f) => Promise.all(giroFondo(quando, f?.fase).map((g) => avviaGiro(env, g)))).catch((e) => console.error('sorter in background', e)));

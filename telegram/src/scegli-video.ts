@@ -50,6 +50,21 @@ async function aggiorna(d: DepsScegli, chat: string, msg?: number): Promise<stri
   return no;
 }
 
+// 🖥 Ultra ha finito un video (2/1/2027): l'elenco si rilegge da solo, così il video c'è già quando Denis apre 📤 Pubblica.
+// Il PC lo dice appena il file è pronto, ma Drive deve ancora caricarlo: si aspetta, e più video di fila fanno un giro solo.
+const K_NUOVO = 'pv:nuovo', CARICA = 3 * 60_000, RINUNCIA = 30 * 60_000;
+export const videoNuovo = (d: Pick<DepsScegli, 'scrivi' | 'adesso'>) => d.scrivi(K_NUOVO, d.adesso());
+/** Dal cron, ogni minuto. Se il giro non parte ci riprova al minuto dopo, per mezz'ora. */
+export async function controllaNuovi(d: DepsScegli): Promise<void> {
+  const da = await d.leggi<number>(K_NUOVO);
+  if (!da || d.adesso() - da < CARICA) return;
+  // un giro già in corso può aver letto Drive prima che il video arrivasse: si aspetta che finisca
+  if (d.adesso() - ((await d.leggi<number>(K_GIRO)) || 0) < GIRO_VIVO) return;
+  const no = await aggiorna(d, '');
+  if (no) console.error('elenco dei video', no);
+  if (!no || d.adesso() - da > RINUNCIA) await d.cancella(K_NUOVO);
+}
+
 async function schermoInizio(d: DepsScegli, stato = ''): Promise<Schermo> {
   const e = await elenchi(d), ci = ORDINE.filter((c) => e[c]);
   if (!ci.length) return { testo: titolo('📤', 'Pubblica un video', stato || '⏳ Leggo i video su Drive: circa un minuto, poi compaiono qui.'), tasti: [[tasto('📼 Ultimi video', 'video'), tasto('🗓 Coda', 'cq')], [MENU]] };

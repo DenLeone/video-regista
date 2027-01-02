@@ -4,6 +4,7 @@
 //   il PC, sveglio, prende gli ordini con GET /pc/ordini e racconta come vanno (POST /pc/stato, POST /pc/video);
 //   ✅ Approva sotto il video, /sospendi, o il tasto del tablet (POST /pc/sospendi), chiede al PC di sospendersi: lo fa lui e lo dice (POST /pc/sospeso).
 //   Se il PC sta lavorando aspetta la fine, e intanto si può ripensarci (☀️ Resta acceso). Se poi risulta acceso lo stesso, la chat lo sa.
+//   a ogni video finito, anche se non l'ha ordinato il bot, il PC avvisa (POST /pc/pronto) e l'elenco di 📤 Pubblica si rilegge;
 //   /sveglia accende il PC senza montare niente: il PC lo dice (POST /pc/sveglio), resta acceso un po' e controlla che Drive ci sia.
 //   La sorveglianza (28/12) gira col cron, ogni minuto: se il tablet tace o il PC non si sveglia lo dice anche quando non chiama più nessuno.
 // Le chiavi nascono con un codice usato una volta sola (🔑 Collega il PC): il bot tiene solo la loro impronta.
@@ -58,6 +59,7 @@ export type DepsPc = {
   mostra(chat: string, s: Schermo, msg?: number): Promise<number | undefined>;
   togliTasti(chat: string, msg?: number): Promise<unknown> | null;
   video(chat: string, req: Request, tasti: Tasto[][]): Promise<{ ok: boolean; result?: { message_id: number }; description?: string }>;
+  videoNuovo(): Promise<unknown>;
   chats: string[];
   menu: Tasto;
   adesso(): number;
@@ -560,6 +562,7 @@ export async function gestisciPc(req: Request, d: DepsPc): Promise<Response> {
     return sospeso(d, esito, perche);
   }
   if (strada === 'POST /pc/sveglio') return sveglio(d, (await req.json().catch(() => ({}))) as { sveglia?: number; minuti?: number; drive?: string });
+  if (strada === 'POST /pc/pronto') { await d.videoNuovo(); return Response.json({ ok: true }); }
   if (strada === 'POST /pc/stato') return notizia(d, (await req.json().catch(() => ({}))) as NotiziaPc);
   if (strada === 'POST /pc/video') {
     const id = url.searchParams.get('ordine') || '', s = await d.leggi<Scheda>(K.scheda + id);
